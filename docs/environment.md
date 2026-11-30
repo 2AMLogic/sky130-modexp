@@ -63,151 +63,19 @@ behind `klt drc` and could invalidate comparison with recorded DRC results
 without a re-run. No verdict was observed to change. If pinning is wanted it is
 a separate reproducibility decision, to be filed as its own issue.
 
-**Pin rationale (issue #55, 2026-08-16)**: the previous pin
-(`af5791b557fc7c669c3981335a294256ccf37e6f`, 2026-08-04) predated three merged
-upstream fixes this repo's DRC/LVS/post-layout evidence depends on —
-[klayout-tools#998](https://github.com/2AMLogic/klayout-tools/pull/998)
-("fix(drc): merge checked regions before running check primitives", merged
-2026-08-15T03:54:20Z), [klayout-tools#997](https://github.com/2AMLogic/klayout-tools/pull/997)
-("feat(place-and-route): export as-built netlist via `write_verilog` at route
-stage", merged 2026-08-15T03:25:31Z), and
-[klayout-tools#1007](https://github.com/2AMLogic/klayout-tools/pull/1007)
-("feat(sta): write post-route SDF and back-annotate it in gate-level re-sim",
-merged 2026-08-15T09:26:00Z). The current pin,
-`a482d3934bd644b763cf925f6344ac05f54a1623` (2026-08-16T14:25:34Z), was
-re-verified live against `2AMLogic/klayout-tools` at implementation time to
-be a descendant of all three fix commits
-(`gh api repos/2AMLogic/klayout-tools/compare/<fix-sha>...a482d393...` →
-`"status": "ahead"` for each) — not merely trusted from the issue body's
-earlier snapshot, since `klayout-tools` `main` moves several commits a day.
-
-**Pin rationale (issue #78, 2026-09-09)**: the previous pin
-(`a482d3934bd644b763cf925f6344ac05f54a1623`, 2026-08-16) predated
-[klayout-tools#1069](https://github.com/2AMLogic/klayout-tools/pull/1069)
-("fix(functional-verification): resolve top-level-port SDF `INTERCONNECT`
-entries via a generated pass-through wrapper", merged
-2026-08-17T00:05:03Z at `ee10a5415f14d2a6a2f516355b276673e1700170`) — the fix
-for [klayout-tools#1056](https://github.com/2AMLogic/klayout-tools/issues/1056),
-which had caused Leg 2 (delay-annotated SDF gate-level simulation) to FAIL
-(`verification/records/gate-level-sim/records/20260816-174310-5e656e5.md`).
-The new pin, `f77036bff1eaf97b992e121acd702a98519142fb` (2026-09-09T21:50:44Z,
-`klayout-tools main`'s tip at implementation time), was re-verified live to
-be a descendant of `ee10a54`
-(`gh api repos/2AMLogic/klayout-tools/compare/ee10a54...f77036b` →
-`{"status": "ahead", "ahead_by": 424}`) — i.e. it contains #1069's fix.
-
-**Pin rationale (issue #133, 2026-09-23)**: the previous pin
-(`f77036bff1eaf97b992e121acd702a98519142fb`, 2026-09-09) predated the two
-merged upstream fixes that close the SDF `INTERCONNECT` residuals Leg 2's
-2026-09-09 re-attempt failed on
-(`verification/records/gate-level-sim/records/20260909-230216-92e00f2.md`,
-49 unresolved entries, filed as
-[klayout-tools#1619](https://github.com/2AMLogic/klayout-tools/issues/1619),
-closed 2026-09-15):
-[klayout-tools#1857](https://github.com/2AMLogic/klayout-tools/pull/1857)
-("fix(functional-verification): defer bit-selected top-level-port
-`INTERCONNECT` entries to a later `$sdf_annotate` call", merged at
-`53b024df53f6b83e689aeea16ea971d37d562da6`) and
-[klayout-tools#2304](https://github.com/2AMLogic/klayout-tools/pull/2304)
-("fix(functional-verification): drop zero-delay assign-alias port
-`INTERCONNECT`s", closing
-[klayout-tools#2285](https://github.com/2AMLogic/klayout-tools/issues/2285),
-merged at `c0bca3f5779e6860f2b6ab94db4c8c4d1355d9f0`). The new pin,
-`dac2b5daceb69a2068d9d2ee190d7afe37b29af7` (2026-09-23,
-`klayout-tools main`'s tip at implementation time), was re-verified live to
-be a descendant of both fix commits
-(`gh api repos/2AMLogic/klayout-tools/compare/<fix-sha>...dac2b5d` →
-`"status": "ahead"` for each), plus the doc attribution
-[klayout-tools#1888](https://github.com/2AMLogic/klayout-tools/pull/1888)
-(merged at `2c488d6b`) that names the all-tests-fail SDF shape a timing
-property, not an annotation failure.
-
-**Pin NOT bumped, deliberately (issue #141, 2026-09-24).** The capability
-issue #141 needed —
-[klayout-tools#2382](https://github.com/2AMLogic/klayout-tools/issues/2382),
-request-level standard-cell exclusion (`constraints.dont_use`), closed by
-[klayout-tools#2429](https://github.com/2AMLogic/klayout-tools/pull/2429) at
-merge commit `9cabec7b02d095e3cabd2194eabfc1d8b8aa8c23` — landed upstream
-**after** the `dac2b5da` pin above, which
-`gh api repos/2AMLogic/klayout-tools/compare/9cabec7b...dac2b5da` (verified
-2026-09-24) shows is a strict ancestor of it (`"status": "behind"`,
-`behind_by: 35`). Issue #141's re-spin was therefore run against
-`c66f18fd62250c5b71046e4e2a2b0288024eaff0` (11 commits ahead of `9cabec7b`)
-in a throwaway venv, **without moving this file's pin**, because the
-"re-pin ⇒ mint fresh records" rule above obliges re-minting the DRC/LVS/P&R
-records against the newer tool — work that issue #141 deliberately did not
-do, since
-`spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`
-Decision 1 lands no layout change. **The bump is owned by whichever PR
-lands the bit-serial re-spin**, which re-mints those records anyway and so
-discharges the rule in one move.
-
-To reproduce record
+**Pin rationale (history)**: until #246 (next paragraph) the `klt` pin was a
+`2AMLogic/klayout-tools` `main` git SHA, moved forward once per issue as the
+upstream fixes this repo's evidence depended on landed: #55 (2026-08-16,
+`a482d393`), #78 (2026-09-09, `f77036bf`), #133 (2026-09-23, `dac2b5da`),
+#206 (2026-10-17, `36956c68`) and #217 (2026-10-23, `d1dc0fc0`). #141
+(2026-09-24) deliberately did not move the pin: its re-spin needed
+`constraints.dont_use`, which `dac2b5da` lacked, so it ran in a throwaway venv
+at `c66f18fd` and is recorded in
 `verification/records/sta-corner-sweep/records/20260924-134500-1a8313b.md`
-without moving the pin:
-
-```bash
-./scripts/setup-env.sh && source .venv/bin/activate
-pip install --force-reinstall \
-  "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@c66f18fd62250c5b71046e4e2a2b0288024eaff0"
-```
-
-**Pin rationale (issue #206, 2026-10-17)**: the previous pin
-(`dac2b5daceb69a2068d9d2ee190d7afe37b29af7`, 2026-09-23) predated
-[klayout-tools#3443](https://github.com/2AMLogic/klayout-tools/pull/3443)
-(merged 2026-10-15 as `1664cb1c671205e110d6c8c1543bc47f82914cd7`; fixes the
-interleaved-warning misclassification, upstream issue #3450) and
-[klayout-tools#3550](https://github.com/2AMLogic/klayout-tools/pull/3550)
-(merged 2026-10-16 as `36956c68878052af63bc4e003877f92eb3fb973b`; adds
-`request.pdk.rebuild_corners` to `klt place-and-route`, upstream issue #3507).
-No release contains either (`v0.7.0` is 907 commits behind), so the pin is a
-`main` SHA. The current pin is `36956c68878052af63bc4e003877f92eb3fb973b`,
-the smallest sufficient SHA, chosen to limit verdict drift. Ancestry was
-checked live, not read from changelogs:
-`gh api repos/2AMLogic/klayout-tools/compare/1664cb1c671205e110d6c8c1543bc47f82914cd7...36956c68878052af63bc4e003877f92eb3fb973b`
-→ `"status": "ahead"` (so `36956c6` contains both fixes; `36956c6` is itself
-#3550's merge commit). Checked in a throwaway worktree venv at the new pin:
-`klt drc layout/modexp.gds --deck sky130` → `status: clean`, 0 violations
-(same verdict as the committed DRC records); the frozen
-`20260923-054800-e26f603` gate-level SDF request, run against its frozen
-artifacts, → `pass`, 2/2 tests, `sdf.annotated: true`, 129 dropped
-timingchecks (same as the record). No verdict moved, so no new record was
-minted; existing records stay as produced at `dac2b5da`. Note that
-`klt place-and-route --help` does not list corners: the capability is the
-request field `pdk.rebuild_corners`, documented in the tool's
-`docs/cli/place-and-route.md`. The **signoff-leg pin did not move**
-(it has its own SHA, see "Second klt pin" below): that leg reads
-committed envelopes only. Moving it to the evidence pin would
-mean re-minting records, which stays #199/#201's decision.
-
-**Pin rationale (issue #217, 2026-10-23)**: the pin moved from
-`36956c68878052af63bc4e003877f92eb3fb973b` to
-`d1dc0fc090d4f466e9447895803d58c22f1d3468`, the merge commit of
-[klayout-tools#3605](https://github.com/2AMLogic/klayout-tools/pull/3605),
-so that issue #201's 18-corner place-and-route rebuild can be submitted to
-the batch fleet. It is the smallest sufficient SHA (the same reasoning as
-#206, to limit verdict drift); no release contains #3605. Ancestry checked
-live: `gh api repos/2AMLogic/klayout-tools/compare/36956c68878052af63bc4e003877f92eb3fb973b...d1dc0fc090d4f466e9447895803d58c22f1d3468`
-→ `"status": "ahead"`, `ahead_by: 220`, `behind_by: 0` (a forward bump).
-Checked in a throwaway venv at the new pin: `klt place-and-route --help`
-lists `--backend {local,batch}`; `klt drc layout/modexp.gds --deck sky130` →
-`status: clean`, 0 violations (same verdict as the committed DRC records).
-No verdict moved, so no new record was minted. The **signoff-leg pin did not
-move** (`klayout-tools==0.7.0`); `run-signoff.sh --check` was re-run against
-0.7.0 and is unaffected.
-
-**Yosys/ABC build identity is pinned as of issue #143, and by content, not
-by version string.** `yosys -V` does not identify the `abc` build compiled
-into the binary, and issue #141 measured that this matters: the same mapping
-script at the same nominal version on two hosts produced netlists of
-**1204** and **1105** instances, moving the binding corner's `klt sta` setup
-slack by **1.06 ns** — across the 100 MHz closure threshold. The pin, its
-rationale, and the verdict on whether the 1204-instance netlist is
-reproducible are in "Yosys and the embedded ABC build" below.
-
-`klt` in turn resolves `iverilog`/`openroad` and the PDK itself from the
-host — it does not vendor them (`yosys` is the exception: `scripts/setup-env.sh`
-now provisions it into `.venv` at the pin above). Those are:
+(reproduction recipe: the sibling artifact
+`artifacts/20260924-182806-3193e11/rerun-pinned-synthesis.sh`). Which upstream
+PRs each bump picked up, and each bump's verification, are in
+`git log -- docs/environment.md` and the append-only records.
 
 **One klt pin for both legs (issue #246, 2026-10-27).** Before #246 the
 signoff-report leg (`verification/signoff/`, the CI `signoff` job) carried its
@@ -221,6 +89,19 @@ and the SHA-form pins (`KLT_REV`, `SIGNOFF_KLT_SHA`) are collapsed into the one
 above on the same version. Committed DRC/LVS/ERC/P&R records keep citing the
 `0.7.1.dev1127+gd1dc0fc090d4` build that produced them; they are append-only
 evidence and were not regenerated.
+
+**Yosys/ABC build identity is pinned as of issue #143, and by content, not
+by version string.** `yosys -V` does not identify the `abc` build compiled
+into the binary, and issue #141 measured that this matters: the same mapping
+script at the same nominal version on two hosts produced netlists of
+**1204** and **1105** instances, moving the binding corner's `klt sta` setup
+slack by **1.06 ns** — across the 100 MHz closure threshold. The pin, its
+rationale, and the verdict on whether the 1204-instance netlist is
+reproducible are in "Yosys and the embedded ABC build" below.
+
+`klt` in turn resolves `iverilog`/`openroad` and the PDK itself from the
+host — it does not vendor them (`yosys` is the exception: `scripts/setup-env.sh`
+now provisions it into `.venv` at the pin above). Those are:
 
 | Tool | Used for | Resolved version on the environment these records were produced on |
 |---|---|---|
@@ -389,7 +270,7 @@ digest-pinned image.
 | Image | `openroad/orfs:26Q3-296-gda37dce1c` |
 | Image digest | `sha256:ebc8142da6d65d1a1e9a528aa2cedcde356243465dd859af8d3ade51075f8cb2` |
 | `openroad -version` (inside the image) | `26Q3-1260-g06a5a02279` |
-| `yosys -V` (bundled, unused here — this repo's own `klt synthesize` uses the host `yosys` above) | `0.67` (`sha1 2d1509d1b`) |
+| `yosys -V` (bundled, unused here — this repo's own `klt synthesize` uses the pinned `yowasp-yosys` in `.venv` above) | `0.67` (`sha1 2d1509d1b`) |
 | `klayout -v` (bundled, unused here — `klt drc`'s in-process `klayout` pip package is the tool this repo actually drives) | `0.30.7` |
 
 `scripts/openroad-docker.sh` pins both the image tag and its digest (image
@@ -411,11 +292,15 @@ first invocation pulls the ~1.6 GB image; `scripts/setup-env.sh` itself does
 not pull it eagerly, only wires up the symlink (no network required for
 that step).
 
-`scripts/openroad-docker.sh` can also be run directly (`./scripts/openroad-docker.sh -no_init -exit script.tcl`),
-bind-mounts the current directory into the container at `/workspace` (so
-relative paths in a Tcl script resolve the same as against a native
-install), and forwards a small allowlist of ORFS-relevant env vars
-(`PLATFORM_DIR`, `PDK_ROOT`) if set on the host.
+`scripts/openroad-docker.sh` can also be run directly (`./scripts/openroad-docker.sh -no_init -exit script.tcl`).
+It bind-mounts `${MOUNT_DIR}` (default `$(pwd)`, override `OPENROAD_DOCKER_MOUNT`)
+and the resolved PDK root into the container at their identical host paths
+(`-v "${MOUNT_DIR}:${MOUNT_DIR}" -w "${MOUNT_DIR}"`, plus
+`-v "${PDK_MOUNT_DIR}:${PDK_MOUNT_DIR}"` when the PDK root lies outside the
+mount), because `klt place-and-route` bakes absolute host paths into its stage
+Tcl scripts — an earlier revision mounted at a fixed container `/workspace`,
+which broke those. It also forwards a small allowlist of ORFS-relevant env
+vars (`PLATFORM_DIR`, `PDK_ROOT`) if set on the host.
 
 ### Smoke test
 
