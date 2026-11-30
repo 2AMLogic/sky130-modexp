@@ -8,6 +8,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+### 2026-11-30
+
+- **PR #452**: chore: resync installed Loom surfaces
+
 ### 2026-11-26
 
 - **Issue #446** (closed): T1 item 5: single-corner probe of DR-0017's pipelined column halves at ss_n40C_1v28 vs the ratified 100 MHz
