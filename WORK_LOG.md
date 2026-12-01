@@ -12,6 +12,9 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-11-30
 
+- **PR #463**: docs: condense pre-#246 klt pin logs, correct stale OpenROAD claims
+- **Issue #460** (closed): Condense superseded pre-#246 klt pin logs and fix stale OpenROAD/yosys claims in docs/environment.md
+- **Issue #459** (closed): install-metadata.json: 10 phantom installed_files entries + loom_source_remote names the wrong upstream after v0.20.59 resync
 - **PR #462**: fix(loom): drop 10 retired manifest entries, stamp canonical loom_source_remote
 - **PR #458**: docs: regenerate WORK_PLAN.md plan-body region with render_plan_body
 - **Issue #456** (closed): WORK_PLAN.md guide:plan-body region has drifted from render_plan_body: missing 'Issues with Open PRs' section and the 'Held, no other bucket' count (4 parked issues render nowhere)
