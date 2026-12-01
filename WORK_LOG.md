@@ -8,8 +8,13 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+## Entries
+
 ### 2026-11-30
 
+- **PR #462**: fix(loom): drop 10 retired manifest entries, stamp canonical loom_source_remote
+- **PR #458**: docs: regenerate WORK_PLAN.md plan-body region with render_plan_body
+- **Issue #456** (closed): WORK_PLAN.md guide:plan-body region has drifted from render_plan_body: missing 'Issues with Open PRs' section and the 'Held, no other bucket' count (4 parked issues render nowhere)
 - **PR #452**: chore: resync installed Loom surfaces
 
 ### 2026-11-26
