@@ -17,6 +17,19 @@
 #     copy is resync-refreshed and a consumer edit there is reverted.
 #
 # Format: <suite-basename>  <reason + retire condition>
+#
+# A second class of entry (#468): repo-local suites with NO upstream
+# counterpart. A resync can never classify those -- upstream's manifests do not
+# know they exist -- so until they are upstreamed this file is the only
+# classification they have. That used to be forced into the manifests by
+# pinning both in .loom/resync-ignore, which froze ci-wired.txt/ci-excluded.txt
+# while the suite directory kept resyncing: by the v0.20.62 resync (#466) they
+# named 26 suites upstream had deleted and missed 132 it had added, and the
+# stale ci-excluded.txt went red on main at least four times (#167, #170, #177,
+# #297). The pins are retired; both manifests resync normally again.
+
+test-dep-recheck-prior-marker.sh  Repo-local, wired elsewhere (#154): hermetic, and run by ci.yml's own "Loom Curator heartbeat-idempotency regression suite" job rather than via scripts/run-loom-suites.sh; skipped here so a future runner glob cannot double-run it. No upstream counterpart, so no resync classifies it. Retire when 2AMLogic/loom carries the suite and its manifest line (drop this line).
+test-dep-recheck-heartbeat-race.sh  Repo-local, daemon-backed (#154): drives the real `dep-recheck-fingerprint.sh decide` stub through a built loom-daemon and deliberately FAILS rather than SKIPs without one; its hermetic read half is test-dep-recheck-prior-marker.sh. No upstream counterpart, so no resync classifies it. Retire when 2AMLogic/loom carries the suite and its manifest line (drop this line).
 
 test-guard-loom-workspace.sh  Consumer hook/suite version skew (#185): 19/20 pass here; the one failure, (c) 'workspace set-weight' -> ask, fails because this repo's pinned .loom/hooks/guard-loom-workflow.sh still matches only add|remove|set-priority while the suite and the loom-daemon CLI use set-weight (upstream's hook matches set-weight). Hermetic, not daemon-backed. Retire when a resync brings guard-loom-workflow.sh to a version matching set-weight (the suite then passes; drop this line).
 test-guard-installed-file-writes.sh  Layout-bound (#214): 74/76 pass here; the two failures, "rjwalters/loom's own checkout classifies as 'upstream'" and "a managed worktree of Loom's own tree also classifies 'upstream'", call loom_repo_identity against the real checkout, which is only 'upstream' in rjwalters/loom itself and 'consumer' in this repo. Hermetic, not daemon-backed. Retire when a resync's ci-excluded.txt lists it, or the suite no longer asserts upstream identity of the real checkout (drop this line).

@@ -347,8 +347,9 @@ jobs:
     # loom-daemon. Its companion test-dep-recheck-heartbeat-race.sh is
     # deliberately NOT here -- it drives the real `dep-recheck-fingerprint.sh
     # decide` stub, which needs a built loom-daemon this runner has no way to
-    # obtain (it is listed in ci-excluded.txt for exactly that reason, and runs
-    # on any fleet host, where the binary is present).
+    # obtain (it is listed in .github/ci-suites-consumer-skips.txt for exactly
+    # that reason -- #468: a repo-local suite no resync can classify -- and
+    # runs on any fleet host, where the binary is present).
     steps:
       - uses: actions/checkout@v4
 
