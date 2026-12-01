@@ -5,10 +5,16 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
 ## Entries
+
+### 2026-12-01
+
+- **Issue #468** (closed): Pinned ci-wired.txt/ci-excluded.txt drift from the resynced suite directory: 120 -> 132 unclassified suites, plus entries naming deleted suites
+- **PR #469**: fix(ci): retire the ci-wired/ci-excluded manifest pins, classify the two repo-local suites in the consumer supplement
 
 ### 2026-11-30
 
@@ -322,21 +328,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 - **Issue #139** (closed): LVS item 4: the last 12 mismatches need an as-built post-route netlist, which this GDS does not have
 - **PR #163**: LVS item 4 stays unmet (DR-0006); P&R runs commit as-built netlist
-
-### 2026-10-01
-
-- **Issue #162** (closed): PR #155 head SHA not updating on GitHub despite branch ref correctly moving (persistent forge-sync anomaly)
-
-### 2026-09-30
-
-- **Issue #158** (closed): Auditor guard-telemetry: loom:installed-file-write denies writes into a mktemp scratch dir's own .loom/ subtree
-- **Issue #154** (closed): Curator's operator-premise idempotency check is spamming #12 with duplicate heartbeats (27/43 gaps <24h, min 23min)
-- **PR #159**: fix(guard): honor same-command cd for installed-file-write target normalization
-- **PR #155**: fix(curator): read the prior heartbeat marker completely, confirm under the claim (#154)
-- **PR #88**: docs: point CLAUDE.md's review bar at klt wave's debugging guide
-
-### 2026-09-27
-
-- **Issue #156** (closed): CI: 'Loom merge-pr.sh regression suites' job red on main since resync 31aa731 (daemon-backed suites have no loom-daemon)
-- **PR #157**: ci: skip daemon-backed merge-pr suites listed in ci-excluded.txt
 

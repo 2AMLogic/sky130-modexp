@@ -2,6 +2,19 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-09-30
+
+- **Issue #158** (closed): Auditor guard-telemetry: loom:installed-file-write denies writes into a mktemp scratch dir's own .loom/ subtree
+- **Issue #154** (closed): Curator's operator-premise idempotency check is spamming #12 with duplicate heartbeats (27/43 gaps <24h, min 23min)
+- **PR #159**: fix(guard): honor same-command cd for installed-file-write target normalization
+- **PR #155**: fix(curator): read the prior heartbeat marker completely, confirm under the claim (#154)
+- **PR #88**: docs: point CLAUDE.md's review bar at klt wave's debugging guide
+
+### 2026-09-27
+
+- **Issue #156** (closed): CI: 'Loom merge-pr.sh regression suites' job red on main since resync 31aa731 (daemon-backed suites have no loom-daemon)
+- **PR #157**: ci: skip daemon-backed merge-pr suites listed in ci-excluded.txt
+
 ### 2026-09-24
 
 - **Issue #151** (closed): Auditor guard-telemetry: rm-scope-unresolved-var denies 3 same-session rm -rf calls — 1 refinable, 2 correctly flagged
