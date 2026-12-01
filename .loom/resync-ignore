@@ -61,14 +61,24 @@ scripts/dep-recheck-prior-marker.sh
 scripts/tests/test-dep-recheck-prior-marker.sh
 scripts/tests/test-dep-recheck-heartbeat-race.sh
 
-# scripts/tests/ci-wired.txt / ci-excluded.txt: pinned ONLY because the two
-#   suites above must stay listed in exactly one of them
-#   (check-ci-suite-manifest.sh enforces that partition). Without the pin a
-#   resync reverts the manifests while the pinned suites survive, leaving that
-#   checker failing on files it cannot classify. Retire these two pins in the
-#   same change that retires the suites' own pins.
-scripts/tests/ci-wired.txt
-scripts/tests/ci-excluded.txt
+# scripts/tests/ci-wired.txt / ci-excluded.txt: pins RETIRED (#468). They held
+#   only so the two suites above stayed listed in exactly one manifest, but a
+#   pin freezes the WHOLE file: both manifests stopped tracking upstream after
+#   c925eca (2026-09-27) apart from hand-patches for red main, while the suite
+#   directory kept resyncing. By the v0.20.62 resync (#466) they named 26
+#   suites upstream had deleted and missed 132 it had added
+#   (check-ci-suite-manifest.sh: 158 errors), and the stale ci-excluded.txt --
+#   which this repo's CI reads as its skip list -- went red on main at least
+#   four times (#167, #170, #177, #297). Both manifests now resync normally. The two
+#   suites' classification lives in the repo-owned
+#   .github/ci-suites-consumer-skips.txt, which scripts/run-loom-suites.sh
+#   (the only thing in this repo's CI that reads ci-excluded.txt) already
+#   consults. Known and accepted residual: check-ci-suite-manifest.sh still
+#   reports those two as NEITHER after a resync, because it reads only the two
+#   manifests and is itself resync-refreshed (no supplement hook; teaching it
+#   one would mean pinning it -- see .loom/docs/repo-owned-files.md). Two
+#   honest errors instead of 158, and they disappear when the suites' own pins
+#   above retire.
 
 # roles/curator.md + commands/loom/curator.md: the same file, installed twice.
 #   Both carry the "prior-marker read must be COMPLETE" and "Confirm under the
