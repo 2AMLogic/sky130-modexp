@@ -13,6 +13,12 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-02
 
+- **Issue #492** (closed): gate_level_cross_check.py --compare-rtl crashes on an absolute path outside the repo (relative_to REPO_ROOT)
+- **PR #495**: fix: gate-level --compare-rtl: show out-of-repo paths as given
+- **Issue #496** (closed): Remove dangling worktree:return script from package.json
+- **PR #497**: chore(package.json): drop the dangling worktree:return script entry
+- **Issue #491** (closed): Consolidate duplicated klt cross-check runner and seed constants into _repo_utils.py
+- **PR #493**: refactor(verification): consolidate klt cross-check runner and seed constants into _repo_utils
 - **PR #488**: Bump Repo Skills 0.26.1 -> 0.27.3
 - **Issue #481** (closed): Reuse _add_record in six record-linter self-test cases
 - **PR #485**: test: reuse the record fixture helper in six linter cases
