@@ -1,6 +1,6 @@
 {
-  "loom_version": "0.20.69",
-  "loom_commit": "c0b8082bb33c2b7b6b0ec485f4501c1d19cc4a19",
+  "loom_version": "0.20.72",
+  "loom_commit": "325395787f52442f2c291d9a5b799e261b57d2b2",
   "install_date": "2026-08-04",
   "installed_files": [
     ".claude/agents/loom-architect.md",
@@ -641,7 +641,6 @@
     ".loom/scripts/tests/test-check-shell-syntax.sh",
     ".loom/scripts/tests/test-forge-transient-classification.sh",
     ".loom/scripts/tests/test-merge-pr-app-permission-fallback.sh",
-    ".loom/scripts/tests/test-repo-mismatch-fallback.sh",
     ".loom/scripts/tests/test-resync-installed-dogfood-symlink.sh",
     ".loom/scripts/tests/test-resync-installed-gh-config-guard.sh",
     ".loom/scripts/tests/test-resync-installed-guard-check.sh",
@@ -702,6 +701,7 @@
     ".loom/scripts/tests/test-forge-helpers-resolve-failure.sh",
     ".loom/scripts/tests/test-guide-stack-roots.sh",
     ".loom/scripts/tests/test-guide-work-plan-inventory-read-guard.sh",
+    ".loom/scripts/tests/test-guide-work-plan-never-list.sh",
     ".loom/scripts/tests/test-loom-tools-worktree.sh",
     ".loom/scripts/tests/test-merge-pr-no-daemon-reconcile.sh",
     ".loom/scripts/tests/test-resolve-config-checked.sh",
@@ -711,6 +711,7 @@
     ".loom/scripts/tests/test-spawn-agy.sh",
     ".loom/scripts/tests/test-spawn-worker-opencode-seat.sh",
     ".loom/docs/guardrail-parity-native.md",
+    ".loom/docs/llm-gateway.md",
     ".loom/docs/native-runtime-usage-attribution.md",
     ".loom/docs/repo-owned-files.md",
     ".loom/pricing.json",
