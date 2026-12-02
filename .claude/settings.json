@@ -162,7 +162,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'R=$(git rev-parse --git-common-dir 2>/dev/null); R=${R:+$(cd \"$R/..\" 2>/dev/null && pwd)}; W=${R:-${CLAUDE_PROJECT_DIR:-$PWD}}; L=$W/.loom/hooks/hook-wiring.sh; [ -r \"$L\" ] && LOOM_PROJECT_ROOT=$W exec bash \"$L\" SessionStart gh-front-env.sh; G=$W/.loom/hooks/gh-front-env.sh; [ -x \"$G\" ] && exec \"$G\"; [ -r \"$G\" ] && exec bash \"$G\"; [ -d \"$W/.loom/hooks\" ] || exit 0; echo \"[loom] BROKEN GUARD INSTALL: gh-front-env.sh is not installed in this Loom workspace ($W/.loom/hooks/gh-front-env.sh); re-run scripts/install-loom.sh.\" >&2; exit 0'"
+            "command": "bash -c 'R=$(git rev-parse --git-common-dir 2>/dev/null); R=${R:+$(cd \"$R/..\" 2>/dev/null && pwd)}; W=${R:-${CLAUDE_PROJECT_DIR:-$PWD}}; L=$W/.loom/hooks/hook-wiring.sh; [ -r \"$L\" ] && LOOM_PROJECT_ROOT=$W exec bash \"$L\" SessionStart gh-front-env.sh; G=$W/.loom/hooks/gh-front-env.sh; [ -x \"$G\" ] && exec \"$G\"; [ -r \"$G\" ] && exec bash \"$G\"; [ -d \"$W/.loom/hooks\" ] || exit 0; echo \"[loom] BROKEN GUARD INSTALL: gh-front-env.sh is not installed in this Loom workspace ($W/.loom/hooks/gh-front-env.sh); re-run scripts/install-loom.sh.\" >&2; exit 0'",
+            "timeout": 10
           }
         ]
       }
