@@ -19,15 +19,18 @@ import tempfile
 from pathlib import Path
 
 from _repo_utils import (
+    DEFAULT_CASES,
+    PINNED_BASE_SEED,
     REPO_ROOT,
+    KltInvocationError,
     klt_error_message,
-    read_transcript,
     reexec_into_venv_if_needed,
     resolve_klt,
     run_git,
+    run_klt_cross_check,
     sha256_of,
     tail,
-    transcript_completeness_error,
+    width_seed,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -37,11 +40,6 @@ TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
 EXPERIMENT_SLUG = "width-cross-check"
 
 DEFAULT_WIDTHS = (4, 6, 8, 16)
-DEFAULT_CASES = 500
-# Pinned base seed for the recorded evidence claim. Do not change this value
-# without minting a fresh record -- it is what makes reruns reproduce the
-# same vectors documented in docs/baseline.md.
-PINNED_BASE_SEED = 20260807
 # Git-ignored scratch dir where --mint-record stages bytes for `klt artifact put`.
 ARTIFACT_STAGING_DIR = ".artifact-staging"
 
@@ -57,7 +55,8 @@ class CrossCheckError(RuntimeError):
     klt response envelope as `status: "fail"` and is reported per-`WIDTH`
     like any other mismatch. This is "the request never produced a verdict"
     -- klt missing, the request rejected, or stdout that is not the
-    documented JSON envelope.
+    documented JSON envelope. Raised by `run_width()` as the `WIDTH`-named
+    wrapper around the shared runner's `KltInvocationError`.
     """
 
 
@@ -207,59 +206,22 @@ def run_width(
     the summary with `klt_pass` false.
     """
     run_dir = build_root / f"klt-width{width}"
-    run_dir.mkdir(parents=True, exist_ok=True)
     transcript_path = build_root / f"width-{width}.jsonl"
-    # A reused --transcript-dir may hold a prior run's transcript; only one
-    # written by *this* run may count (issue #418).
-    transcript_path.unlink(missing_ok=True)
-    request_path = run_dir / "request.json"
-    request_path.write_text(
-        json.dumps(build_request(width, seed), indent=2) + "\n", encoding="utf-8"
-    )
-
-    # The case count and the transcript path have no field in the request
-    # contract, so they travel as environment variables: klt sets no
-    # `extra_env` of its own, and cocotb's Runner hands the simulator
-    # subprocess the ambient environment this call constructs.
-    env = dict(os.environ)
-    env.update(
-        {
-            "CROSS_CHECK_SEED": str(seed),
-            "CROSS_CHECK_CASES": str(cases),
-            "CROSS_CHECK_TRANSCRIPT": str(transcript_path),
-        }
-    )
-
-    completed = subprocess.run(
-        [
-            klt,
-            "functional-verification",
-            str(request_path),
-            "--format",
-            "json",
-            "-o",
-            str(run_dir),
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    # klt exits 0 on a passing regression and 3 on a failing one; both print
-    # the response envelope on stdout. Any other exit is a request that never
-    # produced a verdict (bad schema, missing source, no simulator, no
-    # cocotb), and `--format json` puts that error envelope on *stderr*, so
-    # stdout is empty -- hence the diagnostic is recovered from stderr.
     try:
-        envelope = json.loads(completed.stdout)
-    except json.JSONDecodeError:
+        envelope, stderr, observed, incomplete = run_klt_cross_check(
+            klt,
+            build_request(width, seed),
+            run_dir=run_dir,
+            transcript_path=transcript_path,
+            seed=seed,
+            cases=cases,
+        )
+    except KltInvocationError as exc:
         raise CrossCheckError(
             f"`klt functional-verification` (WIDTH={width}) exited "
-            f"{completed.returncode} without a response envelope on stdout: "
-            f"{klt_error_message(completed.stderr)}"
+            f"{exc.returncode} without a response envelope on stdout: "
+            f"{exc.detail}"
         ) from None
-
-    observed = read_transcript(transcript_path)
-    incomplete = transcript_completeness_error(observed, cases)
     mismatches = observed["mismatches"] if observed else 0
 
     # Diagnosability (issue #361): a verdict that is not a pass must not
@@ -282,7 +244,7 @@ def run_width(
         "transcript_path": transcript_path,
         "klt_run_dir": run_dir,
         "klt_failing_tests": _failing_test_entries(envelope) if not_pass else [],
-        "klt_stderr_tail": klt_error_message(completed.stderr) if not_pass else "",
+        "klt_stderr_tail": klt_error_message(stderr) if not_pass else "",
     }
 
 
@@ -546,9 +508,9 @@ def main() -> int:
         for width in args.widths:
             # Distinct, deterministic per-width seed derived from the base
             # seed so different widths never draw identical vector streams.
-            width_seed = args.seed * 1000 + width
+            per_width_seed = width_seed(args.seed, width)
             try:
-                summary = run_width(width, args.cases, width_seed, build_root, klt)
+                summary = run_width(width, args.cases, per_width_seed, build_root, klt)
             except CrossCheckError as exc:
                 print(f"WIDTH={width}: FAIL -- {exc}")
                 overall_ok = False
@@ -594,7 +556,7 @@ def main() -> int:
                 f"WIDTH={width}: {status} -- "
                 f"{summary['observed'] - summary['mismatches']}/{summary['cases']} "
                 f"match, {summary['mismatches']} mismatches "
-                f"(seed={width_seed}{verdict})",
+                f"(seed={per_width_seed}{verdict})",
                 flush=True,
             )
 

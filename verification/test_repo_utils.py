@@ -39,6 +39,20 @@ testing anything checker-specific. So the contracts live here, once:
    envelope to the bare message and passes anything else (a traceback, a
    crash before the envelope) through tail-truncated via `tail()`, which
    keeps the *end* -- where simulator diagnostics put the actual failure.
+9. `PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491,
+   consolidating the pinned cross-check constants each driver kept a
+   private copy of, held equal only by a comment): the values are the
+   recorded evidence's, the per-`WIDTH` seed is `base * 1000 + width` and
+   distinct per width, and both cross-check drivers take all three from
+   here -- checked statically (AST), so a re-added private copy in either
+   driver file fails this test without a simulation run.
+10. `run_klt_cross_check()` (same issue, the last duplicated block): writes
+    the request, removes a stale transcript, forwards `CROSS_CHECK_*` over
+    an inherited value, returns klt's decoded envelope / raw stderr /
+    transcript verdict, treats klt's exit 3 (a *failing* verdict, envelope
+    on stdout) as a result rather than an error, and raises
+    `KltInvocationError` -- carrying the exit code and the unwrapped stderr
+    -- when stdout is not the envelope.
 
 Usage: python3 verification/test_repo_utils.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -46,6 +60,8 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import hashlib
 import json
 import os
@@ -54,6 +70,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
@@ -67,6 +84,30 @@ def record(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
         if detail:
             print("  " + detail.strip().replace("\n", "\n  "))
+
+
+@contextlib.contextmanager
+def _env(**overrides: str) -> Iterator[None]:
+    """Overlay `overrides` onto `os.environ` for the duration of the block.
+
+    Restores the whole mapping on exit (the same clear + reload the
+    precedence case does by hand), so a `CROSS_CHECK_*` value planted here
+    to prove the runner overrides it cannot leak into a later case.
+    """
+    saved = dict(os.environ)
+    os.environ.update(overrides)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def _write_exec(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
 
 
 def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) -> tuple[int, str]:
@@ -433,6 +474,240 @@ def case_read_transcript_counts_and_completeness() -> None:
         record("overlong is incomplete", transcript_completeness_error(got, 2) is not None)
 
 
+def case_pinned_constants_and_width_seed() -> None:
+    """`PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491):
+    the recorded values, the per-`WIDTH` formula, and -- statically -- that
+    both cross-check drivers take them from here rather than from a private
+    copy held equal by a comment."""
+    sys.path.insert(0, str(MODULE.parent))
+    from _repo_utils import DEFAULT_CASES, PINNED_BASE_SEED, width_seed
+
+    record("PINNED_BASE_SEED is the recorded evidence's base seed",
+           PINNED_BASE_SEED == 20260807, str(PINNED_BASE_SEED))
+    record("DEFAULT_CASES is the recorded 500 cases per WIDTH",
+           DEFAULT_CASES == 500, str(DEFAULT_CASES))
+    # The exact values the recorded width-cross-check lines report as
+    # `(seed=...)`: base * 1000 + WIDTH, e.g. 20260807016 for WIDTH=16.
+    record("width_seed is base * 1000 + width (WIDTH=16, the gate-level width)",
+           width_seed(PINNED_BASE_SEED, 16) == 20260807016,
+           str(width_seed(PINNED_BASE_SEED, 16)))
+    record("width_seed is base * 1000 + width (WIDTH=4)",
+           width_seed(PINNED_BASE_SEED, 4) == 20260807004,
+           str(width_seed(PINNED_BASE_SEED, 4)))
+    record("different widths draw different seeds",
+           len({width_seed(PINNED_BASE_SEED, w) for w in (4, 6, 8, 16)}) == 4)
+    record("width_seed is deterministic", width_seed(7, 16) == 7016 == width_seed(7, 16))
+
+    # A private `PINNED_BASE_SEED = ...`, `DEFAULT_CASES = ...` or `* 1000 +`
+    # in either driver is exactly the silent drift the consolidation exists
+    # to prevent: `gate_level_cross_check.py --compare-rtl` only means
+    # "byte-identical transcript" while both drivers derive the seed from
+    # this one definition. Read statically, so the check costs no import
+    # of either driver and no simulation run.
+    shared = {"PINNED_BASE_SEED", "DEFAULT_CASES", "width_seed"}
+    for driver in (MODULE.parent / "cross_check.py",
+                   MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
+        tree = ast.parse(driver.read_text(encoding="utf-8"))
+        imported = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+            for alias in node.names
+        }
+        record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
+               shared <= imported, f"imported {sorted(imported)}")
+        own_constants = {
+            target.id
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }
+        record(f"{driver.name} carries no private copy of the pinned constants",
+               not own_constants & {"PINNED_BASE_SEED", "DEFAULT_CASES"},
+               f"module-level {sorted(own_constants & {'PINNED_BASE_SEED', 'DEFAULT_CASES'})}")
+        own_formula = any(
+            isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult)
+            and isinstance(node.right, ast.Constant) and node.right.value == 1000
+            for node in ast.walk(tree)
+        )
+        record(f"{driver.name} carries no private seed formula", not own_formula)
+
+
+# A `klt` standing in for `functional-verification`: asserts the exact argv
+# the shared runner must pass, reads the request it wrote, and -- per
+# $STUB_MODE -- writes the transcript the real testbench would (one row per
+# case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
+# response envelope on stdout. `no-verdict` / `crash` leave stdout empty,
+# the way klt does for a request that never produced a verdict.
+RUN_STUB_KLT = r'''#!/usr/bin/env python3
+import json, os, sys
+
+argv = sys.argv[1:]
+if argv[0] != "functional-verification" or argv[2:5] != ["--format", "json", "-o"]:
+    sys.stderr.write("STUB: unexpected argv " + repr(argv))
+    sys.exit(99)
+request_path, run_dir = argv[1], argv[5]
+width = json.load(open(request_path))["parameters"]["WIDTH"]
+mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript|no-verdict|crash
+cases = int(os.environ["CROSS_CHECK_CASES"])
+seed = os.environ["CROSS_CHECK_SEED"]
+transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
+
+if mode == "no-verdict":
+    sys.stderr.write(json.dumps({"schema_version": 1, "error": {
+        "command": "functional-verification", "message": "boom: no simulator"}}))
+    sys.exit(2)
+if mode == "crash":
+    sys.stderr.write("Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure")
+    sys.exit(1)
+
+rows = {"pass": cases, "fail": cases, "short": cases - 1, "no-transcript": 0}[mode]
+if rows:
+    with open(transcript, "w") as f:
+        for i in range(rows):
+            got = "mismatch" if (mode == "fail" and i == 2) else "ok"
+            f.write(json.dumps({
+                "case": i, "width": width, "seed": seed,
+                "cases": os.environ["CROSS_CHECK_CASES"],
+                "transcript": transcript, "got": got, "want": "ok",
+            }) + "\n")
+status = "fail" if mode == "fail" else "pass"
+print(json.dumps({"schema_version": 1, "status": status, "test_count": 1}))
+sys.stderr.write("STUB-STDERR-MARKER\n")
+sys.exit(3 if status == "fail" else 0)
+'''
+
+
+def case_run_klt_cross_check() -> None:
+    """`run_klt_cross_check()` (issue #491) against a stub `klt`: request
+    write, stale-transcript removal, `CROSS_CHECK_*` forwarding over an
+    inherited value, envelope / raw stderr / transcript verdict returned,
+    exit 3 (a *failing* verdict) as a result, and `KltInvocationError` with
+    the exit code and unwrapped stderr when stdout is not the envelope."""
+    sys.path.insert(0, str(MODULE.parent))
+    from _repo_utils import KltInvocationError, run_klt_cross_check, tail
+
+    with tempfile.TemporaryDirectory(prefix="repo-utils-run-klt-") as td:
+        tmp = Path(td)
+        stub = _write_exec(tmp / "stub-bin" / "klt", RUN_STUB_KLT)
+        request = {
+            "schema": "klt.functional_verification.request/1",
+            "engine": "icarus",
+            "parameters": {"WIDTH": 16},
+        }
+        seed, cases = 20260807016, 7
+
+        def run(mode: str, *, stale: bool = False):
+            """One runner call into a fresh run dir. Returns `(outcome,
+            run_dir, transcript)`, where `outcome` is the runner's result
+            tuple or the `KltInvocationError` it raised."""
+            run_dir = tmp / f"{mode}-{'stale' if stale else 'fresh'}" / "klt-run"
+            transcript = run_dir.parent / "width-16.jsonl"
+            if stale:
+                run_dir.parent.mkdir(parents=True)
+                transcript.write_text('{"got": "stale", "want": "stale"}\n')
+            # An inherited CROSS_CHECK_* value must lose to what the runner
+            # sets for this run; the stub echoes what it actually saw.
+            with _env(STUB_MODE=mode, CROSS_CHECK_SEED="inherited",
+                      CROSS_CHECK_CASES="inherited", CROSS_CHECK_TRANSCRIPT="inherited"):
+                try:
+                    outcome = run_klt_cross_check(
+                        str(stub), request, run_dir=run_dir,
+                        transcript_path=transcript, seed=seed, cases=cases,
+                    )
+                except KltInvocationError as exc:
+                    outcome = exc
+            return outcome, run_dir, transcript
+
+        # Happy path. The stub exits 99 (stdout empty) on an unexpected argv,
+        # so a returned result also proves the argv shape it accepted:
+        # functional-verification <request.json> --format json -o <run_dir>.
+        outcome, run_dir, transcript = run("pass")
+        record("[pass] returns a result (stub accepted the argv shape)",
+               isinstance(outcome, tuple), repr(outcome))
+        if isinstance(outcome, tuple):
+            envelope, stderr, observed, incomplete = outcome
+            record("[pass] envelope is klt's decoded stdout",
+                   envelope == {"schema_version": 1, "status": "pass", "test_count": 1},
+                   repr(envelope))
+            record("[pass] raw stderr is handed back for the caller's own diagnostic",
+                   stderr == "STUB-STDERR-MARKER\n", repr(stderr))
+            record("[pass] complete transcript counted, no completeness error",
+                   observed is not None and observed["total"] == cases
+                   and observed["mismatches"] == 0 and incomplete is None, repr(outcome))
+        record("[pass] request.json written to the run dir as indented JSON + newline",
+               (run_dir / "request.json").is_file()
+               and (run_dir / "request.json").read_bytes()
+               == (json.dumps(request, indent=2) + "\n").encode())
+        rows = [json.loads(line) for line in transcript.read_text().splitlines()] \
+            if transcript.is_file() else []
+        record("[pass] CROSS_CHECK_SEED forwarded (overrides an inherited value)",
+               len(rows) == cases and all(r["seed"] == str(seed) for r in rows),
+               repr(rows[:1]))
+        record("[pass] CROSS_CHECK_CASES forwarded (overrides an inherited value)",
+               all(r["cases"] == str(cases) for r in rows), repr(rows[:1]))
+        record("[pass] CROSS_CHECK_TRANSCRIPT forwarded (stub wrote where the runner said)",
+               transcript.is_file() and all(r["transcript"] == str(transcript) for r in rows),
+               repr(rows[:1]))
+        record("[pass] the stub read the request the runner wrote (WIDTH travelled)",
+               all(r["width"] == 16 for r in rows), repr(rows[:1]))
+
+        # klt exits 3 on a *failing* regression with the envelope on stdout:
+        # a verdict, so it comes back as a result -- never as an error.
+        outcome, _, _ = run("fail")
+        record("[fail] exit 3 with an envelope is a result, not KltInvocationError",
+               isinstance(outcome, tuple), repr(outcome))
+        if isinstance(outcome, tuple):
+            envelope, _, observed, incomplete = outcome
+            record("[fail] failing envelope and the mismatch example travel out",
+                   envelope.get("status") == "fail" and observed is not None
+                   and observed["mismatches"] == 1 and len(observed["examples"]) == 1
+                   and incomplete is None, repr(outcome))
+
+        outcome, _, _ = run("short")
+        record("[short] a short transcript is reported incomplete",
+               isinstance(outcome, tuple)
+               and outcome[3] == f"transcript has {cases - 1} vectors, expected {cases}",
+               repr(outcome))
+
+        # A prior run's transcript at the path must not survive to be
+        # counted by a run that writes none (issue #418).
+        outcome, _, transcript = run("no-transcript", stale=True)
+        record("[no-transcript] a prior run's transcript is removed before klt runs",
+               not transcript.exists())
+        record("[no-transcript] no transcript reads as None + 'no transcript written'",
+               isinstance(outcome, tuple) and outcome[2] is None
+               and outcome[3] == f"no transcript written (expected {cases} vectors)",
+               repr(outcome))
+
+        # No verdict: stdout is not the envelope.
+        outcome, run_dir, _ = run("no-verdict")
+        record("[no-verdict] non-JSON stdout raises KltInvocationError",
+               isinstance(outcome, KltInvocationError), repr(outcome))
+        if isinstance(outcome, KltInvocationError):
+            record("[no-verdict] carries klt's exit code", outcome.returncode == 2,
+                   str(outcome.returncode))
+            record("[no-verdict] detail is klt's stderr error envelope, unwrapped",
+                   outcome.detail == "boom: no simulator", repr(outcome.detail))
+            record("[no-verdict] str() names the command, exit and diagnostic",
+                   str(outcome) == "`klt functional-verification` exited 2 "
+                                   "without a response envelope on stdout: boom: no simulator",
+                   str(outcome))
+        record("[no-verdict] the request was still written (kept for diagnosis)",
+               (run_dir / "request.json").is_file())
+
+        # A crash before any envelope: the traceback passes through
+        # tail-truncated, keeping the end where the failure text is.
+        outcome, _, _ = run("crash")
+        traceback = "Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure"
+        record("[crash] non-envelope stderr is tail-truncated via klt_error_message",
+               isinstance(outcome, KltInvocationError) and outcome.returncode == 1
+               and outcome.detail == tail(traceback, 600)
+               and outcome.detail.endswith("the-actual-failure"),
+               repr(getattr(outcome, "detail", outcome)))
+
+
 def main() -> int:
     if not MODULE.exists():
         print(f"FATAL: {MODULE} not found", file=sys.stderr)
@@ -445,6 +720,8 @@ def main() -> int:
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
+    case_pinned_constants_and_width_seed()
+    case_run_klt_cross_check()
     print(f"test_repo_utils: {len(failures)} failure(s)")
     return 1 if failures else 0
 

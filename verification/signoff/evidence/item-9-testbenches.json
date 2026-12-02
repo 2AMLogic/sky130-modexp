@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:b6571ae3d56813fb2d4f747b9c8c11b729e8de3fed6a31014af9209177700088"
+        "content_hash": "sha256:f634d45a070645edea6efae54082fea2e76cdfa92e00b1ccb8aa99220ac98612"
       },
       {
         "check": "present",
@@ -80,7 +80,7 @@
         "role": "testbench",
         "path": "verification/test_repo_utils.py",
         "passed": true,
-        "content_hash": "sha256:e0b07ae3870719a4475f70c224f90ff74339d7114e8bbb828f0439dfc8686410"
+        "content_hash": "sha256:b31164839be49136f8b35f10a91e0d802b11f8237cb9ba339be2515f52c03257"
       },
       {
         "check": "command",
