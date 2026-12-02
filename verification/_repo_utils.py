@@ -55,6 +55,24 @@ for its red-gate diagnostics, which bound exactly like
 `verification/test_repo_utils.py`; the callers' own self-tests pin their
 script-specific legs.
 
+`PINNED_BASE_SEED`, `DEFAULT_CASES`, `width_seed()` and `run_klt_cross_check()`
+extend the same consolidation to the last duplicated block (issue #491): the
+pinned cross-check constants each driver kept a private copy of -- held equal
+only by a prose comment -- and the `klt functional-verification` invocation
+itself (request write, stale-transcript removal, `CROSS_CHECK_*` env
+plumbing, envelope decode, transcript completeness check) that both drivers
+replayed line for line inside `run_width()` / `main()`. One `width_seed()` is
+what makes `gate_level_cross_check.py --compare-rtl` draw the exact stream
+`cross_check.py` recorded at the same `WIDTH`, so its byte-identical
+transcript check rests on a shared definition instead of a comment; one
+`run_klt_cross_check()` is what puts the gate-level driver's copy of the
+invocation under a self-test at all. The helper raises `KltInvocationError`
+carrying klt's exit code and unwrapped stderr rather than owning a message,
+so each driver still renders its own (`cross_check.py` wraps it in
+`CrossCheckError` naming the `WIDTH`; the gate-level driver prefixes its
+`FATAL:`), and hands back the envelope, raw stderr and transcript verdict for
+the caller's own red-gate diagnostics.
+
 This module is a plain sibling import (`from _repo_utils import REPO_ROOT,
 run_git, sha256_of`), not a cocotb test module or a standalone entry point.
 
@@ -75,6 +93,28 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# Pinned cross-check constants, shared by both cross-check drivers (issue
+# #491) so the two draw the same vector stream from one definition rather
+# than from two copies held equal by a comment. Do not change the base seed
+# without minting a fresh record -- it is what makes reruns reproduce the
+# same vectors documented in docs/baseline.md.
+PINNED_BASE_SEED = 20260807
+DEFAULT_CASES = 500
+
+
+def width_seed(base_seed: int, width: int) -> int:
+    """The per-`WIDTH` seed both cross-check drivers derive from the base
+    seed: `base_seed * 1000 + width`.
+
+    Distinct, deterministic per width so different widths never draw
+    identical vector streams -- and, because it is this one definition and
+    not a per-driver copy, `gate_level_cross_check.py --compare-rtl` draws
+    the exact stream `cross_check.py` recorded at the same `WIDTH`, which is
+    what lets a byte-identical transcript stand as an equivalence claim.
+    """
+    return base_seed * 1000 + width
+
 
 def find_repo_root(*, strict: bool = True) -> Path | None:
     """`$REPO_ROOT` if set, else `git rev-parse --show-toplevel` run from this
@@ -317,3 +357,98 @@ def transcript_completeness_error(observed: dict | None, expected: int) -> str |
             f"expected {expected}"
         )
     return None
+
+
+class KltInvocationError(RuntimeError):
+    """`klt functional-verification` exited without a response envelope on
+    stdout, so the request never produced a verdict (issue #491).
+
+    klt exits 0 on a passing regression and 3 on a failing one; both print
+    the envelope on stdout. Any other exit (bad schema, missing source, no
+    simulator, no cocotb) is an error klt writes to *stderr* under
+    `--format json`, leaving stdout empty. `returncode` and `detail` (klt's
+    own diagnostic, unwrapped by `klt_error_message()`) travel as
+    attributes so each driver renders its own message -- `str()` is the
+    wording both share, without the driver's prefix.
+    """
+
+    def __init__(self, returncode: int, detail: str) -> None:
+        super().__init__(
+            f"`klt functional-verification` exited {returncode} "
+            f"without a response envelope on stdout: {detail}"
+        )
+        self.returncode = returncode
+        self.detail = detail
+
+
+def run_klt_cross_check(
+    klt: str,
+    request: dict,
+    *,
+    run_dir: Path,
+    transcript_path: Path,
+    seed: int,
+    cases: int,
+) -> tuple[dict, str, dict | None, str | None]:
+    """Drive one `klt functional-verification` cross-check run end to end.
+
+    The one invocation both cross-check drivers use (`cross_check.py`'s
+    `run_width()` per `WIDTH`, `gate-level/gate_level_cross_check.py`'s
+    `main()`), so the request write, the stale-transcript removal, the
+    `CROSS_CHECK_*` plumbing, the envelope decode and the transcript
+    completeness check happen once instead of being replayed -- and silently
+    drifting -- across two files (issue #491). `request` is the caller's own
+    `build_request()` document, written to `run_dir / "request.json"`;
+    `seed` / `cases` are what this run must draw; `transcript_path` is where
+    the testbench is told to write its per-vector JSONL.
+
+    Returns `(envelope, stderr, observed, incomplete)`: the decoded stdout
+    envelope, klt's raw stderr (the caller tails it into its own red-gate
+    diagnostic), `read_transcript(transcript_path)` and
+    `transcript_completeness_error(observed, cases)`. Raises
+    `KltInvocationError` when stdout is not the JSON envelope.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # A reused --transcript-dir may hold a prior run's transcript; only one
+    # written by *this* run may count (issue #418).
+    transcript_path.unlink(missing_ok=True)
+    request_path = run_dir / "request.json"
+    request_path.write_text(json.dumps(request, indent=2) + "\n", encoding="utf-8")
+
+    # The case count, the seed and the transcript path have no field in the
+    # request contract, so they travel as environment variables: klt sets no
+    # `extra_env` of its own, and cocotb's Runner hands the simulator
+    # subprocess the ambient environment this call constructs.
+    env = dict(os.environ)
+    env.update(
+        {
+            "CROSS_CHECK_SEED": str(seed),
+            "CROSS_CHECK_CASES": str(cases),
+            "CROSS_CHECK_TRANSCRIPT": str(transcript_path),
+        }
+    )
+
+    completed = subprocess.run(
+        [
+            klt,
+            "functional-verification",
+            str(request_path),
+            "--format",
+            "json",
+            "-o",
+            str(run_dir),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    try:
+        envelope = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        raise KltInvocationError(
+            completed.returncode, klt_error_message(completed.stderr)
+        ) from None
+
+    observed = read_transcript(transcript_path)
+    incomplete = transcript_completeness_error(observed, cases)
+    return envelope, completed.stderr, observed, incomplete

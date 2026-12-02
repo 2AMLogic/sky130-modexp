@@ -25,8 +25,9 @@ way the probe behind `2AMLogic/sky130-modexp#316` verified it at the pinned
 klt. What klt's request contract has no field for -- the case count, the
 per-`WIDTH` seed and the transcript path -- travels as `CROSS_CHECK_*`
 environment variables the klt subprocess inherits, the same channel
-`verification/cross_check.py` uses for its per-`WIDTH` runs. Every driver in
-this repo now goes through klt except
+`verification/cross_check.py` uses for its per-`WIDTH` runs; both drivers
+go through the one `_repo_utils.run_klt_cross_check()` invocation. Every
+driver in this repo now goes through klt except
 `verification/repro_out_of_domain_mismatch.py`, which stays unported
 deliberately: a frozen one-off measurement tool for a decision record,
 outside the correctness-gating regression, so it carries none of this gate's
@@ -34,14 +35,14 @@ outside the correctness-gating regression, so it carries none of this gate's
 
 Determinism and the transcript-equality check
 ---------------------------------------------
-The per-width seed is derived exactly as `cross_check.py` derives it
-(`PINNED_BASE_SEED * 1000 + width`), so this run draws the *identical*
-vector stream the recorded RTL `width-16` transcript was produced from.
-`cross_check_tb.py` writes one JSON line per vector with no timing or
-timestamp fields, so a gate-level netlist that behaves identically to the
-RTL produces a **byte-identical** transcript. `--compare-rtl <path>` asserts
-exactly that, which is a far sharper equivalence claim than "both runs
-passed".
+The per-width seed comes from `_repo_utils.width_seed()` -- the one
+definition both cross-check drivers share -- so this run draws the
+*identical* vector stream the recorded RTL `width-16` transcript was
+produced from. `cross_check_tb.py` writes one JSON line per vector with no
+timing or timestamp fields, so a gate-level netlist that behaves
+identically to the RTL produces a **byte-identical** transcript.
+`--compare-rtl <path>` asserts exactly that, which is a far sharper
+equivalence claim than "both runs passed".
 
 Usage:
     gate_level_cross_check.py [--cases 500] [--transcript-dir DIR] \
@@ -53,7 +54,6 @@ from __future__ import annotations
 import argparse
 import filecmp
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -65,10 +65,6 @@ VERIFICATION_DIR = HERE.parent
 
 NETLIST = HERE / "modexp_post_route.v"
 
-# Kept deliberately identical to verification/cross_check.py's constants so
-# the two runs draw the same vector stream at the same WIDTH.
-PINNED_BASE_SEED = 20260807
-DEFAULT_CASES = 500
 NETLIST_WIDTH = 16
 
 # The same two defines the committed gate-level requests carry under
@@ -87,12 +83,14 @@ CELL_MODEL_DEFINES: dict[str, str | None] = {
 sys.path.insert(0, str(VERIFICATION_DIR))
 
 from _repo_utils import (  # noqa: E402
+    DEFAULT_CASES,
+    PINNED_BASE_SEED,
     REPO_ROOT,
-    klt_error_message,
-    read_transcript,
+    KltInvocationError,
     reexec_into_venv_if_needed,
     resolve_klt,
-    transcript_completeness_error,
+    run_klt_cross_check,
+    width_seed,
 )
 
 
@@ -189,7 +187,7 @@ def main() -> int:
         build_root = Path(tempfile.mkdtemp(prefix="modexp-gate-level-"))
         keep = False
 
-    seed = args.seed * 1000 + NETLIST_WIDTH
+    seed = width_seed(args.seed, NETLIST_WIDTH)
     transcript = build_root / f"gate-level-width-{NETLIST_WIDTH}.jsonl"
     run_dir = build_root / "klt-gate-level"
 
@@ -203,61 +201,19 @@ def main() -> int:
     print(flush=True)
 
     try:
-        run_dir.mkdir(parents=True, exist_ok=True)
-        # Only a transcript written by this run may count (issue #418).
-        transcript.unlink(missing_ok=True)
-        request_path = run_dir / "request.json"
-        request_path.write_text(
-            json.dumps(build_request(primitives_v, cells_v, seed), indent=2) + "\n",
-            encoding="utf-8",
-        )
-
-        # The case count, the per-WIDTH seed and the transcript path have no
-        # field in the request contract, so they travel as environment
-        # variables: klt sets no extra environment of its own, and the
-        # simulator subprocess inherits the ambient environment of this call.
-        env = dict(os.environ)
-        env.update(
-            {
-                "CROSS_CHECK_SEED": str(seed),
-                "CROSS_CHECK_CASES": str(args.cases),
-                "CROSS_CHECK_TRANSCRIPT": str(transcript),
-            }
-        )
-
-        # klt exits 0 on a passing regression and 3 on a failing one; both
-        # print the response envelope on stdout. Any other exit is a request
-        # that never produced a verdict (bad schema, missing source, no
-        # simulator, no cocotb), and `--format json` puts that error envelope
-        # on *stderr*, so stdout is empty -- hence the diagnostic is
-        # recovered from stderr.
-        completed = subprocess.run(
-            [
-                klt,
-                "functional-verification",
-                str(request_path),
-                "--format",
-                "json",
-                "-o",
-                str(run_dir),
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
         try:
-            envelope = json.loads(completed.stdout)
-        except json.JSONDecodeError:
-            print(
-                f"FATAL: `klt functional-verification` exited "
-                f"{completed.returncode} without a response envelope on "
-                f"stdout: {klt_error_message(completed.stderr)}",
-                file=sys.stderr,
+            envelope, _, observed, incomplete = run_klt_cross_check(
+                klt,
+                build_request(primitives_v, cells_v, seed),
+                run_dir=run_dir,
+                transcript_path=transcript,
+                seed=seed,
+                cases=args.cases,
             )
+        except KltInvocationError as exc:
+            print(f"FATAL: {exc}", file=sys.stderr)
             return 1
 
-        observed = read_transcript(transcript)
-        incomplete = transcript_completeness_error(observed, args.cases)
         if observed is None:
             print(
                 f"FATAL: klt reported status={envelope.get('status')!r} but "
