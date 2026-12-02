@@ -13,6 +13,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-02
 
+- **PR #488**: Bump Repo Skills 0.26.1 -> 0.27.3
+- **Issue #481** (closed): Reuse _add_record in six record-linter self-test cases
+- **PR #485**: test: reuse the record fixture helper in six linter cases
+- **Issue #483** (closed): Condense superseded #133 Leg 2 layer and fix stale counts/scope in verification/gate-level/README.md
+- **PR #486**: docs: report the committed-layout Leg 2 replay and its exclusions
 - **PR #477**: docs(erc): collapse update layers, fix stale counts and klt pin
 - **Issue #474** (closed): Condense stacked Updated-by layers and fix stale pre-#232/#301 counts in layout/erc/README.md
 - **PR #478**: docs: deduplicate checker/CI prose and fix stale pin claims in verification/README.md
@@ -330,9 +335,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 - **Issue #144** (closed): Decide whether to land the 17/18 bit-serial re-spin (DR-0005 Decision 1 left it unlanded)
 - **PR #164**: docs(spec): record 0007 declining the 17/18 bit-serial re-spin (not planned)
-
-### 2026-10-02
-
-- **Issue #139** (closed): LVS item 4: the last 12 mismatches need an as-built post-route netlist, which this GDS does not have
-- **PR #163**: LVS item 4 stays unmet (DR-0006); P&R runs commit as-built netlist
 

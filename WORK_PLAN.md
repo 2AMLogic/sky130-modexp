@@ -7,13 +7,13 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T01:10:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T15:47:09Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
 - **#466**: chore: resync installed Loom surfaces to v0.20.62 *(held: champion merge-risk hold)*
-- **#471**: chore(loom): resync installed Loom to v0.20.65 *(held: champion merge-risk hold)*
+- **#479**: chore(loom): resync installed Loom to v0.20.70 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -31,7 +31,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#492**: gate_level_cross_check.py --compare-rtl crashes on an absolute path outside the repo (relative_to REPO_ROOT)
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -45,19 +45,22 @@ Issues currently being built (`loom:building`).
 
 - **#423**: Condense superseded Update layers and duplicate gate-level/STA narratives in docs/signoff-claim.md
 - **#465**: Resync Loom to install the split docs-only review and mechanical-resync instructions
+- **#491**: Consolidate duplicated klt cross-check runner and seed constants into _repo_utils.py
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#425**: docs: condense superseded DRC/gate-level/timing layers in signoff-claim.md
+- **#493**: refactor(verification): consolidate klt cross-check runner and seed constants into _repo_utils
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#466**: chore: resync installed Loom surfaces to v0.20.62 — closes #465 *(held: champion merge-risk hold)*
-- **#471**: chore(loom): resync installed Loom to v0.20.65 *(held: champion merge-risk hold)*
+- **#479**: chore(loom): resync installed Loom to v0.20.70 — closes #465 *(held: champion merge-risk hold)*
+- **#490**: chore(loom): resync installed Loom to v0.20.72
 
 ## Proposed
 
@@ -67,10 +70,11 @@ Issues carrying `loom:curated`.
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
 - **#465**: Resync Loom to install the split docs-only review and mechanical-resync instructions *(curated)*
+- **#492**: gate_level_cross_check.py --compare-rtl crashes on an absolute path outside the repo (relative_to REPO_ROOT) *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#487**: Inline single-caller scripts/spice_lef_parsing.py into spice_to_verilog.py and retire SPICE_LEF_PARSING_DIR *(hermit)* *(held)*
 
 ## Epics
 
@@ -83,12 +87,12 @@ _None._
 | Operator merge-risk holds | 2 |
 | Very important | 0 |
 | Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 5 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 2 |
-| Curated | 4 |
-| Architect / Hermit proposals | 0 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 3 |
+| Curated | 5 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
