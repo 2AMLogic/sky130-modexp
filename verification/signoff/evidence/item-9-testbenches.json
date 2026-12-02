@@ -66,7 +66,7 @@
         "role": "testbench",
         "path": "verification/test_gate_level_klt_resolution.py",
         "passed": true,
-        "content_hash": "sha256:cb8b53e7dfc0753c1c42c6b10cf3f9dd80a4d48b3ffe5f5b92bfba547ceea0b1"
+        "content_hash": "sha256:aef1815b50b9369ed6b32a70b571f9e512d427f16b4fc6be5d1c95ac9fbc5c28"
       },
       {
         "check": "present",
