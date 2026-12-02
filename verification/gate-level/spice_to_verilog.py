@@ -95,10 +95,13 @@ def find_repo_root():
     neither resolves. Independent of how deep this file sits in the tree."""
     if os.environ.get("REPO_ROOT"):
         return Path(os.environ["REPO_ROOT"])
-    git = subprocess.run(
-        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True,
-    )
+    try:
+        git = subprocess.run(
+            ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True,
+        )
+    except FileNotFoundError:
+        return None
     return Path(git.stdout.strip()) if git.returncode == 0 else None
 
 
