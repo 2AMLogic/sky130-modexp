@@ -210,34 +210,17 @@ def case_valid(repo: Path) -> None:
 
 
 def case_missing_required_field(repo: Path) -> None:
-    new_id = "20260102-000000-abc1234"
-    path = record_path(repo, "demo", new_id)
-    path.write_text(
-        make_record(
-            new_id,
-            "demo",
-            inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-            omit_field="Claim",
-        ),
-        encoding="utf-8",
+    _add_record(
+        repo, "20260102-000000-abc1234", None, "fixture: record missing Claim",
+        omit_field="Claim",
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: record missing Claim")
 
 
 def case_missing_required_meta_key(repo: Path) -> None:
-    new_id = "20260102-000000-abc1234"
-    record_path(repo, "demo", new_id).write_text(
-        make_record(
-            new_id,
-            "demo",
-            inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-            omit_provenance_key="klt_version",
-        ),
-        encoding="utf-8",
+    _add_record(
+        repo, "20260102-000000-abc1234", None, "fixture: record missing klt_version",
+        omit_provenance_key="klt_version",
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: record missing klt_version")
 
 
 def case_edited_existing_record(repo: Path) -> None:
@@ -274,47 +257,21 @@ def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     source that has since changed. Only the live record must be fresh."""
     new_rtl = DUMMY_RTL + "// v2\n"
     (repo / "rtl" / "dut.v").write_text(new_rtl, encoding="utf-8")
-    new_id = "20260103-000000-abc1234"
-    record_path(repo, "demo", new_id).write_text(
-        make_record(
-            new_id,
-            "demo",
-            inputs=[("rtl/dut.v", _sha256_text(new_rtl))],
-            supersedes="20260101-000000-abc1234",
-        ),
-        encoding="utf-8",
+    _add_record(
+        repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
+        "fixture: supersede the first record", rtl=new_rtl,
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: supersede the first record")
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
-    bad = record_path(repo, "demo", "not-a-record-id")
-    bad.write_text(
-        make_record(
-            "not-a-record-id",
-            "demo",
-            inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-        ),
-        encoding="utf-8",
-    )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: malformed record id")
+    _add_record(repo, "not-a-record-id", None, "fixture: malformed record id")
 
 
 def case_dangling_supersedes(repo: Path) -> None:
-    new_id = "20260104-000000-abc1234"
-    record_path(repo, "demo", new_id).write_text(
-        make_record(
-            new_id,
-            "demo",
-            inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-            supersedes="20250101-000000-deadbee",
-        ),
-        encoding="utf-8",
+    _add_record(
+        repo, "20260104-000000-abc1234", "20250101-000000-deadbee",
+        "fixture: supersedes a nonexistent record",
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: supersedes a nonexistent record")
 
 
 def _add_record(repo: Path, rid: str, supersedes, msg: str, rtl: str = DUMMY_RTL, **kwargs) -> None:
@@ -532,15 +489,7 @@ def case_supersedes_bullet_affirm_and_negate_null_meta(repo: Path) -> None:
 def case_new_record_is_a_pure_addition(repo: Path) -> None:
     """Adding a record must NOT trip the append-only check -- otherwise the
     convention would forbid the very thing it exists to allow."""
-    new_id = "20260105-000000-abc1234"
-    record_path(repo, "demo", new_id).write_text(
-        make_record(
-            new_id, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))]
-        ),
-        encoding="utf-8",
-    )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: add a new record")
+    _add_record(repo, "20260105-000000-abc1234", None, "fixture: add a new record")
 
 
 CASES = [
