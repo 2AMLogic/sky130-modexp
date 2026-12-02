@@ -37,7 +37,7 @@
 #
 # Like the scripts that source it, this file is written so a byte-identical
 # copy works from any directory depth -- but it must TRAVEL WITH THEM. A
-# vendored `common/` copy of `flow/run-par.sh`,
+# vendored `common/` copy of `flow/run-par.sh`, `flow/run-corner-sweep.sh`,
 # `flow/run-sta-corner-sweep.sh` or
 # `verification/gate-level/run-gate-level-sim.sh` needs this file at
 # `${REPO_ROOT}/scripts/design-env.sh`; the pair travels together, the same
