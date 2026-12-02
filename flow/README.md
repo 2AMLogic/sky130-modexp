@@ -67,11 +67,8 @@ The committed copies of the routed DEF/GDS (with their provenance) live in
 holds the 100 MHz Phase 2 target to. `flow/run-corner-sweep.sh` runs the
 *same* IO/clock/seed request at every corner in that record's Decision 4
 corner matrix (all eighteen installed `sky130_fd_sc_hd` liberty corners), or
-at whichever corner names you pass it. **Archived/frozen:** this script is
-kept deliberately but is no longer the recommended path — `klt sta`
-(`flow/run-sta-corner-sweep.sh` + `flow/sta-modexp.json`, next section) now
-answers the corner question for the committed `layout/modexp.def`. See
-"Both scripts are kept, deliberately" below for the frozen evidence copy.
+at whichever corner names you pass it. For timing on the committed
+`layout/modexp.def`, use `flow/run-sta-corner-sweep.sh` (next section).
 **Floorplan note (issue #56):** the
 script's `floorplan` block is no longer byte-identical to
 `flow/par-modexp.json`'s — as of issue #56 it carries a revised, mapping-
@@ -91,8 +88,9 @@ floorplan produced, and how much of the slow-corner gap it closes:
 ./flow/run-corner-sweep.sh ss_100C_1v40 ff_100C_1v65   # a named subset
 ```
 
-Archived/frozen — this usage is kept for the record; `klt sta`
-(`flow/run-sta-corner-sweep.sh`, next section) is the current path.
+For another block, set `DESIGN` to the top module and place its tied netlist
+at `flow/.klt/synthesize/<design>_synth_tied.v`. A vendored copy uses the
+same [environment variables and shared helper](../docs/environment.md#reusing-the-scripts-from-another-depth-common-copies).
 
 Each corner gets its own `flow/corners/<corner>/` scratch directory (request
 JSON + `klt` output, gitignored) so runs never clobber each other. The
@@ -144,16 +142,10 @@ the corner list lives in the committed request rather than in the script's
 argv, there is no longer a per-corner-subset CLI form; edit the request (or
 point `-o` somewhere scratch) if you want a subset.
 
-Both scripts are kept, deliberately, but `run-corner-sweep.sh` is
-**archived/frozen**: kept for the record, not the recommended path —
-`klt sta` (`run-sta-corner-sweep.sh` + `flow/sta-modexp.json` above) is
-the current answer to the corner question for the committed
-`layout/modexp.def`. `run-corner-sweep.sh` is how issue #56's "how much
-of the slow-corner gap is mapping-attributable" question was answered
-(that one genuinely needs per-corner rebuilds), and its evidence record
-stays live and unedited; the live script is byte-identical to its frozen
-copy at
-[`verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
+Use `run-sta-corner-sweep.sh` to time the committed `layout/modexp.def`.
+Use `run-corner-sweep.sh` when the measurement requires a separate physical
+build at each corner. Issue #56 measured the effect of a floorplan change
+with the [archived sweep script](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
 Results:
 [`verification/records/sta-corner-sweep/`](../verification/records/sta-corner-sweep/)
 and `docs/baseline.md`.
@@ -176,7 +168,7 @@ The response lands in `flow/sta-corner-sweep-results.json` (gitignored;
 insertion, added upstream by
 [klayout-tools#1120](https://github.com/2AMLogic/klayout-tools/pull/1120)),
 so the committed nominal-corner DEF/GDS has all three;
-`flow/run-corner-sweep.sh`'s archived sweep recipe does **not** carry the
+`flow/run-corner-sweep.sh`'s sweep recipe does **not** carry the
 block and its layouts have none of them. Also absent from this flow:
 routing-layer CMP metal (density) fill — not the same thing as
 standard-cell row fillers — plus `DONT_USE_CELLS` exclusion, and
@@ -257,12 +249,10 @@ current requirement.
   sending those units to the Spot fleet. The script's loop is therefore an
   interim substitute whose exit condition is met — no equivalence between
   the native sweep and the script's loop is claimed here. The migration and
-  the re-run stay with #201 (the 18-corner rebuild re-qualification); the
-  script stays byte-identical until then, because live record
-  `verification/records/place-and-route/records/20260816-072918-d8eafca.md`
-  hashes its content. One caveat for whoever migrates, unverified here: the
+  the PDK re-qualification are tracked in #201. One caveat for whoever
+  migrates, unverified here: the
   aggregated `rebuild_corners` response may lack per-unit wall-clock — the
-  script computes `elapsed_s` itself (`run-corner-sweep.sh:152`) — so
+  script computes `elapsed_s` itself — so
   per-corner timing may surface as a friction-protocol item.
 
 The gate-level re-simulation (issue #9) found further upstream gaps —

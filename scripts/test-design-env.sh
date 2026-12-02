@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # scripts/test-design-env.sh -- regression suite for scripts/design-env.sh and
-# for the three shell runners that source it.
+# for the shell runners that source it.
 #
 # Why this exists (issue #337): the `$DESIGN` and `$KLT` contracts used to have
 # three implementations between them, and they had already drifted -- one
@@ -10,7 +10,7 @@
 # a throwaway `klayout-tools` pin silently ran a different klt than the caller
 # asked for. Consolidating onto one sourced helper makes that drift
 # structurally impossible; this suite makes a *regression* of it loud, by
-# asserting the resolution matrix and asserting all three runners agree on the
+# asserting the resolution matrix and asserting the runners agree on the
 # design-failure exit code.
 #
 # Tool-light by construction: no PDK, no simulator, no real klt. The `klt`
@@ -125,13 +125,13 @@ expect_helper "no klt anywhere is fatal with exit 1" \
   REPO_ROOT="${R}" PATH="/usr/bin:/bin"
 mv "${R}/.venv/bin/klt.disabled" "${R}/.venv/bin/klt"
 
-echo "-- the three runners agree (the drift issue #337 found) --"
+echo "-- the runners agree (the drift issue #337 found) --"
 
-# All three answer an unresolvable design with the SAME exit code. Before the
+# All runners answer an unresolvable design with the SAME exit code. Before the
 # consolidation, run-gate-level-sim.sh said 1 while the other two said 2.
 mkdir -p "${SANDBOX}/nodesign/rtl" "${SANDBOX}/nodesign/scripts"
 cp "${HELPER}" "${SANDBOX}/nodesign/scripts/design-env.sh"
-for runner in flow/run-par.sh flow/run-sta-corner-sweep.sh \
+for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
               verification/gate-level/run-gate-level-sim.sh; do
   env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch >/dev/null 2>&1
@@ -147,7 +147,7 @@ done
 # than failing with a bare bash "No such file or directory".
 mkdir -p "${SANDBOX}/nohelper/rtl"
 : > "${SANDBOX}/nohelper/rtl/widget.v"
-for runner in flow/run-par.sh flow/run-sta-corner-sweep.sh \
+for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
               verification/gate-level/run-gate-level-sim.sh; do
   out="$(env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nohelper" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch 2>&1)"
@@ -158,6 +158,40 @@ for runner in flow/run-par.sh flow/run-sta-corner-sweep.sh \
     no "${runner}: missing helper -> exit 2 and says why" "exit ${rc}: ${out}"
   fi
 done
+
+# Run a byte-identical vendored copy from outside its repository. Have the
+# klt stub return the request it actually received in the results envelope.
+git -C "${R}" init -q
+mkdir -p "${R}/flow/common" "${R}/flow/.klt/synthesize"
+cp "${REPO_ROOT}/flow/run-corner-sweep.sh" "${R}/flow/common/"
+: > "${R}/flow/.klt/synthesize/widget_synth_tied.v"
+cat > "${R}/bin/klt-pinned" <<'STUB'
+#!/bin/sh
+[ "$1" = place-and-route ] && [ "$3" = --format ] && [ "$4" = json ] || exit 1
+cat "$2"
+STUB
+corner=tt_025C_1v80
+if (cd "${SANDBOX}" && env -u REPO_ROOT -u DESIGN KLT="${R}/bin/klt-pinned" \
+    "${R}/flow/common/run-corner-sweep.sh" "${corner}") &&
+  python3 - "${R}/flow" "${corner}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+flow, corner = Path(sys.argv[1]).resolve(), sys.argv[2]
+entry, = json.loads((flow / "corner-sweep-results.json").read_text())
+request = entry["response"]
+path = flow / "corners" / corner / "par-widget.json"
+assert entry["run_status"] == "ok" and entry["corner"] == corner
+assert request == json.loads(path.read_text())
+assert request["hdl_toplevel"] == "widget" and request["pdk"]["corner"] == corner
+assert (path.parent / request["netlist"]).resolve() == flow / ".klt/synthesize/widget_synth_tied.v"
+PY
+then
+  ok "vendored P&R sweep uses the consumer's design, netlist and klt"
+else
+  no "vendored P&R sweep" "wrong request, output path or tool"
+fi
 
 # `--help` must not require a resolvable klt: the STA sweep's own documented
 # smoke check is `./flow/run-sta-corner-sweep.sh --help`, and it has to work on
