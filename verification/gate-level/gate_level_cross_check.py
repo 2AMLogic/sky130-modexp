@@ -249,18 +249,25 @@ def main() -> int:
             rtl_path = args.compare_rtl
             if not rtl_path.is_absolute():
                 rtl_path = REPO_ROOT / rtl_path
+            # A reference outside the checkout (a scratch `--transcript-dir`,
+            # issue #492) has no repository-relative spelling: show it as given.
+            rtl_display = (
+                rtl_path.relative_to(REPO_ROOT)
+                if rtl_path.is_relative_to(REPO_ROOT)
+                else rtl_path
+            )
             if not rtl_path.exists():
                 print(f"FATAL: --compare-rtl file not found: {rtl_path}", file=sys.stderr)
                 ok = False
             elif filecmp.cmp(str(transcript), str(rtl_path), shallow=False):
                 print(
                     f"transcript is BYTE-IDENTICAL to the RTL transcript "
-                    f"{rtl_path.relative_to(REPO_ROOT)}"
+                    f"{rtl_display}"
                 )
             else:
                 print(
                     f"transcript DIFFERS from the RTL transcript "
-                    f"{rtl_path.relative_to(REPO_ROOT)}",
+                    f"{rtl_display}",
                     file=sys.stderr,
                 )
                 ok = False

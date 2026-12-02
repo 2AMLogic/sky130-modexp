@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test for `gate_level_cross_check.py`'s `klt` usage (issue #382).
+"""Self-test for `gate_level_cross_check.py`'s `klt` usage (issues #382, #492).
 
 The `$KLT` / interpreter-adjacent / `$PATH` precedence legs this file used
 to carry now live with the one implementation they test,
@@ -13,8 +13,32 @@ answer.
 The leg is exercised by a stub `klt` whose `pdk find` output carries a
 distinguishable sentinel `version` and `libs_ref`, reached via `$KLT` --
 the documented pin-check recipe (`docs/environment.md`'s `KLT` row) --
-so the test also pins the exact `pdk find` subcommand shape. Any other
-invocation is a hard stub error, and no real `klt` is ever invoked.
+so the test also pins the exact `pdk find` subcommand shape.
+
+Issue #492 adds the `--compare-rtl` legs. They drive the driver's `main()`
+end to end against the same stub -- its `functional-verification` leg
+copies `$STUB_TRANSCRIPT_SOURCE` to `$CROSS_CHECK_TRANSCRIPT` (the file
+the real testbench writes) and prints a passing envelope, so nothing
+simulates -- and pin the display path of the RTL reference. Before the fix
+both comparison messages called `rtl_path.relative_to(REPO_ROOT)`
+unconditionally, so an absolute reference outside the checkout (a scratch
+`--transcript-dir`, the documented "diff two runs" workflow) crashed an
+already-decided comparison with a `ValueError` instead of printing the
+verdict:
+
+1. identical bytes, absolute reference outside the checkout ->
+   `transcript is BYTE-IDENTICAL to the RTL transcript <absolute path>` on
+   stdout, `RESULT: PASS`, exit 0;
+2. different bytes, same gate-level transcript (only the reference bytes
+   change) -> `transcript DIFFERS from the RTL transcript <absolute path>`
+   on stderr, `RESULT: FAIL`, exit 1;
+3. control: a repo-relative reference (a recorded `width-16.jsonl`) keeps
+   the repository-relative spelling in the message;
+4. control: a missing external reference still prints the existing
+   file-not-found diagnostic on stderr and finishes `RESULT: FAIL`, exit 1.
+
+Any other stub invocation is a hard stub error, and no real `klt` is ever
+invoked.
 
 Usage: python3 verification/test_gate_level_klt_resolution.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -22,9 +46,13 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -44,22 +72,236 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
 
 
-def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
-    """A `klt` whose `pdk find --pdk sky130A --format json` prints a JSON doc
-    with the given sentinel `version` and `libs_ref`. Any other invocation is
-    a hard stub error, so the test also pins the exact subcommand shape."""
-    text = (
-        "#!/usr/bin/env python3\n"
-        "import json, sys\n"
-        "assert sys.argv[1:] == ['pdk', 'find', '--pdk', 'sky130A',"
-        " '--format', 'json'], sys.argv\n"
-        f"print(json.dumps({{'assets': {{'libs_ref': {str(libs_ref)!r}}},"
-        f" 'version': {version!r}}}))\n"
-    )
+# A `klt` that answers exactly two invocations, each pinned by argv shape,
+# and hard-errors on anything else:
+#   * `pdk find --pdk sky130A --format json` prints a JSON doc with the
+#     given sentinel `version` and `libs_ref`;
+#   * `functional-verification <request> --format json -o <run_dir>` copies
+#     `$STUB_TRANSCRIPT_SOURCE` to `$CROSS_CHECK_TRANSCRIPT` -- the path the
+#     real testbench writes -- and prints a passing response envelope.
+STUB_KLT = r'''#!/usr/bin/env python3
+import json, os, shutil, sys
+
+argv = sys.argv[1:]
+if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    print(json.dumps({"assets": {"libs_ref": __LIBS_REF__}, "version": __VERSION__}))
+    sys.exit(0)
+
+if (len(argv) == 6 and argv[0] == "functional-verification"
+        and argv[2:4] == ["--format", "json"] and argv[4] == "-o"):
+    shutil.copyfile(os.environ["STUB_TRANSCRIPT_SOURCE"],
+                    os.environ["CROSS_CHECK_TRANSCRIPT"])
+    print(json.dumps({
+        "schema_version": 1, "engine": "icarus", "hdl_toplevel": "modexp",
+        "testbench": "cross_check_tb", "status": "pass",
+        "test_count": 1, "passed_count": 1, "failed_count": 0,
+        "skipped_count": 0, "coverage": None, "trace": None,
+        "environment": {},
+        "tests": [{"name": "cross_check_tb.cross_check", "status": "passed",
+                   "sim_time_ns": 1.0, "real_time_s": 0.1}],
+    }))
+    sys.exit(0)
+
+sys.exit(f"stub klt: unexpected argv {argv}")
+'''
+
+
+def _write_exec(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     path.chmod(0o755)
     return path
+
+
+def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
+    return _write_exec(
+        path,
+        STUB_KLT.replace("__LIBS_REF__", repr(str(libs_ref))).replace(
+            "__VERSION__", repr(version)
+        ),
+    )
+
+
+def _drive_main(argv: list[str], stub: Path, stub_bin: Path, source: Path) -> tuple[int, str, str]:
+    """Run `gl.main()` in-process with `argv` and capture its three outputs.
+
+    The stub is pinned through `$KLT` (the documented recipe), a stub
+    `iverilog` is put first on `$PATH` (the driver only checks that it
+    resolves) and `$STUB_TRANSCRIPT_SOURCE` names what the stub writes as
+    this run's gate-level transcript. An exception escaping `main()` is
+    what the real CLI would print as a traceback before exiting 1, so it is
+    rendered into the returned stderr with that exit code rather than
+    aborting the test -- the legs assert on it."""
+    saved_argv, saved_env = sys.argv, dict(os.environ)
+    out, err = io.StringIO(), io.StringIO()
+    sys.argv = ["gate_level_cross_check.py", *argv]
+    os.environ.update(
+        {
+            "KLT": str(stub),
+            "PATH": f"{stub_bin}{os.pathsep}{saved_env['PATH']}",
+            "STUB_TRANSCRIPT_SOURCE": str(source),
+        }
+    )
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = gl.main()
+    except Exception:
+        rc = 1
+        traceback.print_exc(file=err)
+    finally:
+        sys.argv = saved_argv
+        os.environ.clear()
+        os.environ.update(saved_env)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _row(base: int, exp: int, mod: int) -> str:
+    """One transcript row in `cross_check_tb.py`'s exact shape: a passing vector."""
+    want = pow(base, exp, mod)
+    return (
+        json.dumps(
+            {
+                "width": gl.NETLIST_WIDTH,
+                "case": 0,
+                "base": base,
+                "exp": exp,
+                "mod": mod,
+                "got": want,
+                "want": want,
+            },
+            sort_keys=True,
+        )
+        + "\n"
+    )
+
+
+def _comparison_line(text: str, marker: str) -> str:
+    """The whole line of `text` carrying `marker`, or `""` when absent."""
+    for line in text.splitlines():
+        if marker in line:
+            return line
+    return ""
+
+
+def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+    # `main()` refuses to run unless both cell-model files exist under the
+    # stub's `libs_ref`; their contents are never read.
+    for model in (prim, cells):
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text("// stub\n", encoding="utf-8")
+    stub_bin = tmp / "stub-bin"
+    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+
+    gl_dir = tmp / "gl"
+    rtl_dir = tmp / "rtl"
+    rtl_dir.mkdir()
+    # The gate-level transcript of legs 1-2 is always a copy of `same`; only
+    # the reference bytes change between them.
+    same = rtl_dir / "width-16.jsonl"
+    same.write_text(_row(2, 3, 5), encoding="utf-8")
+    differs = rtl_dir / "width-16-differs.jsonl"
+    differs.write_text(_row(2, 4, 5), encoding="utf-8")
+    missing = rtl_dir / "missing.jsonl"
+    check(
+        "the external references sit outside the checkout",
+        not same.is_relative_to(gl.REPO_ROOT),
+        f"{same} is under {gl.REPO_ROOT}",
+    )
+
+    # 1. Identical bytes, absolute reference outside the checkout.
+    rc, out, err = _drive_main(
+        ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(same)],
+        stub, stub_bin, same,
+    )
+    check("identical / absolute: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
+    check(
+        "identical / absolute: BYTE-IDENTICAL names the absolute path on stdout",
+        _comparison_line(out, "BYTE-IDENTICAL")
+        == f"transcript is BYTE-IDENTICAL to the RTL transcript {same}",
+        out[-400:],
+    )
+    check("identical / absolute: stderr is empty", err == "", err[-400:])
+    check(
+        "identical / absolute: the comparison precedes RESULT: PASS",
+        0 <= out.find("BYTE-IDENTICAL") < out.find("RESULT: PASS") and "RESULT: FAIL" not in out,
+        out[-400:],
+    )
+    check("identical / absolute: no traceback", "Traceback" not in out + err, err[-400:])
+
+    # 2. Different bytes: same gate-level transcript, other reference bytes.
+    rc, out, err = _drive_main(
+        ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(differs)],
+        stub, stub_bin, same,
+    )
+    check("differs / absolute: exits 1", rc == 1, f"rc={rc}")
+    check(
+        "differs / absolute: DIFFERS names the absolute path on stderr",
+        _comparison_line(err, "DIFFERS")
+        == f"transcript DIFFERS from the RTL transcript {differs}",
+        err[-400:],
+    )
+    check(
+        "differs / absolute: nothing about the comparison on stdout",
+        "DIFFERS" not in out and "BYTE-IDENTICAL" not in out,
+        out[-400:],
+    )
+    check(
+        "differs / absolute: the comparison precedes RESULT: FAIL",
+        0 <= err.find("DIFFERS") and out.find("RESULT: FAIL") >= 0 and "RESULT: PASS" not in out,
+        out[-400:],
+    )
+    check("differs / absolute: no traceback", "Traceback" not in out + err, err[-400:])
+
+    # 3. Control: a repo-relative reference keeps its repository-relative spelling.
+    records = sorted(
+        (gl.REPO_ROOT / "verification" / "records" / "width-cross-check" / "artifacts")
+        .glob("*/width-16.jsonl")
+    )
+    check("a recorded width-16 transcript exists for the repo-relative control", bool(records))
+    if records:
+        record = records[0]
+        rel = record.relative_to(gl.REPO_ROOT)
+        rows = sum(1 for line in record.read_text(encoding="utf-8").splitlines() if line.strip())
+        rc, out, err = _drive_main(
+            ["--cases", str(rows), "--transcript-dir", str(gl_dir), "--compare-rtl", str(rel)],
+            stub, stub_bin, record,
+        )
+        check("repo-relative control: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
+        check(
+            "repo-relative control: the message keeps the repository-relative spelling",
+            _comparison_line(out, "BYTE-IDENTICAL")
+            == f"transcript is BYTE-IDENTICAL to the RTL transcript {rel}",
+            out[-400:],
+        )
+        check(
+            "repo-relative control: the message does not spell out the checkout root",
+            str(gl.REPO_ROOT) not in _comparison_line(out, "BYTE-IDENTICAL"),
+            _comparison_line(out, "BYTE-IDENTICAL"),
+        )
+        check("repo-relative control: stderr is empty", err == "", err[-400:])
+        check(
+            "repo-relative control: RESULT: PASS, no traceback",
+            "RESULT: PASS" in out and "RESULT: FAIL" not in out and "Traceback" not in out + err,
+            out[-400:],
+        )
+
+    # 4. Control: a missing external reference keeps the existing diagnostic.
+    rc, out, err = _drive_main(
+        ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(missing)],
+        stub, stub_bin, same,
+    )
+    check("missing / absolute: exits 1", rc == 1, f"rc={rc}")
+    check(
+        "missing / absolute: the file-not-found diagnostic on stderr",
+        f"FATAL: --compare-rtl file not found: {missing}" in err,
+        err[-400:],
+    )
+    check("missing / absolute: no DIFFERS verdict", "DIFFERS" not in err, err[-400:])
+    check(
+        "missing / absolute: RESULT: FAIL, no traceback",
+        "RESULT: FAIL" in out and "RESULT: PASS" not in out and "Traceback" not in out + err,
+        out[-400:],
+    )
 
 
 def main() -> int:
@@ -94,6 +336,8 @@ def main() -> int:
             and cells == libs_stub / "sky130_fd_sc_hd" / "verilog" / "sky130_fd_sc_hd.v",
             f"got {prim}, {cells}",
         )
+
+        _test_compare_rtl_display_path(tmp, stub, prim, cells)
 
     print()
     if failures:
