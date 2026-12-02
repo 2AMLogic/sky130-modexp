@@ -346,7 +346,6 @@ cleanly. It takes these inputs, all optional here:
 | `KLT` | The `klt` executable the shell runners invoke. Set it to run a leg against a specific `klayout-tools` pin (e.g. `uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==<version>"`, then `KLT=/tmp/v/bin/klt`) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `SIGNOFF_KLT_VERSION` assertion must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
 | `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script; if that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
 | `OPENROAD_SMOKE_DIR` | Directory holding `smoke.tcl` and `smoke_top.v` | `openroad-smoke/` next to `openroad-smoke-test.sh` |
-| `SPICE_LEF_PARSING_DIR` | Directory holding `spice_lef_parsing.py` | `<repo root>/scripts` |
 
 `DESIGN` and `KLT` have exactly one implementation between them:
 `scripts/design-env.sh`, which the three shell runners source after the

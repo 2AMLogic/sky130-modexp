@@ -22,11 +22,11 @@ unavoidable; the *repo root* still comes from `find_repo_root()` below, so
 
 The deliberate exception, named so the next duplication pass does not
 re-file it (issue #349): `gate-level/spice_to_verilog.py` keeps its own
-`find_repo_root()` because it is built to be vendored *outside* the repo --
-a copy resolves its `spice_lef_parsing` import through
-`$SPICE_LEF_PARSING_DIR`, and importing this module would hard-code a
-`../` relationship vendoring breaks -- and its bytes are pinned in T1
-item 9 signoff evidence, so even a mechanical edit costs a re-attestation.
+`find_repo_root()` because it is built to be vendored *outside* the repo as
+a single file -- it is self-contained (standard library only, zero local
+imports; issue #487 inlined its SPICE/LEF parser for exactly this), and
+importing this module would reintroduce the `../` sibling dependency that
+vendoring breaks.
 (`layout/lvs/build_reference_netlist.py`, outside `verification/`, used to
 carry the same vendorable-single-file rationale; #310 removed it.) That
 exception is the complete `def find_repo_root` census beyond this file;
