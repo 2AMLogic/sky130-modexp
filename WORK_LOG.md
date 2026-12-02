@@ -11,6 +11,13 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-02
+
+- **PR #477**: docs(erc): collapse update layers, fix stale counts and klt pin
+- **Issue #474** (closed): Condense stacked Updated-by layers and fix stale pre-#232/#301 counts in layout/erc/README.md
+- **PR #478**: docs: deduplicate checker/CI prose and fix stale pin claims in verification/README.md
+- **Issue #475** (closed): Deduplicate checker/CI prose and fix stale pre-#246/#266 claims in verification/README.md
+
 ### 2026-12-01
 
 - **Issue #468** (closed): Pinned ci-wired.txt/ci-excluded.txt drift from the resynced suite directory: 120 -> 132 unclassified suites, plus entries naming deleted suites
