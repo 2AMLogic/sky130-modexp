@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-02
 
+- **Issue #487** (closed): Inline single-caller scripts/spice_lef_parsing.py into spice_to_verilog.py and retire SPICE_LEF_PARSING_DIR
+- **PR #498**: refactor(verification): inline spice_lef_parsing into spice_to_verilog
 - **Issue #492** (closed): gate_level_cross_check.py --compare-rtl crashes on an absolute path outside the repo (relative_to REPO_ROOT)
 - **PR #495**: fix: gate-level --compare-rtl: show out-of-repo paths as given
 - **Issue #496** (closed): Remove dangling worktree:return script from package.json
