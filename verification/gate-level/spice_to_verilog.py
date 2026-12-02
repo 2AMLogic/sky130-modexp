@@ -86,6 +86,7 @@ import re
 import subprocess
 import sys
 from collections import OrderedDict, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -94,26 +95,17 @@ def find_repo_root():
     neither resolves. Independent of how deep this file sits in the tree."""
     if os.environ.get("REPO_ROOT"):
         return Path(os.environ["REPO_ROOT"])
-    git = subprocess.run(
-        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
-        capture_output=True, text=True,
-    )
+    try:
+        git = subprocess.run(
+            ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True,
+        )
+    except FileNotFoundError:
+        return None
     return Path(git.stdout.strip()) if git.returncode == 0 else None
 
 
 REPO_ROOT = find_repo_root()
-if REPO_ROOT is None:
-    sys.exit("FATAL: not inside a git work tree and REPO_ROOT is not set")
-# spice_lef_parsing.py lives in <repo>/scripts unless $SPICE_LEF_PARSING_DIR
-# says otherwise (e.g. a vendored copy under scripts/common).
-sys.path.insert(0, os.environ.get("SPICE_LEF_PARSING_DIR") or str(REPO_ROOT / "scripts"))
-
-from spice_lef_parsing import (  # noqa: E402
-    logical_lines,
-    parse_lef_macros,
-    parse_subckt_headers,
-    unescape,
-)
 
 POWER_PINS = ("VPWR", "VGND", "VPB", "VNB")
 
@@ -133,6 +125,8 @@ def default_top_cell():
     repo's one `rtl/*.v`; None when neither is unambiguous."""
     if os.environ.get("DESIGN"):
         return os.environ["DESIGN"]
+    if REPO_ROOT is None:
+        return None
     rtl = sorted((REPO_ROOT / "rtl").glob("*.v"))
     return rtl[0].stem if len(rtl) == 1 else None
 
@@ -140,6 +134,73 @@ def default_top_cell():
 # --------------------------------------------------------------------------
 # SPICE parsing
 # --------------------------------------------------------------------------
+def unescape(name: str) -> str:
+    """`klt extract` writes SPICE-escaped names (`\\$1921`); recover the
+    underlying net/instance/pin name."""
+    return name.replace("\\", "")
+
+
+def logical_lines(text: str):
+    """Yield SPICE logical lines, joining `+` continuations and dropping
+    `*` comment lines and blank lines."""
+    pending: "list[str] | None" = None
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("*"):
+            continue
+        if line.startswith("+"):
+            if pending is None:
+                raise ValueError(f"continuation line with nothing to continue: {raw!r}")
+            pending.append(line[1:].strip())
+            continue
+        if pending is not None:
+            yield " ".join(pending)
+        pending = [line.strip()]
+    if pending is not None:
+        yield " ".join(pending)
+
+
+def parse_subckt_headers(text: str) -> "OrderedDict[str, list[str]]":
+    """Return {name: [pins...]} for every `.SUBCKT` header block in a SPICE
+    file, including the top-level one.
+
+    `text` is already-read SPICE text. Pin names are run through `unescape()`,
+    same as the net-name handling elsewhere in this file."""
+    headers: "OrderedDict[str, list[str]]" = OrderedDict()
+    for line in logical_lines(text):
+        if not line.startswith(".SUBCKT "):
+            continue
+        tokens = line[len(".SUBCKT "):].split()
+        name, pins = tokens[0], [unescape(t) for t in tokens[1:]]
+        headers[name] = pins
+    return headers
+
+
+def parse_lef_macros(lef_path: str | Path, cell_types: Iterable[str]) -> "dict[str, OrderedDict[str, str]]":
+    """Return {cell_type: {pin: 'INPUT'|'OUTPUT'|'INOUT'}} for `cell_types`
+    found in a LEF's `MACRO ... END` blocks (declaration order preserved per
+    macro). A cell type in `cell_types` with no matching `MACRO` is simply
+    absent from the returned dict; `main()` below treats any missing
+    requested type as fatal."""
+    text = Path(lef_path).read_text()
+    wanted = set(cell_types)
+    out: "dict[str, OrderedDict[str, str]]" = {}
+    macro_re = re.compile(r"^MACRO (\S+)$\n(.*?)^END \1$", re.MULTILINE | re.DOTALL)
+    pin_re = re.compile(r"^\s*PIN (\S+)$\n(.*?)^\s*END \1$", re.MULTILINE | re.DOTALL)
+    for macro in macro_re.finditer(text):
+        name = macro.group(1)
+        if name not in wanted:
+            continue
+        dirs: "OrderedDict[str, str]" = OrderedDict()
+        for pin in pin_re.finditer(macro.group(2)):
+            m = re.search(r"^\s*DIRECTION (\w+)", pin.group(2), re.MULTILINE)
+            dirs[pin.group(1)] = m.group(1).upper() if m else "INPUT"
+        out[name] = dirs
+    return out
+
+
 def parse_spice(path: Path, top_cell: str):
     """Return (top_pins, instances, subckt_pins).
 
@@ -150,7 +211,7 @@ def parse_spice(path: Path, top_cell: str):
     """
     instances: list[tuple[str, str, "OrderedDict[str, str]"]] = []
 
-    # Pass 1: every `.SUBCKT` header (shared parser), so per-cell pin order
+    # Pass 1: every `.SUBCKT` header, so per-cell pin order
     # is known before the `X` cards that use it are bound (the top block
     # comes first in klt extract's output, the cell declarations after it),
     # then split into the top block's pins vs. every other cell's.
@@ -223,7 +284,7 @@ def report_net_spelling(name: str) -> str:
     """Re-derive `klt extract`'s own JSON-report spelling of a net name.
 
     `conv.*`'s net names are always the *unescaped* form (`parse_spice`
-    unescapes every SPICE token via `spice_lef_parsing.unescape`). The JSON
+    unescapes every SPICE token via `unescape`). The JSON
     report's `nets[].name` (and `devices[].nets[...]`, `parasitics.nets[]`)
     instead carries the same SPICE-escaped spelling the abstracted SPICE
     deck's own node references use -- an unlabelled net's `$<n>` placeholder
