@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-03T08:27:43Z (snapshot; compare against live labels)_
+_Generated: 2026-12-03T22:08:57Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#466**: chore: resync installed Loom surfaces to v0.20.62 *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -43,7 +43,6 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#423**: Condense superseded Update layers and duplicate gate-level/STA narratives in docs/signoff-claim.md
-- **#465**: Resync Loom to install the split docs-only review and mechanical-resync instructions
 
 ## PRs Awaiting Review
 
@@ -55,7 +54,7 @@ PRs waiting on Judge (`loom:review-requested`).
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#466**: chore: resync installed Loom surfaces to v0.20.62 — closes #465 *(held: champion merge-risk hold)*
+_None._
 
 ## Proposed
 
@@ -64,7 +63,6 @@ Issues carrying `loom:curated`.
 - **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191) *(curated)* *(held)*
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#465**: Resync Loom to install the split docs-only review and mechanical-resync instructions *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -78,15 +76,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
-| Held, no other bucket | 6 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 4 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 3 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

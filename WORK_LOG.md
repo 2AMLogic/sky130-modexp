@@ -11,6 +11,13 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-03
+
+- **Issue #472** (closed): Retire the now-redundant test-merge-pr-release-hold.sh entry in .github/ci-suites-consumer-skips.txt
+- **PR #508**: ci: drop retired consumer carve-out for test-merge-pr-release-hold.sh
+- **Issue #465** (closed): Resync Loom to install the split docs-only review and mechanical-resync instructions
+- **PR #507**: chore(loom): resync installed Loom to v0.20.82
+
 ### 2026-12-02
 
 - **Issue #487** (closed): Inline single-caller scripts/spice_lef_parsing.py into spice_to_verilog.py and retire SPICE_LEF_PARSING_DIR
@@ -338,9 +345,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 - **Issue #167** (closed): Build/runtime failure on main: 3 daemon-backed merge-pr suites missing from ci-excluded.txt (CI red since resync)
 - **PR #168**: fix: exclude 3 daemon-backed merge-pr suites from CI job (#167)
-
-### 2026-10-03
-
-- **Issue #144** (closed): Decide whether to land the 17/18 bit-serial re-spin (DR-0005 Decision 1 left it unlanded)
-- **PR #164**: docs(spec): record 0007 declining the 17/18 bit-serial re-spin (not planned)
 
