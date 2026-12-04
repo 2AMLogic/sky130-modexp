@@ -198,15 +198,39 @@ else
         && pass "guard-background-subagents.sh from its physical payload path reads the consumer's toggle" \
         || fail "guard-background-subagents.sh via physical path missed the consumer's toggle: '$out'"
 
-    # The two role-tool-policy callers pass `--workspace`. A stub daemon records
+    # The role-tool-policy callers pass `--workspace`. A stub daemon records
     # its argv; `command-analysis` answers "not a merge" so guard-loom-workflow.sh
     # reaches the role check (test-guard-secret-scan.sh's shape).
     STUB="$TMP/loom-daemon-stub"
-    printf '#!/usr/bin/env bash\n[ "${1:-}" = command-analysis ] && exit 1\nprintf "%%s\\n" "$*" >> "%s/daemon-calls"\nexit 0\n' "$TMP" > "$STUB"
+    cat > "$STUB" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == command-analysis ]] && exit 1
+if [[ "$1 $2 $3" == 'forge egress guard' ]]; then
+    pwd -P >> "${0%/*}/egress-roots"
+fi
+printf '%s\n' "$*" >> "${0%/*}/daemon-calls"
+EOF
     chmod +x "$STUB"
     recorded_workspace() { grep '^role-tool-policy check ' "$TMP/daemon-calls" | sed -n 's/.*--workspace \([^ ]*\).*/\1/p' | sort -u; }
 
     for hook in guard-loom-workflow.sh guard-worktree-paths.sh; do
+        # This consumer pins an older workflow hook. It supplies the consumer
+        # root to the forge egress check as its working directory.
+        if [[ "$hook" == guard-loom-workflow.sh ]] &&
+            grep -qxF "hooks/$hook" "$DEFAULTS/resync-ignore" 2>/dev/null &&
+            ! grep -qF 'role-tool-policy check' "$DEFAULTS/hooks/$hook"; then
+            jq '.tool_input.command = "gh pr status"' "$TMP/bash.json" > "$TMP/forge.json"
+            for hook_path in "$CONSUMER/.loom/hooks/$hook" "$INSTALL/defaults/hooks/$hook"; do
+                : > "$TMP/egress-roots"
+                if (cd "$CONSUMER/sub" && "${CLEAN_ENV[@]}" LOOM_DAEMON_SELF_BIN="$STUB" bash "$hook_path" < "$TMP/forge.json" >/dev/null) &&
+                    [[ "$(sort -u "$TMP/egress-roots")" == "$CONSUMER_P" ]]; then
+                    pass "$hook_path runs the forge check from the consumer root"
+                else
+                    fail "$hook_path forge check: expected $CONSUMER_P, recorded '$(cat "$TMP/egress-roots")'"
+                fi
+            done
+            continue
+        fi
         payload="$TMP/bash.json"; [[ "$hook" == guard-worktree-paths.sh ]] && payload="$TMP/edit.json"
         : > "$TMP/daemon-calls"
         (cd "$CONSUMER/sub" && "${CLEAN_ENV[@]}" LOOM_ROLE=builder LOOM_DAEMON_SELF_BIN="$STUB" bash "$CONSUMER/.loom/hooks/$hook" < "$payload" >/dev/null)
