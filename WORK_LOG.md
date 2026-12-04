@@ -11,6 +11,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-04
+
+- **PR #510**: chore(loom): resync installed Loom to v0.20.84
+
 ### 2026-12-03
 
 - **Issue #472** (closed): Retire the now-redundant test-merge-pr-release-hold.sh entry in .github/ci-suites-consumer-skips.txt
