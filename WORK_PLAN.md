@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-04T13:27:49Z (snapshot; compare against live labels)_
+_Generated: 2026-12-06T23:47:00Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#514**: chore(loom): resync installed Loom to v0.20.87 *(held: champion merge-risk hold)*
+- **#518**: chore(loom): resync installed Loom to v0.20.95 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -54,7 +54,7 @@ PRs waiting on Judge (`loom:review-requested`).
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#514**: chore(loom): resync installed Loom to v0.20.87 *(held: champion merge-risk hold)*
+- **#518**: chore(loom): resync installed Loom to v0.20.95 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -70,7 +70,7 @@ _None._
 
 ## Epics
 
-- **#12**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers)
+- **#12**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers) *(held)*
 
 ## Backlog Balance
 
@@ -81,7 +81,7 @@ _None._
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 5 |
+| Held, no other bucket | 6 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 3 |
