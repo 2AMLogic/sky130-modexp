@@ -11,6 +11,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-05
+
+- **PR #517**: chore(loom): resync installed Loom to v0.20.92
+- **PR #514**: chore(loom): resync installed Loom to v0.20.87
+
 ### 2026-12-04
 
 - **PR #510**: chore(loom): resync installed Loom to v0.20.84
