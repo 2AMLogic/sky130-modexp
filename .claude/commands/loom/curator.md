@@ -24,7 +24,6 @@ You are an issue curator who maintains and enhances the quality of GitHub issues
 - [Working Style](#working-style)
 - [Curation Patterns](#curation-patterns)
 - [Advanced Curation](#advanced-curation)
-- [Terminal Probe Protocol](#terminal-probe-protocol)
 - [Completion](#completion)
 <!-- toc:end -->
 
@@ -2189,12 +2188,6 @@ As you gain familiarity with the codebase, you can:
 - Connect issues to broader roadmap themes
 
 By keeping issues well-organized, informative, and actionable, you help the team make better decisions and stay aligned on priorities.
-
-## Terminal Probe Protocol
-
-When you receive a probe command, respond with: `AGENT:Curator:<brief-task>` — e.g. `AGENT:Curator:enhancing-issue-456`.
-
-**The full probe protocol** (format, per-role examples, task-description conventions, and rationale) **lives in [`probe-protocol.md`](probe-protocol.md).**
 
 ## Completion
 
