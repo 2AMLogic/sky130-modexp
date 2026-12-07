@@ -59,33 +59,20 @@ jobs:
         # safe rather than silently pass.
         run: git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
 
-      - name: Syntax-check the verification scripts and setup script
+      - name: Syntax-check the repo's Python and shell scripts
+        # Tracked-file glob rather than a hand-kept list, so a new script is
+        # gated without an edit here (issue #525). Excludes the vendored Loom
+        # trees (overwritten wholesale by a resync; not this repo's to fix) and
+        # the frozen evidence under `verification/records/` (a red with no
+        # legal fix). `xargs -r`: GNU xargs otherwise runs the command once on
+        # empty input, and `compileall` with no arguments walks `sys.path`.
+        # `-n 1`: `bash -n a.sh b.sh` checks only a.sh.
         run: |
-          python3 -m compileall -q verification/cross_check.py \
-                                   verification/cross_check_tb.py \
-                                   verification/check_records.py \
-                                   verification/test_check_records.py \
-                                   verification/check_pins.py \
-                                   verification/test_check_pins.py \
-                                   verification/_repo_utils.py \
-                                   verification/test_repo_utils.py \
-                                   verification/check_artifact_manifests.py \
-                                   verification/repro_out_of_domain_mismatch.py \
-                                   verification/test_modexp.py \
-                                   verification/gate-level/spice_to_verilog.py \
-                                   verification/gate-level/test_spice_to_verilog.py \
-                                   verification/gate-level/gate_level_cross_check.py \
-                                   verification/test_gate_level_klt_resolution.py \
-                                   verification/signoff/check_netlist_freshness.py \
-                                   verification/signoff/gen_characterization_envelope.py
-          bash -n verification/gate-level/run-gate-level-sim.sh
-          bash -n flow/run-par.sh
-          bash -n flow/run-sta-corner-sweep.sh
-          bash -n scripts/design-env.sh
-          bash -n scripts/test-design-env.sh
-          bash -n scripts/setup-env.sh
-          bash -n scripts/run-loom-suites.sh
-          bash -n scripts/tests/test-run-loom-suites.sh
+          set -euo pipefail
+          git ls-files '*.py' | grep -v -E '^(\.loom|\.claude|\.agents)/|^verification/records/' \
+            | xargs -r python3 -m compileall -q -f
+          git ls-files '*.sh' | grep -v -E '^(\.loom|\.claude|\.agents)/|^verification/records/' \
+            | xargs -r -n 1 bash -n
 
       - name: Loom suite-runner self-test (scripts/tests/test-run-loom-suites.sh)
         # scripts/run-loom-suites.sh decides whether the guard-hooks and
