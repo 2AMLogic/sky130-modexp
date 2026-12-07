@@ -6,39 +6,18 @@
 # matrix (spec/decision-records/0001-..., Decision 4), and write the response
 # out as a single `klt sta` JSON envelope.
 #
-# Why this exists alongside flow/run-corner-sweep.sh (issue #86):
-# `flow/run-corner-sweep.sh` predates `klt sta` and works the only way the
-# pinned-at-the-time `klt` allowed -- N independent full
-# floorplan->place->cts->route builds, one per corner. That answers a
-# different question from the one a T1 item-5 corner sweep asks: N builds
-# produce N *different* placements and routings (global placement and
-# detailed routing are seeded but not corner-invariant, and the
-# timing-driven stages legitimately optimise against the corner's own
-# liberty), so its table characterizes N designs rather than the one design
-# this repo actually signs off. `klt sta` (klayout-tools#1099) closes that
-# gap: it reads one fixed routed DEF and runs a fresh OpenSTA session per
-# corner, never placing, routing, or running CTS. That is what makes this
-# sweep evidence *about layout/modexp.def itself*.
-#
-# Both scripts are kept: run-corner-sweep.sh remains the record of how much
-# of the slow-corner gap a mapping-only floorplan change closes (issue #56,
-# a question that genuinely needs per-corner rebuilds); this script is the
-# corner characterization of the committed layout.
-#
-# ONE ENVELOPE, NOT EIGHTEEN (issue #132). This script used to shell out to
-# `klt sta` once per corner with the scalar `pdk.corner` and staple the
-# eighteen responses into a hand-rolled JSON array. That array is not a
-# `klt sta` envelope, so `klt signoff --manifest` could not read it as T1
-# item 5 evidence (verification/signoff/README.md records exactly that gap).
-# `request.pdk.corners` (a list, klayout-tools#1871) characterizes the same
-# loaded geometry at N corners inside one request/response round trip, and
-# the response IS a signoff-readable envelope with a `corners[]` array --
-# so the committed request `flow/sta-modexp.json` now carries the corner
-# list and this script is a thin wrapper around a single invocation.
-#
 # Usage:
 #   ./flow/run-sta-corner-sweep.sh                # all 18 ratified corners
-#   ./flow/run-sta-corner-sweep.sh -o out.json    # write elsewhere
+#   ./flow/run-sta-corner-sweep.sh -o out.json    # write the envelope elsewhere
+#   ./flow/run-sta-corner-sweep.sh -h | --help
+#
+# Options:
+#   -o, --output <file>   destination for the `klt sta` JSON envelope. It
+#                         names the output file only: the corner set is the
+#                         one in the committed request, so `-o` does not
+#                         select a corner subset. For a subset, run `klt sta`
+#                         on a separate request (see flow/README.md).
+#   -h, --help            print this help and exit 0; needs no klt.
 #
 # <design> (flow/sta-<design>.json, layout/<design>.def) is $DESIGN, else the
 # stem of the repo's single rtl/*.v file; the repo root is $REPO_ROOT, else
@@ -47,15 +26,14 @@
 # this sweep against a specific klayout-tools pin. All three contracts are
 # resolved by scripts/design-env.sh, which must travel with this script.
 #
-# Requires: an `openroad` binary on $PATH (docs/environment.md's "OpenROAD"
-# section -- scripts/openroad-docker.sh is the pinned route) and a resolvable
-# sky130A PDK (PDK_ROOT / $PDK, per docs/environment.md). Needs **no**
-# synthesis netlist and no place-and-route run: the routed DEF is committed.
-#
-# Writes flow/sta-corner-sweep-results.json (gitignored; the evidence record
-# under verification/records/sta-corner-sweep/artifacts/ freezes a copy, and
-# verification/signoff/block-manifest.json cites that frozen copy for T1
+# Default output: flow/sta-corner-sweep-results.json (gitignored; the evidence
+# record under verification/records/sta-corner-sweep/artifacts/ freezes a copy,
+# and verification/signoff/block-manifest.json cites that frozen copy for T1
 # item 5).
+#
+# The workflow this sweep belongs to, its prerequisites (an `openroad` on
+# $PATH, a resolvable sky130A PDK) and the recorded evidence are documented in
+# flow/README.md, "Multi-corner STA of the committed layout".
 
 set -euo pipefail
 
@@ -74,7 +52,7 @@ OUT="${FLOW_DIR}/sta-corner-sweep-results.json"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o|--output) OUT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "FATAL: unknown argument '$1' (see --help)" >&2; exit 2 ;;
   esac
 done

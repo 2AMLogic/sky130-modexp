@@ -141,8 +141,16 @@ request/response round trip and whose response **is** a signoff-readable
 envelope with a `corners[]` array. The script is now a thin wrapper around
 that single invocation, plus a pass/fail summary printed to stdout. Because
 the corner list lives in the committed request rather than in the script's
-argv, there is no longer a per-corner-subset CLI form; edit the request (or
-point `-o` somewhere scratch) if you want a subset.
+argv, there is no per-corner-subset CLI form: `-o` / `--output` names the
+JSON destination **only** and always carries all 18 corners. For a subset,
+run `klt sta` on a *separate* request — copy `flow/sta-modexp.json` to a
+sibling file in `flow/` (its `def` path is relative), trim the copy's
+`pdk.corners` list, and run `PDK=sky130A klt sta <copy> --format json`
+directly, which is exactly what the wrapper forwards. Leave
+`flow/sta-modexp.json` itself untouched: the live STA
+record pins it by content hash
+([`20261027-013950-98bf55d`](../verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md)),
+so editing it would stale that evidence.
 
 Both scripts are kept, deliberately, but `run-corner-sweep.sh` is
 **archived/frozen**: kept for the record, not the recommended path —
@@ -158,13 +166,15 @@ Results:
 [`verification/records/sta-corner-sweep/`](../verification/records/sta-corner-sweep/)
 and `docs/baseline.md`.
 
-Requires an `openroad` on `$PATH` and a resolvable `sky130A`. On a host that
+Requires an `openroad` on `$PATH` (`docs/environment.md`'s "OpenROAD"
+section; `scripts/openroad-docker.sh` is the pinned route) and a resolvable
+`sky130A` (`PDK_ROOT` / `$PDK`, per `docs/environment.md`). On a host that
 has both a `~/.ciel` directory and a legacy `~/.volare` PDK install, set
 `PDK_ROOT` explicitly (`PDK_ROOT=~/.ciel`) so `scripts/openroad-docker.sh`
-bind-mounts the same root `klt pdk find` resolves — see issue #90. The
-wrapper also checks that root's `sky130A/SOURCES` against the pin in
-`scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare` at the
-previous pin is never silently used).
+bind-mounts the same root `klt pdk find` resolves — see issue #90. That
+wrapper also checks the root's `sky130A/SOURCES` against the pin in
+`scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare`
+at the previous pin is never silently used).
 
 The response lands in `flow/sta-corner-sweep-results.json` (gitignored;
 `verification/records/sta-corner-sweep/artifacts/` freezes the copy
