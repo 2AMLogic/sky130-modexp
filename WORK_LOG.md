@@ -13,6 +13,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-07
 
+- **PR #532**: chore(loom): resync installed Loom to v0.20.103
+- **PR #524**: chore(loom): resync installed Loom to v0.20.101
+- **PR #425**: docs: condense superseded DRC/gate-level/timing layers in signoff-claim.md
+- **Issue #525** (closed): Replace CI's hand-maintained syntax-check list with a tracked-file glob (14 repo scripts sit outside it)
+- **Issue #423** (closed): Condense superseded Update layers and duplicate gate-level/STA narratives in docs/signoff-claim.md
 - **PR #530**: docs(flow): route physical corner rebuilds to the batch workflow, archive the local loop
 - **PR #528**: ci: replace the hand-kept syntax-check list with a tracked-file glob
 - **PR #527**: fix(scripts): slice setup-env.sh --help header by sentinel, not line number
