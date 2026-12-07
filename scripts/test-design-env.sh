@@ -203,6 +203,21 @@ else
   no "run-gate-level-sim.sh --help prints its full header with no klt present" "exit ${rc}"
 fi
 
+# The environment bootstrap's --help slices its header by the same sentinel
+# (up to `set -uo pipefail`) as the two runners above, not by a hardcoded line
+# range, so header edits cannot silently truncate it again (issue #526). As
+# above, assert the slice reaches the END of the header: the docs/environment.md
+# pointer is its final sentence.
+out="$(env -u KLT PATH="/usr/bin:/bin" "${REPO_ROOT}/scripts/setup-env.sh" --help 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'setup-env.sh' \
+  && printf '%s' "${out}" | grep -q 'update both together if you re-pin' \
+  && ! printf '%s' "${out}" | grep -q '^set -uo pipefail'; then
+  ok "setup-env.sh --help prints its full header, without the set -uo line"
+else
+  no "setup-env.sh --help prints its full header, without the set -uo line" "exit ${rc}"
+fi
+
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]
