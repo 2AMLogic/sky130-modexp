@@ -171,6 +171,24 @@ else
   no "run-sta-corner-sweep.sh --help works with no klt present" "exit ${rc}"
 fi
 
+# The STA sweep's --help slices its header by the same sentinel (up to
+# `set -euo pipefail`) as the gate-level wrapper below, so the slice stops
+# BEFORE the shell setup line instead of printing it (issue #522). As below,
+# assert the slice reaches the END of the header: the flow/README.md pointer
+# ("Multi-corner STA of the committed layout") is its final block. The
+# section title is the anchor because `flow/README.md` is also named earlier,
+# in the -o option's text.
+out="$(env -u KLT PATH="/usr/bin:/bin" \
+  "${REPO_ROOT}/flow/run-sta-corner-sweep.sh" --help 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] \
+  && printf '%s' "${out}" | grep -q 'Multi-corner STA of the committed layout' \
+  && ! printf '%s' "${out}" | grep -q '^set -euo pipefail'; then
+  ok "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line"
+else
+  no "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line" "exit ${rc}"
+fi
+
 # The gate-level Leg 1 wrapper's --help slices its header by sentinel (up to
 # `set -uo pipefail`), not by a hardcoded line range, so header edits cannot
 # silently truncate it again (issue #407). Assert the slice reaches the END of
