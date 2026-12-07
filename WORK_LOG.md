@@ -11,6 +11,16 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-07
+
+- **PR #530**: docs(flow): route physical corner rebuilds to the batch workflow, archive the local loop
+- **PR #528**: ci: replace the hand-kept syntax-check list with a tracked-file glob
+- **PR #527**: fix(scripts): slice setup-env.sh --help header by sentinel, not line number
+- **PR #523**: docs(flow): shorten STA sweep help and fix -o corner-subset guidance
+- **Issue #529** (closed): Point the flow README’s physical corner rebuild instructions at the batch workflow
+- **Issue #522** (closed): Shorten STA sweep help and clarify corner selection
+- **Issue #526** (closed): setup-env.sh --help truncates mid-sentence: replace the hand-maintained `sed -n '2,31p'` slice with the sentinel form the other runners use
+
 ### 2026-12-05
 
 - **PR #517**: chore(loom): resync installed Loom to v0.20.92
@@ -349,9 +359,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #174**: chore: audit .loom/resync-ignore pins; retire resync-installed pins (#172)
 - **Issue #170** (closed): Main CI red: test-merge-pr-help.sh and test-merge-pr-merge-method.sh need loom-daemon but are not in ci-excluded.txt
 - **PR #171**: fix: exclude test-merge-pr-help/-merge-method from toolchain-free CI (#170)
-
-### 2026-10-07
-
-- **Issue #167** (closed): Build/runtime failure on main: 3 daemon-backed merge-pr suites missing from ci-excluded.txt (CI red since resync)
-- **PR #168**: fix: exclude 3 daemon-backed merge-pr suites from CI job (#167)
 
