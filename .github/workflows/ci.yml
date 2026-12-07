@@ -69,10 +69,10 @@ jobs:
         # `-n 1`: `bash -n a.sh b.sh` checks only a.sh.
         run: |
           set -euo pipefail
-          git ls-files '*.py' | grep -v -E '^(\.loom|\.claude|\.agents)/|^verification/records/' \
-            | xargs -r python3 -m compileall -q -f
-          git ls-files '*.sh' | grep -v -E '^(\.loom|\.claude|\.agents)/|^verification/records/' \
-            | xargs -r -n 1 bash -n
+          excludes=(':(exclude).loom/**' ':(exclude).claude/**'
+                    ':(exclude).agents/**' ':(exclude)verification/records/**')
+          git ls-files -z -- '*.py' "${excludes[@]}" | xargs -0 -r python3 -m compileall -q -f --
+          git ls-files -z -- '*.sh' "${excludes[@]}" | xargs -0 -r -n 1 bash -n --
 
       - name: Loom suite-runner self-test (scripts/tests/test-run-loom-suites.sh)
         # scripts/run-loom-suites.sh decides whether the guard-hooks and
