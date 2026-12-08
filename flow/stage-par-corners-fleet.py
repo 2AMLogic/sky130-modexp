@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Stage the `flow/par-modexp-corners.json` sweep for the batch fleet.
+
+Usage (from a checkout, with the pinned klt on $PATH or at $KLT):
+
+    flow/stage-par-corners-fleet.py --out <dir> --expect-netlist-sha256 <hex> [--shards N]
+
+Builds `<dir>/src/` and `<dir>/source.tar.gz`, the `repo-script-submit.py
+--tarball` input that runs the committed 18-corner `klt place-and-route`
+request (`pdk.rebuild_corners`) on the Spot batch fleet's heavy image, and
+prints one submit command per shard. The committed request is copied
+byte-for-byte, together with the frozen post-tie netlist it names (at its
+repo-relative path, checked against the expected sha256), the shard runner
+`flow/run-par-corners-fleet.py`, and a pruned `sky130A` install: the
+`SOURCES`/`.config` metadata, `libs.tech/klayout`, and the liberty files of
+exactly the request's corners plus the LEF/tech-LEF/GDS views of its cell
+library. The heavy image resolves no deck of its own, so the tarball carries
+one; the host install is used as the source and never modified.
+
+Shards are contiguous slices of the committed corner order, as equal in
+size as possible, so every shard is one `klt` multi-corner request and the
+union of the shards is the committed request.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REQUEST = Path("flow/par-modexp-corners.json")
+RUNNER = Path("flow/run-par-corners-fleet.py")
+SETUP_ENV = Path("scripts/setup-env.sh")
+PDK_VARIANT = "sky130A"
+MARKER = ".par-corners-stage"
+VIEWS = ("lef", "techlef", "gds")
+IMAGE_PROFILE = "heavy"
+
+
+def say(message: str) -> None:
+    print(f"[stage] {message}", flush=True)
+
+
+def die(message: str) -> int:
+    sys.exit(f"stage-par-corners-fleet.py: {message}")
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def klt() -> str:
+    override = os.environ.get("KLT", "")
+    candidates = [override] if override else []
+    candidates += [str(REPO_ROOT / ".venv" / "bin" / "klt"), shutil.which("klt") or ""]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    die("no klt: activate the repo .venv or set $KLT to a pinned klt")
+
+
+def pinned(name: str) -> str:
+    match = re.search(rf'^{name}="([^"]+)"', SETUP_ENV.read_text(encoding="utf-8"), re.M)
+    if not match:
+        die(f"no {name} pin in {SETUP_ENV}")
+    return match.group(1)
+
+
+def resolve_pdk() -> tuple[Path, str]:
+    found = subprocess.run(
+        [klt(), "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
+        capture_output=True,
+        text=True,
+    )
+    if found.returncode != 0:
+        die(f"`klt pdk find --pdk {PDK_VARIANT}` failed: {found.stderr.strip()}")
+    try:
+        report = json.loads(found.stdout)
+    except json.JSONDecodeError as exc:
+        die(f"`klt pdk find` did not return JSON: {exc}")
+    version = str(report.get("version") or "")
+    expected = f"open_pdks {pinned('CIEL_SKY130_VERSION')}"
+    if version != expected:
+        die(f"the host's {PDK_VARIANT} is `{version}`, not the pin `{expected}`")
+    libs_ref = (report.get("assets") or {}).get("libs_ref")
+    klayout_tech = (report.get("assets") or {}).get("klayout")
+    if not libs_ref or not klayout_tech:
+        die(f"the resolved {PDK_VARIANT} ships no libs.ref or no libs.tech/klayout")
+    return Path(libs_ref).parent, version
+
+
+def shard_slices(corners: list[str], count: int) -> list[list[str]]:
+    base, extra = divmod(len(corners), count)
+    slices: list[list[str]] = []
+    start = 0
+    for index in range(count):
+        size = base + (1 if index < extra else 0)
+        slices.append(corners[start : start + size])
+        start += size
+    return [slice_ for slice_ in slices if slice_]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", required=True, help="staging directory (created or reused)")
+    parser.add_argument("--expect-netlist-sha256", required=True, help="sha256 the frozen netlist must hash to")
+    parser.add_argument("--shards", type=int, default=3, help="number of contiguous corner slices (default 3)")
+    parser.add_argument("--issue", type=int, default=0, help="issue number recorded in the printed submit commands")
+    args = parser.parse_args()
+
+    request = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
+    cell_library = request["pdk"]["cell_library"]
+    corners = request["pdk"]["rebuild_corners"]
+    if not 1 <= args.shards <= len(corners):
+        die(f"--shards must be between 1 and the {len(corners)} corners of {REQUEST}")
+    slices = shard_slices(corners, args.shards)
+
+    netlist = (REPO_ROOT / REQUEST).parent.joinpath(request["netlist"]).resolve()
+    netlist_rel = netlist.relative_to(REPO_ROOT)
+    netlist_hash = sha256_of(netlist)
+    if netlist_hash != args.expect_netlist_sha256:
+        die(f"{netlist} hashes to {netlist_hash}, expected {args.expect_netlist_sha256}")
+
+    variant_root, version = resolve_pdk()
+    klt_version = pinned("KLT_VERSION")
+    out = Path(args.out).resolve()
+    src, tarball, marker = out / "src", out / "source.tar.gz", out / MARKER
+    if out.exists() and any(out.iterdir()) and not marker.is_file():
+        die(f"--out {out} is not empty and carries no {MARKER}; refusing to replace anything in it")
+    for stale in (src, tarball):
+        if stale.is_dir() and not stale.is_symlink():
+            shutil.rmtree(stale)
+        else:
+            stale.unlink(missing_ok=True)
+    src.mkdir(parents=True)
+    marker.write_text(f"Written by {Path(__file__).name}.\n")
+
+    for rel in (REQUEST, RUNNER):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, src / rel)
+    (src / netlist_rel).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(netlist, src / netlist_rel)
+
+    deck = src / "pdk" / PDK_VARIANT
+    deck.mkdir(parents=True)
+    for name in ("SOURCES", ".config"):
+        meta = variant_root / name
+        if meta.is_dir():
+            shutil.copytree(meta, deck / name)
+        elif meta.exists():
+            shutil.copy2(meta, deck / name)
+    shutil.copytree(Path(variant_root / "libs.tech" / "klayout"), deck / "libs.tech" / "klayout")
+    for view in VIEWS:
+        shutil.copytree(variant_root / "libs.ref" / cell_library / view, deck / "libs.ref" / cell_library / view)
+    lib_dir = deck / "libs.ref" / cell_library / "lib"
+    lib_dir.mkdir(parents=True)
+    for corner in corners:
+        lib = variant_root / "libs.ref" / cell_library / "lib" / f"{cell_library}__{corner}.lib"
+        if not lib.is_file():
+            die(f"no liberty for corner {corner}: {lib}")
+        shutil.copy2(lib, lib_dir / lib.name)
+
+    with tarfile.open(tarball, "w:gz") as archive:
+        archive.add(src, arcname=".")
+    deck_bytes = sum(p.stat().st_size for p in deck.rglob("*") if p.is_file())
+    say(f"{PDK_VARIANT} {version} from {variant_root}")
+    say(f"netlist {netlist_rel} sha256:{netlist_hash}")
+    say(f"deck {deck_bytes} bytes uncompressed; tarball {tarball.stat().st_size} bytes sha256:{sha256_of(tarball)}")
+    for index, slice_ in enumerate(slices):
+        say(f"shard {index}: {' '.join(slice_)}")
+    shards = " \\\n      ".join(f"--shard \"{' '.join(slice_)}\"" for slice_ in slices)
+    print(
+        f"\nSubmit it (one submission, {len(slices)} shard job(s) on the {IMAGE_PROFILE} image):\n\n"
+        f"  infra/aws/repo-script-submit.py --tarball {tarball} \\\n"
+        f"      --script {RUNNER} --output build/par-corners \\\n"
+        f"      --pip \"klayout-tools=={klt_version}\" \\\n"
+        f"      --image-profile {IMAGE_PROFILE} {shards} \\\n"
+        f"      --issue {args.issue} --repo 2AMLogic/sky130-modexp --out {out}/run \\\n"
+        f"      --wait-for-capacity 600"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
