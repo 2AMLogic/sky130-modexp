@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-08
 
+- **PR #538**: chore(loom): resync installed Loom to v0.20.112
+- **PR #537**: feat(flow): add the 18-corner place-and-route request and its batch-fleet runner
 - **PR #534**: chore(loom): resync installed Loom to v0.20.108
 
 ### 2026-12-07
