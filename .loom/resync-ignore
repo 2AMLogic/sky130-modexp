@@ -26,6 +26,7 @@
 # above (tracked in sky130-modexp#172). The installed copy is also months
 # behind upstream, so the pin is currently masking unrelated upstream guard
 # changes too; rebasing the two patches onto current upstream is the way out.
+# Also carries the hand-ported upstream #16873 CDPATH='' cd -- fix (3 sites), v0.20.108.
 hooks/guard-destructive-generic.sh
 
 # ---------------------------------------------------------------------------
