@@ -75,16 +75,15 @@ ratified set. Each kind of corner analysis has one entry point:
   below — one `klt sta` request against `layout/modexp.def`, no P&R.
 - **Physical rebuild per corner** (a fresh `floorplan → place → cts →
   route` at each corner, so eighteen differently-placed designs rather than
-  one layout re-timed): a native multi-corner `klt place-and-route` request
-  (`pdk.rebuild_corners`; see [Known upstream gaps](#known-upstream-gaps-friction-protocol-claudemd)
-  below) dispatched to the batch fleet — never a hand-run loop (decision
-  record
+  one layout re-timed): one `klt` multi-corner `place-and-route` request,
+  [`flow/par-modexp-corners.json`](par-modexp-corners.json)
+  (`pdk.rebuild_corners` = all eighteen corners), run on the batch fleet —
+  never a hand-run loop (decision record
   [0009](../spec/decision-records/0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md)
-  §3). The approved batch execution is tracked in
-  [#211](https://github.com/2AMLogic/sky130-modexp/issues/211) (worker
-  routing: [#500](https://github.com/2AMLogic/sky130-modexp/issues/500));
-  the superseding record that re-qualifies that sweep under the current PDK
-  is [#201](https://github.com/2AMLogic/sky130-modexp/issues/201).
+  §3). See [Fleet run of the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
+  below. The superseding record that re-qualifies that sweep under the
+  current PDK is tracked in
+  [#201](https://github.com/2AMLogic/sky130-modexp/issues/201).
 
 **Archived: `flow/run-corner-sweep.sh`.** The per-corner rebuild loop
 behind record
@@ -99,8 +98,9 @@ as `flow/par-modexp.json` at every corner in the Decision 4 matrix, each
 corner an independent `klt place-and-route` run, under a revised,
 mapping-only floorplan (utilization 55%, `core_margin_um` 2) explored per
 `spec/decision-records/0002-slow-corner-timing-closure-and-mm-red-critical-path.md`
-Decision 3's named first step. That floorplan lives only in the archived
-script: `flow/par-modexp.json` itself is left byte-identical, at the 35%/4
+Decision 3's named first step. That floorplan lived only in the archived
+script until `flow/par-modexp-corners.json` carried it into the multi-corner
+request; `flow/par-modexp.json` itself is left byte-identical, at the 35%/4
 floorplan that produced the committed
 `layout/modexp.def`/`layout/modexp.gds`, because live evidence records
 hash its content. The record's "Run configuration" is the replay recipe;
@@ -109,10 +109,65 @@ its artifact directory holds the raw
 and the byte-identical frozen copy of the script,
 [`run-corner-sweep.sh`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
 The live script stays byte-identical too — the record hashes it as a
-provenance input — and that record remains the live evidence for the
-per-corner rebuild sweep until #201 mints its successor. No equivalence
+provenance input. Until #201 mints that successor, the archived record
+remains the live evidence for the per-corner rebuild sweep. No equivalence
 between the script's loop and `klt`'s native `pdk.rebuild_corners` sweep is
 claimed here.
+
+## Fleet run of the corner rebuild (`par-modexp-corners.json`)
+
+[`flow/par-modexp-corners.json`](par-modexp-corners.json) is the archived
+sweep's recipe as one request: the predecessor's own corner request (its
+nominal- and binding-corner snapshots differ only in `pdk.corner`) with
+`pdk.rebuild_corners` listing the eighteen corners in the archived script's
+order, `netlist` pointed at the predecessor's frozen post-tie netlist (so the
+rebuild isolates the PDK and tool change, as decision record 0009's leg A
+did), and nothing else changed — no `power` block, 10 ns clock, seed 42.
+
+At the pinned klt (0.8.0) `klt place-and-route --help` lists `--backend
+{local,batch}`, "one job per corner to the Spot batch fleet". That path is
+not usable from this repo: `--backend batch` submits to the fleet's **sim**
+runner image, whose klt is a newer major.minor than the pin and refuses the
+request at its version gate (`batch_runner_version_mismatch`, measured
+2026-12-08, jobs `klt-par-affd0636a508` and `klt-par-11b98c5135fb`), and
+that image carries no OpenROAD (its pin set bakes none, and the 2026-11-04
+attempt on #201 failed there with `could not launch openroad`). The
+OpenROAD executor is the fleet's **heavy** image (2AMLogic/2am#6548),
+reached through the `repo-script` job kind, so the request runs there
+instead:
+
+```bash
+# 1. Stage the tarball: the request, the frozen netlist at its repo-relative
+#    path, the runner, and a pruned sky130A deck (the heavy image resolves
+#    no deck of its own). Prints the tarball's sha256 and the submit command.
+flow/stage-par-corners-fleet.py --out <stage-dir> \
+    --expect-netlist-sha256 67a218e16cf51e4f3010e5f87404b829f0574d9765b2569278abd54a4fdc7486
+
+# 2. Submit (2AMLogic/2am: infra/aws/repo-script-submit.py). Each --shard is
+#    one fleet job running ONE klt place-and-route request over a contiguous
+#    slice of the committed corner list, under the pinned klt (--pip).
+infra/aws/repo-script-submit.py --tarball <stage-dir>/source.tar.gz \
+    --script flow/run-par-corners-fleet.py --output build/par-corners \
+    --pip "klayout-tools==0.8.0" --image-profile heavy \
+    --shard "<corners of slice 0>" --shard "<corners of slice 1>" ... \
+    --issue <n> --repo 2AMLogic/sky130-modexp --out <run-dir> \
+    --wait-for-capacity 600
+```
+
+`flow/run-par-corners-fleet.py` derives each shard's request from the
+committed one (only `pdk.rebuild_corners` is the shard's slice), runs
+`klt place-and-route … --pdk-root <shipped deck> --backend local`, and
+returns the `klt` report, the per-corner stage metrics and OpenROAD logs,
+and a sha256 index of the routed DEF/GDS/Verilog under
+`build/par-corners/`. The heavy profile runs at most four 16-vCPU shards at
+once and caps a job at two hours, so slice finely; the dispatch host runs
+nothing. The `f6eeac7d…` re-qualification of this sweep is
+[#201](https://github.com/2AMLogic/sky130-modexp/issues/201): the request
+and runner land first, and the superseding `place-and-route` record is
+minted from a collected run. On 2026-12-08 the submit above found the fleet
+full (the shared Spot vCPU budget and the heavy slice were both over their
+bounds for the whole `--wait-for-capacity 600` window), so no run has been
+collected yet.
 
 ## Multi-corner STA of the committed layout (`run-sta-corner-sweep.sh`)
 
