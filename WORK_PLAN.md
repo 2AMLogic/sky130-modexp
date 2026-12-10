@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-07T21:27:57Z (snapshot; compare against live labels)_
+_Generated: 2026-12-10T00:11:25Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,13 +18,13 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#520**: T1 item 5: close the corner-verification gap *(held)*
+- **#520**: T1 item 5: close the corner-verification gap
 
 ## Important
 
 `loom:important`; taken before unlabelled work.
 
-- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191) *(held)*
+- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191)
 
 ## Ready
 
@@ -42,13 +42,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#520**: T1 item 5: close the corner-verification gap
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#534**: chore(loom): resync installed Loom to v0.20.108
+- **#540**: docs(spec): DR-0020 scopes the 100 MHz Clock row to measured-closing corners
 
 ## Approved (Awaiting Merge)
 
@@ -60,9 +60,10 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191) *(curated)* *(held)*
+- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191) *(curated)*
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
+- **#520**: T1 item 5: close the corner-verification gap *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -80,11 +81,11 @@ _None._
 | Very important | 1 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 3 |
+| Curated | 4 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
