@@ -146,7 +146,11 @@ it restate them):
 "Sim-validated" for this block no longer means "meets 100 MHz across the full
 PVT matrix". It means: bit-exact correct (the cocotb suite, unchanged), setup
 and hold closed at 100 MHz at 10 of 18 corners, hold closed at all 18, and the
-8 slow-silicon corners characterised by measured Fmax, down to 24.79 MHz. The
+8 slow-silicon corners characterised by measured Fmax, down to 24.79 MHz, where
+"closed" and the Fmax figures are ideal-clock, no-SPEF results with 17
+unconstrained endpoints at every corner (`constraint_completeness:
+"incomplete"`); whether they hold with propagated clocks is open until the
+re-run in Consequences. The
 block is not claimed to run at 100 MHz at low voltage and slow process. Any
 statement about the clock must carry the corner it was measured at. No claim is
 made, or implied, about any external figure.
@@ -167,21 +171,39 @@ made, or implied, about any external figure.
 - **Item 5 re-grade is deferred past ratification, not blocked by the grader.**
   T1 item 5 grades a `klt sta` citation by the corner set the cited run itself
   declared, requiring `timing_status: "constrained"` and non-negative setup and
-  hold slack at each reported corner; it states no period requirement. `klt sta`
-  accepts a per-corner `period_ns` map (`constraints.clocks[].period_ns` as a
-  `{corner: period}` map, valid with `pdk.corners`), and `klt signoff` grades
-  each corner at its own reported slack. The ratified targets are therefore
-  expressible today: a `klt sta` run over the 18-corner set with 10.0 ns at the
-  10 closing corners and each failing corner's measured-Fmax period at the other
-  8 is expected to grade item 5 `met`, with no edit to the grader, to
-  `spec/modexp.md` or to the corner set. That re-run is not done in this PR:
-  the operator's merge is the second key, and the grader and the cited
-  evidence are not edited to force `met`. At exactly `1000/Fmax` ns the ss
-  setup slack lands near 0, so the re-run should quote periods at the
-  precision the record reports, or with a small margin. The remaining tool gap
-  is narrower: the signoff `sta` citation detail does not echo `clock_targets`,
-  so a verdict does not show the period each corner was graded at (tracked as
-  `2AMLogic/klayout-tools#9645`).
+  hold slack at each reported corner; it states no period requirement. The
+  ratified targets are expressible with a `klt sta` request that carries a
+  per-corner period map (`constraints.clocks[].period_ns` as a
+  `{corner: period}` map, valid with `pdk.corners`), with 10.0 ns at the 10
+  closing corners and each failing corner's measured-Fmax period at the other
+  8, over the same 18-corner set and with no edit to `spec/modexp.md`. That
+  re-run is not done in this PR: the operator's merge is the second key, and
+  the grader and the cited evidence are not edited to force `met`.
+- **Tool-version prerequisite for the re-grade.** The period map is **not**
+  accepted by the klt this repository pins: `scripts/setup-env.sh` and
+  `verification/signoff/run-signoff.sh` pin klt 0.8.0, and with that version a
+  request carrying a clock-period map is rejected (`klt sta` exits 1 with
+  `request.constraints.clock_port is required`; its scalar `clock_period_ns`
+  validator also rejects a map). Period maps are implemented upstream in
+  `2AMLogic/klayout-tools#5244`. The re-grade therefore requires bumping the
+  pin to a klt release that includes that change, as its own reviewed change,
+  or running the request from a throwaway environment at such a version; this
+  record does not bump it, and the post-merge re-grade must name the version it
+  used.
+- **How the re-grade is accepted.** The periods in Decisions 1-2 are exact:
+  the re-run must apply them as written (the Decision 2 periods are already
+  rounded up to 0.01 ns), with **no added margin**, since a pass at a slower
+  clock (for example 27.28 ns at `ss_n40C_1v35`) does not establish the 27.27
+  ns target. The pinned grader's STA predicate only checks non-negative slack
+  and `timing_status`; it does not compare the applied period to the target
+  and it passes a null hold slack. The reviewer of the re-grade therefore
+  checks, before accepting item 5, that (a) the 18 applied periods equal
+  Decisions 1-2, and (b) measured setup *and* hold slack are present and
+  non-negative at each of the 18 corners. A grader version that echoes the
+  applied period per corner (the upstream change noted above; the signoff
+  `sta` citation detail in the pinned version does not echo `clock_targets`,
+  tracked as `2AMLogic/klayout-tools#9645`) makes check (a) mechanical; until
+  the pin is bumped to it, check (a) is done by reading the request file.
 - The cited setup and hold figures come from an ideal-clock STA run
   (`clock_mode: "ideal"`, `constraint_completeness: "incomplete"`, 17
   unconstrained endpoints, no SPEF); they are the figures future work is held
