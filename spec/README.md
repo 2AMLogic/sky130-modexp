@@ -50,3 +50,5 @@ Ratified specification and decision records.
     — issue #401, status `proposed`.
   - [`0019-pipelined-column-halves-do-not-meet-100-mhz-at-the-binding-corner-dr-0017-contingency-lapses.md`](decision-records/0019-pipelined-column-halves-do-not-meet-100-mhz-at-the-binding-corner-dr-0017-contingency-lapses.md)
     — issue #446, status `proposed`.
+  - [`0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`](decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md)
+    — issue #520, status `proposed`.
