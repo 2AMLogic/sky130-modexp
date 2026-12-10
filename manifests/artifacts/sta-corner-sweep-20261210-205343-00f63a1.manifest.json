@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "bc8c71ea021390c76d0ad7303bfb659a30fccadcaa7f2c52a283730c08254e71",
+      "size": 110102,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.2.dev16+g0836c1ddaae3",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "1feb74dcac18aa24fb39bddb13499442d0a7669d"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/bc/bc8c71ea021390c76d0ad7303bfb659a30fccadcaa7f2c52a283730c08254e71",
+      "name": "sta-corner-sweep/20261210-205343-00f63a1/sta-dr0020-ideal-control-results.json",
+      "media_type": "application/json"
+    }
+  ]
+}

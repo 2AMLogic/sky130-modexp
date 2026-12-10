@@ -27,7 +27,7 @@ ratified bound**; it is not graded pass or fail.
 | `WIDTH` | 16 primary; 4/6/8 verified bit-exact | `WIDTH` = 4, 6, 8, 16 verified; 32 deferred (Decision 1) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md` |
 | Correctness | bit-exact vs `pow(b, e, m)`, randomized | RTL: 2000/2000 match, 0 mismatches (500 per `WIDTH`). Zero-delay gate-level (on the as-built `layout/modexp.v`): 2/2 tests pass. SDF-annotated gate-level: pass (partial annotation, see item 7) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md`, `verification/records/gate-level-sim/records/20260923-054800-e26f603.md`, `verification/records/gate-level-sim/records/20261016-010100-713829b.md`, `verification/records/gate-level-sim/records/20261117-112523-2abccc2.md` |
 | Cell count @ `WIDTH=16` | none (Decision 3) | 717 instances / 7144.352 µm² from `klt synthesize` under the pinned klt; the routed layout follows the same 717-cell netlist | reported, no ratified bound | `verification/records/synthesis-baseline/records/20261015-205100-4d8d397.md`, `verification/records/synthesis-baseline/records/20261015-210722-a4653a5.md` |
-| Clock | 100 MHz (Phase 2 target) | Closes at 10 of 18 corners; binding corner `ss_n40C_1v28` at 24.79 MHz (section 2) | **fail**, disclosed | `verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md` |
+| Clock | 100 MHz (Phase 2 target), scoped per corner by decision record 0020: 10.0 ns at the ten corners where 100 MHz is measured to close, each `ss` corner's measured period at the other eight (section 2) | Under a propagated clock the committed layout meets its period at 11 of 18 corners; seven `ss` corners miss setup by 0.02359 to 0.04142 ns | **fail**, disclosed | `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`, `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md` |
 | Signoff | DRC + LVS clean on the OpenROAD-produced GDS | DRC: `status: clean`, 0 violations. LVS (klayout engine, against the as-built netlist `layout/modexp.v`): `status: match`, 0 errors, `power_connectivity.status: match`; 2 mismatches, both severity `warning`, listed with the claim — `topology.power_only_pruned` (5 physical-only masters pruned before comparing: `fill_{1,2,4,8}`, `tapvpwrvgnd_1`) and `topology.top_level_pins_anchored` (68 top-level pins anchored by name). Engine and scope caveats below the table | DRC pass, LVS pass | `layout/drc/modexp-drc-report.json`, `layout/lvs/modexp_lvs_report.json`, `spec/decision-records/0012-lvs-item-4-met-on-the-as-built-netlist-and-the-vpb-mismatch-was-an-extraction-artifact-of-the-earlier-klt-build.md`, `verification/records/drc-lvs/records/20261027-030000-1c651cc.md` |
 | Area | none (Decision 4) | Section 3 | reported, no ratified bound | `verification/records/place-and-route/records/20261027-013900-98bf55d.md` |
 
@@ -53,46 +53,52 @@ The stretch column (Montgomery variant, `WIDTH=32`, 500 MHz, formal
 equivalence) is not claimed; Decisions 1, 2 and 5 of `spec/modexp.md` carry
 the deferrals.
 
-## 2. Fmax across the 18-corner set
+## 2. Timing across the 18-corner set
 
-Source: `verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json`
-(record `20261027-013950-98bf55d`), one `klt sta` envelope over the
-committed routed DEF, clock constraint 10.0 ns (100 MHz). This is the same
-envelope T1 item 5 cites. Setup slack is at the 100 MHz constraint; Fmax is
-the frequency at which that corner's worst setup slack reaches zero.
+Source: `verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json`
+(record `20261210-205343-00f63a1`), one `klt sta` envelope over the committed
+routed DEF with a **propagated clock**, no SPEF, timed at the per-corner
+periods of decision record 0020 (Decisions 1-2). This is the same envelope T1
+item 5 cites. The ideal-clock Fmax column is that of the earlier 100 MHz sweep,
+record `20261027-013950-98bf55d`, which is where those periods come from
+(10.0 ns minus that run's setup slack, rounded up to 0.01 ns).
 
-| Corner | Fmax (MHz) | Setup slack (ns) | Hold slack (ns) | 100 MHz |
-|---|---|---|---|---|
-| ff_100C_1v65 | 247.783 | 5.96421 | 0.2886 | closes |
-| ff_100C_1v95 | 317.603 | 6.85141 | 0.22954 | closes |
-| ff_n40C_1v56 | 191.813 | 4.7866 | 0.32615 | closes |
-| ff_n40C_1v65 | 222.183 | 5.49921 | 0.2885 | closes |
-| ff_n40C_1v76 | 258.17 | 6.12659 | 0.2535 | closes |
-| ff_n40C_1v95 | 315.825 | 6.83369 | 0.21354 | closes |
-| ff_n40C_1v95_ccsnoise | 315.825 | 6.83369 | 0.21354 | closes |
-| tt_025C_1v80 | 193.215 | 4.82441 | 0.34559 | closes |
-| tt_100C_1v80 | 196.046 | 4.89916 | 0.35414 | closes |
-| ss_100C_1v40 | 67.4945 | -4.81602 | 1.0114 | fails |
-| ss_100C_1v60 | 98.2219 | -0.18103 | 0.70005 | fails |
-| **ss_n40C_1v28 (binding)** | **24.7942** | **-30.332** | 2.06884 | fails |
-| ss_n40C_1v35 | 36.6726 | -17.2683 | 1.49805 | fails |
-| ss_n40C_1v40 | 45.4515 | -12.0015 | 1.23763 | fails |
-| ss_n40C_1v44 | 52.7818 | -8.94592 | 1.0908 | fails |
-| ss_n40C_1v60 | 83.9295 | -1.91477 | 0.71521 | fails |
-| ss_n40C_1v60_ccsnoise | 83.9295 | -1.91477 | 0.71521 | fails |
-| ss_n40C_1v76 | 116.572 | 1.42162 | 0.54051 | closes |
+| Corner | DR-0020 period (ns) | Ideal-clock Fmax (MHz) | Setup slack, propagated (ns) | Hold slack, propagated (ns) | DR-0020 period, propagated |
+|---|---|---|---|---|---|
+| ff_100C_1v65 | 10.00 | 247.783 | 5.95013 | 0.30448 | meets |
+| ff_100C_1v95 | 10.00 | 317.603 | 6.83826 | 0.24326 | meets |
+| ff_n40C_1v56 | 10.00 | 191.813 | 4.77324 | 0.34719 | meets |
+| ff_n40C_1v65 | 10.00 | 222.183 | 5.48644 | 0.30811 | meets |
+| ff_n40C_1v76 | 10.00 | 258.17 | 6.11415 | 0.27205 | meets |
+| ff_n40C_1v95 | 10.00 | 315.825 | 6.82167 | 0.23018 | meets |
+| ff_n40C_1v95_ccsnoise | 10.00 | 315.825 | 6.82167 | 0.23018 | meets |
+| tt_025C_1v80 | 10.00 | 193.215 | 4.80678 | 0.36446 | meets |
+| tt_100C_1v80 | 10.00 | 196.046 | 4.88430 | 0.37198 | meets |
+| ss_100C_1v40 | 14.82 | 67.4945 | -0.04131 | 1.06367 | **misses** |
+| ss_100C_1v60 | 10.19 | 98.2219 | -0.02466 | 0.73906 | **misses** |
+| **ss_n40C_1v28 (binding)** | 40.34 | **24.7942** | 0.01511 | 2.14828 | meets |
+| ss_n40C_1v35 | 27.27 | 36.6726 | -0.04142 | 1.58094 | **misses** |
+| ss_n40C_1v40 | 22.01 | 45.4515 | -0.03613 | 1.30844 | **misses** |
+| ss_n40C_1v44 | 18.95 | 52.7818 | -0.02359 | 1.14404 | **misses** |
+| ss_n40C_1v60 | 11.92 | 83.9295 | -0.02456 | 0.76008 | **misses** |
+| ss_n40C_1v60_ccsnoise | 11.92 | 83.9295 | -0.02456 | 0.76008 | **misses** |
+| ss_n40C_1v76 | 10.00 | 116.572 | 1.41285 | 0.56508 | meets |
 
-100 MHz closes at 10 of 18 corners; hold is non-negative at all 18. The binding
+Under the propagated clock the layout meets its decision-record-0020 period at
+11 of 18 corners and misses at seven, all `ss`, by 0.02359 to 0.04142 ns of
+setup; hold slack is non-negative at all 18 (worst +0.23018 ns). The same
+periods close at all 18 corners under the ideal clock (the same record's
+control run, by the round-up margin alone), so the misses are what clock-tree
+insertion delay and skew cost a zero-margin figure. For reference 100 MHz
+(10.0 ns) closes at 10 of the 18 corners under the ideal clock. The binding
 (slowest) corner is `ss_n40C_1v28`.
 
-The item 5 disclosure is carried here verbatim from
-`verification/signoff/README.md`, not restated:
-
-> This is a disclosed, bounded FAIL carried against an unamended ratified Clock row, ratified as `spec/decision-records/0004-…`; it is deliberately **not** closed by lowering the target, and the decision record prices the measured route to 18/18.
-
-The follow-on decisions are `spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`
-and `spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md`
-(status `proposed`, ratification pending).
+The item 5 disclosure is carried in `verification/signoff/README.md`, not
+restated. The decisions behind the Clock row are
+`spec/decision-records/0004-slow-corner-closure-is-cell-selection-bound-and-the-disclosed-t1-item-5-exception.md`
+(the disclosed exception), `spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`,
+`spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md`
+and `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`.
 
 ## 3. Area
 
@@ -129,8 +135,9 @@ the other 17 corners is out of scope here. There is no ratified power bound,
 so the figure is **reported, no ratified bound**.
 
 For reference, the item 5 `klt sta` envelope carries `estimated_power_mw`
-at every corner under OpenSTA's default activity (0.8353 mW at
-`tt_025C_1v80`, 0.2723 mW to 1.0105 mW across the 18 corners). Those values
+at every corner under OpenSTA's default activity, at that corner's
+decision-record-0020 period with a propagated clock (0.8156 mW at
+`tt_025C_1v80`, 0.0616 mW to 1.0045 mW across the 18 corners). Those values
 use a different, unstated-to-the-user activity default and are not the
 figure above.
 
