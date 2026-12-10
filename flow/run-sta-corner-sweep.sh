@@ -27,9 +27,9 @@
 # resolved by scripts/design-env.sh, which must travel with this script.
 #
 # Default output: flow/sta-corner-sweep-results.json (gitignored; the evidence
-# record under verification/records/sta-corner-sweep/artifacts/ freezes a copy,
-# and verification/signoff/block-manifest.json cites that frozen copy for T1
-# item 5).
+# record under verification/records/sta-corner-sweep/artifacts/ freezes a copy
+# of this sweep's 100 MHz run. block-manifest.json cites a different klt sta
+# envelope for T1 item 5 since decision record 0020 -- see flow/README.md).
 #
 # The workflow this sweep belongs to, its prerequisites (an `openroad` on
 # $PATH, a resolvable sky130A PDK) and the recorded evidence are documented in

@@ -16,7 +16,7 @@
     },
     "4": "layout/lvs/modexp_lvs_report.json",
     "5": {
-      "file": "verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json",
+      "file": "verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json",
       "content_hash": "sha256:9cfbe9ee3774aab9a42ccc2897b8a7b5104c52548e583d034f80769af1b85377"
     },
     "6": {
@@ -34,7 +34,7 @@
     "7": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
     "8": {
       "file": "verification/signoff/evidence/item-8-characterization.json",
-      "content_hash": "sha256:936452a17010a68e59e99d7c3ee8b45928471060c0c02ccd816710422e26eae9"
+      "content_hash": "sha256:42f5cc106fff3f37148cc09f204a2bedb9ee3d5d034b21522a41385533576b86"
     },
     "9": {
       "file": "verification/signoff/evidence/item-9-testbenches.json",

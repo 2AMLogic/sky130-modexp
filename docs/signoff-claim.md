@@ -34,8 +34,9 @@ on the OpenROAD-produced GDS"* — against `layout/modexp.gds` (from #7).
 > **Also on this page, since it is about the same artifact and must not be
 > discoverable only elsewhere**: "Post-route gate-level simulation" (issue
 > #9) and **"Multi-corner timing (T1 item 5) — FAIL, disclosed, with its
-> number"** (100 MHz closes at 10 of 18 ratified corners; on the committed
-> #232 layout the binding corner `ss_n40C_1v28` is at **24.79 MHz**).
+> number"** (at the per-corner targets of decision record 0020 the committed
+> #232 layout meets 11 of 18 corners under a propagated clock; 100 MHz closes
+> at 10 of 18, binding corner `ss_n40C_1v28` at **24.79 MHz**).
 > Neither changes the
 > Signoff row's DRC + LVS verdict; both are carried here so a reader asking
 > "what does this block's evidence establish?" gets the whole answer in one
@@ -231,7 +232,7 @@ experiment — method, provenance guards, scope, and the earlier attempts
 (superseded history, per this page's rule above). Records:
 `verification/records/gate-level-sim/`.
 
-## Multi-corner timing (T1 item 5) — **FAIL, disclosed, with its number** (appended, issue #132)
+## Multi-corner timing (T1 item 5) — **FAIL, disclosed, with its number** (appended, issue #132; restated for decision record 0020, issue #520)
 
 **This is an explicitly-carried exception, not a caveat, and not a pass.**
 It is recorded on this page because anything reading this page for "what
@@ -239,21 +240,31 @@ does this block's evidence establish" must not have to discover the timing
 gap somewhere else.
 
 Against the committed `layout/modexp.def` / `layout/modexp.gds`
-(`sha256:9cfbe9ee…` / `sha256:cc970173…`, the #232 regeneration), the
-eighteen-corner `klt sta` sweep at the ratified 100 MHz Clock row (record
-`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`)
-reports:
+(`sha256:9cfbe9ee…` / `sha256:cc970173…`, the #232 regeneration):
 
-- **Setup: 100 MHz closes at 10 of 18 ratified corners.** The binding
-  corner is **`ss_n40C_1v28`**, achieved Fmax **24.79 MHz** — setup WNS
-  **−30.332 ns**, TNS −531.386 ns, 103 setup violations. Per
+- **The Clock row's targets are per corner since decision record 0020**, whose
+  ratifying key was the operator's merge of PR #540: 100 MHz (10.0 ns) at the
+  ten corners where it is measured to close, and at the eight slow-silicon
+  corners the measured period (10.19 ns to 40.34 ns), taken with zero margin
+  from the ideal-clock 100 MHz sweep of record
+  `verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
+  In that sweep 100 MHz closes at 10 of 18 corners; the binding corner is
+  **`ss_n40C_1v28`**, Fmax **24.79 MHz**, setup WNS **−30.332 ns**. Per
   `spec/decision-records/0002-…` Decision 1, no claim here may say this
   block "closes 100 MHz" without naming the corner set: **it does not close
   100 MHz across its own ratified operating conditions.**
-- **Hold: clean at all eighteen corners**, worst hold slack **+0.21354 ns**
-  (`ff_n40C_1v95`), 0 violations everywhere. The failure is purely setup.
+- **The re-grade that record asks for meets 11 of 18 corners.** Record
+  `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`
+  re-times the same DEF at those periods with a propagated clock (no SPEF):
+  the ten 100 MHz corners and `ss_n40C_1v28` meet theirs, and seven `ss`
+  corners miss setup by **0.02359 to 0.04142 ns** — 23.6 to 41.4 ps, what
+  clock-tree insertion delay and skew cost a zero-margin figure. The same
+  request under the ideal clock closes all 18 (the record's control run).
+- **Hold: non-negative at all eighteen corners under the propagated clock**,
+  worst hold slack **+0.23018 ns** (`ff_n40C_1v95`). The failure is purely
+  setup.
 - **The critical path is named, not inferred.** Worst setup path
-  `_1271_/Q` → `_1241_/D`, −30.332 ns — the single-cycle `S_MM_RUN`
+  `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
 
 Issue #132's lever matrix measured a configuration that closed all
@@ -269,11 +280,15 @@ in
 the non-reproducing re-spin is in
 `spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`.
 
-Consequently `spec/modexp.md`'s Clock row is **not** amended, the corner
-matrix of `spec/decision-records/0001-…` Decision 4 is **not** narrowed,
-and `verification/signoff/block-manifest.json` **cites the failing sweep**
-so `klt signoff` renders item 5 `unmet` from the evidence itself rather
-than from an absence of evidence.
+Consequently item 5 **stays `unmet`**: the ratified text of
+`spec/modexp.md`'s Clock row is **not** amended, the corner matrix of
+`spec/decision-records/0001-…` Decision 4 is **not** narrowed, and
+`verification/signoff/block-manifest.json` **cites the failing DR-0020
+re-grade run** so `klt signoff` renders item 5 `unmet` from the evidence
+itself rather than from an absence of evidence. The periods, the grader and
+the corner set were not changed to alter that verdict. What the Clock row
+should hold work to under a propagated clock is an operator decision, which
+decision record 0020 calls "a new fact for a new record".
 
 ## Evidence record
 

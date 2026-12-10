@@ -235,14 +235,14 @@
       "citation": null,
       "citations_graded": [
         {
-          "citation": "verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json",
+          "citation": "verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json",
           "status": "unmet",
           "reason": "check_failed"
         }
       ],
       "detail": {
         "failed_citations": [
-          "verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json"
+          "verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json"
         ]
       }
     },
@@ -344,7 +344,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:936452a17010a68e59e99d7c3ee8b45928471060c0c02ccd816710422e26eae9",
+        "content_hash": "sha256:42f5cc106fff3f37148cc09f204a2bedb9ee3d5d034b21522a41385533576b86",
         "input_verified": true,
         "exit_status": 0
       }

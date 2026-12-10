@@ -235,9 +235,17 @@ wrapper also checks the root's `sky130A/SOURCES` against the pin in
 `scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare`
 at the previous pin is never silently used).
 
-The response lands in `flow/sta-corner-sweep-results.json` (gitignored;
-`verification/records/sta-corner-sweep/artifacts/` freezes the copy
-`verification/signoff/block-manifest.json` cites for T1 item 5).
+The response lands in `flow/sta-corner-sweep-results.json` (gitignored);
+the sweep's evidence record is
+`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
+That 100 MHz sweep is no longer what `verification/signoff/block-manifest.json`
+cites for T1 item 5: since decision record 0020 the citation is the re-grade
+run of record
+`verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`,
+whose request sits beside its evidence (a per-corner period map and
+`constraints.propagated_clock: true`, over the same DEF and corner list; run
+with klt 0.10.0, since the pinned 0.8.0 rejects a period map). It meets the
+decision-record-0020 periods at 11 of 18 corners; see the record.
 
 ## What this flow does *not* produce
 

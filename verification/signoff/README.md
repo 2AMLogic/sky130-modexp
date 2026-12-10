@@ -69,9 +69,9 @@ duplicating it.
   `KLT_VERSION` as `scripts/setup-env.sh`; a `.devN+g<sha>` git build is
   refused too).
 
-## Current verdict (2026-10-27, this manifest)
+## Current verdict (2026-12-10, this manifest)
 
-**9 of 11 T1 items met; `tier: null`** (was 8 of 11 before issue #235, 6 of 11 before issue #232, 5 of 11 before issue #205, and 2 of 11 before issue #165). This is the honest graded state —
+**9 of 11 T1 items met; `tier: null`** (was 8 of 11 before issue #235, 6 of 11 before issue #232, 5 of 11 before issue #205, and 2 of 11 before issue #165; issue #520 re-pointed item 5's citation without changing the count). This is the honest graded state —
 an all-`unmet` manifest would have been a correct result too (issue #130);
 nothing here inflates a row to green.
 
@@ -80,14 +80,14 @@ nothing here inflates a row to green.
 | 3 DRC clean | **met** | `layout/drc/modexp-drc-report.json`: `status: clean`, 0 violations, input pinned by `content_hash` (freshness verified by the grader). Coverage disclosure below. |
 | 4 LVS clean | **met** | `layout/lvs/modexp_lvs_report.json`: `status: match`, `power_connectivity.status: match` (issue #233, against the as-built netlist). The envelope pins its netlist input by `provenance.input.content_hash`; see "Citation policy" below. |
 | 7 Post-layout verification | **met** | The cited gate-level `klt functional-verification` run (record `20261027-050100-163f791`, issue #236, on the committed layout) passes **with** `environment.sdf.annotated: true` — the SDF-annotated post-layout regression item 7 requires (issue #138). Its own disclosure rides with it: the annotation is `partial`, covering the 1,920 net-delay `INTERCONNECT` entries only (1 antenna-diode entry dropped) — every `IOPATH` cell-arc entry is excluded (annotating `IOPATH` on these models under Icarus kills a timing-clean design; isolation evidence in the record), and Icarus implements SDF `IOPATH`/`INTERCONNECT` but not `TIMINGCHECK`, so the `TIMINGCHECK` sections are dropped and `$setup`/`$hold` run against the cell library's placeholder limits. **This is net-delay back-annotation, not timing-check verification** — the setup/hold question is item 5's, and item 5 is `unmet` below. |
-| 5 Corner verification | unmet (`check_failed`) | **Now cited, and failing on its own evidence rather than on an absence of it** (issue #132): `verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json` (re-run by issue #232 on the regenerated DEF), one `klt sta` envelope covering all 18 ratified corners of the committed layout, pinned by the analysed DEF's `content_hash`. The grader's rule is that every reported corner must be `timing_status: "constrained"` with non-negative setup **and** hold slack; **100 MHz closes at 10 of 18** — binding corner `ss_n40C_1v28` at **24.79 MHz**, setup WNS −30.332 ns. Hold is clean at all 18. This is a disclosed, bounded FAIL carried against an unamended ratified Clock row, ratified as `spec/decision-records/0004-…`; it is deliberately **not** closed by lowering the target, and the decision record prices the measured route to 18/18. **Update (issue #141):** that route was run through committed `klt` requests and reaches **17 of 18** (`ss_n40C_1v28` at −0.574 ns / 94.57 MHz), not eighteen — `spec/decision-records/0005-…` and record `20260924-134500-1a8313b`. This row's cited evidence and verdict are unchanged: no layout, RTL or flow request moved. |
+| 5 Corner verification | unmet (`check_failed`) | **Cited, and failing on its own evidence at 7 of 18 corners** (issue #520). The citation is the DR-0020 re-grade run: `verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json` (record `20261210-205343-00f63a1`), one `klt sta` envelope over all 18 ratified corners of the committed layout, produced by klt 0.10.0 in a throwaway environment (the pinned 0.8.0 rejects the request), with a **propagated clock**, no SPEF, and the per-corner periods of `spec/decision-records/0020-…`: 10.0 ns at the ten corners where 100 MHz is measured to close, and each slow-silicon corner's measured period at the other eight. The grader's rule is unchanged — every reported corner `timing_status: "constrained"` with non-negative setup **and** hold slack — and it states no period, so the periods are read from the cited record. **11 of 18 corners meet their period**: the ten 100 MHz corners and `ss_n40C_1v28` (+0.01511 ns). **Seven `ss` corners miss setup by 0.02359 to 0.04142 ns.** Hold is non-negative at all 18 under the propagated clock (worst +0.23018 ns). DR-0020's periods are zero-margin ideal-clock figures; the same request under the ideal clock closes all 18 (the record's control run, which is **not** cited), so the misses are what clock-tree insertion delay and skew cost. **Not closed**: the periods, the grader, the corner set and `spec/modexp.md` are untouched, and what the Clock row should hold work to under a propagated clock is an operator decision — DR-0020 calls this "a new fact for a new record". Until this change the manifest cited the 100 MHz sweep of record `20261027-013950-98bf55d` (100 MHz closes at 10 of 18, binding corner `ss_n40C_1v28` at 24.79 MHz); that record is where DR-0020's periods come from. |
 | 11 Power delivery (structural) | **met** (issue #235) | Compound entry: `layout/erc/modexp-erc-supply-report.json` (`erc_finding_count: 0`, `VPWR`/`VGND` one island each, the `nwell_tap` tie in `erc_coverage.checked`, input pinned to the current GDS) + the item-4 LVS report (`power_connectivity.status: match`) + the item-2 flow run's P&R envelope `20261027-013900-98bf55d/par-run1-output.json` (`power.pdn: true`, `tapcell_master: sky130_fd_sc_hd__tapvpwrvgnd_1`, straps met1/met4/met5 inside the spec's stackup). **Disclosure:** only the n-well tie is computed; the p-substrate tie is not expressible non-degenerately on this klt (see `layout/erc/README.md`). |
 | 1 Design sources | **met** | Tool-produced attestation `evidence/item-1-design-sources.json` (`attestation.producer: klt signoff --attest`), bound to `inventory-item1.json` (RTL + flow recipe + the two netlists derived from it). Re-attested by `klt signoff --attest 1` over `inventory-item1.json` (issue #266): sources present, and both derived netlists pass `check_netlist_freshness.py` (hash-binding, not re-synthesis; see above). |
 | 2 Layout | **met** | `evidence/item-2-layout.json`, bound to `layout/modexp.gds` (same hash the DRC citation pins). Issue #232 regenerated `layout/modexp.{def,gds,v}` from the committed flow and **observed** reproduction: two sequential `flow/run-par.sh` runs gave byte-identical GDS, DEF and as-built netlist (record `verification/records/place-and-route/records/20261027-013900-98bf55d.md`). The claim is bounded to one host and OpenROAD build; it is not a cross-host claim. The envelope's `status: pass` is the repo's own hand-written attestation of that audit, unlike items 1/9/10's tool-produced `--attest` envelopes (see "Citation policy" below). |
 | 9 Testbenches shipped | **met** | `evidence/item-9-testbenches.json`, bound to `inventory-item9.json` (testbenches present, a reduced cold-start run of the cross-check that exits 0, PDK and tool pins). `evidence/testbenches.md` remains the human-readable claim-to-testbench map. Tool-run checks (DRC/LVS/STA) are outside the claim. The gate-level simulation is not in the cold start (needs the PDK). |
 | 10 Repo hygiene | **met** | `evidence/item-10-repo-hygiene.json`, bound to `inventory-item10.json` (README, LICENSE, spec, environment doc, CI workflow present; `check_pins.py`, `check_records.py` and `bash -n scripts/setup-env.sh` exit 0). `evidence/repo-hygiene.md` remains the human-readable checklist. CI-run success is not an inventoried check (it needs forge access). |
 | 6 Monte Carlo | `not_applicable` (`t1_not_applicable_count: 1`; not `met`, and `tier` stays `null` while other items are unmet) | This block's ratified spec has **no statistical spec row** (functional correctness, Fmax, timing closure — none statistical), stated explicitly per the tier doc rather than left implicit; there is no Monte-Carlo claim to evidence. The manifest cites the bound spec row index (`evidence/modexp-spec-rows.json`) and statement (`evidence/item-6-na-statement.json`) by content hash, graded by the pinned klt 0.8.0 (klayout-tools#2865, PR #3200). `run-signoff.sh` also refuses to run if `spec/modexp.md` changed without re-deriving the index, or if spec and statement row ids differ. If a statistical spec row is ever ratified, this item must be re-evaluated. |
-| 8 Characterization | **met** | `evidence/item-8-characterization.json`, bound to `evidence/characterization.md` (issue #205): every row of the ratified spec table with a verdict or "reported, no ratified bound" and its record id, Fmax and setup/hold slack at all 18 corners, synthesized and routed area, and one power estimate at `tt_025C_1v80` (record `power-estimate/20261027-014000-98bf55d`; stated default activity, no parasitics, one corner). **The item is met by the report existing and being current, not by the design meeting its bounds**: the report carries the item 5 Clock FAIL (10 of 18 corners) as it is, and states the item 4 LVS `match` read from the committed report with its engine and scope caveats (netgen's gate-level leg, and `power_connectivity` being pin-to-net consistency rather than rail continuity). The envelope is generated and checked by `gen_characterization_envelope.py`. |
+| 8 Characterization | **met** | `evidence/item-8-characterization.json`, bound to `evidence/characterization.md` (issue #205): every row of the ratified spec table with a verdict or "reported, no ratified bound" and its record id, Fmax and setup/hold slack at all 18 corners, synthesized and routed area, and one power estimate at `tt_025C_1v80` (record `power-estimate/20261027-014000-98bf55d`; stated default activity, no parasitics, one corner). **The item is met by the report existing and being current, not by the design meeting its bounds**: the report carries the item 5 Clock FAIL (11 of 18 corners at their DR-0020 periods) as it is, and states the item 4 LVS `match` read from the committed report with its engine and scope caveats (netgen's gate-level leg, and `power_connectivity` being pin-to-net consistency rather than rail continuity). The envelope is generated and checked by `gen_characterization_envelope.py`. |
 
 ## Citation policy (what is cited, and why the rest is deliberately not)
 
@@ -176,18 +176,36 @@ The grader renders item 5 `unmet`/`check_failed` on the cited sweep's own
 per-corner verdicts. What the verdict does **not** carry, and what anything
 citing this row must:
 
-- The sweep is `klt sta` with `spef` **omitted**, so it times against
-  LEF/DEF-derived parasitics rather than an extracted or routing-estimated
-  basis. That makes the table **optimistic**: the same DEF reads
-  +4.824 ns / 193.22 MHz at `tt_025C_1v80` here against the
-  +4.286 ns / 175.01 MHz the P&R record reports for it. The gap at the
-  binding corner is understated, not overstated.
-- Ideal (not propagated) clock, and an extrapolated rather than bisected
-  `fmax_mhz` — documented limits of `klt sta` itself.
-- The failure is **purely setup**; hold is clean at all eighteen corners
-  (worst +0.21354 ns).
+- **The periods are DR-0020's, per corner**, and the grader neither echoes
+  nor compares them (tracked as klayout-tools#9645; neither the pinned 0.8.0
+  nor 0.10.0 echoes them). Read them from the cited record's request and from
+  each `corners[].clock_targets` in the envelope: 10.0 ns at ten corners,
+  10.19 ns to 40.34 ns at the eight slow-silicon corners. The grader would
+  render the same corners `met` at a slow enough clock, which is why the
+  review reads the request.
+- **The clock is propagated** in the cited run, so its numbers include the
+  clock tree's insertion delay and skew: 0.028 to 0.045 ns of setup slack at
+  the seven `ss` corners that miss. The 100 MHz sweep the periods were
+  measured from (record `20261027-013950-98bf55d`) is `clock_mode: "ideal"`,
+  and so is the cited record's control run, which closes all 18 at the same
+  periods.
+- **No SPEF** in any of these runs: they time against LEF/DEF-derived
+  parasitics rather than an extracted or routing-estimated basis, which makes
+  them **optimistic**. In the ideal-clock sweep the same DEF reads +4.824 ns /
+  193.22 MHz at `tt_025C_1v80` against the +4.286 ns / 175.01 MHz the P&R
+  record reports for it.
+- **17 endpoints are unconstrained at every corner** (`done`,
+  `result[0..15]`: the request carries no I/O delays), so
+  `constraint_completeness` is `incomplete` everywhere; the pinned grader
+  does not grade it.
+- The failure is **purely setup**; hold is non-negative at all eighteen
+  corners under the propagated clock (worst +0.23018 ns).
+- **Electrical limit checks are reported, not graded**: the cited envelope's
+  `electrical_checks` lists max-transition and max-capacitance violations at
+  `ss_n40C_1v60` and `ss_n40C_1v60_ccsnoise`. No T1 item grades them and no
+  claim is made about them.
 
-Full record: `verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
+Full record: `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`.
 
 ## Running it
 
