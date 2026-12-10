@@ -257,9 +257,10 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`
   re-times the same DEF at those periods with a propagated clock (no SPEF):
   the ten 100 MHz corners and `ss_n40C_1v28` meet theirs, and seven `ss`
-  corners miss setup by **0.02359 to 0.04142 ns** — 23.6 to 41.4 ps, what
-  clock-tree insertion delay and skew cost a zero-margin figure. The same
-  request under the ideal clock closes all 18 (the record's control run).
+  corners miss setup by **0.02359 to 0.04142 ns** (23.6 to 41.4 ps) at the
+  ratified periods. The ideal-clock control meets those periods at all 18
+  corners. Clock propagation reduces setup slack by **27.67 to 45.29 ps**
+  at the seven failing corners relative to that control.
 - **Hold: non-negative at all eighteen corners under the propagated clock**,
   worst hold slack **+0.23018 ns** (`ff_n40C_1v95`). The failure is purely
   setup.
