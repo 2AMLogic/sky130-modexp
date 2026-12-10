@@ -93,16 +93,27 @@ made, or implied, about any external figure.
 
 ## Consequences
 
-- **Grader limitation (not verified as fixable here).** T1 item 5's text grades
-  a `klt sta` citation as passing only when every reported corner has
-  non-negative setup slack, and the run is at 10 ns. A corner-scoped Clock row
-  does not change those slacks, and `klt signoff --help` (klt 0.10.1) shows no
-  option to scope or per-corner-target the grade. Unless the grader gains that
-  capability, item 5 re-grades `unmet`/`check_failed` against the unchanged
-  record. Re-grading is not done in this PR: the operator's merge is the second
-  key, and the grader and the cited evidence are not edited to force `met`. A
-  tool-gap issue filed as `2AMLogic/klayout-tools#9645` (generic: per-corner
-  or per-corner-subset clock targets in the `sta` tier verdict).
+- **Item 5 re-grade is deferred past ratification, not blocked by the grader.**
+  T1 item 5 grades a `klt sta` citation by the corner set the cited run itself
+  declared, requiring `timing_status: "constrained"` and non-negative setup and
+  hold slack at each reported corner; it states no period requirement. `klt sta`
+  accepts a per-corner `period_ns` map (`constraints.clocks[].period_ns` as a
+  `{corner: period}` map, valid with `pdk.corners`), and `klt signoff` grades
+  each corner at its own reported slack. The ratified targets are therefore
+  expressible today: a `klt sta` run over the 18-corner set with 10.0 ns at the
+  10 closing corners and each failing corner's measured-Fmax period at the other
+  8 is expected to grade item 5 `met`, with no edit to the grader, to
+  `spec/modexp.md` or to the corner set. That re-run is not done in this PR:
+  the operator's merge is the second key, and the grader and the cited
+  evidence are not edited to force `met`. At exactly `1000/Fmax` ns the ss
+  setup slack lands near 0, so the re-run should quote periods at the
+  precision the record reports, or with a small margin. The remaining tool gap
+  is narrower: the signoff `sta` citation detail does not echo `clock_targets`,
+  so a verdict does not show the period each corner was graded at (tracked as
+  `2AMLogic/klayout-tools#9645`).
+- The cited Fmax figures come from an ideal-clock STA run
+  (`clock_mode: "ideal"`, `constraint_completeness: "incomplete"`); they are
+  the figures future work is held to, with that caveat.
 - `spec/modexp.md` still reads 100 MHz unscoped; readers must consult this
   record. Design work targeting the ss corners is held to the table above.
 - Records `0004`, `0017`, `0019` are unchanged; the item 5 exception they
