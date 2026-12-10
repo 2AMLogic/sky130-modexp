@@ -1,12 +1,15 @@
-# 0020: The 100 MHz Clock row is scoped to the corners where it is measured to close; the ss corners are held to their measured Fmax
+# 0020: The 100 MHz Clock row is scoped to the corners where it is measured to close; the ss corners are held to their measured Fmax (a supersession of the "target is not lowered" bar in records `0004`, `0005` and `0007`)
 
 - **Status**: proposed
 - **Date**: 2026-12-10
 - **Decided by**: Builder proposal on issue #520, executing the operator's
   2026-12-09 ruling (option `a`, attended `/fleet:decide` round `20261209-r33`,
   `r33-q61`). The operator is the ratifying key: merging this PR ratifies this
-  record, as for record `0017`. This record edits no spec text;
-  `spec/modexp.md` and records `0001`-`0019` are unchanged.
+  record, as for record `0017`. This record edits no spec text
+  and no ratified record file: `spec/modexp.md` and the files of records
+  `0001`-`0019` are textually unchanged. It does, however, **supersede in
+  effect** the forward-binding "target is not lowered" bar of records `0004`,
+  `0005` and `0007`; see "What this record supersedes" below.
 
 ## Context
 
@@ -70,6 +73,49 @@ is not edited.
    is recorded by a new decision record, and does not retroactively change this
    one.
 
+## What this record supersedes
+
+The 2026-12-09 option-`a` ruling lowers the 100 MHz target at 8 of 18 corners.
+Three ratified records bar that, and this record overrides them on that one
+point. It must be read as superseding:
+
+- **Record `0004` Decision 1, bound 1 and option (b).** Bound 1 says the
+  exception is "a FAIL, not a pass-with-caveats" and that the Clock row "is
+  not amended, the corner matrix is not narrowed"; option (b), re-ratifying
+  the target down to the measured floor, was "Rejected, and named here so it
+  is not attempted later". This record is option (b) applied per corner,
+  chosen by the operator. Its premise is also gone: `0004` rejected (b)
+  because row 6 was "a live, measured demonstration that 100 MHz is
+  *reachable*" at all eighteen corners, and record `0005` Decision 1
+  withdrew that claim (17 of 18, 94.57 MHz on reproduction); records
+  `0011`-`0019` then showed no probed design closes the binding corner.
+- **Record `0005` Decision 1, "What must still not happen".** The statement
+  that the 100 MHz target is not lowered no longer holds. Its other clause,
+  that the eighteen-corner matrix is not narrowed, still holds (below).
+- **Record `0007`'s restatement of the operator's 2026-10-02 ruling**
+  ("Lowering the 100 MHz target or dropping corners stays ruled out"), and
+  the matching line in record `0019` ("Lower 100 MHz or drop corners --
+  ruled out"). The 2026-12-09 ruling reverses the first half of that
+  earlier operator ruling; the later ruling is the live one.
+
+**What is not superseded.** Record `0001` Decision 4 is untouched: the corner
+set stays at 18 and no corner is dropped. The target is lowered at 8 of them;
+the other half of what `0007` barred, dropping corners, is not done here.
+
+**Record `0004`'s three bounds, restated** (it requires that anything citing
+it restate them):
+
+1. *FAIL, not pass-with-caveats; Clock row not amended; matrix not
+   narrowed.* **Lifted by this record** as to the Clock row, which is scoped
+   here. The matrix is not narrowed. Until a re-grade lands,
+   `block-manifest.json` still cites the failing sweep and item 5 still
+   renders `unmet`.
+2. *No claim may say the block "closes 100 MHz" without naming the corner
+   set* (record `0002` Decision 1). **Still honoured**: see "What
+   sim-validated no longer claims".
+3. *Time-bounded by a named, measured exit* (`0004` Decision 2).
+   **Not changed** by this record beyond the per-corner Fmax figures above.
+
 ## What "sim-validated" no longer claims
 
 "Sim-validated" for this block no longer means "meets 100 MHz across the full
@@ -116,5 +162,7 @@ made, or implied, about any external figure.
   the figures future work is held to, with that caveat.
 - `spec/modexp.md` still reads 100 MHz unscoped; readers must consult this
   record. Design work targeting the ss corners is held to the table above.
-- Records `0004`, `0017`, `0019` are unchanged; the item 5 exception they
-  disclose remains disclosed until a re-grade lands.
+- Records `0017` and `0019` are unaffected in effect. Record `0004`'s file is
+  textually unchanged, but its bound 1 and option (b) are superseded as set
+  out above; the item 5 exception it discloses remains disclosed until a
+  re-grade lands.
