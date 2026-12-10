@@ -223,14 +223,14 @@ implied, about any external figure.
   cites it.
 - **How the re-run is accepted.** The pinned grader's STA check requires
   `timing_status: "constrained"` and non-negative setup slack at each reported
-  corner, and nothing else: the item 5 citation carries no period to compare
-  the applied periods with, and a null hold slack passes. Checked on klt 0.8.0
-  with temporary manifests outside the repository, a `sta` envelope in which
-  every corner passes setup and every hold slack is null grades item 5 `met`.
-  Before item 5 is accepted, a reviewer therefore checks that (a) the 18
-  applied periods equal the map above, by reading the attached request file,
-  and (b) measured setup *and* hold slack are present and non-negative at each
-  of the 18 corners.
+  corner. It accepts null hold slack and rejects any negative measured hold
+  slack. In a klt 0.8.0 check with temporary manifests outside the repository,
+  an envelope with passing setup and null hold slack at every corner graded
+  item 5 `met` when paired with the functional-verification citation below.
+  The STA citation carries no period for the grader to compare against the
+  applied periods. Before accepting item 5, a reviewer checks the attached
+  request file to confirm that all 18 applied periods match the map above and
+  verifies that every corner has measured, non-negative setup and hold slack.
 - **Item 5 also needs a functional-verification citation.** The item asks for
   a `klt sta` report and a `klt functional-verification` report, and the
   pinned grader enforces both: in the same check, a passing `sta` citation on
