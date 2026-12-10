@@ -1,0 +1,109 @@
+# 0020: The 100 MHz Clock row is scoped to the corners where it is measured to close; the ss corners are held to their measured Fmax
+
+- **Status**: proposed
+- **Date**: 2026-12-10
+- **Decided by**: Builder proposal on issue #520, executing the operator's
+  2026-12-09 ruling (option `a`, attended `/fleet:decide` round `20261209-r33`,
+  `r33-q61`). The operator is the ratifying key: merging this PR ratifies this
+  record, as for record `0017`. This record edits no spec text;
+  `spec/modexp.md` and records `0001`-`0019` are unchanged.
+
+## Context
+
+`spec/modexp.md` Decision 2 ratifies 100 MHz as the Phase 2 clock target and
+names its revisit trigger: the first OpenROAD timing-closure run reports an
+achievable Fmax, and that measured result becomes the number future work is
+held to. Record `0004` disclosed T1 item 5 as unmet for this reason, and records
+`0011`-`0019` probed carry-save, retiming, depth, q-loop and pipelined-halves
+kernels without closing the binding corner (best probe-only result: -1.006 ns at
+10 ns, record `0019`). Agents may not relax the ratified spec, so no further
+sweep can change the grade.
+
+The evidence is complete: record `20261027-013900-98bf55d`
+(`verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json`,
+`klt sta`, open_pdks f6eeac7, routed `layout/modexp.def`, 18 corners, setup and
+hold both reported). Hold has 0 violations at all 18 corners. Setup closes at
+10 of 18 and fails at 8. All numbers below are quoted from that file; no new
+sweep was run.
+
+| corner | setup WNS (ns) | Fmax (MHz) | hold WNS (ns) | setup violations |
+| --- | --- | --- | --- | --- |
+| ff_100C_1v65 | +5.964 | 247.78 | +0.289 | 0 |
+| ff_100C_1v95 | +6.851 | 317.60 | +0.230 | 0 |
+| ff_n40C_1v56 | +4.787 | 191.81 | +0.326 | 0 |
+| ff_n40C_1v65 | +5.499 | 222.18 | +0.289 | 0 |
+| ff_n40C_1v76 | +6.127 | 258.17 | +0.254 | 0 |
+| ff_n40C_1v95 | +6.834 | 315.83 | +0.214 | 0 |
+| ff_n40C_1v95_ccsnoise | +6.834 | 315.83 | +0.214 | 0 |
+| tt_025C_1v80 | +4.824 | 193.22 | +0.346 | 0 |
+| tt_100C_1v80 | +4.899 | 196.05 | +0.354 | 0 |
+| ss_n40C_1v76 | +1.422 | 116.57 | +0.541 | 0 |
+| ss_100C_1v60 | -0.181 | 98.22 | +0.700 | 8 |
+| ss_n40C_1v60 | -1.915 | 83.93 | +0.715 | 16 |
+| ss_n40C_1v60_ccsnoise | -1.915 | 83.93 | +0.715 | 16 |
+| ss_100C_1v40 | -4.816 | 67.49 | +1.011 | 16 |
+| ss_n40C_1v44 | -8.946 | 52.78 | +1.091 | 16 |
+| ss_n40C_1v40 | -12.002 | 45.45 | +1.238 | 16 |
+| ss_n40C_1v35 | -17.268 | 36.67 | +1.498 | 16 |
+| ss_n40C_1v28 | -30.332 | 24.79 | +2.069 | 103 |
+
+The binding corner is `ss_n40C_1v28` (24.79 MHz).
+
+## Decision
+
+This record is an addition to the `spec/modexp.md` Clock row; the ratified text
+is not edited.
+
+1. **The 100 MHz target applies at the 10 corners where it is measured to
+   close** (the table's first ten rows: all `ff`, both `tt`, and
+   `ss_n40C_1v76`), at 10.0 ns with non-negative setup and hold slack.
+2. **At the 8 failing `ss` corners the held target is the measured Fmax in the
+   table above**, taken from record `20261027-013900-98bf55d`: 98.22
+   (`ss_100C_1v60`), 83.93 (`ss_n40C_1v60`, `_ccsnoise`), 67.49
+   (`ss_100C_1v40`), 52.78 (`ss_n40C_1v44`), 45.45 (`ss_n40C_1v40`), 36.67
+   (`ss_n40C_1v35`) and 24.79 MHz (`ss_n40C_1v28`). This is Decision 2's own
+   revisit trigger: the measured result becomes the number work is held to.
+3. **Hold is unchanged**: non-negative hold slack at all 18 corners.
+4. **The corner set (record `0001` Decision 4) is unchanged**, as is the 500 MHz
+   stretch goal.
+5. The target moves with the design: a later layout that raises a corner's Fmax
+   is recorded by a new decision record, and does not retroactively change this
+   one.
+
+## What "sim-validated" no longer claims
+
+"Sim-validated" for this block no longer means "meets 100 MHz across the full
+PVT matrix". It means: bit-exact correct (the cocotb suite, unchanged), setup
+and hold closed at 100 MHz at 10 of 18 corners, hold closed at all 18, and the
+8 slow-silicon corners characterised by measured Fmax, down to 24.79 MHz. The
+block is not claimed to run at 100 MHz at low voltage and slow process. Any
+statement about the clock must carry the corner it was measured at. No claim is
+made, or implied, about any external figure.
+
+## Alternatives considered
+
+- **Commission a new architecture track beyond records `0011`-`0019`** (option
+  `b`) — not chosen by the operator; six probes have missed, and the latency
+  clause of record `0001` would likely need superseding.
+- **Leave item 5 unmet and close #520 as not planned** (option `c`) — not chosen
+  by the operator; it leaves epic #12 unable to complete.
+- **Lower a single global ss target** — a single number would either be the
+  24.79 MHz binding value, which understates eight corners, or would fail
+  again; per-corner measured Fmax is the more honest statement.
+
+## Consequences
+
+- **Grader limitation (not verified as fixable here).** T1 item 5's text grades
+  a `klt sta` citation as passing only when every reported corner has
+  non-negative setup slack, and the run is at 10 ns. A corner-scoped Clock row
+  does not change those slacks, and `klt signoff --help` (klt 0.10.1) shows no
+  option to scope or per-corner-target the grade. Unless the grader gains that
+  capability, item 5 re-grades `unmet`/`check_failed` against the unchanged
+  record. Re-grading is not done in this PR: the operator's merge is the second
+  key, and the grader and the cited evidence are not edited to force `met`. A
+  tool-gap issue is to be filed at `2AMLogic/klayout-tools` (generic: per-corner
+  or per-corner-subset clock targets in the `sta` tier verdict).
+- `spec/modexp.md` still reads 100 MHz unscoped; readers must consult this
+  record. Design work targeting the ss corners is held to the table above.
+- Records `0004`, `0017`, `0019` are unchanged; the item 5 exception they
+  disclose remains disclosed until a re-grade lands.
