@@ -22,12 +22,23 @@ kernels without closing the binding corner (best probe-only result: -1.006 ns at
 10 ns, record `0019`). Agents may not relax the ratified spec, so no further
 sweep can change the grade.
 
-The evidence is complete: record `20261027-013900-98bf55d`
+The evidence is the STA record `20261027-013950-98bf55d`
+(`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`),
+whose artifact directory is `20261027-013900-98bf55d`
 (`verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json`,
 `klt sta`, open_pdks f6eeac7, routed `layout/modexp.def`, 18 corners, setup and
 hold both reported). Hold has 0 violations at all 18 corners. Setup closes at
 10 of 18 and fails at 8. All numbers below are quoted from that file; no new
 sweep was run.
+
+**Measurement conditions, which bound every number below.** The run is
+`clock_mode: "ideal"` with `clock_propagation: null`, no clock uncertainty and
+no SPEF (`spef_path: null`, no wire-load model), although `layout/modexp.def`
+is post-CTS. At every corner `constraint_completeness` is `"incomplete"`: 17
+endpoints (`done`, `result[0..15]`) are unconstrained. The setup and hold
+figures here are therefore ideal-clock, no-wire-RC figures: an optimistic
+bound on setup, and a hold margin from which launch/capture skew has been
+removed. They are not propagated-clock signoff numbers.
 
 | corner | setup WNS (ns) | Fmax (MHz) | hold WNS (ns) | setup violations |
 | --- | --- | --- | --- | --- |
@@ -60,13 +71,27 @@ is not edited.
 1. **The 100 MHz target applies at the 10 corners where it is measured to
    close** (the table's first ten rows: all `ff`, both `tt`, and
    `ss_n40C_1v76`), at 10.0 ns with non-negative setup and hold slack.
-2. **At the 8 failing `ss` corners the held target is the measured Fmax in the
-   table above**, taken from record `20261027-013900-98bf55d`: 98.22
-   (`ss_100C_1v60`), 83.93 (`ss_n40C_1v60`, `_ccsnoise`), 67.49
-   (`ss_100C_1v40`), 52.78 (`ss_n40C_1v44`), 45.45 (`ss_n40C_1v40`), 36.67
-   (`ss_n40C_1v35`) and 24.79 MHz (`ss_n40C_1v28`). This is Decision 2's own
-   revisit trigger: the measured result becomes the number work is held to.
-3. **Hold is unchanged**: non-negative hold slack at all 18 corners.
+2. **At the 8 failing `ss` corners the held target is the measured period,
+   ratified as a period in ns rounded *up* to 0.01 ns** (the period is the
+   quantity `klt sta` takes, and rounding the frequency can land past the
+   measurement: 83.93 MHz is 11.9147 ns, shorter than the measured 11.91477
+   ns, so a frequency quoted to 2 dp would grade `unmet` at two corners).
+   Measured from record `20261027-013950-98bf55d` (period = 10 ns minus
+   setup WNS): 10.19 ns (`ss_100C_1v60`), 11.92 (`ss_n40C_1v60`, `_ccsnoise`),
+   14.82 (`ss_100C_1v40`), 18.95 (`ss_n40C_1v44`), 22.01 (`ss_n40C_1v40`),
+   27.27 (`ss_n40C_1v35`) and 40.34 ns (`ss_n40C_1v28`); the table's Fmax column
+   is the approximate frequency of each. This is Decision 2's own revisit
+   trigger: the measured result becomes the number work is held to. These
+   periods are **ideal-clock, no-SPEF measurements with zero margin** (see
+   "Measurement conditions"). They are the figures the ratified record
+   holds work to, not a claim that a propagated-clock, SPEF-annotated run of
+   this layout meets them. A later re-measure that disagrees is recorded by a
+   new decision record under point 5, not absorbed here.
+3. **Hold is unchanged**: non-negative hold slack at all 18 corners. The
+   present evidence for it is the ideal-clock run above, whose thinnest margin
+   (+0.214 ns at `ff_n40C_1v95`) is of the order of CTS skew; "0 violations"
+   is an ideal-clock statement and is not established under a propagated
+   clock by this record.
 4. **The corner set (record `0001` Decision 4) is unchanged**, as is the 500 MHz
    stretch goal.
 5. The target moves with the design: a later layout that raises a corner's Fmax
@@ -157,9 +182,20 @@ made, or implied, about any external figure.
   is narrower: the signoff `sta` citation detail does not echo `clock_targets`,
   so a verdict does not show the period each corner was graded at (tracked as
   `2AMLogic/klayout-tools#9645`).
-- The cited Fmax figures come from an ideal-clock STA run
-  (`clock_mode: "ideal"`, `constraint_completeness: "incomplete"`); they are
-  the figures future work is held to, with that caveat.
+- The cited setup and hold figures come from an ideal-clock STA run
+  (`clock_mode: "ideal"`, `constraint_completeness: "incomplete"`, 17
+  unconstrained endpoints, no SPEF); they are the figures future work is held
+  to, with that caveat, and it applies to Decisions 1-3 alike, not only the
+  Fmax values. The re-run described above should set
+  `constraints.propagated_clock: true`; if it does not hold at these periods,
+  that is a new fact for a new record.
+- **Divergence from sibling practice, stated.** The sibling digital canary
+  `sky130-hyperram-ctrl` measures its post-route timing with
+  `propagated_clock: true`; this record ratifies ideal-clock figures because
+  that is the only complete 18-corner measurement of the committed layout that
+  exists, the operator's 2026-12-09 ruling was made on it, and Decision 2's
+  revisit trigger names the measured result. It does not argue the figures are
+  as strong as a propagated run, and the re-run above closes the gap.
 - `spec/modexp.md` still reads 100 MHz unscoped; readers must consult this
   record. Design work targeting the ss corners is held to the table above.
 - Records `0017` and `0019` are unaffected in effect. Record `0004`'s file is
