@@ -11,6 +11,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-10
+
+- **PR #540**: docs(spec): DR-0020 scopes the 100 MHz Clock row to measured-closing corners
+
 ### 2026-12-08
 
 - **PR #538**: chore(loom): resync installed Loom to v0.20.112
@@ -363,11 +367,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #182** (closed): Guard-hook regression suites red on main: forge-egress, installed-file-writes, mcp-tools, hook-wiring
 - **PR #186**: chore(loom): drop onIdle [auditor] — follow the fleet idle-role setting
 - **PR #183**: fix(guard): port upstream forge-egress block into pinned guard-loom-workflow.sh (part of #182)
-
-### 2026-10-08
-
-- **Issue #172** (closed): Audit .loom/resync-ignore pins (12 files): drop what is upstream, upstream or keep the rest
-- **PR #174**: chore: audit .loom/resync-ignore pins; retire resync-installed pins (#172)
-- **Issue #170** (closed): Main CI red: test-merge-pr-help.sh and test-merge-pr-merge-method.sh need loom-daemon but are not in ci-excluded.txt
-- **PR #171**: fix: exclude test-merge-pr-help/-merge-method from toolchain-free CI (#170)
 
