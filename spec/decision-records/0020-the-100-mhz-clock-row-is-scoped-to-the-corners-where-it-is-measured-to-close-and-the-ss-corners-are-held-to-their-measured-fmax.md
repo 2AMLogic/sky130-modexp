@@ -101,7 +101,7 @@ made, or implied, about any external figure.
   capability, item 5 re-grades `unmet`/`check_failed` against the unchanged
   record. Re-grading is not done in this PR: the operator's merge is the second
   key, and the grader and the cited evidence are not edited to force `met`. A
-  tool-gap issue is to be filed at `2AMLogic/klayout-tools` (generic: per-corner
+  tool-gap issue filed as `2AMLogic/klayout-tools#9645` (generic: per-corner
   or per-corner-subset clock targets in the `sta` tier verdict).
 - `spec/modexp.md` still reads 100 MHz unscoped; readers must consult this
   record. Design work targeting the ss corners is held to the table above.
