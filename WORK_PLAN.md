@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-10T22:45:25Z (snapshot; compare against live labels)_
+_Generated: 2026-12-11T00:26:48Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#544**: docs(spec): DR-0021 holds seven ss corners to propagated-clock periods *(held: champion ratification hold)*
 
 ## Very Important
 
@@ -36,25 +36,25 @@ _None._
 
 `loom:issue` issues an open linked PR already holds — native admission would refuse them (`OPEN_PR`); listed with the PR and its stage, not counted above.
 
-- **#520**: T1 item 5: close the corner-verification gap — open PR #542 (in review)
+_None._
 
 ## In Progress
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#520**: T1 item 5: close the corner-verification gap
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#542**: feat(signoff): cite the DR-0020 re-grade sweep for T1 item 5
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#544**: docs(spec): DR-0021 holds seven ss corners to propagated-clock periods *(held: champion ratification hold)*
 
 ## Proposed
 
@@ -77,14 +77,14 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 5 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 6 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 4 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 1 |
