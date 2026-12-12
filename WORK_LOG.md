@@ -13,6 +13,7 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-10
 
+- **PR #542**: feat(signoff): cite the DR-0020 re-grade sweep for T1 item 5
 - **PR #540**: docs(spec): DR-0020 scopes the 100 MHz Clock row to measured-closing corners
 
 ### 2026-12-08
