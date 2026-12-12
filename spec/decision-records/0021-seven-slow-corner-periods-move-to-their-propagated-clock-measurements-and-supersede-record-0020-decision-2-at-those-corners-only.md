@@ -52,9 +52,10 @@ corners is a decision. This record is a proposal for it.
 ideal clock, closes all 18 corners at the record `0020` periods, by 0.00165 ns
 to 0.00897 ns at the eight `ss` corners whose period is a measured one. That
 margin is only record `0020`'s round-up to 0.01 ns. Propagating the clock costs
-0.02767 ns to 0.04529 ns of setup slack at the seven corners and gains
-0.00716 ns at `ss_n40C_1v28`, which is why that corner passes. So the misses
-are what the clock tree costs a zero-margin ideal-clock figure. They are not a
+0.02767 ns to 0.04529 ns of setup slack at the seven corners. At
+`ss_n40C_1v28`, it increases the passing margin from 0.00795 ns to
+0.01511 ns. The seven misses reflect the clock-tree cost at periods derived
+from zero-margin ideal-clock measurements. They are not a
 change of layout, tool or corner set: both runs use the same DEF and the same
 18 liberty decks, the control reproduces the earlier record's ideal-clock
 numbers exactly, and the worst setup path is the same one at every corner
@@ -227,10 +228,21 @@ implied, about any external figure.
   slack. In a klt 0.8.0 check with temporary manifests outside the repository,
   an envelope with passing setup and null hold slack at every corner graded
   item 5 `met` when paired with the functional-verification citation below.
-  The STA citation carries no period for the grader to compare against the
-  applied periods. Before accepting item 5, a reviewer checks the attached
-  request file to confirm that all 18 applied periods match the map above and
-  verifies that every corner has measured, non-negative setup and hold slack.
+  The grader does not compare applied periods with ratified periods. Before
+  accepting item 5, the reviewer checks the attached request against Decisions
+  1 and 2, then verifies the following in the cited STA results envelope.
+
+  - The envelope reports `clock_mode: "propagated"`. Its `corners[]` contains
+    exactly one result for each of the 18 corner names in
+    `flow/sta-modexp.json` (`pdk.corners`), with no additional corners.
+  - For each named result, `clock_targets.clocks[0].period_ns` for `clk`
+    equals the ratified period for that corner in Decisions 1 and 2.
+  - That same result reports `timing_status: "constrained"`, and both
+    `worst_slack_ns` (setup) and `worst_hold_slack_ns` are measured numbers
+    greater than or equal to zero.
+
+  A missing measurement or a mismatch in any of these checks prevents
+  acceptance, even if the pinned grader reports `met`.
 - **Item 5 also needs a functional-verification citation.** The item asks for
   a `klt sta` report and a `klt functional-verification` report, and the
   pinned grader enforces both: in the same check, a passing `sta` citation on
