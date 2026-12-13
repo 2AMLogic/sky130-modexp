@@ -2,6 +2,12 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-13
+
+- **Issue #182** (closed): Guard-hook regression suites red on main: forge-egress, installed-file-writes, mcp-tools, hook-wiring
+- **PR #186**: chore(loom): drop onIdle [auditor] — follow the fleet idle-role setting
+- **PR #183**: fix(guard): port upstream forge-egress block into pinned guard-loom-workflow.sh (part of #182)
+
 ### 2026-10-08
 
 - **Issue #172** (closed): Audit .loom/resync-ignore pins (12 files): drop what is upstream, upstream or keep the rest
