@@ -11,6 +11,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-13
+
+- **PR #547**: chore(loom): resync installed Loom to v0.20.125
+
 ### 2026-12-10
 
 - **PR #542**: feat(signoff): cite the DR-0020 re-grade sweep for T1 item 5
@@ -362,10 +366,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #185** (closed): CI: carve out daemon-backed and consumer-layout-skewed Loom suites so the two regression jobs can go green (unblocks #182)
 - **PR #188**: fix(loom): replace retired label names in the pinned curator.md copies (2am#4345)
 - **PR #187**: ci: carve out test-guard-loom-workspace.sh (hook/suite skew) (#185)
-
-### 2026-10-13
-
-- **Issue #182** (closed): Guard-hook regression suites red on main: forge-egress, installed-file-writes, mcp-tools, hook-wiring
-- **PR #186**: chore(loom): drop onIdle [auditor] — follow the fleet idle-role setting
-- **PR #183**: fix(guard): port upstream forge-egress block into pinned guard-loom-workflow.sh (part of #182)
 
