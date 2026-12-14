@@ -39,6 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 REQUEST = Path("flow/par-modexp-corners.json")
 RUNNER = Path("flow/run-par-corners-fleet.py")
 SETUP_ENV = Path("scripts/setup-env.sh")
+KLT_PIN = Path("scripts/klt-pin.sh")
 PDK_VARIANT = "sky130A"
 MARKER = ".par-corners-stage"
 VIEWS = ("lef", "techlef", "gds")
@@ -71,10 +72,10 @@ def klt() -> str:
     die("no klt: activate the repo .venv or set $KLT to a pinned klt")
 
 
-def pinned(name: str) -> str:
-    match = re.search(rf'^{name}="([^"]+)"', SETUP_ENV.read_text(encoding="utf-8"), re.M)
+def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
+    match = re.search(rf'^{name}="([^"]+)"', (REPO_ROOT / pin_file).read_text(encoding="utf-8"), re.MULTILINE)
     if not match:
-        die(f"no {name} pin in {SETUP_ENV}")
+        die(f"no {name} pin in {pin_file}")
     return match.group(1)
 
 
@@ -134,7 +135,7 @@ def main() -> int:
         die(f"{netlist} hashes to {netlist_hash}, expected {args.expect_netlist_sha256}")
 
     variant_root, version = resolve_pdk()
-    klt_version = pinned("KLT_VERSION")
+    klt_version = pinned("KLT_VERSION", KLT_PIN)
     out = Path(args.out).resolve()
     src, tarball, marker = out / "src", out / "source.tar.gz", out / MARKER
     if out.exists() and any(out.iterdir()) and not marker.is_file():

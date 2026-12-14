@@ -498,17 +498,18 @@ since a checker that silently stops catching a violation is worse than none:
   the freshness re-check), driving the real linter as a subprocess against
   a throwaway fixture repo. Adding a new rule to this document means
   adding its negative case there.
-- `verification/check_pins.py` (self-test `test_check_pins.py`) — fails if
-  a pin constant in `scripts/setup-env.sh`'s pinned-versions block
-  (`KLT_VERSION`, `CIEL_VERSION`, `COCOTB_VERSION`, `CIEL_SKY130_VERSION`,
+- `verification/check_pins.py` (self-test `test_check_pins.py`) — validates the
+  shared `KLT_VERSION` declaration in `scripts/klt-pin.sh` (side-effect-free,
+  exact PyPI release, not duplicated in `scripts/setup-env.sh`) and fails if
+  `KLT_VERSION` or any pin constant in `scripts/setup-env.sh`'s pinned-versions
+  block (`CIEL_VERSION`, `COCOTB_VERSION`, `CIEL_SKY130_VERSION`,
   `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`) is missing from
   `docs/environment.md`'s "Pinned versions" table, or if that table names a
-  revision, digest or pinned-package version the script does not pin. Since
-  #246 and #365 it also holds the klt and cocotb versions to one value
-  across the legs: `SIGNOFF_KLT_VERSION` in
-  `verification/signoff/run-signoff.sh` must equal `KLT_VERSION`, and every
-  `klayout-tools==<version>` / `cocotb==<version>` install in
-  `.github/workflows/ci.yml` must name `KLT_VERSION` / `COCOTB_VERSION`.
+  revision, digest or pinned-package version the pin files do not pin. In
+  `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
+  and checks that every `cocotb==<version>` install matches `COCOTB_VERSION`
+  (#365; CI and `verification/signoff/run-signoff.sh` read `KLT_VERSION`
+  directly from `scripts/klt-pin.sh`, #551).
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a

@@ -8,10 +8,11 @@ positive controls that a consistent re-pin passes and that the deliberately
 out-of-scope copies (frozen artifacts, rationale prose, externally pinned
 rows) do not trip it.
 
-Method: copy the *real* `scripts/setup-env.sh` and `docs/environment.md`
-into a temp fixture root, apply one mutation, and run the real checker as a
-subprocess with `--repo-root` pointing at the fixture -- exactly the entry
-point `npm run lint` uses. Starting from the real files means the baseline
+Method: copy the *real* `scripts/klt-pin.sh`, `scripts/setup-env.sh`,
+`docs/environment.md`, and `.github/workflows/ci.yml` into a temp fixture
+root, apply one mutation, and run the real checker as a subprocess with
+`--repo-root` pointing at the fixture -- exactly the entry point
+`npm run lint` uses. Starting from the real files means the baseline
 positive control is also a check of the committed repo.
 
 Usage:
@@ -34,21 +35,24 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 CHECKER = SCRIPT_DIR / "check_pins.py"
 REPO_UTILS = SCRIPT_DIR / "_repo_utils.py"
+KLT_PIN_REL = Path("scripts/klt-pin.sh")
 SCRIPT_REL = Path("scripts/setup-env.sh")
 DOC_REL = Path("docs/environment.md")
-SIGNOFF_REL = Path("verification/signoff/run-signoff.sh")
 CI_REL = Path(".github/workflows/ci.yml")
 
 
-def _pin(name: str) -> str:
-    text = (REPO_ROOT / SCRIPT_REL).read_text(encoding="utf-8")
+def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
+    path = REPO_ROOT / rel
+    if not path.is_file():
+        raise RuntimeError(f"missing {rel}; self-test fixture cannot be built")
+    text = path.read_text(encoding="utf-8")
     m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
     if not m:
-        raise RuntimeError(f"{SCRIPT_REL} has no {name}=; self-test fixture cannot be built")
+        raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
     return m.group(1)
 
 
-KLT_VER = _pin("KLT_VERSION")
+KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
 FAKE_VER = "0.9.9"
 COCOTB_VER = _pin("COCOTB_VERSION")
 COCOTB_OLDER = "2.0.1"
@@ -144,8 +148,8 @@ def _mint_stub(root: Path) -> None:
 CASES: list[tuple[str, Mutation, int, str | None]] = [
     ("baseline: committed files are consistent", lambda r: None, 0, None),
     (
-        "KLT_VERSION bumped in script only",
-        _mut_script(lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
+        "KLT_VERSION bumped in klt-pin.sh only",
+        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
         1,
         "KLT_VERSION=",
     ),
@@ -162,22 +166,46 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "klayout-tools==0.7.0",
     ),
     (
-        "SIGNOFF_KLT_VERSION bumped in run-signoff.sh only",
-        _mut_file(SIGNOFF_REL, lambda s: s.replace(f'SIGNOFF_KLT_VERSION="{KLT_VER}"', f'SIGNOFF_KLT_VERSION="{FAKE_VER}"')),
+        "KLT_VERSION removed from klt-pin.sh",
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
         1,
-        "SIGNOFF_KLT_VERSION=",
+        "required pin KLT_VERSION",
     ),
     (
-        "ci.yml klt install stale",
-        _mut_file(CI_REL, lambda s: s.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0")),
+        "klt-pin.sh pins a dev build instead of a PyPI release",
+        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", f"{KLT_VER}.dev1+g1234567")),
         1,
-        "klayout-tools==0.7.0 install does not match",
+        "PyPI release",
     ),
     (
-        "ci.yml klt install removed",
-        _mut_file(CI_REL, lambda s: s.replace(f"klayout-tools=={KLT_VER}", "klayout-tools")),
+        "klt-pin.sh pins a git SHA instead of a PyPI release",
+        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_REV)),
         1,
-        "no klayout-tools==",
+        "PyPI release",
+    ),
+    (
+        "klt-pin.sh contains executable side effects",
+        _mut_file(KLT_PIN_REL, lambda s: s + "echo side-effect\n"),
+        2,
+        "side-effect-free",
+    ),
+    (
+        "klt-pin.sh declares KLT_VERSION twice",
+        _mut_file(KLT_PIN_REL, lambda s: s + f'KLT_VERSION="{FAKE_VER}"\n'),
+        2,
+        "duplicate",
+    ),
+    (
+        "klt-pin.sh is missing",
+        lambda root: (root / KLT_PIN_REL).unlink(),
+        2,
+        "scripts/klt-pin.sh",
+    ),
+    (
+        "KLT_VERSION duplicated in setup-env.sh pin block",
+        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
+        1,
+        "scripts/klt-pin.sh",
     ),
     (
         "ci.yml reverts to a git-SHA klt install",
@@ -242,11 +270,9 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         None,
     ),
     (
-        "positive: consistent re-pin of every klt location passes",
+        "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
         _both(
-            _mut_script(lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
-            _mut_file(SIGNOFF_REL, lambda s: s.replace(f'SIGNOFF_KLT_VERSION="{KLT_VER}"', f'SIGNOFF_KLT_VERSION="{FAKE_VER}"')),
-            _mut_file(CI_REL, lambda s: s.replace(f"klayout-tools=={KLT_VER}", f"klayout-tools=={FAKE_VER}")),
+            _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
             _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
         ),
         0,
@@ -289,9 +315,9 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "required pin removed from the script's pin block",
-        _mut_script(lambda s: re.sub(r'^KLT_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _mut_script(lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
         1,
-        "required pin KLT_VERSION",
+        "required pin CIEL_VERSION",
     ),
     (
         "pin block marker missing from script",
@@ -346,7 +372,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 def run_case(mutation: Mutation) -> tuple[int, str]:
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in (SCRIPT_REL, DOC_REL, SIGNOFF_REL, CI_REL):
+        for rel in (KLT_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
         mutation(root)
@@ -370,7 +396,7 @@ def run_nested_copy_case() -> tuple[bool, str]:
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in (SCRIPT_REL, DOC_REL, SIGNOFF_REL, CI_REL):
+        for rel in (KLT_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
         (root / "common").mkdir()
