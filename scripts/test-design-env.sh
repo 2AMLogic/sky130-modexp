@@ -340,6 +340,62 @@ else
   no "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh" "exit ${rc}: ${out}"
 fi
 
+# The stager's submit command is pasted into a shell as printed (the
+# flow/README.md runbook says so), so a staging directory with a space must
+# reach repo-script-submit.py as ONE argument per path instead of being split
+# by shell tokenization (issue #560). Asserted on the command builder as
+# shlex.split reads it AND as bash itself tokenizes it -- they disagree on a
+# `$` inside double quotes -- for a spaced directory and for one carrying a
+# single quote and a `$`; a plain directory must print unquoted, as before.
+# (`eval "set --"` only assigns positional parameters; nothing is executed.)
+out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}" 2>&1 <<'PY'
+import importlib.util
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+script_path, sandbox = Path(sys.argv[1]), Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("stage_par_corners_fleet", script_path)
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+build = getattr(mod, "submit_command", None)
+if build is None:
+    sys.exit("stage-par-corners-fleet.py defines no submit_command()")
+slices = [["a", "b"], ["c"]]
+
+
+def check(name: str, out_dir: Path, plain: bool) -> None:
+    tarball, run = str(out_dir / "source.tar.gz"), str(out_dir / "run")
+    command = build(out_dir / "source.tar.gz", out_dir, "0.8.0", slices, 211)
+    bash_argv = subprocess.run(
+        ["bash", "-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "bash", command],
+        capture_output=True, text=True, check=True,
+    ).stdout.splitlines()
+    for label, argv in (("shlex.split", shlex.split(command)), ("bash", bash_argv)):
+        for flag, want in (("--tarball", tarball), ("--out", run)):
+            got = argv[argv.index(flag) + 1] if flag in argv else None
+            if got != want or argv.count(want) != 1:
+                sys.exit(f"{name}: {label} gives {flag} {got!r} ({argv.count(want)} copies of {want!r})")
+    if plain and any(f"{flag} {arg} \\\n" not in command for flag, arg in (("--tarball", tarball), ("--out", run))):
+        sys.exit(f"{name}: a plain path must print unquoted: {command!r}")
+
+
+check("spaced staging dir", sandbox / "corner run", False)
+check("staging dir with a single quote and $", sandbox / "corner 'run' $HOME", False)
+check("plain staging dir", Path("/stage/corner-run"), True)
+print("OK submit_command: one argument per path")
+PY
+)"
+rc=$?
+if [ "${rc}" -eq 0 ]; then
+  ok "stage-par-corners-fleet.py quotes both path arguments of the printed submit command"
+else
+  no "stage-par-corners-fleet.py quotes both path arguments of the printed submit command" "exit ${rc}: ${out}"
+fi
+
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
@@ -398,34 +454,39 @@ printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
 cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
+# Every `run:` step of the two required CI jobs that mentions cocotb at all
+# (comment lines aside) is extracted per job, whatever its pip/cocotb line
+# layout, and executed against the stubs; a job that has no such step, or whose
+# step leaves no exact pinned spec, fails (a deleted or unpinned install
+# cannot hide behind a count of whatever was discovered).
+CI_JOBS=(cross-check signoff)
 awk -v dir="${PIN_SB}/blocks" '
   function installs_cocotb(   i, k, a) {
     k = split(buf, a, "\n")
     for (i = 1; i <= k; i++)
-      if (a[i] !~ /^[[:space:]]*#/ && a[i] ~ /pip/ && a[i] ~ /cocotb/) return 1
+      if (a[i] !~ /^[[:space:]]*#/ && a[i] ~ /cocotb/) return 1
     return 0
   }
-  function flush() { if (installs_cocotb()) { n++; printf "%s\n", buf > sprintf("%s/step-%d.sh", dir, n) } }
-  /run: \|/ { if (inrun) flush(); inrun = 1; indent = match($0, /[^ ]/); buf = ""; next }
+  function flush() { if (inrun && installs_cocotb()) { n[job]++; printf "%s\n", buf > sprintf("%s/%s__%d.sh", dir, job, n[job]) } inrun = 0 }
+  /^[^ #]/ { flush(); injobs = ($0 ~ /^jobs:/); next }
+  injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
+  /run: \|/ { flush(); inrun = 1; indent = match($0, /[^ ]/); buf = ""; next }
   /run: / {
-    if (inrun) flush(); inrun = 0
-    if ($0 ~ /pip/ && $0 ~ /cocotb/) { n++; sub(/^[[:space:]]*run:[[:space:]]*/, ""); printf "%s\n", $0 > sprintf("%s/step-%d.sh", dir, n) }
+    flush()
+    if ($0 ~ /cocotb/) { n[job]++; sub(/^[[:space:]]*run:[[:space:]]*/, ""); printf "%s\n", $0 > sprintf("%s/%s__%d.sh", dir, job, n[job]) }
     next
   }
   inrun {
     if ($0 ~ /^[[:space:]]*$/) { buf = buf $0 "\n"; next }
     if (match($0, /[^ ]/) > indent) { buf = buf $0 "\n"; next }
-    flush(); inrun = 0
+    flush()
   }
-  END { if (inrun) flush() }
+  END { flush() }
 ' "${REPO_ROOT}/.github/workflows/ci.yml"
-CI_BLOCKS=("${PIN_SB}"/blocks/step-*.sh)
-if [ ! -e "${CI_BLOCKS[0]}" ]; then
-  CI_BLOCKS=()
-fi
-run_ci_blocks() { # the stubbed output of every cocotb install step, in order
+run_ci_job() { # the stubbed output of every cocotb-mentioning step of job $1, in order
   local block
-  for block in ${CI_BLOCKS[@]+"${CI_BLOCKS[@]}"}; do
+  for block in "${PIN_SB}/blocks/$1__"*.sh; do
+    [ -e "${block}" ] || continue
     ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" bash "${block}" 2>&1 )
   done
 }
@@ -433,21 +494,30 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
   ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" HOME="${PIN_SB}" \
     "${PIN_SB}/scripts/setup-env.sh" 2>&1 )
 }
-spec_count() { # how many cocotb==<spec> tokens the given text records for $2
-  [ -n "$2" ] || { echo 0; return; }
-  printf '%s\n' "$1" | grep -o -- "cocotb==$2" | wc -l
+cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per line
+  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
+}
+check_ci_jobs() { # $1 = version every required job must install, exactly: prints failures
+  local job out rc got
+  for job in "${CI_JOBS[@]}"; do
+    out="$(run_ci_job "${job}")"; rc=$?
+    got="$(cocotb_args "${out}")"
+    if [ "${rc}" -ne 0 ] || [ "${got}" != "cocotb==$1" ]; then
+      printf '%s: exit %s, cocotb args [%s] (want exactly cocotb==%s): %s\n' \
+        "${job}" "${rc}" "$(printf '%s' "${got}" | tr '\n' ' ')" "$1" "${out}"
+    fi
+  done
 }
 
-out="$(run_ci_blocks)"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "${#CI_BLOCKS[@]}" -ge 1 ] \
-  && [ "$(spec_count "${out}" "${PINNED_COCOTB_VER}")" -eq "${#CI_BLOCKS[@]}" ]; then
-  ok "each of ${#CI_BLOCKS[@]} ci.yml cocotb install steps installs COCOTB_VERSION=${PINNED_COCOTB_VER} from scripts/cocotb-pin.sh"
+bad="$(check_ci_jobs "${PINNED_COCOTB_VER}")"
+if [ -z "${bad}" ]; then
+  ok "each of ci.yml jobs ${CI_JOBS[*]} installs exactly cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh)"
 else
-  no "ci.yml cocotb install steps install COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: ${out}"
+  no "each required ci.yml job installs exactly cocotb==COCOTB_VERSION from scripts/cocotb-pin.sh" "${bad}"
 fi
 
 out="$(run_setup_env)"; rc=$?
-if [ "${rc}" -eq 1 ] && [ "$(spec_count "${out}" "${PINNED_COCOTB_VER}")" -eq 1 ]; then
+if [ "${rc}" -eq 1 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
   ok "setup-env.sh installs cocotb at COCOTB_VERSION=${PINNED_COCOTB_VER} from scripts/cocotb-pin.sh"
 else
   no "setup-env.sh installs cocotb at COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
@@ -455,15 +525,13 @@ fi
 
 BUMPED_COCOTB_VER="99.${PINNED_COCOTB_VER}"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${PIN_SB}/scripts/cocotb-pin.sh"
-out="$(run_ci_blocks)"; rc=$?
+bad="$(check_ci_jobs "${BUMPED_COCOTB_VER}")"
 setup_out="$(run_setup_env)"; setup_rc=$?
-stale="$(printf '%s\n%s\n' "${out}" "${setup_out}" | grep -o -- 'cocotb==[^ "]*' | sort -u | grep -v -x -- "cocotb==${BUMPED_COCOTB_VER}")"
-if [ "${rc}" -eq 0 ] && [ "${setup_rc}" -eq 1 ] && [ -z "${stale}" ] \
-  && [ "$(spec_count "${out}" "${BUMPED_COCOTB_VER}")" -eq "${#CI_BLOCKS[@]}" ] \
-  && [ "$(spec_count "${setup_out}" "${BUMPED_COCOTB_VER}")" -eq 1 ]; then
-  ok "setup-env.sh and every ci.yml cocotb install track a COCOTB_VERSION bump (${PINNED_COCOTB_VER} -> ${BUMPED_COCOTB_VER}, only scripts/cocotb-pin.sh edited)"
+if [ -z "${bad}" ] && [ "${setup_rc}" -eq 1 ] \
+  && [ "$(cocotb_args "${setup_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ]; then
+  ok "setup-env.sh and each required ci.yml job track a COCOTB_VERSION bump (${PINNED_COCOTB_VER} -> ${BUMPED_COCOTB_VER}, only scripts/cocotb-pin.sh edited)"
 else
-  no "setup-env.sh and every ci.yml cocotb install track a COCOTB_VERSION bump" "exit ${rc}/${setup_rc}: ${stale:+stale specs: ${stale}; }${out} ${setup_out}"
+  no "setup-env.sh and each required ci.yml job track a COCOTB_VERSION bump" "exit ${setup_rc}: ${bad} ${setup_out}"
 fi
 
 echo

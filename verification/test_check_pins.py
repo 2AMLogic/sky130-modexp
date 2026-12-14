@@ -57,8 +57,10 @@ def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
 FAKE_VER = "0.9.9"
 COCOTB_VER = _pin("COCOTB_VERSION", COCOTB_PIN_REL)
-COCOTB_OLDER = "2.0.1"
-COCOTB_NEWER = "2.1.1"
+# Mutation values derive from the active pin so a legitimate re-pin (pin file +
+# docs table) can never make a negative fixture equal the current version.
+COCOTB_OLDER = f"0.{COCOTB_VER}"
+COCOTB_NEWER = f"99.{COCOTB_VER}"
 CI_COCOTB_INSTALL = f'"cocotb==${{COCOTB_VERSION:?}}"'
 CIEL_REV = _pin("CIEL_SKY130_VERSION")
 YW_VER = _pin("YOWASP_YOSYS_VERSION")
