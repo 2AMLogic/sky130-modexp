@@ -8,7 +8,12 @@
 - **Superseded in part by**: [0009](0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md#1-supersession-map)
   (Decision 5's nominal place-and-route and STA corner-sweep entries only —
   replaced per 0009's supersession map; the 18-corner place-and-route
-  rebuild remains outstanding per 0009 Decision 3)
+  rebuild remains outstanding per 0009 Decision 3);
+  [0010](0010-lvs-evidence-regenerated-with-the-pinned-klt-power-connectivity-measured-mismatch.md#decision)
+  (Decision 1's three `drc-lvs` rows and its `gate-level-sim` row only —
+  replaced by the evidence records 0010 lists; the SDF replay is not re-run
+  there, so T1 item 7 keeps the `20260923-054800-e26f603` citation. The
+  `synthesis-baseline` row keeps its existing citation)
 
 ## Context
 

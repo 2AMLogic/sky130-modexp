@@ -5,8 +5,8 @@
 - **Decided by**: Ratified by the operator (`rjwalters`) on PR #544: the
   2026-12-13 attended-session ruling "DR-0021 is ratified at head
   `ea6a5bbe30fb00f2a413a41b44db1e608f21f9b1`" (comment 7688437582), with the
-  human-merge hold released and the PR merged at 2026-12-14T05:19:00Z
-  (comment 7688472064). The text below this ruling is the original automated
+  human-merge hold released at 2026-12-14T05:19:00Z (comment 7688472064)
+  and the PR merged at 2026-12-14T05:19:05Z. The text below this ruling is the original automated
   proposal, kept as history. It was a Builder proposal on issue #520 that
   executed option `a` of the decision on the propagated-clock re-run (the
   seven periods as measured, then re-run and re-grade), auto-selected under
