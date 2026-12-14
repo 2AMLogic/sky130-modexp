@@ -45,7 +45,7 @@
         "role": "testbench",
         "path": "verification/test_check_pins.py",
         "passed": true,
-        "content_hash": "sha256:44d2ef44908fa419adabd97ee7e8e41190c11f19f040e40ca42dafb90a8b9a54"
+        "content_hash": "sha256:dff8ea01dfed65a83791f65c3519168334a8ea9617c9068d70bed40e021096a7"
       },
       {
         "check": "present",
