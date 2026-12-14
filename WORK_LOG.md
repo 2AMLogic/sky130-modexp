@@ -13,6 +13,12 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-14
 
+- **PR #567**: docs: consolidate corner rebuild dispatch into the fleet run section
+- **PR #565**: refactor: read and parse each evidence record once per lint run
+- **PR #562**: refactor(env): share one cocotb pin between setup and CI
+- **Issue #566** (closed): Remove stale batch-dispatch guidance from the corner rebuild runbook
+- **Issue #563** (closed): Read and parse each evidence record once per linter run
+- **Issue #558** (closed): Share the cocotb version pin between setup and CI
 - **PR #561**: fix(flow): shell-quote paths in the printed corner submit command
 - **PR #559**: docs: use stager-printed submit command in corner rebuild runbook
 - **Issue #560** (closed): Quote staging paths in the generated corner rebuild submit command

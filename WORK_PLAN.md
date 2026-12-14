@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-14T06:29:59Z (snapshot; compare against live labels)_
+_Generated: 2026-12-14T19:16:07Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#554**: docs(spec): record ratification status and partial supersession pointers *(held: champion ratification hold)*
 
 ## Very Important
 
@@ -24,7 +24,8 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191)
+- **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(held)*
+- **#500**: Route the corner sweep to a worker with the batch-runner-submit profile *(held)*
 
 ## Ready
 
@@ -42,7 +43,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#551**: Use one klayout-tools version pin for setup, CI, and signoff
+- **#545**: spec: record ratification status and partial supersession are not represented on the spec surface
 
 ## PRs Awaiting Review
 
@@ -54,15 +55,15 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#554**: docs(spec): record ratification status and partial supersession pointers — closes #545 *(held: champion ratification hold)*
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
-- **#201**: Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191) *(curated)*
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
+- **#545**: spec: record ratification status and partial supersession are not represented on the spec surface *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -76,14 +77,14 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
-| Important | 1 |
+| Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 5 |
+| Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 3 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 1 |
