@@ -83,7 +83,7 @@ ratified set. Each kind of corner analysis has one entry point:
   §3). See [Fleet run of the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
   below. The superseding record that re-qualifies that sweep under the
   current PDK is tracked in
-  [#201](https://github.com/2AMLogic/sky130-modexp/issues/201).
+  [#211](https://github.com/2AMLogic/sky130-modexp/issues/211).
 
 **Archived: `flow/run-corner-sweep.sh`.** The per-corner rebuild loop
 behind record
@@ -109,7 +109,7 @@ its artifact directory holds the raw
 and the byte-identical frozen copy of the script,
 [`run-corner-sweep.sh`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
 The live script stays byte-identical too — the record hashes it as a
-provenance input. Until #201 mints that successor, the archived record
+provenance input. Until #211 mints that successor, the archived record
 remains the live evidence for the per-corner rebuild sweep. No equivalence
 between the script's loop and `klt`'s native `pdk.rebuild_corners` sweep is
 claimed here.
@@ -139,33 +139,37 @@ instead:
 ```bash
 # 1. Stage the tarball: the request, the frozen netlist at its repo-relative
 #    path, the runner, and a pruned sky130A deck (the heavy image resolves
-#    no deck of its own). Prints the tarball's sha256 and the submit command.
+#    no deck of its own). Prints the tarball's sha256, the shard layout, and
+#    the complete submit command, carrying --issue for the tracked rebuild.
 flow/stage-par-corners-fleet.py --out <stage-dir> \
-    --expect-netlist-sha256 67a218e16cf51e4f3010e5f87404b829f0574d9765b2569278abd54a4fdc7486
+    --expect-netlist-sha256 67a218e16cf51e4f3010e5f87404b829f0574d9765b2569278abd54a4fdc7486 \
+    --issue 211
 
-# 2. Submit (2AMLogic/2am: infra/aws/repo-script-submit.py). Each --shard is
-#    one fleet job running ONE klt place-and-route request over a contiguous
-#    slice of the committed corner list, under the pinned klt (--pip).
-infra/aws/repo-script-submit.py --tarball <stage-dir>/source.tar.gz \
-    --script flow/run-par-corners-fleet.py --output build/par-corners \
-    --pip "klayout-tools==0.8.0" --image-profile heavy \
-    --shard "<corners of slice 0>" --shard "<corners of slice 1>" ... \
-    --issue <n> --repo 2AMLogic/sky130-modexp --out <run-dir> \
-    --wait-for-capacity 600
+# 2. Submit: run the command the stager printed, as printed, from a checkout
+#    of 2AMLogic/2am -- it invokes that repo's infra/aws/repo-script-submit.py.
 ```
 
-`flow/run-par-corners-fleet.py` derives each shard's request from the
-committed one (only `pdk.rebuild_corners` is the shard's slice), runs
-`klt place-and-route … --pdk-root <shipped deck> --backend local`, and
-returns the `klt` report, the per-corner stage metrics and OpenROAD logs,
-and a sha256 index of the routed DEF/GDS/Verilog under
-`build/par-corners/`. The heavy profile runs at most four 16-vCPU shards at
-once and caps a job at two hours, so slice finely; the dispatch host runs
-nothing. The `f6eeac7d…` re-qualification of this sweep is
-[#201](https://github.com/2AMLogic/sky130-modexp/issues/201): the request
+The printed command is the `infra/aws/repo-script-submit.py` invocation, and
+it is generated rather than copied into this page: the stager reads the
+`--pip` release from `scripts/klt-pin.sh`, cuts the committed corner list
+into contiguous, near-equal `--shard` slices (three by default; `--shards N`
+changes the count), and carries the `--issue` given above, so a pin bump
+cannot leave the runbook on a stale release and no corner slice is filled in
+by hand. Each `--shard` is one fleet job running ONE `klt place-and-route`
+request over its slice of the committed corner list, under the pinned klt;
+the run directory lands at `<stage-dir>/run`. `flow/run-par-corners-fleet.py`
+derives each shard's request from the committed one (only
+`pdk.rebuild_corners` is the shard's slice), runs `klt place-and-route …
+--pdk-root <shipped deck> --backend local`, and returns the `klt` report,
+the per-corner stage metrics and OpenROAD logs, and a sha256 index of the
+routed DEF/GDS/Verilog under `build/par-corners/`. The heavy profile runs at
+most four 16-vCPU shards at once and caps a job at two hours, so slice
+finely; the dispatch host runs nothing. The `f6eeac7d…` re-qualification of
+this sweep is
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211): the request
 and runner land first, and the superseding `place-and-route` record is
-minted from a collected run. On 2026-12-08 the submit above found the fleet
-full (the shared Spot vCPU budget and the heavy slice were both over their
+minted from a collected run. On 2026-12-08 that submit found the fleet full
+(the shared Spot vCPU budget and the heavy slice were both over their
 bounds for the whole `--wait-for-capacity 600` window), so no run has been
 collected yet.
 
