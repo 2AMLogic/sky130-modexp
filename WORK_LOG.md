@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-14
 
+- **PR #561**: fix(flow): shell-quote paths in the printed corner submit command
+- **PR #559**: docs: use stager-printed submit command in corner rebuild runbook
+- **Issue #560** (closed): Quote staging paths in the generated corner rebuild submit command
+- **Issue #557** (closed): Use the generated fleet submit command in the corner rebuild runbook
 - **PR #555**: chore(loom): resync installed Loom to v0.20.136
 - **PR #553**: refactor(env): consolidate klayout-tools pin into scripts/klt-pin.sh
 - **PR #550**: feat(signoff): record DR-0021 propagated-clock STA sweep and re-grade T1 item 5
