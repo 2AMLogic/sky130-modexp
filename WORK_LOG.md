@@ -11,6 +11,16 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-14
+
+- **PR #555**: chore(loom): resync installed Loom to v0.20.136
+- **PR #553**: refactor(env): consolidate klayout-tools pin into scripts/klt-pin.sh
+- **PR #550**: feat(signoff): record DR-0021 propagated-clock STA sweep and re-grade T1 item 5
+- **PR #544**: docs(spec): DR-0021 holds seven ss corners to propagated-clock periods
+- **Issue #201** (closed): Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191)
+- **Issue #551** (closed): Use one klayout-tools version pin for setup, CI, and signoff
+- **Issue #520** (closed): T1 item 5: close the corner-verification gap
+
 ### 2026-12-13
 
 - **PR #547**: chore(loom): resync installed Loom to v0.20.125
@@ -360,4 +370,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #192**: build: re-pin sky130 PDK to open_pdks f6eeac7 via ciel and verify resolved revision
 - **PR #189**: Bump Repo Skills 0.19.5 -> 0.24.1
 - **PR #176**: feat(signoff): klayout-tools 0.7.0 pin + artifact-anchored evidence for T1 items 1, 2, 9, 10
-
