@@ -61,6 +61,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from _repo_utils import REPO_ROOT, run_git, sha256_of
 
@@ -145,6 +146,26 @@ def _extract_meta_block(text: str, path: Path) -> dict:
         return json.loads(match.group(1))
     except json.JSONDecodeError as exc:
         raise LintError(f"{path}: record-meta block is not valid JSON: {exc}") from exc
+
+
+class _LoadedRecord(NamedTuple):
+    """One tracked record, read and metadata-parsed once: its text plus
+    either the parsed record-meta (`meta`) or, when that block is missing or
+    malformed, the diagnostic (`meta_error`) in its place. Every later pass
+    reuses this result rather than reading and parsing the file again."""
+
+    path: Path
+    text: str
+    meta: dict | None
+    meta_error: str | None
+
+
+def _load_record(path: Path) -> _LoadedRecord:
+    text = path.read_text(encoding="utf-8")
+    try:
+        return _LoadedRecord(path, text, _extract_meta_block(text, path), None)
+    except LintError as exc:
+        return _LoadedRecord(path, text, None, str(exc))
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -248,20 +269,19 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     return errors
 
 
-def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
+def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> list[str]:
     errors = []
-    text = path.read_text(encoding="utf-8")
+    path = record.path
     experiment = path.parent.parent.name  # .../<experiment>/records/<id>.md
     stem = path.stem
 
     if not RECORD_ID_RE.match(stem):
         errors.append(f"{path}: filename `{path.name}` is not a valid record-id")
 
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError as exc:
-        errors.append(str(exc))
+    if record.meta_error is not None:
+        errors.append(record.meta_error)
         return errors  # nothing further to check without metadata
+    meta = record.meta
 
     for key in REQUIRED_META_KEYS:
         if key not in meta:
@@ -291,7 +311,7 @@ def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
                 f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
             )
 
-    prose = _extract_prose_fields(text)
+    prose = _extract_prose_fields(record.text)
     for field in REQUIRED_PROSE_FIELDS:
         value = prose.get(field)
         if value is None:
@@ -323,13 +343,12 @@ def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
     return errors
 
 
-def check_hash_freshness(path: Path, superseded_ids: set) -> list[str]:
+def check_hash_freshness(record: _LoadedRecord, superseded_ids: set) -> list[str]:
     errors = []
-    text = path.read_text(encoding="utf-8")
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError:
+    path = record.path
+    if record.meta_error is not None:
         return errors  # already reported by lint_record
+    meta = record.meta
 
     record_id = meta.get("record_id")
     if record_id in superseded_ids:
@@ -430,35 +449,31 @@ def main() -> int:
     for error in all_errors:
         print(f"  - {error}")
 
+    records = [_load_record(path) for path in record_files]
+
     all_ids_by_experiment: dict[str, set] = {}
-    metas_by_path: dict[Path, dict] = {}
-    for path in record_files:
-        experiment = path.parent.parent.name
-        stem = path.stem
-        all_ids_by_experiment.setdefault(experiment, set()).add(stem)
-        try:
-            metas_by_path[path] = _extract_meta_block(
-                path.read_text(encoding="utf-8"), path
-            )
-        except LintError:
-            metas_by_path[path] = {}
+    for record in records:
+        experiment = record.path.parent.parent.name
+        all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
 
     superseded_ids: set[str] = set()
-    for meta in metas_by_path.values():
+    for record in records:
+        if record.meta_error is not None:
+            continue  # reported by lint_record
         try:
-            superseded_ids.update(normalize_supersedes(meta.get("supersedes")))
+            superseded_ids.update(normalize_supersedes(record.meta.get("supersedes")))
         except ValueError:
             pass  # reported by lint_record
 
-    for path in record_files:
-        errors = lint_record(path, all_ids_by_experiment)
-        errors += check_hash_freshness(path, superseded_ids)
+    for record in records:
+        errors = lint_record(record, all_ids_by_experiment)
+        errors += check_hash_freshness(record, superseded_ids)
         if errors:
-            print(f"FAIL: {path.relative_to(REPO_ROOT)}")
+            print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
             for e in errors:
                 print(f"  - {e}")
         else:
-            print(f"OK:   {path.relative_to(REPO_ROOT)}")
+            print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
         all_errors.extend(errors)
 
     print()
