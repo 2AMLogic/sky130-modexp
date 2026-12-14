@@ -101,6 +101,7 @@ ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
 # differently by Bash (`"0.8.0"#x` -> `0.8.0#x`) and by the line-anchored
 # readers (`^KLT_VERSION="..."` in flow/stage-par-corners-fleet.py).
 KLT_PIN_ASSIGNMENT = re.compile(r'^(KLT_VERSION)="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$')
+KLT_NAME_ANY = re.compile(r"^(?:(?:export|readonly|declare(?:\s+-\w+)*|typeset)\s+)?KLT_VERSION\+?=")
 KLT_RELEASE = re.compile(r"^[0-9]+(?:\.[0-9]+)+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$")
 TABLE_HEADING = re.compile(r"^##\s+Pinned versions\s*$")
 HEX_TOKEN = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9A-Za-z])")
@@ -150,7 +151,12 @@ def parse_pin_block(text: str) -> dict[str, str]:
         raise ParseError(f"{SCRIPT_REL}: pinned-versions block has no closing '# ----' rule")
     pins: dict[str, str] = {}
     for ln in lines[start + 1 : end]:
-        m = ASSIGNMENT.match(ln.strip())
+        s = ln.strip()
+        if KLT_NAME_ANY.match(s):
+            # Any spelling (quoted, single-quoted, bare, export'd) is an assignment Bash executes.
+            pins["KLT_VERSION"] = ""
+            continue
+        m = ASSIGNMENT.match(s)
         if m:
             pins[m.group(1)] = m.group(2)
     return pins

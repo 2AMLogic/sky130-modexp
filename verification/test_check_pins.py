@@ -116,6 +116,16 @@ def _both(*muts: Mutation) -> Mutation:
     return apply
 
 
+def _append(s: str, text: str) -> str:
+    """Append *text* on a fresh line (the file may end inside a comment, without a newline)."""
+    return s if not text else (s if s.endswith("\n") or not s else s + "\n") + text
+
+
+def _eof_commented(s: str) -> str:
+    """Inline-commented pin assignment as the last line, no trailing newline."""
+    return s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release').rstrip("\n")
+
+
 def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
     def apply(root: Path) -> None:
         p = root / rel
@@ -167,13 +177,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*\n', "", s, flags=re.MULTILINE)),
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
         1,
         "required pin KLT_VERSION",
     ),
     (
         "KLT_VERSION removed from klt-pin.sh (assignment carries an inline comment)",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*\n', "", s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release'), flags=re.MULTILINE)),
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release'), flags=re.MULTILINE)),
         1,
         "required pin KLT_VERSION",
     ),
@@ -191,13 +201,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt-pin.sh contains executable side effects",
-        _mut_file(KLT_PIN_REL, lambda s: s + "echo side-effect\n"),
+        _mut_file(KLT_PIN_REL, lambda s: _append(s, "echo side-effect\n")),
         2,
         "side-effect-free",
     ),
     (
         "klt-pin.sh declares KLT_VERSION twice",
-        _mut_file(KLT_PIN_REL, lambda s: s + f'KLT_VERSION="{FAKE_VER}"\n'),
+        _mut_file(KLT_PIN_REL, lambda s: _append(s, f'KLT_VERSION="{FAKE_VER}"\n')),
         2,
         "duplicate",
     ),
@@ -232,6 +242,30 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         lambda root: (root / KLT_PIN_REL).unlink(),
         2,
         "scripts/klt-pin.sh",
+    ),
+    (
+        "KLT_VERSION removed from klt-pin.sh (inline comment, no trailing newline)",
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", _eof_commented(s), flags=re.MULTILINE)),
+        1,
+        "required pin KLT_VERSION",
+    ),
+    (
+        "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
+        _mut_file(KLT_PIN_REL, lambda s: _append(_eof_commented(s), f'KLT_VERSION="{FAKE_VER}"\n')),
+        2,
+        "duplicate",
+    ),
+    (
+        "KLT_VERSION duplicated in setup-env.sh pin block (single-quoted)",
+        _mut_script(lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
+        1,
+        "KLT_VERSION must be declared only",
+    ),
+    (
+        "KLT_VERSION duplicated in setup-env.sh pin block (unquoted)",
+        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
+        1,
+        "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block",
