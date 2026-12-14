@@ -165,13 +165,12 @@ the per-corner stage metrics and OpenROAD logs, and a sha256 index of the
 routed DEF/GDS/Verilog under `build/par-corners/`. The heavy profile runs at
 most four 16-vCPU shards at once and caps a job at two hours, so slice
 finely; the dispatch host runs nothing. The `f6eeac7d…` re-qualification of
-this sweep is
-[#211](https://github.com/2AMLogic/sky130-modexp/issues/211): the request
-and runner land first, and the superseding `place-and-route` record is
-minted from a collected run. On 2026-12-08 that submit found the fleet full
-(the shared Spot vCPU budget and the heavy slice were both over their
-bounds for the whole `--wait-for-capacity 600` window), so no run has been
-collected yet.
+this sweep — fleet capacity, run collection and the superseding
+`place-and-route` record — is tracked in the live rebuild tracker
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211), whose
+worker-routing dependency is
+[#500](https://github.com/2AMLogic/sky130-modexp/issues/500). Status lives
+in those trackers, not on this page.
 
 ## Multi-corner STA of the committed layout (`run-sta-corner-sweep.sh`)
 
@@ -336,12 +335,12 @@ current requirement.
   [klayout-tools#3550](https://github.com/2AMLogic/klayout-tools/pull/3550);
   verified against the `0.8.0` release's `docs/cli/place-and-route.md`,
   "Physical rebuild per corner") re-runs the whole flow once per named
-  corner into one aggregated `corner_runs[]` report, with `--backend batch`
-  sending those units to the Spot fleet. The script's loop is therefore an
-  interim substitute whose exit condition is met; the loop is archived and
-  the batch re-run that supersedes it is routed from [Re-running a single
-  corner, or the full ratified corner set](#re-running-a-single-corner-or-the-full-ratified-corner-set)
-  above. One caveat for that re-run, unverified here: the aggregated
+  corner into one aggregated `corner_runs[]` report. The script's loop is
+  therefore an interim substitute whose exit condition is met; the loop is
+  archived, and the run that supersedes it is dispatched from [Fleet run of
+  the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
+  above, which is this page's only description of how to run it. One caveat
+  for that re-run, unverified here: the aggregated
   `rebuild_corners` response may lack per-unit wall-clock — the archived
   script computes `elapsed_s` itself (`run-corner-sweep.sh:152`) — so
   per-corner timing may surface as a friction-protocol item.
