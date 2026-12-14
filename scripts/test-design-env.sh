@@ -385,7 +385,7 @@ def check(name: str, out_dir: Path, plain: bool) -> None:
 
 check("spaced staging dir", sandbox / "corner run", False)
 check("staging dir with a single quote and $", sandbox / "corner 'run' $HOME", False)
-check("plain staging dir", sandbox / "corner-run", True)
+check("plain staging dir", Path("/stage/corner-run"), True)
 print("OK submit_command: one argument per path")
 PY
 )"
