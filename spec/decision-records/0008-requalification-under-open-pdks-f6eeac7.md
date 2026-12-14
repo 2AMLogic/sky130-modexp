@@ -5,6 +5,10 @@
 - **Decided by**: Builder, issue #191 (split from #190). No spec value is
   relaxed or changed; this record is an index and a disclosure of
   movements. Ratification follows the same two-key step as the other records.
+- **Superseded in part by**: [0009](0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md#1-supersession-map)
+  (Decision 5's nominal place-and-route and STA corner-sweep entries only —
+  replaced per 0009's supersession map; the 18-corner place-and-route
+  rebuild remains outstanding per 0009 Decision 3)
 
 ## Context
 
