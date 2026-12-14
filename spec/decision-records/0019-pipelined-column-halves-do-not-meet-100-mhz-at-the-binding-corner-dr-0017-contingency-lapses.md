@@ -6,6 +6,9 @@
   before any production RTL change). Ratification is pending the two-key step,
   not a direct status flip. This record edits no spec text, and does not edit
   record `0017`; `spec/modexp.md` and record `0001` are unchanged.
+- **Superseded in part by**: [0020](0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md#what-this-record-supersedes)
+  (the matching statement that lowering the 100 MHz target is ruled out;
+  dropping corners remains ruled out)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0021: Seven slow-corner Clock periods move to their propagated-clock measurements; record `0020` Decision 2 is superseded at those corners only
 
-- **Status**: proposed
+- **Status**: ratified
 - **Date**: 2026-12-10
 - **Decided by**: Builder proposal on issue #520. It executes option `a` of
   the decision on the propagated-clock re-run (the seven periods as measured,
