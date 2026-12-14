@@ -65,9 +65,9 @@ duplicating it.
   by the manifest (item 6) — see the item 6 row below.
 - `run-signoff.sh` — the runner (and the `--check` gate CI runs). Uses `$KLT`,
   else `klt` on `PATH`, and refuses any build whose `--version` is not
-  `klt 0.8.0` (`SIGNOFF_KLT_VERSION` — the shared PyPI release pin, the same
-  `KLT_VERSION` as `scripts/setup-env.sh`; a `.devN+g<sha>` git build is
-  refused too).
+  `klt <KLT_VERSION>` (sourced from `scripts/klt-pin.sh` — the shared PyPI
+  release pin read by `scripts/setup-env.sh`, CI, and `flow/stage-par-corners-fleet.py`;
+  a `.devN+g<sha>` git build is refused too).
 
 ## Current verdict (2026-12-10, this manifest)
 
@@ -207,8 +207,8 @@ Full record: `verification/records/sta-corner-sweep/records/20261214-060400-cf4a
 ## Running it
 
 ```bash
-# needs klayout-tools at the pinned release (SIGNOFF_KLT_VERSION in run-signoff.sh), e.g. a throwaway venv:
-#   uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==0.8.0"
+# needs klayout-tools at the pinned release (KLT_VERSION in scripts/klt-pin.sh), e.g. a throwaway venv:
+#   . scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"
 KLT=/tmp/v/bin/klt ./verification/signoff/run-signoff.sh          # regenerate tier-report.json
 KLT=/tmp/v/bin/klt ./verification/signoff/run-signoff.sh --check  # what CI runs
 ```

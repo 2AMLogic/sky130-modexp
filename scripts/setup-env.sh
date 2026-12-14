@@ -4,7 +4,7 @@
 # environment.
 #
 #   1. Creates a local .venv (Python) and installs `klayout-tools` (`klt`)
-#      into it at the pinned PyPI release below.
+#      into it at the pinned PyPI release from scripts/klt-pin.sh.
 #   2. Installs the pinned Yosys build (YoWASP wheel) into that .venv and
 #      verifies its WebAssembly module's sha256 -- the mapper identity that
 #      `yosys -V` does NOT report (issue #143) -- then exposes it as
@@ -36,11 +36,27 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
+# Source the shared klayout-tools PyPI release pin (`KLT_VERSION`), used here,
+# in CI, in verification/signoff/run-signoff.sh, and in
+# flow/stage-par-corners-fleet.py.
+KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
+if [ ! -r "${KLT_PIN_FILE}" ]; then
+  echo "FATAL: missing shared klt pin file ${KLT_PIN_FILE}" >&2
+  exit 1
+fi
+unset KLT_VERSION
+# shellcheck source=scripts/klt-pin.sh
+. "${KLT_PIN_FILE}"
+if [ -z "${KLT_VERSION:-}" ]; then
+  echo "FATAL: ${KLT_PIN_FILE} did not define KLT_VERSION" >&2
+  exit 1
+fi
+
 # --- pinned versions -- keep in sync with docs/environment.md -------------
 # Enforced by verification/check_pins.py (npm run lint / CI `records` job):
-# every constant in this block must appear in that doc's "Pinned versions"
-# table. Keep assignments in plain NAME="value" form so it can parse them.
-KLT_VERSION="0.8.0"
+# every constant in this block (plus KLT_VERSION from scripts/klt-pin.sh above)
+# must appear in that doc's "Pinned versions" table. Keep assignments in plain
+# NAME="value" form so it can parse them.
 CIEL_VERSION="2.6.1"
 COCOTB_VERSION="2.1.0"
 CIEL_PDK_FAMILY="sky130"

@@ -218,6 +218,128 @@ else
   no "setup-env.sh --help prints its full header, without the set -uo line" "exit ${rc}"
 fi
 
+echo "-- shared klt pin (scripts/klt-pin.sh) --"
+
+KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
+if [ -r "${KLT_PIN_FILE}" ]; then
+  out="$(env -i PATH="" /bin/bash -c '
+    set -euo pipefail
+    . "$1"
+    printf "%s" "${KLT_VERSION:-}"
+  ' _ "${KLT_PIN_FILE}" 2>&1)"
+  rc=$?
+  if [ "${rc}" -eq 0 ] && [ -n "${out}" ]; then
+    PINNED_KLT_VER="${out}"
+    ok "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION=${PINNED_KLT_VER}"
+  else
+    PINNED_KLT_VER=""
+    no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "exit ${rc}: ${out}"
+  fi
+else
+  PINNED_KLT_VER=""
+  no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "missing ${KLT_PIN_FILE}"
+fi
+
+# Sandbox signoff check: no PDK, no simulator; klt stub returns the committed
+# report with exit 3 so the version gate and byte comparison run end to end.
+SIGNOFF_SB="${SANDBOX}/signoff-repo"
+mkdir -p "${SIGNOFF_SB}/scripts" "${SIGNOFF_SB}/spec" "${SIGNOFF_SB}/verification/signoff/evidence"
+[ -r "${KLT_PIN_FILE}" ] && cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
+cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
+chmod +x "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
+cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${SIGNOFF_SB}/verification/signoff/tier-report.json"
+cp "${REPO_ROOT}/spec/modexp.md" "${SIGNOFF_SB}/spec/modexp.md"
+for ev in modexp-spec-rows.json item-6-na-statement.json item-6-no-statistical-rows.md; do
+  cp "${REPO_ROOT}/verification/signoff/evidence/${ev}" "${SIGNOFF_SB}/verification/signoff/evidence/${ev}"
+done
+
+STUB_KLT="${SANDBOX}/signoff-klt"
+cat > "${STUB_KLT}" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then
+  printf 'klt %s\n' "${STUB_KLT_VER}"
+  exit 0
+fi
+cat "${STUB_REPORT}"
+exit 3
+EOF
+chmod +x "${STUB_KLT}"
+
+CHECK_VER="${PINNED_KLT_VER:-0.8.0}"
+
+out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
+  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
+  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
+  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+rc=$?
+if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'OK: committed tier-report.json matches'; then
+  ok "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator"
+else
+  no "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator" "exit ${rc}: ${out}"
+fi
+
+out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
+  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}.dev1+gdeadbeef" \
+  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
+  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+rc=$?
+if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${CHECK_VER}"; then
+  ok "run-signoff.sh --check rejects a dev build"
+else
+  no "run-signoff.sh --check rejects a dev build" "exit ${rc}: ${out}"
+fi
+
+# Synthetic release guaranteed to differ from the active pin (never a real bump target).
+BUMP_VER="99.${CHECK_VER}"
+printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${SIGNOFF_SB}/scripts/klt-pin.sh"
+out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
+  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
+  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
+  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+rc=$?
+if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${BUMP_VER}"; then
+  ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})"
+else
+  no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
+fi
+
+out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}/stager-repo" "${CHECK_VER}" "99.${CHECK_VER}" 2>&1 <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+script_path, sandbox_str, expected_ver, bump_ver = (
+    Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+)
+spec = importlib.util.spec_from_file_location("stage_par_corners_fleet", script_path)
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+pin_rel = getattr(mod, "KLT_PIN", None)
+if pin_rel != Path("scripts/klt-pin.sh"):
+    sys.exit(f"expected KLT_PIN=Path('scripts/klt-pin.sh'), got {pin_rel!r}")
+got_live = mod.pinned("KLT_VERSION", pin_rel)
+if got_live != expected_ver:
+    sys.exit(f"expected live KLT_VERSION={expected_ver!r}, got {got_live!r}")
+
+(sandbox_str / "scripts").mkdir(parents=True, exist_ok=True)
+(sandbox_str / "scripts/klt-pin.sh").write_text(f'KLT_VERSION="{bump_ver}"\n', encoding="utf-8")
+(sandbox_str / "scripts/setup-env.sh").write_text('CIEL_SKY130_VERSION="abc"\n', encoding="utf-8")
+mod.REPO_ROOT = sandbox_str
+got_bumped = mod.pinned("KLT_VERSION", pin_rel)
+if got_bumped != bump_ver:
+    sys.exit(f"expected bumped KLT_VERSION={bump_ver!r}, got {got_bumped!r}")
+print(f"OK live={got_live} bumped={got_bumped}")
+PY
+)"
+rc=$?
+if [ "${rc}" -eq 0 ]; then
+  ok "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh"
+else
+  no "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh" "exit ${rc}: ${out}"
+fi
+
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

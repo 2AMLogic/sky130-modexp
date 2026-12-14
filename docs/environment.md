@@ -40,19 +40,20 @@ source .venv/bin/activate
 
 | Component | Pinned to | Resolved via |
 |---|---|---|
-| `klayout-tools` (`klt`) | PyPI release `0.8.0` (tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/releases/tag/v0.8.0), commit `c572046be644`); `klt --version` prints `klt 0.8.0` | `pip install "klayout-tools==0.8.0"` (what `scripts/setup-env.sh` runs, and what the CI `signoff` job installs). `verification/signoff/run-signoff.sh` refuses any other version (issues #165, #218, #246). Both legs share this one pin; a git build reports a `.devN+g<sha>` version and does not satisfy `==0.8.0` (klayout-tools#2823) |
+| `klayout-tools` (`klt`) | PyPI release `0.8.0` (tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/releases/tag/v0.8.0), commit `c572046be644`); `klt --version` prints `klt 0.8.0` | Declared once in `scripts/klt-pin.sh` (`KLT_VERSION`), which `scripts/setup-env.sh`, both CI installs (`cross-check` and `signoff`), `verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py` read directly (`pip install "klayout-tools==0.8.0"`). `verification/signoff/run-signoff.sh` refuses any other version (issues #165, #218, #246). All legs share this one pin; a git build reports a `.devN+g<sha>` version and does not satisfy `==0.8.0` (klayout-tools#2823) |
 | T1 tier checklist | upstream doc at tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/blob/v0.8.0/docs/design-evidence-tiers.md) (sha256 `a26b90262320d0fbd32b3f549a02b6300832706041797a559d8bf6bdb62efdc7`), the tag the signoff klt is pinned to | the byte-identical copy bundled inside the pinned `klayout-tools==0.8.0` wheel: `klt signoff` resolves it from the installed package by default, and `verification/signoff/run-signoff.sh` clears an inherited `KLT_TIERS_DOC` override so nothing else can point the graded invocation elsewhere |
 | Yosys + its embedded ABC | PyPI `yowasp-yosys==0.68.0.0.post1208`, verified by content: `yowasp_yosys/yosys.wasm` = `sha256:e37a7e65e3fa4efbbd64a9c1b0e906be16cdc6c4d5273109d17537f78449f38c` | `pip install "yowasp-yosys==0.68.0.0.post1208"` into `.venv`, then `.venv/bin/yosys -> yowasp-yosys` (what `scripts/setup-env.sh` step 3 runs; it **fails the whole provision** if the digest does not match) |
 | `sky130A` PDK | `open_pdks` commit `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` | `pip install ciel==2.6.1`, then `ciel enable --pdk-root ~/.ciel --pdk-family sky130 -l sky130_fd_pr -l sky130_fd_sc_hd f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`; `ciel` itself is pinned `2.6.1` (what `scripts/setup-env.sh` step 4 runs, and it fails if the tree's `SOURCES` names another revision or `libs.ref/sky130_fd_sc_hd` is absent) |
 | `cocotb` | `2.1.0` (the floor `klayout-tools==0.8.0`'s own `functional-verification` extra declares: `cocotb>=2.1.0,<2.2`) | `pip install "cocotb==2.1.0"` alongside `klt` by `scripts/setup-env.sh` (`COCOTB_VERSION`); CI installs the same pin. 2.1.0 is also what makes `request.options.defines` usable: it passes define values raw (`-DNAME=value`), whereas 2.0.1 quoted every value as an SV literal, which turned `` `UNIT_DELAY #1 `` into a quoted macro body that breaks the sky130 cell models |
 | Python | <= 3.13 (the pinned cocotb refuses to build on 3.14+) | `scripts/setup-env.sh` auto-selects `python3.13` > `3.12` > `3.11` > `3.10` > `python3`, whichever is the newest compatible interpreter found on `$PATH` |
 
-`scripts/setup-env.sh`'s pin constants and this table are kept in sync by
-`verification/check_pins.py` (run by `npm run lint` and the CI `records`
-job): a re-pin must update both in the same change, or lint fails. The
-rationale paragraphs below name *previous* pins on purpose and are not
-checked; neither are frozen evidence artifacts under `verification/records/`
-that restate the pin they ran against.
+`scripts/klt-pin.sh` (`KLT_VERSION`), `scripts/setup-env.sh`'s remaining pin
+constants, and this table are kept in sync by `verification/check_pins.py`
+(run by `npm run lint` and the CI `records` job): a re-pin must update the pin
+file and this table in the same change, or lint fails. The rationale paragraphs
+below name *previous* pins on purpose and are not checked; neither are frozen
+evidence artifacts under `verification/records/` that restate the pin they ran
+against.
 
 **`klayout` engine skew (issue #193, 2026-10-15)**: `klayout` is not pinned
 here. A fresh venv resolved `klayout==0.30.12`, while the pinned `klt`
@@ -84,9 +85,12 @@ own, newer klt pin from the PDK-heavy evidence legs: first a release
 `not_applicable` grader (klayout-tools#2865) was in no release yet. Release
 `0.8.0` contains it, so both legs now install `klayout-tools==0.8.0` from PyPI
 and the SHA-form pins (`KLT_REV`, `SIGNOFF_KLT_SHA`) are collapsed into the one
-`KLT_VERSION` constant. `verification/check_pins.py` keeps `scripts/setup-env.sh`,
-`verification/signoff/run-signoff.sh`, `.github/workflows/ci.yml` and the table
-above on the same version. Committed DRC/LVS/ERC/P&R records keep citing the
+`KLT_VERSION` constant. Since issue #551 `KLT_VERSION` lives in a single
+side-effect-free shell file (`scripts/klt-pin.sh`) read directly by
+`scripts/setup-env.sh`, `.github/workflows/ci.yml`,
+`verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py`;
+`verification/check_pins.py` validates `scripts/klt-pin.sh` and keeps it in
+sync with the table above. Committed DRC/LVS/ERC/P&R records keep citing the
 `0.7.1.dev1127+gd1dc0fc090d4` build that produced them; they are append-only
 evidence and were not regenerated.
 
@@ -343,7 +347,7 @@ cleanly. It takes these inputs, all optional here:
 |---|---|---|
 | `REPO_ROOT` | Root of the repository the script operates on | `git rev-parse --show-toplevel`, run from the script's own directory -- for the Python entry points, from `_repo_utils.py`'s directory (`find_repo_root()` is `$REPO_ROOT` if set, else the git lookup from the module's own dir); `check_pins.py --repo-root` and `check_artifact_manifests.py --repo-root` beat it |
 | `DESIGN` | Design name used for file names and the top cell/module | The stem of the repo's single `rtl/*.v`; with zero or several RTL files there is no default and the script fails |
-| `KLT` | The `klt` executable the shell runners invoke. Set it to run a leg against a specific `klayout-tools` pin (e.g. `uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==<version>"`, then `KLT=/tmp/v/bin/klt`) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `SIGNOFF_KLT_VERSION` assertion must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
+| `KLT` | The `klt` executable the shell runners invoke. Set it to run a leg against a specific `klayout-tools` pin (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`, then `KLT=/tmp/v/bin/klt`) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
 | `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script; if that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
 | `OPENROAD_SMOKE_DIR` | Directory holding `smoke.tcl` and `smoke_top.v` | `openroad-smoke/` next to `openroad-smoke-test.sh` |
 

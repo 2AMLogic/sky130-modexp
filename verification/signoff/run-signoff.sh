@@ -16,8 +16,8 @@
 #
 # Toolchain: this is a tool-light, read-only report leg -- it re-runs no PDK
 # job, it only reads committed JSON envelopes. It runs on the shared klt pin
-# (see docs/environment.md -> "Pinned versions"); the pin itself and how this
-# script resolves it are stated with SIGNOFF_KLT_VERSION below.
+# (`KLT_VERSION` in scripts/klt-pin.sh; see docs/environment.md -> "Pinned
+# versions"); how this script resolves and gates it is stated below.
 #
 # Exit codes: `klt signoff --manifest` exits 3 when the report rendered fine
 # but at least one T1 item is unmet -- which is this block's honest current
@@ -49,26 +49,38 @@ MANIFEST="verification/signoff/block-manifest.json"
 REPORT="verification/signoff/tier-report.json"
 
 # The signoff-report leg runs on the same klt release as the evidence legs
-# (issues #165, #218, #246): the PyPI release pinned below, which contains the
-# grader for T1 items 1/2/9/10 (klayout-tools#2718) and the item 6
-# `not_applicable` outcome (klayout-tools#2865). Keep it equal to `KLT_VERSION`
-# in scripts/setup-env.sh; verification/check_pins.py enforces that. This
-# script does NOT silently fall back to any other klt: set KLT to a klt of
-# exactly this version (e.g. `uv venv /tmp/v && uv pip install --python
-# /tmp/v/bin/python "klayout-tools==<version>"`, then `KLT=/tmp/v/bin/klt`), or
-# have one on PATH. A release build reports bare `klt <version>`
-# (klayout-tools#2823); a git build reports a `.devN+g<sha>` version and is
-# refused.
-SIGNOFF_KLT_VERSION="0.8.0"
+# (issues #165, #218, #246): the PyPI release pinned in scripts/klt-pin.sh
+# (`KLT_VERSION`), which contains the grader for T1 items 1/2/9/10
+# (klayout-tools#2718) and the item 6 `not_applicable` outcome
+# (klayout-tools#2865). This script sources only that side-effect-free pin
+# file (never scripts/setup-env.sh), so it stays tool-light with no PDK or
+# simulator. It does NOT silently fall back to any other klt: set KLT to a
+# klt of exactly this version (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v &&
+# uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`,
+# then `KLT=/tmp/v/bin/klt`), or have one on PATH. A release build reports
+# bare `klt <version>` (klayout-tools#2823); a git build reports a
+# `.devN+g<sha>` version and is refused.
+KLT_PIN_FILE="$REPO_ROOT/scripts/klt-pin.sh"
+if [[ ! -r "$KLT_PIN_FILE" ]]; then
+  echo "FATAL: missing shared klt pin file $KLT_PIN_FILE" >&2
+  exit 1
+fi
+unset KLT_VERSION
+# shellcheck source=scripts/klt-pin.sh
+. "$KLT_PIN_FILE"
+if [[ -z "${KLT_VERSION:-}" ]]; then
+  echo "FATAL: $KLT_PIN_FILE did not define KLT_VERSION" >&2
+  exit 1
+fi
 
 if [[ -z "${KLT:-}" ]]; then
-  KLT="$(command -v klt)" || { echo "FATAL: no klt on PATH and KLT unset (need klayout-tools==${SIGNOFF_KLT_VERSION})" >&2; exit 1; }
+  KLT="$(command -v klt)" || { echo "FATAL: no klt on PATH and KLT unset (need klayout-tools==${KLT_VERSION})" >&2; exit 1; }
 fi
 KLT_VERSION_LINE="$("$KLT" --version 2>/dev/null || echo 'version unknown')"
 echo "klt: $KLT ($KLT_VERSION_LINE)" >&2
-if [[ "$KLT_VERSION_LINE" != "klt ${SIGNOFF_KLT_VERSION}" ]]; then
-  echo "FATAL: signoff leg is pinned to klayout-tools==${SIGNOFF_KLT_VERSION}; got '${KLT_VERSION_LINE}'." >&2
-  echo "  Point KLT at an install of klayout-tools==${SIGNOFF_KLT_VERSION} (see the comment above)." >&2
+if [[ "$KLT_VERSION_LINE" != "klt ${KLT_VERSION}" ]]; then
+  echo "FATAL: signoff leg is pinned to klayout-tools==${KLT_VERSION}; got '${KLT_VERSION_LINE}'." >&2
+  echo "  Point KLT at an install of klayout-tools==${KLT_VERSION} (see the comment above)." >&2
   exit 1
 fi
 

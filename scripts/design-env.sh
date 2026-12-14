@@ -45,8 +45,9 @@
 #
 # `verification/signoff/run-signoff.sh` deliberately does NOT use
 # `design_env_require_klt`: its PATH-only lookup is tied to the
-# `SIGNOFF_KLT_VERSION` assertion right below it, which must refuse a
-# `.venv/bin/klt` of any other version rather than silently prefer it.
+# `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) right below it, which
+# must refuse a `.venv/bin/klt` of any other version rather than silently
+# prefer it.
 
 # Resolve the design name into $DESIGN: the caller's $DESIGN if set, else the
 # stem of the repo's one rtl/*.v file. With zero or several RTL files there is
