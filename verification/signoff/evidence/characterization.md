@@ -27,7 +27,7 @@ ratified bound**; it is not graded pass or fail.
 | `WIDTH` | 16 primary; 4/6/8 verified bit-exact | `WIDTH` = 4, 6, 8, 16 verified; 32 deferred (Decision 1) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md` |
 | Correctness | bit-exact vs `pow(b, e, m)`, randomized | RTL: 2000/2000 match, 0 mismatches (500 per `WIDTH`). Zero-delay gate-level (on the as-built `layout/modexp.v`): 2/2 tests pass. SDF-annotated gate-level: pass (partial annotation, see item 7) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md`, `verification/records/gate-level-sim/records/20260923-054800-e26f603.md`, `verification/records/gate-level-sim/records/20261016-010100-713829b.md`, `verification/records/gate-level-sim/records/20261117-112523-2abccc2.md` |
 | Cell count @ `WIDTH=16` | none (Decision 3) | 717 instances / 7144.352 µm² from `klt synthesize` under the pinned klt; the routed layout follows the same 717-cell netlist | reported, no ratified bound | `verification/records/synthesis-baseline/records/20261015-205100-4d8d397.md`, `verification/records/synthesis-baseline/records/20261015-210722-a4653a5.md` |
-| Clock | 100 MHz (Phase 2 target), scoped per corner by decision record 0020: 10.0 ns at the ten corners where 100 MHz is measured to close, each `ss` corner's measured period at the other eight (section 2) | Under a propagated clock the committed layout meets its period at 11 of 18 corners; seven `ss` corners miss setup by 0.02359 to 0.04142 ns | **fail**, disclosed | `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`, `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md` |
+| Clock | 100 MHz (Phase 2 target), scoped per corner by decision records 0020 and 0021: 10.0 ns at the ten corners where 100 MHz is measured to close, 40.34 ns at `ss_n40C_1v28`, and the seven propagated-clock periods of DR-0021 at the other seven `ss` corners (section 2) | Under a propagated clock (no SPEF, no clock uncertainty) the committed layout meets its ratified period at all 18 corners, with 0 setup and 0 hold violations; thin setup margins (+0.00387 to +0.00869 ns) at the seven revised `ss` corners | pass (per-corner, no SPEF) | `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`, `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`, `spec/decision-records/0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md` |
 | Signoff | DRC + LVS clean on the OpenROAD-produced GDS | DRC: `status: clean`, 0 violations. LVS (klayout engine, against the as-built netlist `layout/modexp.v`): `status: match`, 0 errors, `power_connectivity.status: match`; 2 mismatches, both severity `warning`, listed with the claim — `topology.power_only_pruned` (5 physical-only masters pruned before comparing: `fill_{1,2,4,8}`, `tapvpwrvgnd_1`) and `topology.top_level_pins_anchored` (68 top-level pins anchored by name). Engine and scope caveats below the table | DRC pass, LVS pass | `layout/drc/modexp-drc-report.json`, `layout/lvs/modexp_lvs_report.json`, `spec/decision-records/0012-lvs-item-4-met-on-the-as-built-netlist-and-the-vpb-mismatch-was-an-extraction-artifact-of-the-earlier-klt-build.md`, `verification/records/drc-lvs/records/20261027-030000-1c651cc.md` |
 | Area | none (Decision 4) | Section 3 | reported, no ratified bound | `verification/records/place-and-route/records/20261027-013900-98bf55d.md` |
 
@@ -55,50 +55,50 @@ the deferrals.
 
 ## 2. Timing across the 18-corner set
 
-Source: `verification/records/sta-corner-sweep/artifacts/20261210-205343-00f63a1/sta-dr0020-results.json`
-(record `20261210-205343-00f63a1`), one `klt sta` envelope over the committed
-routed DEF with a **propagated clock**, no SPEF, timed at the per-corner
-periods of decision record 0020 (Decisions 1-2). This is the same envelope T1
-item 5 cites. The ideal-clock Fmax column is that of the earlier 100 MHz sweep,
-record `20261027-013950-98bf55d`, which is where those periods come from
-(10.0 ns minus that run's setup slack, rounded up to 0.01 ns).
+Source: `verification/records/sta-corner-sweep/artifacts/20261214-060400-cf4ab83/sta-dr0021-results.json`
+(record `20261214-060400-cf4ab83`), one `klt sta` envelope over the committed
+routed DEF with a **propagated clock**, no SPEF, and no clock uncertainty,
+timed at the per-corner periods of decision records 0020 and 0021. This is
+the STA envelope T1 item 5 cites (alongside the item 7 functional-verification
+envelope). The propagated-clock Fmax column is from this envelope.
 
-| Corner | DR-0020 period (ns) | Ideal-clock Fmax (MHz) | Setup slack, propagated (ns) | Hold slack, propagated (ns) | DR-0020 period, propagated |
+| Corner | DR-0021 period (ns) | Propagated Fmax (MHz) | Setup slack, propagated (ns) | Hold slack, propagated (ns) | DR-0021 period, propagated |
 |---|---|---|---|---|---|
-| ff_100C_1v65 | 10.00 | 247.783 | 5.95013 | 0.30448 | meets |
-| ff_100C_1v95 | 10.00 | 317.603 | 6.83826 | 0.24326 | meets |
-| ff_n40C_1v56 | 10.00 | 191.813 | 4.77324 | 0.34719 | meets |
-| ff_n40C_1v65 | 10.00 | 222.183 | 5.48644 | 0.30811 | meets |
-| ff_n40C_1v76 | 10.00 | 258.17 | 6.11415 | 0.27205 | meets |
-| ff_n40C_1v95 | 10.00 | 315.825 | 6.82167 | 0.23018 | meets |
-| ff_n40C_1v95_ccsnoise | 10.00 | 315.825 | 6.82167 | 0.23018 | meets |
-| tt_025C_1v80 | 10.00 | 193.215 | 4.80678 | 0.36446 | meets |
-| tt_100C_1v80 | 10.00 | 196.046 | 4.88430 | 0.37198 | meets |
-| ss_100C_1v40 | 14.82 | 67.4945 | -0.04131 | 1.06367 | **misses** |
-| ss_100C_1v60 | 10.19 | 98.2219 | -0.02466 | 0.73906 | **misses** |
-| **ss_n40C_1v28 (binding)** | 40.34 | **24.7942** | 0.01511 | 2.14828 | meets |
-| ss_n40C_1v35 | 27.27 | 36.6726 | -0.04142 | 1.58094 | **misses** |
-| ss_n40C_1v40 | 22.01 | 45.4515 | -0.03613 | 1.30844 | **misses** |
-| ss_n40C_1v44 | 18.95 | 52.7818 | -0.02359 | 1.14404 | **misses** |
-| ss_n40C_1v60 | 11.92 | 83.9295 | -0.02456 | 0.76008 | **misses** |
-| ss_n40C_1v60_ccsnoise | 11.92 | 83.9295 | -0.02456 | 0.76008 | **misses** |
-| ss_n40C_1v76 | 10.00 | 116.572 | 1.41285 | 0.56508 | meets |
+| ff_100C_1v65 | 10.00 | 246.9210 | 5.95013 | 0.30448 | meets |
+| ff_100C_1v95 | 10.00 | 316.2810 | 6.83826 | 0.24326 | meets |
+| ff_n40C_1v56 | 10.00 | 191.3230 | 4.77324 | 0.34719 | meets |
+| ff_n40C_1v65 | 10.00 | 221.5550 | 5.48644 | 0.30811 | meets |
+| ff_n40C_1v76 | 10.00 | 257.3440 | 6.11415 | 0.27205 | meets |
+| ff_n40C_1v95 | 10.00 | 314.6310 | 6.82167 | 0.23018 | meets |
+| ff_n40C_1v95_ccsnoise | 10.00 | 314.6310 | 6.82167 | 0.23018 | meets |
+| tt_025C_1v80 | 10.00 | 192.5590 | 4.80678 | 0.36446 | meets |
+| tt_100C_1v80 | 10.00 | 195.4770 | 4.88430 | 0.37198 | meets |
+| ss_100C_1v40 | 14.87 | 67.2888 | 0.00869 | 1.06367 | meets |
+| ss_100C_1v60 | 10.22 | 97.8985 | 0.00534 | 0.73906 | meets |
+| **ss_n40C_1v28 (binding)** | 40.34 | **24.7986** | 0.01511 | 2.14828 | meets |
+| ss_n40C_1v35 | 27.32 | 36.6147 | 0.00858 | 1.58094 | meets |
+| ss_n40C_1v40 | 22.05 | 45.3594 | 0.00387 | 1.30844 | meets |
+| ss_n40C_1v44 | 18.98 | 52.7048 | 0.00641 | 1.14404 | meets |
+| ss_n40C_1v60 | 11.95 | 83.7201 | 0.00544 | 0.76008 | meets |
+| ss_n40C_1v60_ccsnoise | 11.95 | 83.7201 | 0.00544 | 0.76008 | meets |
+| ss_n40C_1v76 | 10.00 | 116.4530 | 1.41285 | 0.56508 | meets |
 
-Under the propagated clock the layout meets its decision-record-0020 period at
-11 of 18 corners and misses at seven, all `ss`, by 0.02359 to 0.04142 ns of
-setup; hold slack is non-negative at all 18 (worst +0.23018 ns). The same
-periods close at all 18 corners under the ideal clock (the same record's
-control run, by the round-up margin alone), so the misses are what clock-tree
-insertion delay and skew cost a zero-margin figure. For reference 100 MHz
-(10.0 ns) closes at 10 of the 18 corners under the ideal clock. The binding
-(slowest) corner is `ss_n40C_1v28`.
+Under the propagated clock the layout meets its ratified DR-0021 period at all
+18 corners, with 0 setup violations and 0 hold violations; hold slack is
+non-negative at all 18 (worst +0.23018 ns). The margins at the seven revised
+`ss` corners are thin (+0.00387 to +0.00869 ns, the round-up remainder only)
+and have no SPEF and no clock uncertainty; they are not SPEF-annotated signoff
+numbers and leave no allowance for wire parasitics. For reference 100 MHz
+(10.0 ns) closes at 10 of the 18 corners. The binding (slowest) corner is
+`ss_n40C_1v28`.
 
 The item 5 disclosure is carried in `verification/signoff/README.md`, not
 restated. The decisions behind the Clock row are
 `spec/decision-records/0004-slow-corner-closure-is-cell-selection-bound-and-the-disclosed-t1-item-5-exception.md`
 (the disclosed exception), `spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`,
-`spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md`
-and `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`.
+`spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md`,
+`spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`
+and `spec/decision-records/0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md`.
 
 ## 3. Area
 
@@ -136,7 +136,7 @@ so the figure is **reported, no ratified bound**.
 
 For reference, the item 5 `klt sta` envelope carries `estimated_power_mw`
 at every corner under OpenSTA's default activity, at that corner's
-decision-record-0020 period with a propagated clock (0.8156 mW at
+decision-record-0021 period with a propagated clock (0.8156 mW at
 `tt_025C_1v80`, 0.0616 mW to 1.0045 mW across the 18 corners). Those values
 use a different, unstated-to-the-user activity default and are not the
 figure above.

@@ -28,8 +28,8 @@
 #
 # Default output: flow/sta-corner-sweep-results.json (gitignored; the evidence
 # record under verification/records/sta-corner-sweep/artifacts/ freezes a copy
-# of this sweep's 100 MHz run. block-manifest.json cites a different klt sta
-# envelope for T1 item 5 since decision record 0020 -- see flow/README.md).
+# of this sweep's 100 MHz run. block-manifest.json cites the DR-0021
+# propagated-clock klt sta envelope for T1 item 5 -- see flow/README.md).
 #
 # The workflow this sweep belongs to, its prerequisites (an `openroad` on
 # $PATH, a resolvable sky130A PDK) and the recorded evidence are documented in

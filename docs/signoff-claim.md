@@ -33,10 +33,12 @@ on the OpenROAD-produced GDS"* — against `layout/modexp.gds` (from #7).
 
 > **Also on this page, since it is about the same artifact and must not be
 > discoverable only elsewhere**: "Post-route gate-level simulation" (issue
-> #9) and **"Multi-corner timing (T1 item 5) — FAIL, disclosed, with its
-> number"** (at the per-corner targets of decision record 0020 the committed
-> #232 layout meets 11 of 18 corners under a propagated clock; 100 MHz closes
-> at 10 of 18, binding corner `ss_n40C_1v28` at **24.79 MHz**).
+> #9) and **"Multi-corner timing (T1 item 5) — met at ratified DR-0021
+> per-corner targets, with disclosed limitations"** (under a propagated clock
+> with no SPEF and no clock uncertainty, the committed #232 layout meets all
+> 18 ratified DR-0021 periods with 0 setup and 0 hold violations; thin setup
+> margins of +0.00387 to +0.00869 ns at the seven revised `ss` corners; 100
+> MHz closes at 10 of 18, binding corner `ss_n40C_1v28` at **24.80 MHz**).
 > Neither changes the
 > Signoff row's DRC + LVS verdict; both are carried here so a reader asking
 > "what does this block's evidence establish?" gets the whole answer in one
@@ -50,8 +52,9 @@ on the OpenROAD-produced GDS"* — against `layout/modexp.gds` (from #7).
   as-built netlist `layout/modexp.v` (see the amendment at the top of this
   page for engine pin, warnings, and the netgen caveat). A connectivity /
   pin-to-net verdict, not rail continuity or IR drop.
-- Timing (T1 item 5) is a separate, still-failing claim: see "Multi-corner
-  timing" below.
+- Timing (T1 item 5) is a separate claim, graded `met` at the ratified
+  DR-0021 per-corner targets with disclosed limitations (thin margins, no
+  SPEF, no clock uncertainty): see "Multi-corner timing" below.
 
 **Superseded history lives in git and in the records, not on this page.**
 Earlier revisions of this page carried the dated "not met" verdicts (issues
@@ -142,8 +145,8 @@ there. What this evidence establishes, precisely bounded:
 - A `klt` pin bump is **not** a P&R-reproducibility guarantee (see
   `verification/records/drc-lvs/records/20260816-174310-5e656e5.md`); a
   single-pin run is byte-for-byte reproducible across independent cold runs.
-- The Signoff row says nothing about timing: T1 item 5 fails separately (see
-  "Multi-corner timing").
+- The Signoff row says nothing about timing: T1 item 5 is graded separately
+  at the ratified DR-0021 per-corner targets (see "Multi-corner timing").
 
 ## Friction filed upstream
 
@@ -232,38 +235,43 @@ experiment — method, provenance guards, scope, and the earlier attempts
 (superseded history, per this page's rule above). Records:
 `verification/records/gate-level-sim/`.
 
-## Multi-corner timing (T1 item 5) — **FAIL, disclosed, with its number** (appended, issue #132; restated for decision record 0020, issue #520)
+## Multi-corner timing (T1 item 5) — **met at ratified DR-0021 per-corner targets, with disclosed limitations** (appended, issue #132; updated for decision records 0020 and 0021, issue #520)
 
-**This is an explicitly-carried exception, not a caveat, and not a pass.**
-It is recorded on this page because anything reading this page for "what
-does this block's evidence establish" must not have to discover the timing
-gap somewhere else.
+**This verdict carries explicit scope and margin limitations.** It is recorded
+on this page because anything reading this page for "what does this block's
+evidence establish" must not have to discover the timing conditions somewhere
+else.
 
 Against the committed `layout/modexp.def` / `layout/modexp.gds`
 (`sha256:9cfbe9ee…` / `sha256:cc970173…`, the #232 regeneration):
 
-- **The Clock row's targets are per corner since decision record 0020**, whose
-  ratifying key was the operator's merge of PR #540: 100 MHz (10.0 ns) at the
-  ten corners where it is measured to close, and at the eight slow-silicon
-  corners the measured period (10.19 ns to 40.34 ns), taken with zero margin
-  from the ideal-clock 100 MHz sweep of record
-  `verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
-  In that sweep 100 MHz closes at 10 of 18 corners; the binding corner is
-  **`ss_n40C_1v28`**, Fmax **24.79 MHz**, setup WNS **−30.332 ns**. Per
-  `spec/decision-records/0002-…` Decision 1, no claim here may say this
-  block "closes 100 MHz" without naming the corner set: **it does not close
-  100 MHz across its own ratified operating conditions.**
-- **The re-grade that record asks for meets 11 of 18 corners.** Record
-  `verification/records/sta-corner-sweep/records/20261210-205343-00f63a1.md`
-  re-times the same DEF at those periods with a propagated clock (no SPEF):
-  the ten 100 MHz corners and `ss_n40C_1v28` meet theirs, and seven `ss`
-  corners miss setup by **0.02359 to 0.04142 ns** (23.6 to 41.4 ps) at the
-  ratified periods. The ideal-clock control meets those periods at all 18
-  corners. Clock propagation reduces setup slack by **27.67 to 45.29 ps**
-  at the seven failing corners relative to that control.
+- **The Clock row's targets are per corner since decision records 0020 and
+  0021**, whose ratifying keys were the operator's merges of PR #540 and PR
+  #544: 100 MHz (10.0 ns) at the ten corners where it is measured to close,
+  40.34 ns at `ss_n40C_1v28`, and the seven propagated-clock periods of
+  decision record 0021 (10.22 ns to 27.32 ns) at the other seven slow-silicon
+  corners. Per `spec/decision-records/0002-…` Decision 1, no claim here may
+  say this block "closes 100 MHz" without naming the corner set: **it does
+  not close 100 MHz across its own ratified operating conditions** (100 MHz
+  closes at 10 of 18 corners; the binding corner is **`ss_n40C_1v28`**,
+  propagated-clock Fmax **24.80 MHz**).
+- **The post-ratification re-grade closes all 18 corners.** Record
+  `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`
+  re-times the same DEF at the ratified DR-0021 periods with a propagated
+  clock (`clock_mode: "propagated"`, 130 clock sinks): all 18 corners report
+  `timing_status: "constrained"`, non-negative setup and hold slack, and **0
+  setup and 0 hold violations**. At the seven revised `ss` corners, setup
+  slack is **+0.00387 to +0.00869 ns** (the round-up remainder only); at
+  `ss_n40C_1v28` it is **+0.01511 ns**; at the ten 100 MHz corners it is
+  **+1.41285 to +6.83826 ns**.
 - **Hold: non-negative at all eighteen corners under the propagated clock**,
-  worst hold slack **+0.23018 ns** (`ff_n40C_1v95`). The failure is purely
-  setup.
+  worst hold slack **+0.23018 ns** (`ff_n40C_1v95`), 0 hold violations.
+- **Disclosed limitations (DR-0021).** The margins at the seven revised slow
+  corners are thin (+0.00387 to +0.00869 ns) and have **no SPEF**
+  (`spef_path: null`, `parasitics_source: "none"`) and **no clock
+  uncertainty** (nor timing derate or I/O delays; 17 endpoints are
+  unconstrained). They are not SPEF-annotated signoff numbers and leave no
+  allowance for wire parasitics.
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
@@ -281,15 +289,12 @@ in
 the non-reproducing re-spin is in
 `spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`.
 
-Consequently item 5 **stays `unmet`**: the ratified text of
-`spec/modexp.md`'s Clock row is **not** amended, the corner matrix of
-`spec/decision-records/0001-…` Decision 4 is **not** narrowed, and
-`verification/signoff/block-manifest.json` **cites the failing DR-0020
-re-grade run** so `klt signoff` renders item 5 `unmet` from the evidence
-itself rather than from an absence of evidence. The periods, the grader and
-the corner set were not changed to alter that verdict. What the Clock row
-should hold work to under a propagated clock is an operator decision, which
-decision record 0020 calls "a new fact for a new record".
+Consequently item 5 **grades `met`** and the block reaches **tier `T1`** (10
+met, 1 not applicable): the ratified text of `spec/modexp.md`'s Clock row is
+**not** amended, the corner matrix of `spec/decision-records/0001-…` Decision
+4 is **not** narrowed, and `verification/signoff/block-manifest.json` cites
+both the DR-0021 propagated-clock STA envelope and the existing item 7
+functional-verification envelope.
 
 ## Evidence record
 
