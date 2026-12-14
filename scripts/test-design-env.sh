@@ -340,6 +340,62 @@ else
   no "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh" "exit ${rc}: ${out}"
 fi
 
+# The stager's submit command is pasted into a shell as printed (the
+# flow/README.md runbook says so), so a staging directory with a space must
+# reach repo-script-submit.py as ONE argument per path instead of being split
+# by shell tokenization (issue #560). Asserted on the command builder as
+# shlex.split reads it AND as bash itself tokenizes it -- they disagree on a
+# `$` inside double quotes -- for a spaced directory and for one carrying a
+# single quote and a `$`; a plain directory must print unquoted, as before.
+# (`eval "set --"` only assigns positional parameters; nothing is executed.)
+out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}" 2>&1 <<'PY'
+import importlib.util
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+script_path, sandbox = Path(sys.argv[1]), Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("stage_par_corners_fleet", script_path)
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+build = getattr(mod, "submit_command", None)
+if build is None:
+    sys.exit("stage-par-corners-fleet.py defines no submit_command()")
+slices = [["a", "b"], ["c"]]
+
+
+def check(name: str, out_dir: Path, plain: bool) -> None:
+    tarball, run = str(out_dir / "source.tar.gz"), str(out_dir / "run")
+    command = build(out_dir / "source.tar.gz", out_dir, "0.8.0", slices, 211)
+    bash_argv = subprocess.run(
+        ["bash", "-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "bash", command],
+        capture_output=True, text=True, check=True,
+    ).stdout.splitlines()
+    for label, argv in (("shlex.split", shlex.split(command)), ("bash", bash_argv)):
+        for flag, want in (("--tarball", tarball), ("--out", run)):
+            got = argv[argv.index(flag) + 1] if flag in argv else None
+            if got != want or argv.count(want) != 1:
+                sys.exit(f"{name}: {label} gives {flag} {got!r} ({argv.count(want)} copies of {want!r})")
+    if plain and any(f"{flag} {arg} \\\n" not in command for flag, arg in (("--tarball", tarball), ("--out", run))):
+        sys.exit(f"{name}: a plain path must print unquoted: {command!r}")
+
+
+check("spaced staging dir", sandbox / "corner run", False)
+check("staging dir with a single quote and $", sandbox / "corner 'run' $HOME", False)
+check("plain staging dir", Path("/stage/corner-run"), True)
+print("OK submit_command: one argument per path")
+PY
+)"
+rc=$?
+if [ "${rc}" -eq 0 ]; then
+  ok "stage-par-corners-fleet.py quotes both path arguments of the printed submit command"
+else
+  no "stage-par-corners-fleet.py quotes both path arguments of the printed submit command" "exit ${rc}: ${out}"
+fi
+
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]

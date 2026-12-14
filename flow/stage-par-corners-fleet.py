@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -113,6 +114,20 @@ def shard_slices(corners: list[str], count: int) -> list[list[str]]:
     return [slice_ for slice_ in slices if slice_]
 
 
+def submit_command(tarball: Path, out: Path, klt_version: str, slices: list[list[str]], issue: int) -> str:
+    tarball_arg = shlex.quote(str(tarball))
+    out_arg = shlex.quote(f"{out}/run")
+    shards = " \\\n      ".join(f"--shard \"{' '.join(slice_)}\"" for slice_ in slices)
+    return (
+        f"infra/aws/repo-script-submit.py --tarball {tarball_arg} \\\n"
+        f"      --script {RUNNER} --output build/par-corners \\\n"
+        f"      --pip \"klayout-tools=={klt_version}\" \\\n"
+        f"      --image-profile {IMAGE_PROFILE} {shards} \\\n"
+        f"      --issue {issue} --repo 2AMLogic/sky130-modexp --out {out_arg} \\\n"
+        f"      --wait-for-capacity 600"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True, help="staging directory (created or reused)")
@@ -181,15 +196,9 @@ def main() -> int:
     say(f"deck {deck_bytes} bytes uncompressed; tarball {tarball.stat().st_size} bytes sha256:{sha256_of(tarball)}")
     for index, slice_ in enumerate(slices):
         say(f"shard {index}: {' '.join(slice_)}")
-    shards = " \\\n      ".join(f"--shard \"{' '.join(slice_)}\"" for slice_ in slices)
     print(
         f"\nSubmit it (one submission, {len(slices)} shard job(s) on the {IMAGE_PROFILE} image):\n\n"
-        f"  infra/aws/repo-script-submit.py --tarball {tarball} \\\n"
-        f"      --script {RUNNER} --output build/par-corners \\\n"
-        f"      --pip \"klayout-tools=={klt_version}\" \\\n"
-        f"      --image-profile {IMAGE_PROFILE} {shards} \\\n"
-        f"      --issue {args.issue} --repo 2AMLogic/sky130-modexp --out {out}/run \\\n"
-        f"      --wait-for-capacity 600"
+        f"  {submit_command(tarball, out, klt_version, slices, args.issue)}"
     )
     return 0
 
