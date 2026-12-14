@@ -167,7 +167,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*\n', "", s, flags=re.MULTILINE)),
+        1,
+        "required pin KLT_VERSION",
+    ),
+    (
+        "KLT_VERSION removed from klt-pin.sh (assignment carries an inline comment)",
+        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*\n', "", s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release'), flags=re.MULTILINE)),
         1,
         "required pin KLT_VERSION",
     ),
@@ -200,6 +206,20 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}"#release')),
         2,
         "non-canonical",
+    ),
+    (
+        "klt-pin.sh uses CRLF line endings",
+        lambda root: (root / KLT_PIN_REL).write_bytes(
+            (root / KLT_PIN_REL).read_bytes().replace(b"\n", b"\r\n")
+        ),
+        2,
+        "carriage return",
+    ),
+    (
+        "positive: inline comment after the closing quote is accepted",
+        _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release')),
+        0,
+        None,
     ),
     (
         "klt-pin.sh assignment is indented",

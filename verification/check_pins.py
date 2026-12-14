@@ -115,6 +115,11 @@ class ParseError(Exception):
 
 def parse_klt_pin(text: str) -> str | None:
     found: str | None = None
+    if "\r" in text:
+        # Bash would keep the CR in the value; text-mode reads hide it.
+        raise ParseError(
+            f"{KLT_PIN_REL}: carriage return found (pin file must use LF line endings)"
+        )
     for ln in text.splitlines():
         if not ln.strip() or ln.lstrip().startswith("#"):
             continue
@@ -192,7 +197,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
         if not p.is_file():
             raise ParseError(f"missing file: {p.relative_to(repo_root)}")
 
-    klt_version = parse_klt_pin(klt_pin_path.read_text(encoding="utf-8"))
+    klt_version = parse_klt_pin(klt_pin_path.read_bytes().decode("utf-8"))
     setup_pins = parse_pin_block(script_path.read_text(encoding="utf-8"))
     rows = parse_pinned_table(doc_path.read_text(encoding="utf-8"))
     table = "\n".join(rows)
