@@ -2,6 +2,12 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-14
+
+- **Issue #185** (closed): CI: carve out daemon-backed and consumer-layout-skewed Loom suites so the two regression jobs can go green (unblocks #182)
+- **PR #188**: fix(loom): replace retired label names in the pinned curator.md copies (2am#4345)
+- **PR #187**: ci: carve out test-guard-loom-workspace.sh (hook/suite skew) (#185)
+
 ### 2026-10-13
 
 - **Issue #182** (closed): Guard-hook regression suites red on main: forge-egress, installed-file-writes, mcp-tools, hook-wiring

@@ -361,9 +361,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #189**: Bump Repo Skills 0.19.5 -> 0.24.1
 - **PR #176**: feat(signoff): klayout-tools 0.7.0 pin + artifact-anchored evidence for T1 items 1, 2, 9, 10
 
-### 2026-10-14
-
-- **Issue #185** (closed): CI: carve out daemon-backed and consumer-layout-skewed Loom suites so the two regression jobs can go green (unblocks #182)
-- **PR #188**: fix(loom): replace retired label names in the pinned curator.md copies (2am#4345)
-- **PR #187**: ci: carve out test-guard-loom-workspace.sh (hook/suite skew) (#185)
-
