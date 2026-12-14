@@ -2,20 +2,25 @@
 
 - **Status**: ratified
 - **Date**: 2026-12-10
-- **Decided by**: Builder proposal on issue #520. It executes option `a` of
-  the decision on the propagated-clock re-run (the seven periods as measured,
-  then re-run and re-grade), auto-selected under `--yolo` (confidence 88%,
-  attended `/fleet-decide` round `20261210-r37`, `r37-q02`). That selection is
-  **not an operator ruling**, and no operator ruling covers this record yet:
-  the operator's 2026-12-09 ruling (option `a`) and the 2026-12-10 ruling that
-  ratified record `0020` on PR #540 both address record `0020`. The operator is
-  the ratifying key: merging this PR ratifies this record, as for records
-  `0017` and `0020`. This record lowers a ratified target after a measured
-  FAIL, so the normal two-key step (EE key, then market key) and its
-  `relax-after-measured-FAIL` check apply to this PR and are not waived. This
-  record edits no spec text and no record file: `spec/modexp.md` and the files
-  of records `0001`-`0020` are textually unchanged. It supersedes record `0020`
-  Decision 2 at seven corners only; see "What this record supersedes".
+- **Decided by**: Ratified by the operator (`rjwalters`) on PR #544: the
+  2026-12-13 attended-session ruling "DR-0021 is ratified at head
+  `ea6a5bbe30fb00f2a413a41b44db1e608f21f9b1`" (comment 7688437582), with the
+  human-merge hold released and the PR merged at 2026-12-14T05:19:00Z
+  (comment 7688472064). The text below this ruling is the original automated
+  proposal, kept as history. It was a Builder proposal on issue #520 that
+  executed option `a` of the decision on the propagated-clock re-run (the
+  seven periods as measured, then re-run and re-grade), auto-selected under
+  `--yolo` (confidence 88%, attended `/fleet-decide` round `20261210-r37`,
+  `r37-q02`). That auto-selection was **not an operator ruling**; at the time
+  of the proposal no operator ruling covered this record (the operator's
+  2026-12-09 ruling (option `a`) and the 2026-12-10 ruling that ratified
+  record `0020` on PR #540 both addressed record `0020`). The operator was the
+  ratifying key, as for records `0017` and `0020`. The normal two-key step
+  (EE key, then market key) and its `relax-after-measured-FAIL` check applied
+  to that PR and were not waived. This record edits no spec text and no record
+  file: `spec/modexp.md` and the files of records `0001`-`0020` are textually
+  unchanged. It supersedes record `0020` Decision 2 at seven corners only; see
+  "What this record supersedes".
 
 ## Context
 
