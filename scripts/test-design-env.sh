@@ -289,24 +289,28 @@ else
   no "run-signoff.sh --check rejects a dev build" "exit ${rc}: ${out}"
 fi
 
-printf 'KLT_VERSION="0.8.1"\n' > "${SIGNOFF_SB}/scripts/klt-pin.sh"
+# Synthetic release guaranteed to differ from the active pin (never a real bump target).
+BUMP_VER="99.${CHECK_VER}"
+printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${SIGNOFF_SB}/scripts/klt-pin.sh"
 out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
   KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
   STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
   "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
 rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'pinned to klayout-tools==0.8.1'; then
-  ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to 0.8.1)"
+if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${BUMP_VER}"; then
+  ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})"
 else
-  no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to 0.8.1)" "exit ${rc}: ${out}"
+  no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
 fi
 
-out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}/stager-repo" "${CHECK_VER}" 2>&1 <<'PY'
+out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}/stager-repo" "${CHECK_VER}" "99.${CHECK_VER}" 2>&1 <<'PY'
 import importlib.util
 import sys
 from pathlib import Path
 
-script_path, sandbox_str, expected_ver = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+script_path, sandbox_str, expected_ver, bump_ver = (
+    Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+)
 spec = importlib.util.spec_from_file_location("stage_par_corners_fleet", script_path)
 assert spec and spec.loader
 mod = importlib.util.module_from_spec(spec)
@@ -320,12 +324,12 @@ if got_live != expected_ver:
     sys.exit(f"expected live KLT_VERSION={expected_ver!r}, got {got_live!r}")
 
 (sandbox_str / "scripts").mkdir(parents=True, exist_ok=True)
-(sandbox_str / "scripts/klt-pin.sh").write_text('KLT_VERSION="0.8.1"\n', encoding="utf-8")
+(sandbox_str / "scripts/klt-pin.sh").write_text(f'KLT_VERSION="{bump_ver}"\n', encoding="utf-8")
 (sandbox_str / "scripts/setup-env.sh").write_text('CIEL_SKY130_VERSION="abc"\n', encoding="utf-8")
 mod.REPO_ROOT = sandbox_str
 got_bumped = mod.pinned("KLT_VERSION", pin_rel)
-if got_bumped != "0.8.1":
-    sys.exit(f"expected bumped KLT_VERSION='0.8.1', got {got_bumped!r}")
+if got_bumped != bump_ver:
+    sys.exit(f"expected bumped KLT_VERSION={bump_ver!r}, got {got_bumped!r}")
 print(f"OK live={got_live} bumped={got_bumped}")
 PY
 )"

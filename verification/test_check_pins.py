@@ -196,6 +196,18 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "duplicate",
     ),
     (
+        "klt-pin.sh trailing comment glued to the closing quote",
+        _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}"#release')),
+        2,
+        "non-canonical",
+    ),
+    (
+        "klt-pin.sh assignment is indented",
+        _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'  KLT_VERSION="{KLT_VER}"')),
+        2,
+        "non-canonical",
+    ),
+    (
         "klt-pin.sh is missing",
         lambda root: (root / KLT_PIN_REL).unlink(),
         2,

@@ -96,6 +96,11 @@ EXTERNALLY_PINNED_ROWS = (
 PIN_BLOCK_START = re.compile(r"^#\s*---\s*pinned versions\b", re.IGNORECASE)
 PIN_BLOCK_END = re.compile(r"^#\s*-{4,}\s*$")
 ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
+# Canonical shell form for scripts/klt-pin.sh: column 0, no whitespace around
+# `=`, and a trailing comment only after whitespace. Anything looser is read
+# differently by Bash (`"0.8.0"#x` -> `0.8.0#x`) and by the line-anchored
+# readers (`^KLT_VERSION="..."` in flow/stage-par-corners-fleet.py).
+KLT_PIN_ASSIGNMENT = re.compile(r'^(KLT_VERSION)="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$')
 KLT_RELEASE = re.compile(r"^[0-9]+(?:\.[0-9]+)+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$")
 TABLE_HEADING = re.compile(r"^##\s+Pinned versions\s*$")
 HEX_TOKEN = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{40})(?![0-9A-Za-z])")
@@ -111,14 +116,15 @@ class ParseError(Exception):
 def parse_klt_pin(text: str) -> str | None:
     found: str | None = None
     for ln in text.splitlines():
-        stripped = ln.strip()
-        if not stripped or stripped.startswith("#"):
+        if not ln.strip() or ln.lstrip().startswith("#"):
             continue
-        m = ASSIGNMENT.match(stripped)
-        if not m or m.group(1) != "KLT_VERSION":
+        m = KLT_PIN_ASSIGNMENT.match(ln)
+        if not m:
             raise ParseError(
-                f"{KLT_PIN_REL}: unexpected line {stripped!r} "
-                f"(pin file must stay side-effect-free and declare only KLT_VERSION)"
+                f"{KLT_PIN_REL}: unexpected or non-canonical line {ln!r} "
+                f"(pin file must stay side-effect-free and declare only "
+                f'KLT_VERSION="x.y.z" at column 0, with any trailing comment '
+                f"preceded by whitespace)"
             )
         if found is not None:
             raise ParseError(f"{KLT_PIN_REL}: duplicate KLT_VERSION assignment")
