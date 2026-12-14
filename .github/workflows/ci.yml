@@ -131,8 +131,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends iverilog
           iverilog -V | head -1
 
+      # cocotb at the shared PyPI release pinned in scripts/cocotb-pin.sh --
+      # the same declaration scripts/setup-env.sh installs locally.
       - name: Install cocotb (pinned -- see docs/environment.md)
-        run: python3 -m pip install --disable-pip-version-check "cocotb==2.1.0"
+        run: |
+          set -euo pipefail
+          unset COCOTB_VERSION
+          . scripts/cocotb-pin.sh
+          python3 -m pip install --disable-pip-version-check "cocotb==${COCOTB_VERSION:?}"
 
       # `cross_check.py` drives each WIDTH through `klt
       # functional-verification` (`request.parameters`), so this job needs
@@ -193,7 +199,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends iverilog
-          python3 -m pip install --disable-pip-version-check "cocotb==2.1.0"
+          set -euo pipefail
+          unset COCOTB_VERSION
+          . scripts/cocotb-pin.sh
+          python3 -m pip install --disable-pip-version-check "cocotb==${COCOTB_VERSION:?}"
 
       - name: Regenerate and compare the tier report
         run: ./verification/signoff/run-signoff.sh --check

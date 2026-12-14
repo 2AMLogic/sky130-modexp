@@ -499,17 +499,21 @@ since a checker that silently stops catching a violation is worse than none:
   a throwaway fixture repo. Adding a new rule to this document means
   adding its negative case there.
 - `verification/check_pins.py` (self-test `test_check_pins.py`) — validates the
-  shared `KLT_VERSION` declaration in `scripts/klt-pin.sh` (side-effect-free,
-  exact PyPI release, not duplicated in `scripts/setup-env.sh`) and fails if
-  `KLT_VERSION` or any pin constant in `scripts/setup-env.sh`'s pinned-versions
-  block (`CIEL_VERSION`, `COCOTB_VERSION`, `CIEL_SKY130_VERSION`,
-  `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`) is missing from
+  shared release declarations `KLT_VERSION` in `scripts/klt-pin.sh` (an exact
+  PyPI release) and `COCOTB_VERSION` in `scripts/cocotb-pin.sh` (both
+  side-effect-free, neither duplicated in `scripts/setup-env.sh`) and fails if
+  either, or any pin constant in `scripts/setup-env.sh`'s pinned-versions
+  block (`CIEL_VERSION`, `CIEL_SKY130_VERSION`,
+  `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`), is missing from
   `docs/environment.md`'s "Pinned versions" table, or if that table names a
   revision, digest or pinned-package version the pin files do not pin. In
   `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
-  and checks that every `cocotb==<version>` install matches `COCOTB_VERSION`
-  (#365; CI and `verification/signoff/run-signoff.sh` read `KLT_VERSION`
-  directly from `scripts/klt-pin.sh`, #551).
+  and a `cocotb==<version>` install that hard-codes a version: CI reads both
+  pins directly from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
+  since #558, which retires #365's three-way version comparison), and
+  `scripts/test-design-env.sh` proves the cocotb consumers honour it: it
+  bumps `scripts/cocotb-pin.sh` in a sandbox and watches
+  `scripts/setup-env.sh` and every CI cocotb install spec move.
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a

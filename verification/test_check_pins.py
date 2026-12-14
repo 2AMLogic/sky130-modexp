@@ -8,11 +8,11 @@ positive controls that a consistent re-pin passes and that the deliberately
 out-of-scope copies (frozen artifacts, rationale prose, externally pinned
 rows) do not trip it.
 
-Method: copy the *real* `scripts/klt-pin.sh`, `scripts/setup-env.sh`,
-`docs/environment.md`, and `.github/workflows/ci.yml` into a temp fixture
-root, apply one mutation, and run the real checker as a subprocess with
-`--repo-root` pointing at the fixture -- exactly the entry point
-`npm run lint` uses. Starting from the real files means the baseline
+Method: copy the *real* `scripts/klt-pin.sh`, `scripts/cocotb-pin.sh`,
+`scripts/setup-env.sh`, `docs/environment.md`, and `.github/workflows/ci.yml`
+into a temp fixture root, apply one mutation, and run the real checker as a
+subprocess with `--repo-root` pointing at the fixture -- exactly the entry
+point `npm run lint` uses. Starting from the real files means the baseline
 positive control is also a check of the committed repo.
 
 Usage:
@@ -36,9 +36,11 @@ REPO_ROOT = SCRIPT_DIR.parent
 CHECKER = SCRIPT_DIR / "check_pins.py"
 REPO_UTILS = SCRIPT_DIR / "_repo_utils.py"
 KLT_PIN_REL = Path("scripts/klt-pin.sh")
+COCOTB_PIN_REL = Path("scripts/cocotb-pin.sh")
 SCRIPT_REL = Path("scripts/setup-env.sh")
 DOC_REL = Path("docs/environment.md")
 CI_REL = Path(".github/workflows/ci.yml")
+FIXTURE_FILES = (KLT_PIN_REL, COCOTB_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL)
 
 
 def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
@@ -54,8 +56,10 @@ def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
 FAKE_VER = "0.9.9"
-COCOTB_VER = _pin("COCOTB_VERSION")
+COCOTB_VER = _pin("COCOTB_VERSION", COCOTB_PIN_REL)
 COCOTB_OLDER = "2.0.1"
+COCOTB_NEWER = "2.1.1"
+CI_COCOTB_INSTALL = f'"cocotb==${{COCOTB_VERSION:?}}"'
 CIEL_REV = _pin("CIEL_SKY130_VERSION")
 YW_VER = _pin("YOWASP_YOSYS_VERSION")
 YW_SHA = _pin("YOWASP_YOSYS_WASM_SHA256")
@@ -280,16 +284,16 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "git install found",
     ),
     (
-        "ci.yml cocotb install stale in one of the two jobs",
-        _mut_file(CI_REL, lambda s: s.replace(f'"cocotb=={COCOTB_VER}"', f'"cocotb=={COCOTB_OLDER}"', 1)),
+        "ci.yml cocotb install hard-codes a version in one of the two jobs (in sync today, a second copy tomorrow)",
+        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'"cocotb=={COCOTB_VER}"', 1)),
         1,
-        f"cocotb=={COCOTB_OLDER} install does not match",
+        f"{CI_REL}: cocotb=={COCOTB_VER} install hard-codes",
     ),
     (
-        "ci.yml cocotb install removed (both jobs)",
-        _mut_file(CI_REL, lambda s: s.replace(f'"cocotb=={COCOTB_VER}"', '"cocotb"')),
+        "ci.yml cocotb install hard-codes a stale version in one of the two jobs",
+        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'"cocotb=={COCOTB_OLDER}"', 1)),
         1,
-        "no cocotb==",
+        f"cocotb=={COCOTB_OLDER} install hard-codes",
     ),
     (
         "cocotb spec stale in the doc table row",
@@ -298,26 +302,60 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         f"cocotb=={COCOTB_OLDER}",
     ),
     (
-        "COCOTB_VERSION removed from the script's pin block",
-        _mut_script(lambda s: re.sub(r'^COCOTB_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        "COCOTB_VERSION bumped in cocotb-pin.sh only",
+        _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_NEWER)),
+        1,
+        "COCOTB_VERSION=",
+    ),
+    (
+        "COCOTB_VERSION removed from cocotb-pin.sh",
+        _mut_file(COCOTB_PIN_REL, lambda s: re.sub(r'^COCOTB_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
         1,
         "required pin COCOTB_VERSION",
     ),
     (
-        "positive: consistent re-pin of every cocotb location passes",
+        "cocotb-pin.sh pins an empty version",
+        _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "")),
+        1,
+        "COCOTB_VERSION is empty",
+    ),
+    (
+        "cocotb-pin.sh is missing",
+        lambda root: (root / COCOTB_PIN_REL).unlink(),
+        2,
+        "scripts/cocotb-pin.sh",
+    ),
+    (
+        "cocotb-pin.sh contains executable side effects",
+        _mut_file(COCOTB_PIN_REL, lambda s: _append(s, "echo side-effect\n")),
+        2,
+        "side-effect-free",
+    ),
+    (
+        "cocotb-pin.sh declares COCOTB_VERSION twice",
+        _mut_file(COCOTB_PIN_REL, lambda s: _append(s, f'COCOTB_VERSION="{COCOTB_NEWER}"\n')),
+        2,
+        "duplicate",
+    ),
+    (
+        "COCOTB_VERSION duplicated in setup-env.sh pin block",
+        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
+        1,
+        "COCOTB_VERSION must be declared only",
+    ),
+    (
+        "positive: consistent re-pin of cocotb updates only cocotb-pin.sh and docs/environment.md",
         _both(
-            _mut_script(lambda s: _set_script(s, "COCOTB_VERSION", "2.1.1")),
-            _mut_file(CI_REL, lambda s: s.replace(f'"cocotb=={COCOTB_VER}"', '"cocotb==2.1.1"')),
-            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, "2.1.1"))),
+            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_NEWER)),
+            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
         ),
         0,
         None,
     ),
     (
-        "positive: pre-release-shaped cocotb pin passes everywhere",
+        "positive: pre-release-shaped cocotb pin passes (cocotb is not release-gated)",
         _both(
-            _mut_script(lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_file(CI_REL, lambda s: s.replace(f'"cocotb=={COCOTB_VER}"', '"cocotb==2.2.0.dev4"')),
+            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
             _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
         ),
         0,
@@ -438,7 +476,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 def run_case(mutation: Mutation) -> tuple[int, str]:
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in (KLT_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL):
+        for rel in FIXTURE_FILES:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
         mutation(root)
@@ -462,7 +500,7 @@ def run_nested_copy_case() -> tuple[bool, str]:
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in (KLT_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL):
+        for rel in FIXTURE_FILES:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
         (root / "common").mkdir()

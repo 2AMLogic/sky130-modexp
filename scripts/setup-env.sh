@@ -4,7 +4,8 @@
 # environment.
 #
 #   1. Creates a local .venv (Python) and installs `klayout-tools` (`klt`)
-#      into it at the pinned PyPI release from scripts/klt-pin.sh.
+#      into it at the pinned PyPI release from scripts/klt-pin.sh, and
+#      `cocotb` at the pinned PyPI release from scripts/cocotb-pin.sh.
 #   2. Installs the pinned Yosys build (YoWASP wheel) into that .venv and
 #      verifies its WebAssembly module's sha256 -- the mapper identity that
 #      `yosys -V` does NOT report (issue #143) -- then exposes it as
@@ -52,13 +53,28 @@ if [ -z "${KLT_VERSION:-}" ]; then
   exit 1
 fi
 
+# Source the shared cocotb PyPI release pin (`COCOTB_VERSION`), used here and
+# in both cocotb installs in .github/workflows/ci.yml.
+COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
+if [ ! -r "${COCOTB_PIN_FILE}" ]; then
+  echo "FATAL: missing shared cocotb pin file ${COCOTB_PIN_FILE}" >&2
+  exit 1
+fi
+unset COCOTB_VERSION
+# shellcheck source=scripts/cocotb-pin.sh
+. "${COCOTB_PIN_FILE}"
+if [ -z "${COCOTB_VERSION:-}" ]; then
+  echo "FATAL: ${COCOTB_PIN_FILE} did not define COCOTB_VERSION" >&2
+  exit 1
+fi
+
 # --- pinned versions -- keep in sync with docs/environment.md -------------
 # Enforced by verification/check_pins.py (npm run lint / CI `records` job):
-# every constant in this block (plus KLT_VERSION from scripts/klt-pin.sh above)
-# must appear in that doc's "Pinned versions" table. Keep assignments in plain
-# NAME="value" form so it can parse them.
+# every constant in this block (plus KLT_VERSION from scripts/klt-pin.sh and
+# COCOTB_VERSION from scripts/cocotb-pin.sh above) must appear in that doc's
+# "Pinned versions" table. Keep assignments in plain NAME="value" form so it
+# can parse them.
 CIEL_VERSION="2.6.1"
-COCOTB_VERSION="2.1.0"
 CIEL_PDK_FAMILY="sky130"
 CIEL_SKY130_VERSION="f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
 # Yosys is pinned as a YoWASP PyPI wheel, not as a host package. The wheel is
@@ -100,10 +116,10 @@ done
 status=0
 
 echo "== 1/4 python venv =="
-# cocotb (COCOTB_VERSION below) refuses to build on Python > 3.13 with a
-# RuntimeError, not a graceful skip -- pick a compatible interpreter up
-# front so that failure surfaces here, as an actionable message, rather
-# than as a pip build-backend traceback in step 2.
+# cocotb (COCOTB_VERSION, from scripts/cocotb-pin.sh) refuses to build on
+# Python > 3.13 with a RuntimeError, not a graceful skip -- pick a compatible
+# interpreter up front so that failure surfaces here, as an actionable
+# message, rather than as a pip build-backend traceback in step 2.
 PYTHON_BIN=""
 for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
   found="$(command -v "${candidate}" || true)"
