@@ -14,6 +14,12 @@ it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
 monkeypatched, so this exercises the shipped entry point rather than a
 stand-in.
 
+One check looks inside that black box: to prove each record is read and its
+metadata parsed exactly once per invocation, a small driver imports the
+copied linter, wraps its file read and metadata parser in pass-through
+counters (they count and delegate, nothing else) and runs the shipped
+`main()` with the flags CI uses.
+
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
 (`github.event.merge_group.base_sha`), which `ci.yml` passes to
@@ -170,11 +176,15 @@ def build_fixture_repo(tmp: Path) -> Path:
     return repo
 
 
-def run_linter(repo: Path, base_ref: str = BASE_REF) -> tuple[int, str]:
+def run_linter(
+    repo: Path, base_ref: str = BASE_REF, script: Path | None = None
+) -> tuple[int, str]:
+    """Run the fixture's copied linter (or `script`, a driver placed beside
+    it) with the flags CI uses; returns its exit code and combined output."""
     result = subprocess.run(
         [
             sys.executable,
-            str(repo / "verification" / "check_records.py"),
+            str(script or repo / "verification" / "check_records.py"),
             "--base-ref",
             base_ref,
             "--require-append-only",
@@ -233,6 +243,27 @@ def case_edited_existing_record(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: edit an existing record")
 
 
+def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
+    path = record_path(repo, "demo", "20260101-000000-abc1234")
+    path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", msg)
+
+
+def case_committed_edit_drops_meta_block(repo: Path) -> None:
+    """Malformed metadata must not end the run before the append-only diff:
+    the committed record reports both the parser diagnostic and the edit."""
+    _edit_committed_record(
+        repo, _strip_meta_block, "fixture: edit a record's metadata away",
+    )
+
+
+def case_committed_edit_breaks_meta_json(repo: Path) -> None:
+    _edit_committed_record(
+        repo, _break_meta_json, "fixture: commit malformed metadata JSON",
+    )
+
+
 def case_deleted_existing_record(repo: Path) -> None:
     _git(
         repo,
@@ -267,6 +298,15 @@ def case_bad_record_id_grammar(repo: Path) -> None:
     _add_record(repo, "not-a-record-id", None, "fixture: malformed record id")
 
 
+def case_bad_record_id_without_metadata(repo: Path) -> None:
+    """A record whose metadata block is missing still gets its filename
+    checked: both diagnostics are reported, not just the metadata one."""
+    _add_record(
+        repo, "not-a-record-id", None, "fixture: bad record id without metadata",
+        corrupt=_strip_meta_block,
+    )
+
+
 def case_dangling_supersedes(repo: Path) -> None:
     _add_record(
         repo, "20260104-000000-abc1234", "20250101-000000-deadbee",
@@ -274,16 +314,38 @@ def case_dangling_supersedes(repo: Path) -> None:
     )
 
 
-def _add_record(repo: Path, rid: str, supersedes, msg: str, rtl: str = DUMMY_RTL, **kwargs) -> None:
+def _add_record(
+    repo: Path,
+    rid: str,
+    supersedes,
+    msg: str,
+    rtl: str = DUMMY_RTL,
+    corrupt=None,
+    **kwargs,
+) -> None:
+    """Commit a fresh record; `corrupt` optionally rewrites its text first,
+    to commit malformed metadata on purpose."""
+    text = make_record(
+        rid, "demo", inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
+        **kwargs,
+    )
     record_path(repo, "demo", rid).write_text(
-        make_record(
-            rid, "demo", inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
-            **kwargs,
-        ),
-        encoding="utf-8",
+        corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", msg)
+
+
+def _strip_meta_block(text: str) -> str:
+    """Remove the `<!-- record-meta ... -->` block, leaving the prose."""
+    start = text.index("<!-- record-meta")
+    end = text.index("-->", start) + len("-->")
+    return text[:start] + text[end:]
+
+
+def _break_meta_json(text: str) -> str:
+    """Keep the block but make its JSON invalid (a trailing comma)."""
+    return text.replace('"supersedes": null', '"supersedes": null,', 1)
 
 
 def case_list_supersedes_valid(repo: Path) -> None:
@@ -493,7 +555,9 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
 
 
 CASES = [
-    # (name, mutation, expected_exit, expected_substring)
+    # (name, mutation, expected_exit, expected_substring(s), [base selector])
+    # A tuple of substrings must all appear; the optional 5th element is a
+    # callable returning the `--base-ref` value the case runs with.
     ("valid record passes", case_valid, 0, "PASS: all records valid"),
     (
         "record missing a required prose field fails",
@@ -512,6 +576,18 @@ CASES = [
         case_edited_existing_record,
         1,
         "append-only violation",
+    ),
+    (
+        "committed edit that drops the metadata block reports it and the edit",
+        case_committed_edit_drops_meta_block,
+        1,
+        ("missing `<!-- record-meta ... -->` block", "append-only violation"),
+    ),
+    (
+        "committed edit that breaks the metadata JSON reports it and the edit",
+        case_committed_edit_breaks_meta_json,
+        1,
+        ("record-meta block is not valid JSON", "append-only violation"),
     ),
     (
         "deleted existing record fails (append-only)",
@@ -536,6 +612,12 @@ CASES = [
         case_bad_record_id_grammar,
         1,
         "is not a valid record-id",
+    ),
+    (
+        "malformed record id without metadata reports both",
+        case_bad_record_id_without_metadata,
+        1,
+        ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
     ),
     (
         "supersedes naming a nonexistent record fails",
@@ -738,6 +820,100 @@ def check_nested_copy_resolves_toplevel() -> list[str]:
     return problems
 
 
+COUNTING_DRIVER = """\
+import sys
+from pathlib import Path
+
+import check_records as linter
+
+reads, parses = [], []
+read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
+
+
+def counting_read_text(self, *args, **kwargs):
+    if self.suffix == ".md" and self.parent.name == "records":
+        reads.append(self.name)
+    return read_text(self, *args, **kwargs)
+
+
+def counting_extract_meta_block(text, path):
+    parses.append(path.name)
+    return extract_meta_block(text, path)
+
+
+Path.read_text = counting_read_text
+linter._extract_meta_block = counting_extract_meta_block
+status = linter.main()
+print("RECORD_READS=" + ",".join(sorted(reads)))
+print("META_PARSES=" + ",".join(sorted(parses)))
+sys.exit(status)
+"""
+
+# (record id, how its metadata is malformed, the diagnostic the linter reports)
+MALFORMED_RECORDS = (
+    ("20260103-000000-abc1234", _strip_meta_block, "missing `<!-- record-meta ... -->` block"),
+    ("20260104-000000-abc1234", _break_meta_json, "record-meta block is not valid JSON"),
+)
+
+
+def check_each_record_read_and_parsed_once() -> list[str]:
+    """Every tracked record is read and its metadata parsed exactly once per
+    invocation -- including a record whose metadata fails to parse: its
+    diagnostic is kept from that one attempt and reused, not re-derived by
+    each later pass reading and parsing the file again. `COUNTING_DRIVER` is
+    written beside the copied linter so its `import check_records` resolves
+    to that copy, then run with the linter's own flags."""
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
+        repo = build_fixture_repo(Path(tmpdir))
+        _add_record(
+            repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
+            "fixture: supersede the base record",
+        )
+        for rid, corrupt, _ in MALFORMED_RECORDS:
+            _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+
+        driver = repo / "verification" / "count_record_reads.py"
+        driver.write_text(COUNTING_DRIVER, encoding="utf-8")
+        exit_code, output = run_linter(repo, script=driver)
+        if exit_code != 1:
+            problems.append(
+                f"instrumented run exited {exit_code}, expected 1 "
+                f"(two malformed records): {output.strip()}"
+            )
+        for _, _, diagnostic in MALFORMED_RECORDS:
+            if diagnostic not in output:
+                problems.append(f"output missing {diagnostic!r}")
+
+        counted = dict(
+            line.split("=", 1)
+            for line in output.splitlines()
+            if line.startswith(("RECORD_READS=", "META_PARSES="))
+        )
+        records_dir = repo / "verification" / "records" / "demo" / "records"
+        expected = sorted(path.name for path in records_dir.glob("*.md"))
+        for key in ("RECORD_READS", "META_PARSES"):
+            seen = sorted(name for name in counted.get(key, "").split(",") if name)
+            if seen != expected:
+                problems.append(
+                    f"{key.replace('_', ' ').lower()}: {seen}; "
+                    f"expected each of {expected} exactly once"
+                )
+    return problems
+
+
+EXTRA_CHECKS = [
+    (
+        "nested copy resolves the repo root via git; REPO_ROOT overrides",
+        check_nested_copy_resolves_toplevel,
+    ),
+    (
+        "each record is read and its metadata parsed once per run",
+        check_each_record_read_and_parsed_once,
+    ),
+]
+
+
 def main() -> int:
     if not LINTER.exists():
         print(f"FATAL: {LINTER} not found", file=sys.stderr)
@@ -758,8 +934,12 @@ def main() -> int:
             problems = []
             if exit_code != expected_exit:
                 problems.append(f"exit {exit_code}, expected {expected_exit}")
-            if expected_substring not in output:
-                problems.append(f"output missing {expected_substring!r}")
+            substrings = (
+                (expected_substring,) if isinstance(expected_substring, str) else expected_substring
+            )
+            for substring in substrings:
+                if substring not in output:
+                    problems.append(f"output missing {substring!r}")
 
             if problems:
                 failures += 1
@@ -772,17 +952,18 @@ def main() -> int:
             else:
                 print(f"OK:   {name}")
 
-    nested_problems = check_nested_copy_resolves_toplevel()
-    if nested_problems:
-        failures += 1
-        print("FAIL: nested-copy repo-root resolution")
-        for problem in nested_problems:
-            print(f"  - {problem}")
-    else:
-        print("OK:   nested copy resolves the repo root via git; REPO_ROOT overrides")
+    for name, check in EXTRA_CHECKS:
+        problems = check()
+        if problems:
+            failures += 1
+            print(f"FAIL: {name}")
+            for problem in problems:
+                print(f"  - {problem}")
+        else:
+            print(f"OK:   {name}")
 
     print()
-    total = len(CASES) + 1
+    total = len(CASES) + len(EXTRA_CHECKS)
     if failures:
         print(f"FAIL: {failures}/{total} self-test case(s) did not behave as specified")
         return 1
