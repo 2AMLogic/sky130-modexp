@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-15
 
+- **PR #579**: test: add negative controls for untested spice_to_verilog guards
+- **Issue #576** (closed): verification(gate-level): add negative-control self-tests for nets[]-membership and structural --check guards in spice_to_verilog.py
 - **PR #554**: docs(spec): record ratification status and partial supersession pointers
 - **PR #573**: chore: split npm lint scripts and run record linter once in CI
 - **Issue #545** (closed): spec: record ratification status and partial supersession are not represented on the spec surface
