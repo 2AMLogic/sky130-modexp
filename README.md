@@ -7,11 +7,10 @@ DRC/LVS-clean GDS by AI agents driving
 open-source digital flow — cocotb + Icarus for verification, Yosys for
 synthesis, OpenROAD for place-and-route.
 
-**Status: early.** The RTL and its bit-exact testbench exist, a synthesis
-baseline is measured, and the design has been placed and routed to a GDS that
-is DRC clean and LVS `match` against its as-built netlist; multi-corner timing
-closure is still open, and nothing has taped out or been measured in silicon.
-See the maturity ladder below for where things currently stand.
+**Status: T1 sim-validated.** The routed GDS is DRC clean and LVS `match`
+against its as-built netlist. Gate-level verification passes, and the
+committed layout meets the ratified per-corner timing targets at all 18
+corners. The design has yet to tape out or be measured in silicon.
 
 **Built agent-native.** Every line of RTL, every testbench, every decision
 record and line of documentation in this repo was produced by AI agents
@@ -75,20 +74,16 @@ question, lives in [`spec/modexp.md`](spec/modexp.md).
 
 Maturity ladder: RTL + bit-exact verification → synthesis baseline →
 place-and-route with timing closure → DRC/LVS-clean GDS → shuttle seat →
-measured silicon. **Current position: routed GDS that is DRC clean and LVS
-`match` against its as-built netlist, with the bit-exact suite re-run at gate
-level against that netlist and a delay-annotated (SDF) gate-level regression
-passing; multi-corner timing is the one open item — 100 MHz closes at 10 of
-the 18 ratified corners on the committed layout, binding corner
-`ss_n40C_1v28` at 24.79 MHz (setup WNS −30.332 ns), with hold non-negative at
-all 18.** The SDF annotation is `partial`: Icarus back-annotates net delays
-but drops every `TIMINGCHECK` section, so setup/hold verification is part of
-the open timing item rather than something that regression establishes (see
-[`spec/decision-records/0002`](spec/decision-records/0002-slow-corner-timing-closure-and-mm-red-critical-path.md),
-[`docs/signoff-claim.md`](docs/signoff-claim.md),
-[`verification/signoff/tier-report.json`](verification/signoff/tier-report.json),
-[`verification/signoff/README.md`](verification/signoff/README.md), and
-[`verification/gate-level/README.md`](verification/gate-level/README.md)).
+measured silicon. **Current position: T1 sim-validated.** The
+[graded tier report](verification/signoff/tier-report.json) records 10 items
+met and one not applicable. Propagated-clock STA reports zero setup and hold
+violations at all 18 ratified DR-0021 per-corner targets. Setup margins at the
+seven revised slow corners are thin. The sweep used no SPEF or clock
+uncertainty. The delay-annotated gate-level regression passes
+with partial SDF annotation. Icarus back-annotates net delays and drops the
+`TIMINGCHECK` sections. See the [signoff claim](docs/signoff-claim.md)
+and [gate-level verification guide](verification/gate-level/README.md).
+
 What the evidence has to do next is laid out in the T1→T4 ladder at
 [`2AMLogic/klayout-tools`'s `docs/design-evidence-tiers.md`
 (v0.8.0)](https://github.com/2AMLogic/klayout-tools/blob/v0.8.0/docs/design-evidence-tiers.md),
