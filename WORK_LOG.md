@@ -11,6 +11,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-15
+
+- **PR #570**: fix(flow): require exact corner coverage in the fleet shard verdict
+- **Issue #569** (closed): Verify exact corner coverage in the fleet shard verdict
+
 ### 2026-12-14
 
 - **PR #567**: docs: consolidate corner rebuild dispatch into the fleet run section
@@ -367,16 +372,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #191** (closed): Re-qualify PDK-dependent evidence records under open_pdks f6eeac7 (split from #190)
 - **PR #203**: Bump Repo Skills 0.24.1 -> 0.24.3
 - **PR #202**: verification: regenerate layout/lvs with the pinned klt; power_connectivity recorded as measured mismatch
-
-### 2026-10-15
-
-- **Issue #195** (closed): docs/baseline.md and flow/README.md say synthesis reproduces 682 cells; pinned toolchain gives 717
-- **Issue #190** (closed): Re-pin open_pdks to f6eeac7 (ciel) — fleet retires volare c6d73a3
-- **Issue #180** (closed): CI red on main: Loom guard-hook regression suites fail (4 suites), blocking merges
-- **Issue #165** (closed): T1 signoff manifest: wire evidence for items 1, 2, 6, 8, 9, 10 (currently graded no_evidence)
-- **PR #200**: docs: attribute 682 to 717 synthesis delta to the klt-generated Yosys script
-- **PR #198**: verification: re-qualify place-and-route and STA corner sweep under open_pdks f6eeac7
-- **PR #196**: verification: re-qualify synthesis, DRC/LVS and gate-level sim records under open_pdks f6eeac7
-- **PR #192**: build: re-pin sky130 PDK to open_pdks f6eeac7 via ciel and verify resolved revision
-- **PR #189**: Bump Repo Skills 0.19.5 -> 0.24.1
-- **PR #176**: feat(signoff): klayout-tools 0.7.0 pin + artifact-anchored evidence for T1 items 1, 2, 9, 10
