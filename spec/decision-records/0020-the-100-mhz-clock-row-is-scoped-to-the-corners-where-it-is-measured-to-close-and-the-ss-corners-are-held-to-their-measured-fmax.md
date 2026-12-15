@@ -1,6 +1,6 @@
 # 0020: The 100 MHz Clock row is scoped to the corners where it is measured to close; the ss corners are held to their measured Fmax (a supersession of the "target is not lowered" bar in records `0004`, `0005` and `0007`)
 
-- **Status**: proposed
+- **Status**: ratified
 - **Date**: 2026-12-10
 - **Decided by**: Builder proposal on issue #520, executing the operator's
   2026-12-09 ruling (option `a`, attended `/fleet:decide` round `20261209-r33`,
@@ -10,6 +10,10 @@
   `0001`-`0019` are textually unchanged. It does, however, **supersede in
   effect** the forward-binding "target is not lowered" bar of records `0004`,
   `0005` and `0007`; see "What this record supersedes" below.
+- **Superseded in part by**: [0021](0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md#what-this-record-supersedes)
+  (Decision 2 at the seven slow-silicon corners listed in DR-0021's table only;
+  Decision 1, `ss_n40C_1v28`, Decisions 3-5, and the supersessions of `0004`,
+  `0005`, and `0007` stand)
 
 ## Context
 

@@ -7,9 +7,15 @@ Ratified specification and decision records.
 - [`decision-records/`](decision-records/) — post-ratification decisions
   that extend `modexp.md` without editing its ratified text (per
   `modexp.md` Decision 3). Each record cites the spec text it extends.
-  The list below indexes every record; each line's status and closing issue
-  are read from the record's own `**Status**:` and `**Decided by**:` header
-  fields, which remain authoritative.
+  Each record's own `**Status**:` and `**Decided by**:` header fields are
+  authoritative for ratification status; the list below indexes every record
+  and mirrors those fields. When a record is ratified (via the two-key step
+  or an operator merge where the record makes that merge the ratifying event),
+  update `**Status**:` from `proposed` to `ratified` in the record's header
+  and keep the index below in sync (in the ratifying PR, or in a follow-up
+  metadata PR when the merge itself is the ratifying event). Partial
+  supersessions are recorded in the superseded record's header via
+  `**Superseded in part by**:` without editing its decision text.
   - [`TEMPLATE.md`](decision-records/TEMPLATE.md) — copy this to start a
     new decision record.
   - [`0001-input-domain-interface-and-corner-matrix.md`](decision-records/0001-input-domain-interface-and-corner-matrix.md)
@@ -51,6 +57,6 @@ Ratified specification and decision records.
   - [`0019-pipelined-column-halves-do-not-meet-100-mhz-at-the-binding-corner-dr-0017-contingency-lapses.md`](decision-records/0019-pipelined-column-halves-do-not-meet-100-mhz-at-the-binding-corner-dr-0017-contingency-lapses.md)
     — issue #446, status `proposed`.
   - [`0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`](decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md)
-    — issue #520, status `proposed`.
+    — issue #520, status `ratified`.
   - [`0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md`](decision-records/0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md)
-    — issue #520, status `proposed`.
+    — issue #520, status `ratified`.

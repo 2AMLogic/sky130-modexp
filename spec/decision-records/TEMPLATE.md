@@ -19,6 +19,7 @@ another record may have landed concurrently, to avoid a collision.
 - **Status**: proposed | ratified | superseded by NNNN
 - **Date**: YYYY-MM-DD
 - **Decided by**: <name / role>
+- **Superseded in part by**: [NNNN](NNNN-<slug>.md) (<affected decision, clause, or corners>) *(optional — omit unless partially superseded; use a relative link and name the scope without editing the decision text)*
 
 ## Context
 

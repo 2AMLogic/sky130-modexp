@@ -3,6 +3,10 @@
 - **Status**: ratified
 - **Date**: 2026-10-01
 - **Decided by**: Operator ruling on issue #139 (Option 3), recorded by Builder
+- **Superseded in part by**: [0010](0010-lvs-evidence-regenerated-with-the-pinned-klt-power-connectivity-measured-mismatch.md#decision)
+  (Decision 1's `power_connectivity` `match` statement only — retired as a
+  claim about the current toolchain by 0010 Decision 2; Decision 2's
+  as-built-netlist requirement still applies)
 
 ## Context
 

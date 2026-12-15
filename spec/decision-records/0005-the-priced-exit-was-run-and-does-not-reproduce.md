@@ -5,6 +5,9 @@
 - **Decided by**: Builder (issue #141), discharging
   `spec/decision-records/0004-slow-corner-closure-is-cell-selection-bound-and-the-disclosed-t1-item-5-exception.md`
   Decision 2's named exit
+- **Superseded in part by**: [0020](0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md#what-this-record-supersedes)
+  (Decision 1, "What must still not happen" — the bar on lowering the 100 MHz
+  target is lifted; the 18-corner matrix is not narrowed)
 
 ## Context
 
