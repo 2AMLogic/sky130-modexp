@@ -36,6 +36,18 @@ Activate the venv for interactive use with:
 source .venv/bin/activate
 ```
 
+**Stub-driven self-tests and the in-checkout `.venv` (issue #580).** The
+Python drivers resolve `klt` as `$KLT` → the `klt` **beside the running
+interpreter** (`.venv/bin/klt`, once the venv above exists) → `$PATH`
+(`resolve_klt()` in `verification/_repo_utils.py`). The cross-check
+self-tests that drive a stub `klt` (`verification/test_cross_check_fail.py`,
+`verification/test_cross_check_mint.py`) therefore pin it through `$KLT`
+rather than relying on `$PATH` alone; without that pin a provisioned
+in-checkout `.venv` makes the real `klt` shadow the stubs, and `npm run lint`
+is red locally while CI -- which has no in-repo venv -- stays green. If a
+stub-driven test fails only on your machine, check for a `klt` beside the
+interpreter running it, and set `$KLT` to the binary you intend to drive.
+
 ## Pinned versions
 
 | Component | Pinned to | Resolved via |
