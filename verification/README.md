@@ -418,14 +418,18 @@ same `klayout-tools==0.8.0` / `cocotb==2.1.0` pins as the local environment
 (`docs/environment.md` → "Pinned versions"; one klt release for every leg
 since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
-- **`records`** — `npm run lint` (`package.json`): the record linter with
-  its append-only check, the pin-sync and artifact-manifest checkers, the
-  design-env suite, and every self-test under "Contents", then
-  `check_records.py` again under `--require-append-only` against the
-  event's own base; plus `compileall` / `bash -n` over the verification,
-  `flow/` and `scripts/` scripts, and the Loom suite-runner's hermetic
-  self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the runner
-  that decides whether `guard-hooks` / `merge-pr-suites` ran anything.
+- **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
+  artifact-manifest checkers, the design-env suite, and every self-test
+  under "Contents"; then the record linter once, as `npm run lint:records
+  -- --require-append-only --base-ref <base>`, where `<base>` is the merge
+  queue group's own `base_sha` for `merge_group` runs (an empty or
+  unresolvable one fails) and `origin/main` for every other event — one
+  full record scan carries the strict append-only check against the
+  event's base, not two; plus `compileall` / `bash -n` over the
+  verification, `flow/` and `scripts/` scripts, and the Loom suite-runner's
+  hermetic self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the
+  runner that decides whether `guard-hooks` / `merge-pr-suites` ran
+  anything.
 - **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
@@ -469,8 +473,10 @@ document (#5) for the cost rationale.
 ## Enforcement
 
 This convention is checked, not merely documented.
-`verification/check_records.py` runs as `npm run lint` (see `package.json`)
-and as the `records` job in `.github/workflows/ci.yml`. It needs nothing but
+`verification/check_records.py` runs as `npm run lint:records` (see
+`package.json`; `npm run lint` composes it with the sibling checkers for
+local use) and once in the `records` job in `.github/workflows/ci.yml`,
+under `--require-append-only` against the event base. It needs nothing but
 Python 3 and `git`, reads tracked files only, and fails on:
 
 - a record missing a required field (metadata key or prose bullet), or with
