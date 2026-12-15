@@ -38,7 +38,7 @@
         "role": "testbench",
         "path": "verification/gate-level/test_spice_to_verilog.py",
         "passed": true,
-        "content_hash": "sha256:6a6eb7ceb98e0580c320bd4aa6967d9a419abeaba8d7c920e859f6c22acf1919"
+        "content_hash": "sha256:f51d7f2166312154d00b5af75a248ee7530f3566eccf1a1b4cb2560a7ae8fd49"
       },
       {
         "check": "present",

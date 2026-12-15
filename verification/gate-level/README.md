@@ -77,13 +77,19 @@ Regenerated from the committed artifacts by `spice_to_verilog.py … --check`:
 hand-maintained here — re-run the command in "Running it" below to reproduce
 them.
 
-`test_spice_to_verilog.py` is the converter's own self-test (9 cases: a
-synthetic-fixture happy path; an executable negative case for five of the six
-guards above, the `nets[]`-membership guard having none; a real-PDN
+`test_spice_to_verilog.py` is the converter's own self-test (17 cases): a
+synthetic-fixture happy path; an executable negative case for **every** guard
+above — the `nets[]`-membership guard has two, an omitted labelled net and an
+unescaped `$<n>` where the report must spell it `\$<n>`; a negative case for
+each structural `--check` path too (a cell pin with no LEF `DIRECTION`, which
+is also a SPICE-vs-LEF signal pin-set mismatch; a power/signal overlap on a
+non-top rail net; an unconnected top-level pin; mixed directions across a bus;
+non-contiguous bit indices on a port bus and on an internal bus); a real-PDN
 top-level-power-port case; an internal-bus declaration case; and a
 consistency check of the **committed** `modexp_post_route.v` against the
-extraction report — which is what catches a stale committed netlist). It
-needs no PDK and no simulator, so it runs in CI alongside
+extraction report — which is what catches a stale committed netlist. Every
+negative case asserts both a nonzero `--check` exit and the converter's own
+diagnostic. It needs no PDK and no simulator, so it runs in CI alongside
 `test_check_records.py`.
 
 ## Cell models: which file, which defines
