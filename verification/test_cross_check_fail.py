@@ -134,9 +134,13 @@ sys.exit(0)
 def _cli(
     args: list[str], stub_bin: Path, scratch: Path, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
+    # `$KLT` pins the stub: `resolve_klt()` prefers the `klt` beside the
+    # running interpreter (an in-checkout `.venv`) over `$PATH`, which would
+    # drive the real klt instead of this stub (issue #580).
     env = {
         **os.environ,
         "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
+        "KLT": str(stub_bin / "klt"),
         "CROSS_CHECK_NO_REEXEC": "1",
         "STUB_VERDICT": "pass",
         "STUB_FAIL_MESSAGE": "unreached",

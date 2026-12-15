@@ -169,6 +169,10 @@ def _mint(root: Path, klt: Path, **kwargs) -> Path:
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
         cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
         _repo_utils.REPO_ROOT = root
+        # `$PATH` alone is enough here: `mint_record()` -> `store_files()` runs
+        # the literal `klt` name through `subprocess`, never `resolve_klt()`,
+        # so the interpreter-adjacent leg cannot shadow the stub (unlike the
+        # `_cli` legs below; issue #580).
         os.environ["PATH"] = f"{klt.parent}{os.pathsep}{saved_env['PATH']}"
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
         return cross_check.mint_record(summaries, TOOL_VERSIONS, **kwargs)
@@ -257,9 +261,13 @@ def test_mint_with_supersedes() -> None:
 
 
 def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
+    # `$KLT` pins the stub: `resolve_klt()` prefers the `klt` beside the
+    # running interpreter (an in-checkout `.venv`) over `$PATH`, which would
+    # silently drive the real klt and leave the call log unwritten (issue #580).
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
+        "KLT": str(klt_dir / "klt"),
         "KLT_CALL_LOG": str(log),
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "CROSS_CHECK_NO_REEXEC": "1",
