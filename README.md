@@ -78,8 +78,8 @@ measured silicon. **Current position: T1 sim-validated.** The
 [graded tier report](verification/signoff/tier-report.json) records 10 items
 met and one not applicable. Propagated-clock STA reports zero setup and hold
 violations at all 18 ratified DR-0021 per-corner targets. Setup margins at the
-seven revised slow corners are thin, and the sweep uses estimated parasitics
-and no clock uncertainty. The delay-annotated gate-level regression passes
+seven revised slow corners are thin. The sweep used no SPEF or clock
+uncertainty. The delay-annotated gate-level regression passes
 with partial SDF annotation. Icarus back-annotates net delays and drops the
 `TIMINGCHECK` sections. See the [signoff claim](docs/signoff-claim.md)
 and [gate-level verification guide](verification/gate-level/README.md).
