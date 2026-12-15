@@ -19,6 +19,7 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #571** (closed): Run the evidence-record linter once per CI records job
 - **PR #570**: fix(flow): require exact corner coverage in the fleet shard verdict
 - **Issue #569** (closed): Verify exact corner coverage in the fleet shard verdict
+- **Issue #12** (closed): Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers)
 
 ### 2026-12-14
 
