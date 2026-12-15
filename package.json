@@ -3,7 +3,9 @@
   "description": "Loom-managed workspace with AI development orchestration",
   "private": true,
   "scripts": {
-    "lint": "python3 verification/test_repo_utils.py && python3 verification/check_records.py && python3 verification/test_check_records.py && python3 verification/check_artifact_manifests.py && python3 verification/test_artifact_store.py && python3 verification/test_check_artifact_manifests.py && python3 verification/test_cross_check_mint.py && python3 verification/test_cross_check_fail.py && python3 verification/test_cross_check_klt_resolution.py && python3 verification/check_pins.py && python3 verification/test_check_pins.py && python3 verification/gate-level/test_spice_to_verilog.py && python3 verification/test_gate_level_klt_resolution.py && python3 verification/test_run_par_corners_fleet.py && ./scripts/test-design-env.sh",
+    "lint": "npm run lint:records && npm run lint:checks",
+    "lint:records": "python3 verification/check_records.py",
+    "lint:checks": "python3 verification/test_repo_utils.py && python3 verification/test_check_records.py && python3 verification/check_artifact_manifests.py && python3 verification/test_artifact_store.py && python3 verification/test_check_artifact_manifests.py && python3 verification/test_cross_check_mint.py && python3 verification/test_cross_check_fail.py && python3 verification/test_cross_check_klt_resolution.py && python3 verification/check_pins.py && python3 verification/test_check_pins.py && python3 verification/gate-level/test_spice_to_verilog.py && python3 verification/test_gate_level_klt_resolution.py && python3 verification/test_run_par_corners_fleet.py && ./scripts/test-design-env.sh",
     "test": "python3 verification/cross_check.py",
     "signoff": "./verification/signoff/run-signoff.sh",
     "check:ci": "npm run lint && npm run test",
