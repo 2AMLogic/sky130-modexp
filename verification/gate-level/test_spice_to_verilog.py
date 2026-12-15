@@ -17,10 +17,19 @@ runs in CI exactly as `verification/test_check_records.py` does):
    `spice_to_verilog.py` is run against them as a subprocess. Covers pin
    binding, power-pin dropping, structural port-direction derivation, bus
    reassembly (both top-level ports and, issue #83, an internal
-   DEF-net-named bus), and the validation classes (`--check`): a
-   two-output short, an undriven cell input, a mismatch against the
-   extraction report, and (issue #83) a real top-level `VDD`/`VSS` power
-   port pair recognized rather than misreported as a short/unconnected.
+   DEF-net-named bus), and every validation path the converter has. Each
+   has a negative control that asserts a nonzero `--check` exit *and* the
+   converter's own diagnostic: the six provenance guards (per-cell-type
+   instance counts, `pin_count`, `nets[]` membership -- both an omitted
+   labelled net and an unescaped `$<n>` vs `\\$<n>` spelling -- at most one
+   driver per net, every cell input driven, `X`-card arity) and the
+   structural `--check` paths (a cell pin with no LEF `DIRECTION` plus the
+   SPICE-vs-LEF signal pin-set mismatch, a power/signal overlap on a
+   non-top rail net, an unconnected top-level pin, mixed directions across
+   a bus, non-contiguous bit indices on a port bus and on an internal bus).
+   In the positive direction, a real top-level `VDD`/`VSS` power port pair
+   (issue #83) is covered: recognized rather than misreported as a
+   short/unconnected.
 
 2. **Committed-artifact consistency** -- the checked-in
    `modexp_post_route.v` is parsed and its instance count, per-cell-type
@@ -226,13 +235,15 @@ Xdff2 clk ibus[1] q_out rst_n \\$98 \\$98 \\$98
 """
 
 
-def run_converter(workdir: Path, spice: str, report: dict | None, extra=(), top="tiny"):
+def run_converter(
+    workdir: Path, spice: str, report: dict | None, extra=(), top="tiny", lef=FIXTURE_LEF
+):
     """Run the real converter as a subprocess. Returns (exit_code, stdout+stderr, verilog_text)."""
     spice_path = workdir / "layout.spice"
     lef_path = workdir / "cells.lef"
     out_path = workdir / "out.v"
     spice_path.write_text(spice)
-    lef_path.write_text(FIXTURE_LEF)
+    lef_path.write_text(lef)
     argv = [
         sys.executable, str(CONVERTER), str(spice_path), str(lef_path), str(out_path),
         "--top", top,
@@ -353,6 +364,44 @@ def case_pin_count_mismatch():
     return problems
 
 
+def case_report_net_missing():
+    """A labelled net the netlist uses that the extraction report's nets[]
+    omits must be reported -- the guard against a fabricated net. The other
+    report-driven guards (cell counts, pin count) are left intact so this
+    diagnostic can only come from the nets[] membership check."""
+    report = json.loads(json.dumps(FIXTURE_REPORT))
+    report["nets"] = [n for n in report["nets"] if n["name"] != "clk"]
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "1 net(s) in the netlist are absent from the extract report's nets[]: clk" not in out:
+        problems.append(f"did not name the net missing from nets[] -- output:\n{out}")
+    return problems
+
+
+def case_report_net_escaping():
+    """An unlabelled `$<n>` net is compared against the report's
+    SPICE-escaped spelling `\\$<n>` (schema_version 3, klayout-tools#1162).
+    A report that spells it unescaped must read as absent, and *only* that
+    net: the happy path is the positive control (its report carries `\\$10`
+    and passes), so this proves `report_net_spelling` is what makes the
+    comparison, not a match that ignores the backslash."""
+    report = json.loads(json.dumps(FIXTURE_REPORT))
+    for n in report["nets"]:
+        if n["name"] == "\\$10":
+            n["name"] = "$10"
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "1 net(s) in the netlist are absent from the extract report's nets[]: $10" not in out:
+        problems.append(f"did not name the unescaped net -- output:\n{out}")
+    return problems
+
+
 def case_pin_arity_mismatch():
     """An X card whose positional-argument count disagrees with its cell's
     .SUBCKT arity must be a hard error, never a silent partial binding."""
@@ -367,6 +416,119 @@ def case_pin_arity_mismatch():
         problems.append("exit 0, expected a hard failure")
     if "positional nets but its `.SUBCKT` declares" not in out:
         problems.append(f"did not name the arity mismatch -- output:\n{out}")
+    return problems
+
+
+def case_power_signal_overlap():
+    """A non-top rail net carrying a cell's signal pin is a rail short and
+    must be reported. The dff0.Q -> dff1.D handoff net is moved onto the
+    VGND rail net `$99`: it keeps a driver and a reader, so every other
+    guard stays quiet and this is the fixture's one validation problem.
+    (A top-level VDD/VSS port overlapping is the *expected* PDN case, which
+    `case_pdn_power_ports` covers in the positive direction.)"""
+    spice = FIXTURE_SPICE.replace("\\$10", "\\$99")
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "net $99 is used as both a power pin and a signal pin" not in out:
+        problems.append(f"did not name the power/signal overlap -- output:\n{out}")
+    if "1 validation problem(s)" not in out:
+        problems.append(f"expected the overlap to be the only problem -- output:\n{out}")
+    return problems
+
+
+def case_unconnected_top_pin():
+    """A top-level pin that no cell pin drives or reads must be reported.
+    The inverter's input is re-pointed at the `$10` handoff net, leaving
+    `d_in[1]` connected to nothing -- and nothing else wrong."""
+    spice = FIXTURE_SPICE.replace(
+        "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
+        "Xinv0 \\$10 \\$99 \\$98 \\$98 q_out[1]",
+    )
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "top-level pin d_in[1] is connected to no cell pin" not in out:
+        problems.append(f"did not name the unconnected top pin -- output:\n{out}")
+    if "1 validation problem(s)" not in out:
+        problems.append(f"expected the unconnected pin to be the only problem -- output:\n{out}")
+    return problems
+
+
+def case_mixed_bus_directions():
+    """Bits of one top-level bus whose structurally derived directions
+    disagree cannot be emitted as a single Verilog port -- must be reported.
+    The handoff net is renamed onto the `d_in[1]` port bit, so a cell output
+    drives one bit of an otherwise-input bus."""
+    spice = FIXTURE_SPICE.replace("\\$10", "d_in[1]")
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "bus d_in has mixed pin directions (input and output)" not in out:
+        problems.append(f"did not name the mixed-direction bus -- output:\n{out}")
+    return problems
+
+
+def case_noncontiguous_port_bus():
+    """A top-level bus whose bit indices have a gap must be reported, not
+    papered over by emitting the wider range. `d_in[1]` is renumbered
+    `d_in[2]` everywhere (top `.SUBCKT` and the `X` card alike), so the
+    port bus is `[0, 2]` and nothing else changes."""
+    spice = FIXTURE_SPICE.replace("d_in[1]", "d_in[2]")
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "bus d_in has non-contiguous bit indices" not in out:
+        problems.append(f"did not name the non-contiguous port bus -- output:\n{out}")
+    return problems
+
+
+def case_noncontiguous_internal_bus():
+    """The same guard on the *internal* bus path (`to_verilog`'s wire
+    declarations): `ibus[1]` is renumbered `ibus[2]` so the internal
+    DEF-net-named bus is `[0, 2]`. The port-bus guard cannot see this bus
+    (it is not a port), so this path needs its own control."""
+    spice = FIXTURE_SPICE_INTERNAL_BUS.replace("ibus[1]", "ibus[2]")
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"], top="tiny_ibus")
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "bus ibus has non-contiguous bit indices" not in out:
+        problems.append(f"did not name the non-contiguous internal bus -- output:\n{out}")
+    return problems
+
+
+def case_pin_missing_lef_direction():
+    """A cell pin with no LEF `PIN` entry at all has no DIRECTION, which
+    must be reported per instance -- and the same omission is a SPICE-vs-LEF
+    signal pin-set mismatch (`main()`), since the extracted `.SUBCKT` still
+    declares `Q`. Both diagnostics are asserted. Note a `PIN` that is
+    *present* without a `DIRECTION` line is not this case: the parser
+    defaults it to INPUT, so the entry has to be removed outright."""
+    lef = FIXTURE_LEF.replace("  PIN Q\n    DIRECTION OUTPUT ;\n  END Q\n", "")
+    if "PIN Q" in lef:
+        return ["fixture mutation failed: the dfrtp Q PIN entry is still in the LEF"]
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, None, ["--check"], lef=lef)
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    if "pin Q has no LEF DIRECTION" not in out:
+        problems.append(f"did not name the directionless pin -- output:\n{out}")
+    if (
+        "sky130_fd_sc_hd__dfrtp_1: extracted signal pins ['CLK', 'D', 'Q', 'RESET_B'] "
+        "!= LEF signal pins ['CLK', 'D', 'RESET_B']"
+    ) not in out:
+        problems.append(f"did not name the SPICE/LEF pin-set mismatch -- output:\n{out}")
     return problems
 
 
@@ -497,7 +659,19 @@ CASES = (
     ("validation: undriven cell input is reported", case_floating_input),
     ("validation: per-cell instance count vs extraction report", case_report_mismatch),
     ("validation: top-level pin count vs extraction report", case_pin_count_mismatch),
+    ("validation: net absent from report nets[] is reported", case_report_net_missing),
+    ("validation: unescaped `$<n>` in report nets[] is reported", case_report_net_escaping),
     ("hard error: X-card arity vs .SUBCKT arity", case_pin_arity_mismatch),
+    ("validation: cell pin with no LEF DIRECTION + SPICE/LEF pin-set mismatch",
+     case_pin_missing_lef_direction),
+    ("validation: power/signal overlap on a non-top rail net is reported",
+     case_power_signal_overlap),
+    ("validation: unconnected top-level pin is reported", case_unconnected_top_pin),
+    ("validation: mixed directions across a top-level bus are reported",
+     case_mixed_bus_directions),
+    ("validation: non-contiguous top-level port bus is reported",
+     case_noncontiguous_port_bus),
+    ("validation: non-contiguous internal bus is reported", case_noncontiguous_internal_bus),
     ("PDN case: real VDD/VSS top-level power ports", case_pdn_power_ports),
     ("internal DEF-net-named bus declared once, ranged", case_internal_bus_grouping),
     ("committed modexp_post_route.v matches the extraction", case_committed_netlist_matches_extraction),
