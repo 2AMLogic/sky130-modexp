@@ -225,10 +225,9 @@ def main(argv: list[str]) -> int:
         return rc or 1
     runs = report.get("corner_runs") or []
     reached = {run_.get("corner"): run_.get("stage_reached") for run_ in runs}
+    expected = {corner: "route" for corner in shard["pdk"]["rebuild_corners"]}
     say(f"status={report.get('status')} stage_reached={reached}")
-    ok = report.get("status") == "ok" and len(runs) == len(corners) and all(
-        stage == "route" for stage in reached.values()
-    )
+    ok = report.get("status") == "ok" and len(runs) == len(corners) and reached == expected
     say("SHARD OK: every corner reached route" if ok else "SHARD FAILED")
     return 0 if ok else (rc or 1)
 

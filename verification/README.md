@@ -67,6 +67,10 @@ need a concrete schema to be checkable rather than aspirational:
   (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
+- `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
+  (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
+  `ok` report whose corner runs are exactly the requested corners at `route`
+  (issue #569), driving the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
