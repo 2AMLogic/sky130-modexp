@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T05:31:20Z (snapshot; compare against live labels)_
+_Generated: 2026-12-15T16:29:21Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#554**: docs(spec): record ratification status and partial supersession pointers *(held: champion ratification hold)*
+_None._
 
 ## Very Important
 
@@ -43,8 +43,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#545**: spec: record ratification status and partial supersession are not represented on the spec surface
-- **#571**: Run the evidence-record linter once per CI records job
+_None._
 
 ## PRs Awaiting Review
 
@@ -56,7 +55,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#554**: docs(spec): record ratification status and partial supersession pointers — closes #545 *(held: champion ratification hold)*
+_None._
 
 ## Proposed
 
@@ -64,11 +63,10 @@ Issues carrying `loom:curated`.
 
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#545**: spec: record ratification status and partial supersession are not represented on the spec surface *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#574**: Use the shared KLT resolver when staging fleet corner sweeps *(hermit)*
 
 ## Epics
 
@@ -78,15 +76,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 3 |
-| Architect / Hermit proposals | 0 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 2 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

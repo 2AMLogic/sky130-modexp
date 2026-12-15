@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-15
 
+- **PR #554**: docs(spec): record ratification status and partial supersession pointers
+- **PR #573**: chore: split npm lint scripts and run record linter once in CI
+- **Issue #545** (closed): spec: record ratification status and partial supersession are not represented on the spec surface
+- **Issue #571** (closed): Run the evidence-record linter once per CI records job
 - **PR #570**: fix(flow): require exact corner coverage in the fleet shard verdict
 - **Issue #569** (closed): Verify exact corner coverage in the fleet shard verdict
 
