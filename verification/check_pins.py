@@ -6,7 +6,8 @@
 `.github/workflows/ci.yml`, and `verification/signoff/run-signoff.sh` and read
 by `flow/stage-par-corners-fleet.py`. `scripts/cocotb-pin.sh` is the same for
 the `cocotb` PyPI release (`COCOTB_VERSION`), sourced by `scripts/setup-env.sh`
-and by both cocotb installs in `.github/workflows/ci.yml`.
+and by `scripts/install-cocotb.sh`, the cocotb install both jobs of
+`.github/workflows/ci.yml` invoke.
 `scripts/setup-env.sh` provisions the remaining pinned components
 (`CIEL_VERSION`, `CIEL_SKY130_VERSION`, `YOWASP_YOSYS_VERSION`,
 `YOWASP_YOSYS_WASM_SHA256`, ...).
