@@ -34,7 +34,7 @@ run raised no traceback:
 8. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
 
 The committed-order success is not a row of its own (issue #624): the
-reversed-subset request case (14) names the corners in reverse on the
+reversed-subset request case (13) names the corners in reverse on the
 command line, gets a report whose rows are in the committed order, and
 asserts the same exit 0, `SHARD OK` and no traceback. With 1, success is
 required with report rows in either order, each under a command line that
@@ -53,21 +53,22 @@ every `Path.open`, and makes `Path.rglob` / `Path.open` / `shutil.copy2` /
 `Path.is_file` fail one named directory or file with `EIO` (`$STUB_FAIL_WALK`,
 `$STUB_FAIL_READ` on a read-mode open, `$STUB_FAIL_WRITE` on a write-mode
 open, `$STUB_FAIL_COPY`, `$STUB_FAIL_STAT`); in every other process, the stub
-`klt` included, it does nothing. Each case asserts the exit status, the verdict
-line, no traceback, the index (`routed-artifacts-index.json`) down to
-relative paths, byte counts and SHA-256 against hashes computed here, the
-files under `stage-metrics/` byte for byte, the walks, and that no entry
-neither suffix list names gets a file-type check:
+`klt` included, it does nothing. Every collection case arms
+`$STUB_FAIL_STAT` on the first corner's database (issue #609): the
+collector checks an entry's suffix before its file type, so that check is
+never made on the database and nothing fails. Each case asserts the exit
+status, the verdict line, no traceback, the index
+(`routed-artifacts-index.json`) down to relative paths, byte counts and
+SHA-256 against hashes computed here, the files under `stage-metrics/`
+byte for byte, the walks, and that no entry neither suffix list names
+gets a file-type check:
 
 9. a routed corner is walked once, and every output is collected;
 10. a listing failure (the first corner's directory) and
 11. a hash failure (its GDS) each skip that corner's metrics and index
     entry, and still collect the other corner;
 12. a copy failure (its nested log) keeps that corner's completed index
-    entry, and still collects the other corner;
-13. a file-type check set to fail on the database is never made (issue
-    #609): the collector checks an entry's suffix before its file type, so
-    the corner is collected whole.
+    entry, and still collects the other corner.
 
 Requests (issue #612): the runner derives the shard request from the
 committed one by replacing only `pdk.rebuild_corners` -- with the requested
@@ -78,11 +79,11 @@ that one list replaced, and compared byte for byte with what it wrote, in
 `flow/` and in the output copy; the output copy of the committed request is
 compared byte for byte with the repository's:
 
-14. a reversed subset (`second first`) -> the shard request carries the
+13. a reversed subset (`second first`) -> the shard request carries the
     committed order, exit 0, `SHARD OK` over a report whose rows are in
     the committed order;
-15. an unknown corner and
-16. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+14. an unknown corner and
+15. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
 
 Environment (issue #614): the runner writes the environment snapshot to
@@ -95,13 +96,13 @@ the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
 CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
 snapshot's last line, ends in CRLF:
 
-17. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+16. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
     traceback: the shard is not stopped, because the snapshot is never
     opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-18. a write failure on the snapshot -> nonzero, the failure on stderr,
+17. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -522,15 +523,17 @@ def main() -> int:
             ("a listing failure skips that corner's metrics and index entry", ("walk", "")),
             ("a hash failure skips that corner's metrics and index entry", ("read", "modexp.gds")),
             ("a copy failure keeps that corner's completed index entry", ("copy", "nested/openroad.log")),
-            ("a file-type check set to fail on the database is never made", None, ("stat", "modexp.odb")),
         ]
-        for number, (label, failure, *injected) in enumerate(collection_cases, len(cases) + 1):
+        for number, (label, failure) in enumerate(collection_cases, len(cases) + 1):
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
-            env = {"STUB_STAGE_FILES": tree, "STUB_PROBE_LOG": str(probe_log)}
-            aimed = injected[0] if injected else failure
-            if aimed:
-                kind, relative = aimed
+            env = {
+                "STUB_STAGE_FILES": tree,
+                "STUB_PROBE_LOG": str(probe_log),
+                "STUB_FAIL_STAT": str(STAGE_ROOT / first / "modexp.odb"),
+            }
+            if failure:
+                kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
             done = run_shard(source_root, shard, routed, "ok", env)
             problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
