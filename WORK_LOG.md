@@ -13,6 +13,22 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #637**: refactor(scripts): read shared version pins through one helper
+- **PR #635**: test(flow): check reversed report rows in the collection success case
+- **PR #634**: test(flow): run each submit quoting check's shell validation once
+- **PR #631**: test: arm the ignored-database probe in every collection case
+- **PR #630**: test(flow): skip fleet staging for hand-written submit command checks
+- **PR #629**: test(flow): read stager archives only in the payload assertions
+- **PR #626**: test(flow): drop the redundant committed-order shard verdict row
+- **PR #619**: test(flow): launch the pin lint only in stager cases that change a pin
+- **Issue #636** (closed): Share Bash validation of the KLT and cocotb version pins
+- **Issue #633** (closed): Check reversed fleet report rows in the successful collection case
+- **Issue #632** (closed): Run each hand-written fleet submit quoting check once
+- **Issue #628** (closed): Exercise the ignored database in the existing shard collection success case
+- **Issue #622** (closed): Skip fleet staging for hand-written submit command checks
+- **Issue #625** (closed): Read staged archives only for fleet payload assertions
+- **Issue #624** (closed): Reuse the reversed-subset run for the committed-order shard verdict
+- **Issue #617** (closed): Run pin lint only in fleet stager tests that check pin compatibility
 - **PR #623**: test(flow): fold the shard snapshot self-test into one success case
 - **PR #621**: test(flow): share the parent-PATH stand-ins of the fleet self-tests
 - **PR #595**: test(flow): check the stager's submit-command quoting through its CLI
