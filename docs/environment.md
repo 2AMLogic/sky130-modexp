@@ -56,7 +56,7 @@ interpreter running it, and set `$KLT` to the binary you intend to drive.
 
 | Component | Pinned to | Resolved via |
 |---|---|---|
-| `klayout-tools` (`klt`) | PyPI release `0.8.0` (tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/releases/tag/v0.8.0), commit `c572046be644`); `klt --version` prints `klt 0.8.0` | Declared once in `scripts/klt-pin.sh` (`KLT_VERSION`), which `scripts/setup-env.sh`, both CI installs (`cross-check` and `signoff`), `verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py` read directly (`pip install "klayout-tools==0.8.0"`). `verification/signoff/run-signoff.sh` refuses any other version (issues #165, #218, #246). All legs share this one pin; a git build reports a `.devN+g<sha>` version and does not satisfy `==0.8.0` (klayout-tools#2823) |
+| `klayout-tools` (`klt`) | PyPI release `0.8.0` (tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/releases/tag/v0.8.0), commit `c572046be644`); `klt --version` prints `klt 0.8.0` | Declared once in `scripts/klt-pin.sh` (`KLT_VERSION`), which `scripts/setup-env.sh`, `verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py` read directly and both CI installs (`cross-check` and `signoff`) read through `scripts/install-klt.sh`, the one shared CI installer (`pip install "klayout-tools==0.8.0"`, then `klt --version`). `verification/signoff/run-signoff.sh` refuses any other version (issues #165, #218, #246). All legs share this one pin; a git build reports a `.devN+g<sha>` version and does not satisfy `==0.8.0` (klayout-tools#2823) |
 | T1 tier checklist | upstream doc at tag [`v0.8.0`](https://github.com/2AMLogic/klayout-tools/blob/v0.8.0/docs/design-evidence-tiers.md) (sha256 `a26b90262320d0fbd32b3f549a02b6300832706041797a559d8bf6bdb62efdc7`), the tag the signoff klt is pinned to | the byte-identical copy bundled inside the pinned `klayout-tools==0.8.0` wheel: `klt signoff` resolves it from the installed package by default, and `verification/signoff/run-signoff.sh` clears an inherited `KLT_TIERS_DOC` override so nothing else can point the graded invocation elsewhere |
 | Yosys + its embedded ABC | PyPI `yowasp-yosys==0.68.0.0.post1208`, verified by content: `yowasp_yosys/yosys.wasm` = `sha256:e37a7e65e3fa4efbbd64a9c1b0e906be16cdc6c4d5273109d17537f78449f38c` | `pip install "yowasp-yosys==0.68.0.0.post1208"` into `.venv`, then `.venv/bin/yosys -> yowasp-yosys` (what `scripts/setup-env.sh` step 3 runs; it **fails the whole provision** if the digest does not match) |
 | `sky130A` PDK | `open_pdks` commit `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` | `pip install ciel==2.6.1`, then `ciel enable --pdk-root ~/.ciel --pdk-family sky130 -l sky130_fd_pr -l sky130_fd_sc_hd f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`; `ciel` itself is pinned `2.6.1` (what `scripts/setup-env.sh` step 4 runs, and it fails if the tree's `SOURCES` names another revision or `libs.ref/sky130_fd_sc_hd` is absent) |
@@ -104,7 +104,8 @@ own, newer klt pin from the PDK-heavy evidence legs: first a release
 and the SHA-form pins (`KLT_REV`, `SIGNOFF_KLT_SHA`) are collapsed into the one
 `KLT_VERSION` constant. Since issue #551 `KLT_VERSION` lives in a single
 side-effect-free shell file (`scripts/klt-pin.sh`) read directly by
-`scripts/setup-env.sh`, `.github/workflows/ci.yml`,
+`scripts/setup-env.sh`, `scripts/install-klt.sh` (the CI klt install both
+jobs of `.github/workflows/ci.yml` invoke, since issue #596),
 `verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py`;
 `verification/check_pins.py` validates `scripts/klt-pin.sh` and keeps it in
 sync with the table above. Committed DRC/LVS/ERC/P&R records keep citing the

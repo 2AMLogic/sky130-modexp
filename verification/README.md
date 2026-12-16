@@ -533,15 +533,18 @@ since a checker that silently stops catching a violation is worse than none:
   `docs/environment.md`'s "Pinned versions" table, or if that table names a
   revision, digest or pinned-package version the pin files do not pin. In
   `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
-  and a `cocotb==<version>` install that hard-codes a version: CI reads both
-  pins directly from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
-  since #558, which retires #365's three-way version comparison), and
-  `scripts/test-design-env.sh` proves the cocotb consumers honour it: it
-  bumps `scripts/cocotb-pin.sh` in a sandbox and watches
-  `scripts/setup-env.sh` and the shared CI installer
-  (`scripts/install-cocotb.sh`, run directly against a stubbed pip) move,
-  and holds each CI cocotb job (`cross-check`, `signoff`) to invoking that
-  installer exactly once.
+  and a `cocotb==<version>` install that hard-codes a version: CI takes both
+  releases from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
+  since #558, which retires #365's three-way version comparison), each
+  through its one shared installer (`scripts/install-klt.sh` since #596,
+  `scripts/install-cocotb.sh` since #582), and
+  `scripts/test-design-env.sh` proves the consumers honour them: it bumps
+  each pin file in a sandbox and watches `scripts/setup-env.sh` and that
+  pin's installer (run directly against stubbed `pip` and `klt`) move, holds
+  the klt installer to passing nothing to `pip` when its pin file is
+  missing, declares no `KLT_VERSION`, or declares an empty one, and holds
+  each CI job (`cross-check`, `signoff`) to invoking each installer exactly
+  once.
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a

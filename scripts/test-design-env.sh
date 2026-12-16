@@ -381,25 +381,30 @@ else
   no "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION" "missing ${COCOTB_PIN_FILE}"
 fi
 
-# Pin-bump proof for every executable cocotb install (issues #558, #582):
-# setup-env.sh and the one shared CI installer, scripts/install-cocotb.sh,
-# run against a sandbox copy of the pin files, with stubbed
-# python3/pip/sudo/klt that install nothing and only echo their arguments.
-# Bumping the sandbox's scripts/cocotb-pin.sh alone must move every recorded
-# `cocotb==` spec. setup-env.sh reuses the sandbox's fake .venv, whose pip
-# refuses the klayout-tools install so the script stops right after the
-# cocotb spec was passed.
+# Pin-bump proof for every executable cocotb and klt install (issues #558,
+# #582, #596): setup-env.sh and the two shared CI installers,
+# scripts/install-cocotb.sh and scripts/install-klt.sh, run against a sandbox
+# copy of the pin files, with stubbed python3/pip/sudo/klt that install
+# nothing and only echo their arguments. Bumping the sandbox's copy of one
+# pin file alone must move every recorded spec that names that package.
+# setup-env.sh reuses the sandbox's fake .venv, whose pip refuses the
+# klayout-tools install so the script stops right after both specs were
+# passed.
 #
 # The workflow is read as text only -- never rebuilt into shell or executed:
-# each required CI job must invoke the shared installer exactly once (the
-# wiring), and it is the installer itself the stubs exercise (the pin).
-PIN_SB="${SANDBOX}/cocotb-pin-repo"
+# each required CI job must invoke each shared installer exactly once (the
+# wiring), and it is the installers themselves the stubs exercise (the pin).
+PIN_SB="${SANDBOX}/pin-repo"
 COCOTB_INSTALLER="scripts/install-cocotb.sh"
+KLT_INSTALLER="scripts/install-klt.sh"
+CI_INSTALLERS=("${COCOTB_INSTALLER}" "${KLT_INSTALLER}")
 CI_JOBS=(cross-check signoff)
 mkdir -p "${PIN_SB}/scripts" "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/klt-pin.sh" "${PIN_SB}/scripts/"
 [ -r "${COCOTB_PIN_FILE}" ] && cp "${COCOTB_PIN_FILE}" "${PIN_SB}/scripts/"
-[ -r "${REPO_ROOT}/${COCOTB_INSTALLER}" ] && cp "${REPO_ROOT}/${COCOTB_INSTALLER}" "${PIN_SB}/scripts/"
+for installer in "${CI_INSTALLERS[@]}"; do
+  [ -r "${REPO_ROOT}/${installer}" ] && cp "${REPO_ROOT}/${installer}" "${PIN_SB}/scripts/"
+done
 cat > "${PIN_SB}/stub-bin/python3" <<'EOF'
 #!/bin/sh
 # Echoes the pip arguments; answers the two probes setup-env.sh makes while
@@ -424,7 +429,7 @@ printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
 cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
-# Wiring: every required CI job invokes the shared installer exactly once,
+# Wiring: every required CI job invokes each shared installer exactly once,
 # as a command of its own inside a step's `run` value (inline or block scalar).
 # Only `run` values are scanned: block scalars under any other key (an `env`
 # value that spells the path, say) are skipped, as are comments and `name:`
@@ -434,8 +439,8 @@ cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
 # `<path> && <path>`, ...) is reported as unsupported, so it can neither hide a
 # missing call nor pass as one. Quoting, `run:` spacing and block reindentation
 # do not matter.
-installer_callers() { # $1 = workflow file; "<job> ok|bad" for each `run` command line naming the shared installer
-  awk -v inst="${COCOTB_INSTALLER}" '
+installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for each `run` command line naming that installer
+  awk -v inst="$2" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function emit(line) {
       sub(/[[:space:]]#.*$/, "", line)
@@ -467,22 +472,23 @@ installer_callers() { # $1 = workflow file; "<job> ok|bad" for each `run` comman
     }
   ' "$1"
 }
-wiring_failures() { # $1 = workflow file; prints each required job whose installer call is not exactly one plain command
+wiring_failures() { # $1 = workflow file, $2 = installer; prints each required job whose installer call is not exactly one plain command
   local job callers n bad
-  callers="$(installer_callers "$1")"
+  callers="$(installer_callers "$1" "$2")"
   for job in "${CI_JOBS[@]}"; do
     n="$(printf '%s\n' "${callers}" | grep -cx -- "${job} ok")"
     bad="$(printf '%s\n' "${callers}" | grep -cx -- "${job} bad")"
     if [ "${bad}" -ne 0 ]; then
-      printf '%s has %s line(s) naming %s that are not a plain invocation\n' "${job}" "${bad}" "${COCOTB_INSTALLER}"
+      printf '%s has %s line(s) naming %s that are not a plain invocation\n' "${job}" "${bad}" "$2"
     elif [ "${n}" -ne 1 ]; then
-      printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "${COCOTB_INSTALLER}" "${n}"
+      printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "$2" "${n}"
     fi
   done
 }
-run_installer() { # the shared CI installer against the stubs, under a conflicting ambient COCOTB_VERSION
-  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" COCOTB_VERSION="0.0.0-ambient" \
-    "${PIN_SB}/${COCOTB_INSTALLER}" 2>&1 )
+run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables
+  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" \
+    COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
+    "${PIN_SB}/$1" 2>&1 )
 }
 run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it)
   ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" HOME="${PIN_SB}" \
@@ -491,60 +497,75 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
 cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per line
   printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
 }
+klt_args() { # the klayout-tools pip argument(s) the stubs recorded in $1, one per line
+  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*klayout-tools[^ ]*' | sort
+}
+pip_calls() { # the stubbed pip invocations in $1, one per line; empty when nothing reached pip
+  printf '%s\n' "$1" | grep -E '^python3 -m pip ' || true
+}
+fails_before_pip() { # $1 = an installer's output, $2 = its diagnostic; true when that diagnostic is printed and neither pip nor `klt --version` was reached
+  [ -z "$(pip_calls "$1")" ] && ! printf '%s\n' "$1" | grep -E '^klt ' >/dev/null \
+    && printf '%s\n' "$1" | grep -q -- "$2"
+}
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
-bad="$(wiring_failures "${CI_YML}")"
-if [ -z "${bad}" ]; then
-  ok "each of ci.yml jobs ${CI_JOBS[*]} invokes ${COCOTB_INSTALLER} exactly once"
-else
-  no "each required ci.yml job invokes the shared installer exactly once" "${bad}"
-fi
+for installer in "${CI_INSTALLERS[@]}"; do
+  bad="$(wiring_failures "${CI_YML}" "${installer}")"
+  if [ -z "${bad}" ]; then
+    ok "each of ci.yml jobs ${CI_JOBS[*]} invokes ${installer} exactly once"
+  else
+    no "each required ci.yml job invokes ${installer} exactly once" "${bad}"
+  fi
+done
 
 # Regression: fixed workflow fixtures (never edits of the real workflow, so a
 # formatting change to ci.yml cannot make a control a no-op). The target job
 # gets the variant's step; the other required jobs get the plain call.
-fixture_step() { # $1 = variant; the target job's step lines
-  case "$1" in
-    plain)   printf '      - run: ./scripts/install-cocotb.sh\n' ;;
-    spaced)  printf '      - run:  ./scripts/install-cocotb.sh\n' ;;
-    quoted)  printf '      - run: "./scripts/install-cocotb.sh"\n' ;;
-    bare)    printf '      - run: scripts/install-cocotb.sh\n' ;;
-    block)   printf '      - name: Install (scripts/install-cocotb.sh)\n        run: |\n            ./scripts/install-cocotb.sh\n' ;;
-    echo)    printf '      - run: echo ./scripts/install-cocotb.sh\n' ;;
-    twice)   printf '      - run: ./scripts/install-cocotb.sh && ./scripts/install-cocotb.sh\n' ;;
-    twosteps) printf '      - run: ./scripts/install-cocotb.sh\n      - run: ./scripts/install-cocotb.sh\n' ;;
-    envblock) printf '      - env:\n          INSTALLER: |\n            ./scripts/install-cocotb.sh\n        run: echo "$INSTALLER"\n' ;;
-    envinline) printf '      - env:\n          INSTALLER: ./scripts/install-cocotb.sh\n        run: echo "$INSTALLER"\n' ;;
-    comment) printf '      # - run: ./scripts/install-cocotb.sh\n      - run: true # ./scripts/install-cocotb.sh\n' ;;
-    none)    printf '      - run: echo hi\n' ;;
+fixture_step() { # $1 = installer, $2 = variant; the target job's step lines
+  local inst="$1"
+  case "$2" in
+    plain)    printf '      - run: ./%s\n' "${inst}" ;;
+    spaced)   printf '      - run:  ./%s\n' "${inst}" ;;
+    quoted)   printf '      - run: "./%s"\n' "${inst}" ;;
+    bare)     printf '      - run: %s\n' "${inst}" ;;
+    block)    printf '      - name: Install (%s)\n        run: |\n            ./%s\n' "${inst}" "${inst}" ;;
+    echo)     printf '      - run: echo ./%s\n' "${inst}" ;;
+    twice)    printf '      - run: ./%s && ./%s\n' "${inst}" "${inst}" ;;
+    twosteps) printf '      - run: ./%s\n      - run: ./%s\n' "${inst}" "${inst}" ;;
+    envblock) printf '      - env:\n          INSTALLER: |\n            ./%s\n        run: echo "$INSTALLER"\n' "${inst}" ;;
+    envinline) printf '      - env:\n          INSTALLER: ./%s\n        run: echo "$INSTALLER"\n' "${inst}" ;;
+    comment)  printf '      # - run: ./%s\n      - run: true # ./%s\n' "${inst}" "${inst}" ;;
+    none)     printf '      - run: echo hi\n' ;;
   esac
 }
-wiring_fixture() { # $1 = target job, $2 = variant; prints wiring_failures for the fixture
+wiring_fixture() { # $1 = installer, $2 = target job, $3 = variant; prints wiring_failures for the fixture
   local f="${SANDBOX}/ci-fixture.yml" j
   { printf 'name: ci\non: [push]\njobs:\n'
     for j in "${CI_JOBS[@]}"; do
       printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${j}"
-      if [ "${j}" = "$1" ]; then fixture_step "$2"; else fixture_step plain; fi
+      if [ "${j}" = "$2" ]; then fixture_step "$1" "$3"; else fixture_step "$1" plain; fi
     done
   } > "${f}"
-  wiring_failures "${f}"
+  wiring_failures "${f}" "$1"
 }
-for job in "${CI_JOBS[@]}"; do
-  for v in plain spaced quoted bare block; do
-    w="$(wiring_fixture "${job}" "${v}")"
-    if [ -z "${w}" ]; then ok "wiring check accepts ${job} with the installer as a '${v}' run step"
-    else no "wiring check accepts ${job} with the installer as a '${v}' run step" "got: ${w}"; fi
-  done
-  for v in echo twice twosteps envblock envinline comment none; do
-    w="$(wiring_fixture "${job}" "${v}")"
-    case "${w}" in
-      *"${job}"*) ok "wiring check rejects ${job} with a '${v}' installer step" ;;
-      *) no "wiring check rejects ${job} with a '${v}' installer step" "got: ${w:-<pass>}" ;;
-    esac
+for installer in "${CI_INSTALLERS[@]}"; do
+  for job in "${CI_JOBS[@]}"; do
+    for v in plain spaced quoted bare block; do
+      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
+      if [ -z "${w}" ]; then ok "wiring check accepts ${job} with ${installer} as a '${v}' run step"
+      else no "wiring check accepts ${job} with ${installer} as a '${v}' run step" "got: ${w}"; fi
+    done
+    for v in echo twice twosteps envblock envinline comment none; do
+      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
+      case "${w}" in
+        *"${job}"*) ok "wiring check rejects ${job} with a '${v}' ${installer} step" ;;
+        *) no "wiring check rejects ${job} with a '${v}' ${installer} step" "got: ${w:-<pass>}" ;;
+      esac
+    done
   done
 done
 
-out="$(run_installer)"; rc=$?
+out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
 if [ "${rc}" -eq 0 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
   ok "${COCOTB_INSTALLER} (both CI jobs' install) records exactly cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
 else
@@ -560,7 +581,7 @@ fi
 
 BUMPED_COCOTB_VER="99.${PINNED_COCOTB_VER}"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${PIN_SB}/scripts/cocotb-pin.sh"
-install_out="$(run_installer)"; install_rc=$?
+install_out="$(run_installer "${COCOTB_INSTALLER}")"; install_rc=$?
 setup_out="$(run_setup_env)"; setup_rc=$?
 if [ "${install_rc}" -eq 0 ] && [ "$(cocotb_args "${install_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ] \
   && [ "${setup_rc}" -eq 1 ] && [ "$(cocotb_args "${setup_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ]; then
@@ -568,6 +589,61 @@ if [ "${install_rc}" -eq 0 ] && [ "$(cocotb_args "${install_out}")" = "cocotb==$
 else
   no "setup-env.sh and the shared CI installer track a COCOTB_VERSION bump" \
     "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
+fi
+
+echo "-- shared klt CI installer (scripts/install-klt.sh) --"
+
+out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
+if [ "${rc}" -eq 0 ] && [ "$(klt_args "${out}")" = "klayout-tools==${PINNED_KLT_VER}" ] \
+  && [ "$(printf '%s\n' "${out}" | grep -E '^klt ')" = "klt 0.0.0-stub" ]; then
+  ok "${KLT_INSTALLER} (both CI jobs' install) records exactly klayout-tools==${PINNED_KLT_VER} (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored), then prints klt --version"
+else
+  no "${KLT_INSTALLER} records exactly klayout-tools==KLT_VERSION from scripts/klt-pin.sh, then prints klt --version" \
+    "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+fi
+
+if [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
+  ok "setup-env.sh installs klt at KLT_VERSION=${PINNED_KLT_VER} from scripts/klt-pin.sh"
+else
+  no "setup-env.sh installs klt at KLT_VERSION from scripts/klt-pin.sh" "exit ${setup_rc}: $(printf '%s' "${setup_out}" | tail -3 | tr '\n' '|')"
+fi
+
+BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
+printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
+install_out="$(run_installer "${KLT_INSTALLER}")"; install_rc=$?
+setup_out="$(run_setup_env)"; setup_rc=$?
+if [ "${install_rc}" -eq 0 ] && [ "$(klt_args "${install_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ] \
+  && [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ]; then
+  ok "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump (${PINNED_KLT_VER} -> ${BUMPED_KLT_VER}, only scripts/klt-pin.sh edited)"
+else
+  no "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump" \
+    "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
+fi
+
+rm "${PIN_SB}/scripts/klt-pin.sh"
+out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
+if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "missing shared klt pin file"; then
+  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh is missing"
+else
+  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh is missing" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+fi
+
+# The pin file without its assignment: the ambient KLT_VERSION the installer
+# runs under must not stand in for the pin.
+grep -v '^KLT_VERSION=' "${REPO_ROOT}/scripts/klt-pin.sh" > "${PIN_SB}/scripts/klt-pin.sh"
+out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
+if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "did not define KLT_VERSION"; then
+  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares no KLT_VERSION (ambient KLT_VERSION not used)"
+else
+  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares no KLT_VERSION" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+fi
+
+printf 'KLT_VERSION=""\n' > "${PIN_SB}/scripts/klt-pin.sh"
+out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
+if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "did not define KLT_VERSION"; then
+  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares an empty KLT_VERSION"
+else
+  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares an empty KLT_VERSION" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
 fi
 
 echo

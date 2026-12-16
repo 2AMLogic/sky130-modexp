@@ -3,8 +3,9 @@
 
 `scripts/klt-pin.sh` is the single executable source of truth for the active
 `klayout-tools` PyPI release (`KLT_VERSION`), sourced by `scripts/setup-env.sh`,
-`.github/workflows/ci.yml`, and `verification/signoff/run-signoff.sh` and read
-by `flow/stage-par-corners-fleet.py`. `scripts/cocotb-pin.sh` is the same for
+`verification/signoff/run-signoff.sh`, and `scripts/install-klt.sh` (the klt
+install both jobs of `.github/workflows/ci.yml` invoke), and read by
+`flow/stage-par-corners-fleet.py`. `scripts/cocotb-pin.sh` is the same for
 the `cocotb` PyPI release (`COCOTB_VERSION`), sourced by `scripts/setup-env.sh`
 and by `scripts/install-cocotb.sh`, the cocotb install both jobs of
 `.github/workflows/ci.yml` invoke.
