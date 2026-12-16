@@ -13,6 +13,14 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #623**: test(flow): fold the shard snapshot self-test into one success case
+- **PR #621**: test(flow): share the parent-PATH stand-ins of the fleet self-tests
+- **PR #595**: test(flow): check the stager's submit-command quoting through its CLI
+- **PR #616**: refactor(flow): log the environment snapshot without re-reading it
+- **Issue #620** (closed): Exercise successful shard snapshot logging in one self-test case
+- **Issue #615** (closed): Share the PATH stand-ins for the fleet self-tests
+- **Issue #593** (closed): Check fleet submit-path quoting through the stager CLI
+- **Issue #614** (closed): Reuse the fleet environment snapshot for logging
 - **PR #613**: refactor(flow): select shard corners without a JSON round trip
 - **PR #611**: perf(flow): check suffix before file type in the shard collector
 - **PR #610**: perf(flow): size the staged deck from the tarball's own members
