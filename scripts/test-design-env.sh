@@ -462,24 +462,45 @@ printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
 cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
 # Wiring: every required CI job invokes the shared installer exactly once,
-# as a command of its own. A line counts only when, after dropping a trailing
-# comment, a leading `- `, a `run:` key and quotes, it is the installer path
-# and nothing else (`./scripts/...` or `scripts/...`). Comment lines and
-# `name:` prose are ignored. Any other command line that merely names the
-# installer (`echo <path>`, `<path> && <path>`, ...) is reported as unsupported
-# instead of being counted, so it can neither hide a missing call nor pass as
-# one. Quoting, `run:` spacing and block reindentation do not matter.
-installer_callers() { # $1 = workflow file; "<job> ok|bad" for each command line naming the shared installer
+# as a command of its own inside a step's `run` value (inline or block scalar).
+# Only `run` values are scanned: block scalars under any other key (an `env`
+# value that spells the path, say) are skipped, as are comments and `name:`
+# prose. A `run` command line that names the installer counts as one call only
+# when, after dropping a trailing comment, quotes and a leading `./`, it is the
+# installer path and nothing else; any other line naming it (`echo <path>`,
+# `<path> && <path>`, ...) is reported as unsupported, so it can neither hide a
+# missing call nor pass as one. Quoting, `run:` spacing and block reindentation
+# do not matter.
+installer_callers() { # $1 = workflow file; "<job> ok|bad" for each `run` command line naming the shared installer
   awk -v inst="${COCOTB_INSTALLER}" '
-    /^[^ #]/ { injobs = ($0 ~ /^jobs:/); next }
-    injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
-    injobs && job != "" && $0 !~ /^[[:space:]]*#/ && $0 !~ /^[[:space:]]*(-[[:space:]]+)?name:/ {
-      line = $0; sub(/[[:space:]]#.*$/, "", line)
-      if (!index(line, inst)) next
+    function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
+    function emit(line) {
+      sub(/[[:space:]]#.*$/, "", line)
+      if (!index(line, inst)) return
       gsub(/["\x27]/, "", line)
-      sub(/^[[:space:]]*(-[[:space:]]+)?(run:)?[[:space:]]*/, "", line)
+      sub(/^[[:space:]]+/, "", line)
       sub(/[[:space:]]+$/, "", line)
       print job, ((line == inst || line == "./" inst) ? "ok" : "bad")
+    }
+    /^[^ #]/ { injobs = ($0 ~ /^jobs:/); job = ""; blk = 0; next }
+    !injobs { next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); blk = 0; next }
+    job == "" { next }
+    {
+      if (blk) {
+        if ($0 ~ /^[[:space:]]*$/) next
+        if (indent($0) > blkcol) { if (blkrun && $0 !~ /^[[:space:]]*#/) emit($0); next }
+        blk = 0
+      }
+      if ($0 ~ /^[[:space:]]*#/) next
+      line = $0
+      sub(/[[:space:]]#.*$/, "", line)
+      rest = line; kc = indent(line)
+      if (rest ~ /^[[:space:]]*-[[:space:]]+/) { sub(/^[[:space:]]*-[[:space:]]+/, "", rest); kc = length(line) - length(rest) }
+      else sub(/^[[:space:]]*/, "", rest)
+      isrun = (rest ~ /^run:([[:space:]]|$)/)
+      if (rest ~ /:[[:space:]]*[|>][-+0-9]*$/) { blk = 1; blkcol = kc; blkrun = isrun; next }
+      if (isrun) { v = rest; sub(/^run:[[:space:]]*/, "", v); emit(v) }
     }
   ' "$1"
 }
@@ -516,29 +537,48 @@ else
   no "each required ci.yml job invokes the shared installer exactly once" "${bad}"
 fi
 
-# Regression: the wiring check must reject a job that only prints the
-# installer path, or that runs it twice, and must accept the plain forms.
-wiring_mutant() { # $1 = job, $2 = sed expression applied inside that job's section; prints wiring_failures
-  local f="${SANDBOX}/ci-mutant.yml"
-  awk '
-    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { cur = $0; sub(/^  /, "", cur); sub(/:.*/, "", cur) }
-    { print cur "\t" $0 }
-  ' "${CI_YML}" | while IFS=$'\t' read -r j rest; do
-    if [ "${j}" = "$1" ]; then printf '%s\n' "${rest}" | sed -E "$2"; else printf '%s\n' "${rest}"; fi
-  done > "${f}"
+# Regression: fixed workflow fixtures (never edits of the real workflow, so a
+# formatting change to ci.yml cannot make a control a no-op). The target job
+# gets the variant's step; the other required jobs get the plain call.
+fixture_step() { # $1 = variant; the target job's step lines
+  case "$1" in
+    plain)   printf '      - run: ./scripts/install-cocotb.sh\n' ;;
+    spaced)  printf '      - run:  ./scripts/install-cocotb.sh\n' ;;
+    quoted)  printf '      - run: "./scripts/install-cocotb.sh"\n' ;;
+    bare)    printf '      - run: scripts/install-cocotb.sh\n' ;;
+    block)   printf '      - name: Install (scripts/install-cocotb.sh)\n        run: |\n            ./scripts/install-cocotb.sh\n' ;;
+    echo)    printf '      - run: echo ./scripts/install-cocotb.sh\n' ;;
+    twice)   printf '      - run: ./scripts/install-cocotb.sh && ./scripts/install-cocotb.sh\n' ;;
+    twosteps) printf '      - run: ./scripts/install-cocotb.sh\n      - run: ./scripts/install-cocotb.sh\n' ;;
+    envblock) printf '      - env:\n          INSTALLER: |\n            ./scripts/install-cocotb.sh\n        run: echo "$INSTALLER"\n' ;;
+    envinline) printf '      - env:\n          INSTALLER: ./scripts/install-cocotb.sh\n        run: echo "$INSTALLER"\n' ;;
+    comment) printf '      # - run: ./scripts/install-cocotb.sh\n      - run: true # ./scripts/install-cocotb.sh\n' ;;
+    none)    printf '      - run: echo hi\n' ;;
+  esac
+}
+wiring_fixture() { # $1 = target job, $2 = variant; prints wiring_failures for the fixture
+  local f="${SANDBOX}/ci-fixture.yml" j
+  { printf 'name: ci\non: [push]\njobs:\n'
+    for j in "${CI_JOBS[@]}"; do
+      printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${j}"
+      if [ "${j}" = "$1" ]; then fixture_step "$2"; else fixture_step plain; fi
+    done
+  } > "${f}"
   wiring_failures "${f}"
 }
 for job in "${CI_JOBS[@]}"; do
-  w="$(wiring_mutant "${job}" "s#^( *)(run: )?\./scripts/install-cocotb\.sh\$#\1\2echo ./scripts/install-cocotb.sh#")"
-  case "${w}" in
-    *"${job}"*) ok "wiring check rejects ${job} printing the installer path instead of running it" ;;
-    *) no "wiring check rejects ${job} printing the installer path instead of running it" "got: ${w:-<pass>}" ;;
-  esac
-  w="$(wiring_mutant "${job}" "s#^( *)(run: )?\./scripts/install-cocotb\.sh\$#\1\2./scripts/install-cocotb.sh \&\& ./scripts/install-cocotb.sh#")"
-  case "${w}" in
-    *"${job}"*) ok "wiring check rejects ${job} running the installer twice on one line" ;;
-    *) no "wiring check rejects ${job} running the installer twice on one line" "got: ${w:-<pass>}" ;;
-  esac
+  for v in plain spaced quoted bare block; do
+    w="$(wiring_fixture "${job}" "${v}")"
+    if [ -z "${w}" ]; then ok "wiring check accepts ${job} with the installer as a '${v}' run step"
+    else no "wiring check accepts ${job} with the installer as a '${v}' run step" "got: ${w}"; fi
+  done
+  for v in echo twice twosteps envblock envinline comment none; do
+    w="$(wiring_fixture "${job}" "${v}")"
+    case "${w}" in
+      *"${job}"*) ok "wiring check rejects ${job} with a '${v}' installer step" ;;
+      *) no "wiring check rejects ${job} with a '${v}' installer step" "got: ${w:-<pass>}" ;;
+    esac
+  done
 done
 
 out="$(run_installer)"; rc=$?
