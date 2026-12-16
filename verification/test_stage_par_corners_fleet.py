@@ -115,6 +115,7 @@ SETUP_REL = Path("scripts/setup-env.sh")
 KLT_PIN_REL = Path("scripts/klt-pin.sh")
 VARIANT = "sky130A"
 ARCHIVE = Path("source.tar.gz")
+SUBMITTER = "infra/aws/repo-script-submit.py"
 
 REQUEST_DOC: dict = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
 NETLIST_REL = (REPO_ROOT / REQUEST).parent.joinpath(REQUEST_DOC["netlist"]).resolve().relative_to(REPO_ROOT)
@@ -733,6 +734,12 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     syntax = subprocess.run(["bash", "-n"], input=staged.printed_command.encode(), capture_output=True, check=False, timeout=300)
     if syntax.returncode:
         problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
+    # The documented submitter invocation (flow/README.md: "run the command the
+    # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
+    # the command word itself: a stdout that starts at a flag would have bash
+    # launch a program named `--tarball`, so no path would reach the submitter.
+    if not tokens or tokens[0] != SUBMITTER:
+        problems.append(f"the command does not start with {SUBMITTER!r} (first word: {tokens[0] if tokens else None!r})")
     # Required even when the shell would read no tokens at all (a command
     # commented out whole): each flag must be present with its path.
     for flag, want in wants.items():
@@ -746,6 +753,8 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     except ValueError as exc:
         raw = []
         problems.append(f"the command's shell words cannot be split: {exc}")
+    if not raw or raw[0] != SUBMITTER:
+        problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
     for flag, want in wants.items():
         # One raw shell word after the flag, cut at shell word boundaries, so
         # an option placed after the path never joins the path's word.
@@ -958,7 +967,7 @@ def main() -> int:
                     cut = word.index("corner") + len("corner")
                     word = word[:cut] + "\\\n" + word[cut:]
                 words[flag] = word
-            command = f"klt submit \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
+            command = f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
             return replace(good, printed_command=command)
 
         check(
@@ -972,6 +981,19 @@ def main() -> int:
                 f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
                 any(flag in p for p in path_problems(broken)),
                 f"no problem named {flag}: {path_problems(broken)}",
+            )
+        # The printed command must begin at the submitter: a stdout that starts
+        # at `--tarball` (first word dropped) or at another program is flagged.
+        full = hand_built().printed_command
+        for label, command in (
+            ("starts at --tarball (submitter word dropped)", full.split(" ", 1)[1]),
+            ("starts with another program", full.replace(SUBMITTER, "klt submit", 1)),
+        ):
+            problems = path_problems(replace(good, printed_command=command))
+            check(
+                f"a command that {label} is flagged",
+                any("submitter" in p or "does not start" in p for p in problems),
+                f"no submitter problem: {problems}",
             )
         check(
             "a continuation outside quotes joins and one inside single quotes stays",
