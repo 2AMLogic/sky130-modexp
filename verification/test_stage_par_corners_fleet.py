@@ -246,13 +246,8 @@ class Case:
     # Whether the pin lint runs in the case's checkout, and what it must
     # return: True clean, False a mismatch, None not run.
     lints: bool | None = None
-    archive: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
-
-    def __post_init__(self) -> None:
-        if self.archive is None:
-            self.archive = self.stages
 
 
 CASES = [
@@ -373,7 +368,6 @@ class Staged:
     rc: int
     out: str
     lint_rc: int | None
-    archive: bool
     # The stager's --out: the directory the printed command's two paths name.
     stage_dir: Path
     # The submit command as the CLI printed it, read before the staging
@@ -563,12 +557,13 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
             timeout=300,
         ).returncode
     out_text = stdout + stderr
-    staged = Staged(done.returncode, out_text, lint_rc, (stage_dir / ARCHIVE).is_file(), stage_dir=stage_dir.resolve(), override=override)
+    staged = Staged(done.returncode, out_text, lint_rc, stage_dir=stage_dir.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = stage_dir.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
-    if staged.archive:
-        staged.archive_path = stage_dir / ARCHIVE
+    archive = stage_dir / ARCHIVE
+    if archive.is_file():
+        staged.archive_path = archive
         # The command alone, without the "Submit it" sentence above it: what
         # the runbook has an operator paste, and what a shell can parse.
         # Taken from stdout alone: the runbook pastes what the CLI prints
@@ -873,9 +868,9 @@ def main() -> int:
                     problems.append("does not name $KLT")
             if case.lints is not None and (staged.lint_rc is None or (staged.lint_rc == 0) != case.lints):
                 problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
-            if staged.archive != case.archive:
-                wanted = "written" if case.archive else "not written"
-                problems.append(f"archive {'written' if staged.archive else 'not written'}, wanted {wanted}")
+            if (staged.archive_path is not None) != case.stages:
+                wanted = "written" if case.stages else "not written"
+                problems.append(f"archive {'written' if staged.archive_path else 'not written'}, wanted {wanted}")
             if "Traceback" in staged.out:
                 problems.append("traceback")
             detail = "; ".join(problems)
