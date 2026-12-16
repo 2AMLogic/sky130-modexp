@@ -79,7 +79,9 @@ need a concrete schema to be checkable rather than aspirational:
   and SHA-256, the metrics and logs are copied byte for byte and nothing
   else is, and a listing or hash failure skips that corner's metrics and
   index entry while a copy failure keeps the completed entry, the other
-  corner collected either way.
+  corner collected either way; the shard child runs with none of the test's
+  environment, so the runner's `openroad` and `yosys` version probes launch
+  nothing from the parent `$PATH` (issue #604).
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
   `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
