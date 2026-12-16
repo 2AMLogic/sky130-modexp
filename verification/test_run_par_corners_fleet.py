@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569).
+"""Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569)
+and for its output collection (issue #601).
 
 The runner documents success as an `ok` report in which every shard corner
 reached `route`, and the rebuild collector trusts its exit status when it
@@ -12,9 +13,9 @@ throwaway source root, put a stub `klayout_tools` package first on
 `$PYTHONPATH` (the runner invokes `klt` as `python -m klayout_tools.cli`),
 and run the real CLI there as a subprocess -- the entry point a fleet job
 runs. The stub answers exactly the four invocations the runner makes and
-hard-errors on anything else, so nothing simulates and no real `klt` is ever
-invoked: `--version` and both `pdk find` probes print a fixed answer, and
-`place-and-route` prints the report the case prescribes (`$STUB_STATUS`,
+hard-errors on anything else, so no real `klt` is ever invoked: `--version`
+and both `pdk find` probes print a fixed answer, and `place-and-route`
+prints the report the case prescribes (`$STUB_STATUS`,
 `$STUB_CORNER_RUNS`). The shard is the first two committed corners; the
 third stands in for "a corner the shard did not request". Each case asserts
 the exit status, the `SHARD OK` / `SHARD FAILED` verdict line, and that the
@@ -32,12 +33,35 @@ run raised no traceback:
    (the row count is load-bearing here: the map alone equals the expected one);
 9. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
 
+Collection: with `$STUB_STAGE_FILES` set, the stub's `place-and-route` also
+leaves the stage directory a routed corner leaves behind, under
+`flow/.klt/place-and-route/<corner>/`: a DEF, a GDS and a Verilog netlist
+for the index; a JSON metric, a report, a Tcl script and a nested OpenROAD
+log to copy; and a database file that belongs to neither list. A probe
+(`sitecustomize.py`, read off the same `$PYTHONPATH`) records every recursive
+walk of the runner (`Path.rglob`) and makes `Path.rglob` / `Path.open` /
+`shutil.copy2` fail one named directory or file with `EIO`
+(`$STUB_FAIL_WALK`, `$STUB_FAIL_READ`, `$STUB_FAIL_COPY`); in every other
+process, the stub `klt` included, it does nothing. Each case asserts the
+exit status, the verdict line, no traceback, the index
+(`routed-artifacts-index.json`) down to relative paths, byte counts and
+SHA-256 against hashes computed here, the files under `stage-metrics/` byte
+for byte, and the walks:
+
+10. a routed corner is walked once, and every output is collected;
+11. a listing failure (the first corner's directory) and
+12. a hash failure (its GDS) each skip that corner's metrics and index
+    entry, and still collect the other corner;
+13. a copy failure (its nested log) keeps that corner's completed index
+    entry, and still collects the other corner.
+
 Usage: python3 verification/test_run_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -50,9 +74,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 RUNNER = Path("flow/run-par-corners-fleet.py")
 REQUEST = Path("flow/par-modexp-corners.json")
+STAGE_ROOT = Path("flow/.klt/place-and-route")
+OUT = Path("build/par-corners")
+HASHED_SUFFIXES = (".def", ".gds", ".v")
+KEPT_SUFFIXES = (".json", ".rpt", ".log", ".tcl")
 OK_LINE = "SHARD OK: every corner reached route"
 FAIL_LINE = "SHARD FAILED"
 NO_REPORT_LINE = "FATAL: no klt report was written"
+COLLECT_LINE = "could not collect every output of {}"
+INJECTED_LINE = "[Errno 5] injected {} failure"
+PROBE_ENV = ("STUB_STAGE_FILES", "STUB_WALK_LOG", "STUB_FAIL_WALK", "STUB_FAIL_READ", "STUB_FAIL_COPY")
 
 STUB_KLT = r'''import json
 import os
@@ -72,6 +103,12 @@ if argv == ["--version"]:
 elif argv in (find, [*find, "--pdk-root", pdk_root]):
     print("{}")
 elif argv == place_and_route:
+    for corner, files in json.loads(os.environ.get("STUB_STAGE_FILES", "{}")).items():
+        for relative, text in files.items():
+            target = os.path.join("flow/.klt/place-and-route", corner, relative)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(text.encode("utf-8"))
     if "STUB_CORNER_RUNS" not in os.environ:
         sys.exit("stub klt: place-and-route failed before writing a report")
     print(json.dumps({
@@ -85,6 +122,42 @@ else:
     sys.exit(f"stub klt: unexpected argv {argv}")
 '''
 
+PROBE = r'''import atexit
+import errno
+import os
+import shutil
+import sys
+from pathlib import Path
+
+if sys.argv[0].endswith("run-par-corners-fleet.py"):
+    walks = []
+    rglob, path_open, copy2 = Path.rglob, Path.open, shutil.copy2
+
+    def counted_rglob(self, pattern, *args, **kwargs):
+        walks.append(f"rglob {self}")
+        if str(self) == os.environ.get("STUB_FAIL_WALK"):
+            raise OSError(errno.EIO, "injected walk failure")
+        return rglob(self, pattern, *args, **kwargs)
+
+    def failing_open(self, *args, **kwargs):
+        if str(self) == os.environ.get("STUB_FAIL_READ"):
+            raise OSError(errno.EIO, "injected read failure")
+        return path_open(self, *args, **kwargs)
+
+    def failing_copy2(source, *args, **kwargs):
+        if str(source) == os.environ.get("STUB_FAIL_COPY"):
+            raise OSError(errno.EIO, "injected copy failure")
+        return copy2(source, *args, **kwargs)
+
+    Path.rglob, Path.open, shutil.copy2 = counted_rglob, failing_open, failing_copy2
+
+    def report():
+        with open(os.environ["STUB_WALK_LOG"], "w", encoding="utf-8") as log:
+            log.write("\n".join(walks) + "\n")
+
+    atexit.register(report)
+'''
+
 failures: list[str] = []
 
 
@@ -94,8 +167,8 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
 
 
-def stage(source_root: Path) -> Path:
-    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, and the stub `klt` ahead of any installed one."""
+def stage(source_root: Path, probe: bool = False) -> Path:
+    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, and the stub `klt` ahead of any installed one; with `probe`, the walk-counting probe too."""
     for relative in (RUNNER, REQUEST):
         target = source_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -104,11 +177,17 @@ def stage(source_root: Path) -> Path:
     stub.mkdir()
     (stub / "__init__.py").write_text("", encoding="utf-8")
     (stub / "cli.py").write_text(STUB_KLT, encoding="utf-8")
+    if probe:
+        (source_root / "sitecustomize.py").write_text(PROBE, encoding="utf-8")
     return source_root
 
 
 def run_shard(
-    source_root: Path, corners: list[str], runs: list[list[str]] | None, status: str
+    source_root: Path,
+    corners: list[str],
+    runs: list[list[str]] | None,
+    status: str,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(source_root)
@@ -116,8 +195,11 @@ def run_shard(
     env["STUB_PDK_ROOT"] = str((source_root / "pdk").resolve())
     env["STUB_STATUS"] = status
     env.pop("STUB_CORNER_RUNS", None)
+    for name in PROBE_ENV:
+        env.pop(name, None)
     if runs is not None:
         env["STUB_CORNER_RUNS"] = json.dumps(runs)
+    env.update(extra_env or {})
     return subprocess.run(
         [sys.executable, str(RUNNER), *corners],
         cwd=source_root,
@@ -126,6 +208,98 @@ def run_shard(
         text=True,
         timeout=300,
     )
+
+
+def stage_files(corner: str) -> dict[str, str]:
+    """The stage directory the stub leaves for `corner`: three routed artifacts for the index, four metrics and logs to copy (one of them nested), and a database in neither list."""
+    return {
+        "modexp.def": f"DEF {corner}\n" + "".join(f"+ ROUTED seg{n}\n" for n in range(64)),
+        "modexp.gds": f"GDS {corner}\n" + "records" * 200 + "\n",
+        "modexp.v": f"// Verilog netlist routed for {corner}\nmodule modexp (); endmodule\n",
+        "metrics.json": json.dumps({"corner": corner, "stage": "route", "wirelength_um": 4321}, indent=2) + "\n",
+        "summary.rpt": f"route summary for {corner}\n",
+        "route.tcl": f"source -echo route.tcl ({corner})\n",
+        "nested/openroad.log": f"[INFO PRT-0019]     worst slack {corner}\n" * 12,
+        "modexp.odb": "OpenROAD database\n",
+    }
+
+
+def expected_index(corner: str) -> dict[str, dict]:
+    """The index entry the fixture promises for `corner`, hashed here rather than through any of the runner's code."""
+    index: dict[str, dict] = {}
+    for relative, text in stage_files(corner).items():
+        if Path(relative).suffix in HASHED_SUFFIXES:
+            data = text.encode("utf-8")
+            index[relative] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    return index
+
+
+def copied(source_root: Path, corner: str) -> dict[str, bytes] | None:
+    """The files under `stage-metrics/<corner>` by relative path, or None when the runner left no such directory."""
+    target = source_root / OUT / "stage-metrics" / corner
+    if not target.is_dir():
+        return None
+    return {
+        str(path.relative_to(target)): path.read_bytes()
+        for path in target.rglob("*")
+        if path.is_file()
+    }
+
+
+def check_collection(
+    source_root: Path,
+    walk_log: Path,
+    done: subprocess.CompletedProcess[str],
+    shard: list[str],
+    failure: tuple[str, str] | None,
+) -> list[str]:
+    """Problems in a collected run. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
+    first, second = shard
+    wanted_index: dict[str, dict] = {}
+    wanted_metrics: dict[str, list[str]] = {}
+    for corner in shard:
+        kept = sorted(rel for rel in stage_files(corner) if Path(rel).suffix in KEPT_SUFFIXES)
+        if corner == first and failure:
+            kind, relative = failure
+            line = f"{COLLECT_LINE.format(first)}: {INJECTED_LINE.format(kind)}"
+            if line not in done.stdout:
+                problems.append(f"missing {line!r}")
+            if kind != "copy":
+                continue
+            kept = kept[: kept.index(relative)]
+        wanted_index[corner] = expected_index(corner)
+        wanted_metrics[corner] = kept
+    if COLLECT_LINE.format(second) in done.stdout:
+        problems.append(f"unexpected {COLLECT_LINE.format(second)!r}")
+    try:
+        index = json.loads((source_root / OUT / "routed-artifacts-index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        index = f"unreadable ({exc})"
+    if index != wanted_index:
+        problems.append(f"index {index}, wanted {wanted_index}")
+    for corner in shard:
+        found = copied(source_root, corner)
+        if found is None:
+            if corner in wanted_metrics:
+                problems.append(f"no stage-metrics directory for {corner}")
+            continue
+        if corner not in wanted_metrics:
+            problems.append(f"stage-metrics directory for {corner}, wanted none")
+        elif set(found) != set(wanted_metrics[corner]):
+            problems.append(f"copied {sorted(found)} for {corner}, wanted {wanted_metrics[corner]}")
+        elif any(found[rel] != stage_files(corner)[rel].encode("utf-8") for rel in found):
+            problems.append(f"copied bytes differ from the stage files for {corner}")
+    walks = walk_log.read_text(encoding="utf-8").splitlines() if walk_log.exists() else None
+    wanted_walks = [f"rglob {STAGE_ROOT / corner}" for corner in shard]
+    if walks != wanted_walks:
+        counts = {corner: walks.count(f"rglob {STAGE_ROOT / corner}") for corner in shard} if walks else {}
+        problems.append(f"recursive walks per corner {counts}, wanted 1 each and nothing else: {walks}")
+    return problems
 
 
 def main() -> int:
@@ -165,7 +339,26 @@ def main() -> int:
             if problems:
                 detail += " | stdout tail: " + " / ".join(done.stdout.strip().splitlines()[-3:])
             check(f"case {number}: {label}", not problems, detail)
-    print(f"{len(cases) - len(failures)}/{len(cases)} cases passed")
+        routed = [[first, "route"], [second, "route"]]
+        tree = json.dumps({corner: stage_files(corner) for corner in shard})
+        collection_cases = [
+            ("a routed corner is walked once and collected whole", None),
+            ("a listing failure skips that corner's metrics and index entry", ("walk", "")),
+            ("a hash failure skips that corner's metrics and index entry", ("read", "modexp.gds")),
+            ("a copy failure keeps that corner's completed index entry", ("copy", "nested/openroad.log")),
+        ]
+        for number, (label, failure) in enumerate(collection_cases, len(cases) + 1):
+            source_root = stage(Path(tmp) / f"case-{number}", probe=True)
+            walk_log = Path(tmp) / f"case-{number}.walks"
+            env = {"STUB_STAGE_FILES": tree, "STUB_WALK_LOG": str(walk_log)}
+            if failure:
+                kind, relative = failure
+                env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
+            done = run_shard(source_root, shard, routed, "ok", env)
+            problems = check_collection(source_root, walk_log, done, shard, failure)
+            check(f"case {number}: {label}", not problems, "; ".join(problems))
+    total = len(cases) + len(collection_cases)
+    print(f"{total - len(failures)}/{total} cases passed")
     return 1 if failures else 0
 
 
