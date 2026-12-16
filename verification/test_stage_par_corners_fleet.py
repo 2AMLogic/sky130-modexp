@@ -17,9 +17,13 @@ names, the pin files, the doc table and the CI workflow -- beside a synthetic
 `sky130A` install and a stub `klt` that answers exactly `pdk find --pdk
 sky130A --format json` and hard-errors on anything else, so no real `klt` is
 ever invoked. Each case mutates the checkout, says how the stager is given
-the stub, runs the real pin lint there with `--repo-root`, then runs the real
-stager CLI there as a subprocess, and asserts the exit status, the
-diagnostic, and whether an archive was written:
+the stub, runs the real stager CLI there as a subprocess, and asserts the
+exit status, the diagnostic, and whether an archive was written. The real
+pin lint runs there with `--repo-root` only in the cases that ask for it:
+the baseline, the indented setup pin and the malformed or missing pin
+fixtures, where the checker and the stager are compared on the changed pin
+inputs. The host deck and `klt` layout cases carry the baseline's pin,
+documentation and CI files, so they do not launch the checker again:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
@@ -216,8 +220,9 @@ class Case:
     diagnostic: str = ""
     mutation: Mutation | None = None
     revision: str = CIEL_REV
-    # None: the lint's exit status is not part of this case.
-    lints: bool | None = True
+    # Whether the pin lint runs in the case's checkout, and what it must
+    # return: True clean, False a mismatch, None not run.
+    lints: bool | None = None
     archive: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
@@ -228,12 +233,13 @@ class Case:
 
 
 CASES = [
-    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"'),
+    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"', lints=True),
     Case(
         "an indented CIEL_SKY130_VERSION passes the lint and stages",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
+        lints=True,
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
@@ -281,7 +287,6 @@ CASES = [
         True,
         f'--pip "klayout-tools=={BUMP_VER}"',
         _edit(KLT_PIN_REL, _bump("KLT_VERSION", BUMP_VER)),
-        lints=None,
     ),
     Case(
         "a $KLT naming a missing file fails before an archive, beside a working checkout .venv klt",
@@ -344,7 +349,7 @@ CASES = [
 class Staged:
     rc: int
     out: str
-    lint_rc: int
+    lint_rc: int | None
     archive: bool
     deck: dict[str, bytes]
     payload: dict[str, bytes] = field(default_factory=dict)
@@ -425,7 +430,7 @@ def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
 
 
 def stage(case_dir: Path, case: Case) -> Staged:
-    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
+    """Run the real stager CLI, and the real lint where `case.lints` is set, in a throwaway checkout carrying `case`'s mutation.
 
     `case.klt` says how the stager is given the stub. `override` pins it
     through `$KLT`; `missing` points `$KLT` at a nonexistent path beside a
@@ -523,14 +528,16 @@ def stage(case_dir: Path, case: Case) -> Staged:
         text=True,
         timeout=300,
     )
-    lint = subprocess.run(
-        [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    lint_rc = None
+    if case.lints is not None:
+        lint_rc = subprocess.run(
+            [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        ).returncode
     out_text = done.stdout + done.stderr
-    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, override=override)
+    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), deck, override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
@@ -574,7 +581,7 @@ def main() -> int:
                     problems.append("the second candidate was started")
                 if "$KLT" not in staged.out:
                     problems.append("does not name $KLT")
-            if case.lints is not None and (staged.lint_rc == 0) != case.lints:
+            if case.lints is not None and (staged.lint_rc is None or (staged.lint_rc == 0) != case.lints):
                 problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
             if staged.archive != case.archive:
                 wanted = "written" if case.archive else "not written"
