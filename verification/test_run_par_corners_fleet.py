@@ -55,12 +55,21 @@ for byte, and the walks:
 13. a copy failure (its nested log) keeps that corner's completed index
     entry, and still collects the other corner.
 
+The shard child inherits nothing (issue #604): it runs with the module
+path, the PDK path, the stub's controls and a `$PATH` that holds only an
+empty fixture directory. Before, the child kept this test's `$PATH`, so
+the real runner's environment report ran whatever `openroad` and `yosys`
+the host had installed -- once per tool per case, outside every assertion.
+Recording stand-ins for both now sit first on the parent `$PATH`, where a
+host's own install would; no case may launch them.
+
 Usage: python3 verification/test_run_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -68,6 +77,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -83,7 +93,8 @@ FAIL_LINE = "SHARD FAILED"
 NO_REPORT_LINE = "FATAL: no klt report was written"
 COLLECT_LINE = "could not collect every output of {}"
 INJECTED_LINE = "[Errno 5] injected {} failure"
-PROBE_ENV = ("STUB_STAGE_FILES", "STUB_WALK_LOG", "STUB_FAIL_WALK", "STUB_FAIL_READ", "STUB_FAIL_COPY")
+SENTINEL_TOOLS = ("openroad", "yosys")
+EMPTY_BIN = Path("empty-bin")
 
 STUB_KLT = r'''import json
 import os
@@ -168,18 +179,55 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def stage(source_root: Path, probe: bool = False) -> Path:
-    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, and the stub `klt` ahead of any installed one; with `probe`, the walk-counting probe too."""
+    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, the stub `klt` ahead of any installed one, and an empty directory for the child's `$PATH`; with `probe`, the walk-counting probe too."""
     for relative in (RUNNER, REQUEST):
         target = source_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / relative, target)
     stub = source_root / "klayout_tools"
     stub.mkdir()
+    (source_root / EMPTY_BIN).mkdir()
     (stub / "__init__.py").write_text("", encoding="utf-8")
     (stub / "cli.py").write_text(STUB_KLT, encoding="utf-8")
     if probe:
         (source_root / "sitecustomize.py").write_text(PROBE, encoding="utf-8")
     return source_root
+
+
+@contextlib.contextmanager
+def sentinels_on_parent_path(directory: Path) -> Iterator[Path]:
+    """Put a stand-in for each host EDA tool first on this process's `$PATH` -- the parent environment a shard child would inherit, where a host's own install sits -- for the block, and yield the log they write when launched."""
+    directory.mkdir(parents=True, exist_ok=True)
+    log = directory / "launched.log"
+    for name in SENTINEL_TOOLS:
+        path = directory / name
+        path.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            f"\nwith open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
+            f"    handle.write({name!r} + '\\n')\n"
+            f"sys.exit('sentinel {name}: launched from the parent $PATH')\n",
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+    parent = os.environ.get("PATH")
+    os.environ["PATH"] = str(directory) + (os.pathsep + parent if parent is not None else "")
+    try:
+        yield log
+    finally:
+        if parent is None:
+            del os.environ["PATH"]
+        else:
+            os.environ["PATH"] = parent
+
+
+def sentinel_problems(log: Path) -> list[str]:
+    """Whether a stand-in on the parent `$PATH` was launched, as the problem it is; the log is cleared for the next case either way."""
+    if not log.exists():
+        return []
+    launched = log.read_text(encoding="utf-8").splitlines()
+    log.unlink()
+    return [f"launched the stand-ins on the parent $PATH: {launched}"]
 
 
 def run_shard(
@@ -189,14 +237,13 @@ def run_shard(
     status: str,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(source_root)
-    env["PDK_ROOT_SHIPPED"] = "pdk"
-    env["STUB_PDK_ROOT"] = str((source_root / "pdk").resolve())
-    env["STUB_STATUS"] = status
-    env.pop("STUB_CORNER_RUNS", None)
-    for name in PROBE_ENV:
-        env.pop(name, None)
+    env = {
+        "PYTHONPATH": str(source_root),
+        "PDK_ROOT_SHIPPED": "pdk",
+        "STUB_PDK_ROOT": str((source_root / "pdk").resolve()),
+        "STUB_STATUS": status,
+        "PATH": str(source_root / EMPTY_BIN),
+    }
     if runs is not None:
         env["STUB_CORNER_RUNS"] = json.dumps(runs)
     env.update(extra_env or {})
@@ -321,10 +368,10 @@ def main() -> int:
         ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok", False),
         ("no report exits nonzero", shard, None, "ok", False),
     ]
-    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, sentinels_on_parent_path(Path(tmp) / "sentinels") as sentinel_log:
         for number, (label, corners, runs, status, expect_ok) in enumerate(cases, 1):
             done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
-            problems = []
+            problems = sentinel_problems(sentinel_log)
             if (done.returncode == 0) != expect_ok:
                 problems.append(f"exit {done.returncode}, wanted {'0' if expect_ok else 'nonzero'}")
             if (OK_LINE in done.stdout) != expect_ok:
@@ -355,7 +402,7 @@ def main() -> int:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
             done = run_shard(source_root, shard, routed, "ok", env)
-            problems = check_collection(source_root, walk_log, done, shard, failure)
+            problems = check_collection(source_root, walk_log, done, shard, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
     total = len(cases) + len(collection_cases)
     print(f"{total - len(failures)}/{total} cases passed")
