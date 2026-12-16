@@ -79,8 +79,11 @@ need a concrete schema to be checkable rather than aspirational:
   missing, empty, malformed or unreadable pin, or a host deck at another
   revision, fails with a one-line message before an archive is written
   (issue #585); the netlist and archive digests it prints are held to hashes
-  of the committed netlist and of the staged tarball (issue #587); drives
-  the real CLI against a stub `klt`.
+  of the committed netlist and of the staged tarball (issue #587); the submit
+  command it prints carries a staging directory with a space, a single quote
+  or a `$` to `--tarball` and `--out` as one shell word, read back by
+  `shlex.split` and by bash alike, and a plain one unquoted (issue #560);
+  drives the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency

@@ -43,6 +43,15 @@ name (issue #587): the netlist line to a hash of the committed netlist, and
 the tarball line's size and checksum to the archive the stager just wrote,
 each computed here through none of the stager's code.
 
+And the submit command is held to the shell an operator pastes it into,
+as printed (issue #560): the committed checkout is staged once more into
+a directory with a space and once more into one with a single quote and a
+`$`, and each `--tarball` and `--out` value of the command the CLI printed
+must come back as ONE word, read both as `shlex.split` reads it and as bash
+itself tokenizes it (they disagree on a `$` inside double quotes), while a
+plain directory prints both unquoted. Only the printed command is parsed;
+nothing is executed.
+
 Usage: python3 verification/test_stage_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
 """
@@ -53,6 +62,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -260,7 +270,12 @@ class Staged:
     lint_rc: int
     archive: bool
     deck: dict[str, bytes]
+    # The stager's --out: the directory the printed command's two paths name.
+    stage_dir: Path
     payload: dict[str, bytes] = field(default_factory=dict)
+    # The submit command as the CLI printed it, read before the case
+    # directory is replaced for the pin-to-pin comparison (`command`).
+    printed_command: str = ""
     command: str = ""
     archive_path: Path | None = None
 
@@ -281,8 +296,10 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     return {rel: f"stub {rel}\n".encode() for rel in files}
 
 
-def stage(case_dir: Path, case: Case) -> Staged:
-    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation."""
+def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
+    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
+
+    `stage_dir` is the stager's `--out` (the case's own `stage/` unless given)."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -293,7 +310,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
     stub = case_dir / "klt"
     stub.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
     stub.chmod(0o755)
-    out = case_dir / "stage"
+    out = case_dir / "stage" if stage_dir is None else stage_dir
     env = dict(
         os.environ,
         KLT=str(stub),
@@ -326,13 +343,60 @@ def stage(case_dir: Path, case: Case) -> Staged:
         timeout=300,
     )
     out_text = done.stdout + done.stderr
-    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck)
+    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, stage_dir=out)
     if staged.archive:
         staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
             staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
-        staged.command = out_text.split("Submit it", 1)[1].replace(str(case_dir), "<case>")
+        # The command alone, without the "Submit it" sentence above it: what
+        # the runbook has an operator paste, and what a shell can parse.
+        submit = out_text.split("Submit it", 1)[1]
+        staged.printed_command = submit.split("\n\n", 1)[1].strip()
+        staged.command = submit.replace(str(case_dir), "<case>")
     return staged
+
+
+# The submit command is pasted into a shell as printed (the flow/README.md
+# runbook), so a staging directory with a space must reach
+# repo-script-submit.py as ONE argument per path instead of being split by
+# shell tokenization (issue #560). The printed command is read as
+# `shlex.split` reads it AND as bash itself tokenizes it -- they disagree on
+# a `$` inside double quotes -- through bash's positional parameters alone:
+# `eval "set -- $1"` only assigns them; nothing is executed.
+BASH_ARGV = ["bash", "-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "bash"]
+
+# Directories the command must quote its two paths for, by what they carry.
+QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
+
+
+def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> None:
+    """The printed command carries the staged tarball and the run directory to
+    `--tarball` and `--out` as one shell word each."""
+    wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
+    if plain and shlex.quote(str(staged.stage_dir)) != str(staged.stage_dir):
+        raise RuntimeError(f"{staged.stage_dir} is not a plain path; self-test fixture cannot be built")
+    readings: dict[str, list[str]] = {}
+    problems: list[str] = []
+    try:
+        readings["shlex.split"] = shlex.split(staged.printed_command)
+    except ValueError as exc:
+        problems.append(f"shlex.split cannot read the printed command: {exc}")
+    bash = subprocess.run(
+        BASH_ARGV + [staged.printed_command], capture_output=True, text=True, check=False, timeout=300
+    )
+    if bash.returncode:
+        problems.append(f"bash cannot read the printed command: {bash.stderr.strip()}")
+    else:
+        readings["bash"] = bash.stdout.splitlines()
+    for parser, argv in readings.items():
+        for flag, want in wants.items():
+            got = argv[argv.index(flag) + 1] if flag in argv else None
+            if got != want or argv.count(want) != 1:
+                problems.append(f"{parser} reads {flag} as {got!r} ({argv.count(want)} copies of the path)")
+    if plain:
+        quoted = [flag for flag, want in wants.items() if f"{flag} {want} \\\n" not in staged.printed_command]
+        problems += [f"{flag} prints its plain path quoted" for flag in quoted]
+    check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
 
 
 def main() -> int:
@@ -406,7 +470,17 @@ def main() -> int:
             f"printed {printed.group(0) if printed else 'no tarball digest'}, "
             f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
         )
-    total = len(CASES) + 5
+
+        check_path_arguments(
+            "the submit command for a plain staging directory prints both paths unquoted", base, plain=True
+        )
+        for number, (carries, name) in enumerate(QUOTED_DIRS.items(), 1):
+            case_dir = Path(tmp) / f"quoted-{number}"
+            check_path_arguments(
+                f"the submit command for a staging directory with {carries} carries one shell word per path",
+                stage(case_dir, committed, case_dir / name),
+            )
+    total = len(CASES) + 6 + len(QUOTED_DIRS)
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
