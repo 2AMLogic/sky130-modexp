@@ -89,7 +89,12 @@ def runnable(command: str) -> str | None:
     bit, at the given path or, for a bare name, the first such file on
     `$PATH`; `None` when there is none."""
     found = shutil.which(command)
-    return found if found is not None and Path(found).is_file() else None
+    if found is None or not Path(found).is_file():
+        return None
+    # Absolute, so the launch cannot search `$PATH` again: an empty `$PATH`
+    # entry makes `which` return a bare `klt` that `subprocess.run` would
+    # re-resolve against another directory.
+    return os.path.abspath(found)
 
 
 def klt() -> str:

@@ -285,6 +285,12 @@ CASES = [
         klt="stale-bare",
     ),
     Case(
+        "a bare $KLT whose first $PATH entry is empty (the working directory) fails, the second candidate never runs",
+        False,
+        "could not be started",
+        klt="stale-empty",
+    ),
+    Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
@@ -371,7 +377,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
     elif case.klt == "path":
         install_klt(venv_klt, executable=False)
         env["PATH"] = str(stub.parent)
-    elif case.klt in ("stale-abs", "stale-bare"):
+    elif case.klt in ("stale-abs", "stale-bare", "stale-empty"):
         stale = case_dir / "stale" / "klt"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("#!/no/such/interpreter\n", encoding="utf-8")
@@ -383,7 +389,12 @@ def stage(case_dir: Path, case: Case) -> Staged:
             override = str(stale)
         else:
             override = "klt"
-            env["PATH"] = f"{stale.parent}{os.pathsep}{good.parent}{os.pathsep}{env['PATH']}"
+            if case.klt == "stale-bare":
+                env["PATH"] = f"{stale.parent}{os.pathsep}{good.parent}"
+            else:
+                # `.` selects the working directory (the checkout), where the stale launcher sits.
+                shutil.copy2(stale, checkout / "klt")
+                env["PATH"] = f"{os.pathsep}{good.parent}"
     else:
         raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
     if override:
@@ -441,7 +452,7 @@ def main() -> int:
                 problems.append(f"missing {case.diagnostic!r}")
             if case.klt == "missing" and staged.override not in staged.out:
                 problems.append(f"does not name the override {staged.override!r}")
-            if case.klt in ("stale-abs", "stale-bare"):
+            if case.klt in ("stale-abs", "stale-bare", "stale-empty"):
                 if staged.second_ran:
                     problems.append("the second candidate was started")
                 if staged.out_created:
