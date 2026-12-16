@@ -138,7 +138,7 @@ def shard_request(committed: dict, corners: list[str]) -> dict:
 def hashed_outputs(corner_dir: Path, paths: list[Path]) -> dict[str, dict]:
     index: dict[str, dict] = {}
     for path in paths:
-        if path.is_file() and path.suffix in HASHED_SUFFIXES:
+        if path.suffix in HASHED_SUFFIXES and path.is_file():
             index[str(path.relative_to(corner_dir))] = {
                 "bytes": path.stat().st_size,
                 "sha256": sha256_of(path),
@@ -159,7 +159,7 @@ def collect(shard_corners: list[str]) -> None:
             target = OUT / "stage-metrics" / corner
             target.mkdir(parents=True, exist_ok=True)
             for path in paths:
-                if path.is_file() and path.suffix in KEEP_SUFFIXES:
+                if path.suffix in KEEP_SUFFIXES and path.is_file():
                     relative = path.relative_to(corner_dir)
                     (target / relative).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, target / relative)
