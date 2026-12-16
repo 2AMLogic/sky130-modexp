@@ -503,7 +503,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
 # quotes, shell-safe characters): `eval "set -- <word>"` then only assigns a
 # positional parameter and nothing the printed text carries can be executed.
 BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$1"', "bash"]
-SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|[A-Za-z0-9_@%+=:,./-])+")
+SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|[A-Za-z0-9_@%+=:,./-])+")
 
 # Directories the command must quote its two paths for, by what they carry.
 QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
@@ -517,6 +517,29 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
     problems: list[str] = []
+    # The whole logical command, parsed and never executed: every line but the
+    # last must continue onto the next (else the shell ends the submission
+    # early), and each path must be the value of its own flag, exactly once
+    # and with no further copy of it anywhere in the command.
+    lines = staged.printed_command.split("\n")
+    for number, line in enumerate(lines[:-1], 1):
+        if not line.endswith(" \\"):
+            problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
+    try:
+        tokens = shlex.split(" ".join(line.removesuffix(" \\") for line in lines))
+    except ValueError as exc:
+        tokens = []
+        problems.append(f"shlex.split cannot read the whole command: {exc}")
+    syntax = subprocess.run(["bash", "-n"], input=staged.printed_command, capture_output=True, text=True, check=False, timeout=300)
+    if syntax.returncode:
+        problems.append(f"bash -n rejects the command: {syntax.stderr.strip()}")
+    if tokens:
+        for flag, want in wants.items():
+            at = [i for i, token in enumerate(tokens) if token == flag]
+            if len(at) != 1 or at[0] + 1 >= len(tokens) or tokens[at[0] + 1] != want:
+                problems.append(f"{flag} is not followed by exactly {want!r} once in the command")
+            if tokens.count(want) != 1:
+                problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
     for flag, want in wants.items():
         found = re.findall(rf"(?:^|\s){re.escape(flag)} (.+?) \\\n", staged.printed_command)
         if len(found) != 1:
