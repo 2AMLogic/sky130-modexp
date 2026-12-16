@@ -228,6 +228,9 @@ class Case:
     archive: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
+    # Rewrite every LF the real stager wrote to stdout as CRLF, at the
+    # subprocess boundary, so the case does not depend on the stager's source.
+    stdout_crlf: bool = False
 
     def __post_init__(self) -> None:
         if self.archive is None:
@@ -538,7 +541,8 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     # Captured as bytes and decoded without newline translation: a CRLF the
     # stager prints is two characters to Bash, and text mode would fold it
     # into the LF a continuation needs.
-    stdout, stderr = decode(done.stdout), decode(done.stderr)
+    raw_stdout = done.stdout.replace(b"\n", b"\r\n") if case.stdout_crlf else done.stdout
+    stdout, stderr = decode(raw_stdout), decode(done.stderr)
     lint = subprocess.run(
         [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
         capture_output=True,
@@ -560,7 +564,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
         if "Submit it" in stdout:
-            printed = stdout.split("Submit it", 1)[1].split("\n\n", 1)
+            printed = re.split(r"\r?\n\r?\n", stdout.split("Submit it", 1)[1], maxsplit=1)
             staged.printed_command = printed[1].strip() if len(printed) == 2 else ""
         submit = out_text.split("Submit it", 1)[1]
         staged.command = submit.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
@@ -887,17 +891,11 @@ def main() -> int:
         # The CLI capture boundary: a stager that ends the command's lines
         # with CRLF prints a command Bash reads as ending after the first
         # line (the backslash escapes the carriage return, and the newline
-        # ends the command). Only the final print is changed.
-        def crlf_print(checkout: Path) -> None:
-            path = checkout / STAGER
-            text = path.read_text(encoding="utf-8")
-            call = "submit_command(tarball, out, klt_version, slices, args.issue)"
-            assert call in text, "the stager's final print moved; update this mutation"
-            path.write_text(text.replace("{" + call + "}", "{" + call + '.replace(chr(10), chr(13) + chr(10))}'), encoding="utf-8")
-
+        # ends the command). The real stager runs unchanged; its stdout
+        # bytes are rewritten after capture.
         crlf_dir = Path(tmp) / "crlf"
-        crlf = stage(crlf_dir, Case("crlf", True, mutation=crlf_print), crlf_dir / "stage")
-        crlf_problems = path_problems(crlf) if "\r\n" in crlf.printed_command else ["the mutation printed no CRLF"]
+        crlf = stage(crlf_dir, Case("crlf", True, stdout_crlf=True), crlf_dir / "stage")
+        crlf_problems = path_problems(crlf) if "\r\n" in crlf.printed_command else ["the stager stdout carried no CRLF"]
         check(
             "a command the stager prints with CRLF line endings is flagged, not read as continued",
             "\r\n" in crlf.printed_command and any("does not continue" in p for p in crlf_problems),
