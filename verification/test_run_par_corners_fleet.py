@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569)
-and for its output collection (issue #601).
+"""Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569),
+for its output collection (issue #601) and for the requests it writes
+(issue #612).
 
 The runner documents success as an `ok` report in which every shard corner
 reached `route`, and the rebuild collector trusts its exit status when it
@@ -61,6 +62,21 @@ neither suffix list names gets a file-type check:
     #609): the collector checks an entry's suffix before its file type, so
     the corner is collected whole.
 
+Requests (issue #612): the runner derives the shard request from the
+committed one by replacing only `pdk.rebuild_corners` -- with the requested
+corners in the committed order, whatever order they were named in -- and
+copies the committed request to the output untouched. The shard request the
+runner owes is serialized here, from the repository's committed request with
+that one list replaced, and compared byte for byte with what it wrote, in
+`flow/` and in the output copy; the output copy of the committed request is
+compared byte for byte with the repository's:
+
+15. a reversed subset (`second first`) -> the shard request carries the
+    committed order, exit 0, `SHARD OK`;
+16. an unknown corner and
+17. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+    and no shard request written anywhere.
+
 The shard child inherits nothing (issue #604): it runs with the module
 path, the PDK path, the stub's controls and a `$PATH` that holds only an
 empty fixture directory. Before, the child kept this test's `$PATH`, so
@@ -101,6 +117,9 @@ COLLECT_LINE = "could not collect every output of {}"
 INJECTED_LINE = "[Errno 5] injected {} failure"
 SENTINEL_TOOLS = ("openroad", "yosys")
 EMPTY_BIN = Path("empty-bin")
+SHARD_REQUEST = Path("flow/par-modexp-corners.shard.json")
+UNKNOWN_LINE = f"corner(s) not in {REQUEST}: no-such-corner"
+TWICE_LINE = "a corner was named more than once"
 
 STUB_KLT = r'''import json
 import os
@@ -367,6 +386,41 @@ def check_collection(
     return problems
 
 
+def request_problems(source_root: Path, done: subprocess.CompletedProcess[str], wanted: list[str]) -> list[str]:
+    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; the output copy of the committed request must equal the repository's; and the run must exit 0 with the verdict."""
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
+    committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
+    committed["pdk"]["rebuild_corners"] = wanted
+    expected = (json.dumps(committed, indent=2) + "\n").encode("utf-8")
+    for path in (source_root / SHARD_REQUEST, source_root / OUT / SHARD_REQUEST.name):
+        found = path.read_bytes() if path.is_file() else None
+        if found != expected:
+            problems.append(f"{path} is not the committed request with only pdk.rebuild_corners={wanted}: {found!r}")
+    copied = source_root / OUT / REQUEST.name
+    if not copied.is_file() or copied.read_bytes() != (REPO_ROOT / REQUEST).read_bytes():
+        problems.append(f"the output copy of {REQUEST} is not the source byte for byte")
+    return problems
+
+
+def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], line: str) -> list[str]:
+    """Problems in a run whose corner names the runner refuses: it must exit nonzero with `line` on stderr, raise no traceback, and leave no shard request behind, in `flow/` or in the output."""
+    problems: list[str] = []
+    if done.returncode == 0:
+        problems.append("exit 0, wanted nonzero")
+    if line not in done.stderr:
+        problems.append(f"missing {line!r} on stderr")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
+    written = [str(path) for path in (source_root / SHARD_REQUEST, source_root / OUT / SHARD_REQUEST.name) if path.exists()]
+    if written:
+        problems.append(f"wrote a shard request it had refused: {written}")
+    return problems
+
+
 def main() -> int:
     committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))["pdk"][
         "rebuild_corners"
@@ -424,7 +478,17 @@ def main() -> int:
             done = run_shard(source_root, shard, routed, "ok", env)
             problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
-    total = len(cases) + len(collection_cases)
+        request_cases = [
+            ("a reversed subset is the committed request with its corners in the committed order", [second, first], [first, second], None),
+            ("an unknown corner is refused", [first, "no-such-corner"], None, UNKNOWN_LINE),
+            ("a corner named twice is refused", [first, second, first], None, TWICE_LINE),
+        ]
+        for number, (label, corners, wanted, refusal) in enumerate(request_cases, len(cases) + len(collection_cases) + 1):
+            source_root = stage(Path(tmp) / f"case-{number}")
+            done = run_shard(source_root, corners, routed, "ok")
+            problems = (request_problems(source_root, done, wanted) if wanted else refusal_problems(source_root, done, refusal)) + sentinel_problems(sentinel_log)
+            check(f"case {number}: {label}", not problems, "; ".join(problems))
+    total = len(cases) + len(collection_cases) + len(request_cases)
     print(f"{total - len(failures)}/{total} cases passed")
     return 1 if failures else 0
 
