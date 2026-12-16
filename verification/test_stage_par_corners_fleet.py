@@ -372,6 +372,12 @@ class Staged:
     sentinel_ran: bool = False
 
 
+def decode(data: bytes) -> str:
+    """Child output as the characters it wrote: no newline translation, so a
+    carriage return stays one."""
+    return data.decode("utf-8", errors="replace")
+
+
 def make_pdk(root: Path) -> dict[str, bytes]:
     """A synthetic `sky130A` install holding exactly the views the stager copies.
 
@@ -527,16 +533,19 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         cwd=checkout,
         env=env,
         capture_output=True,
-        text=True,
         timeout=300,
     )
+    # Captured as bytes and decoded without newline translation: a CRLF the
+    # stager prints is two characters to Bash, and text mode would fold it
+    # into the LF a continuation needs.
+    stdout, stderr = decode(done.stdout), decode(done.stderr)
     lint = subprocess.run(
         [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
         capture_output=True,
         text=True,
         timeout=300,
     )
-    out_text = done.stdout + done.stderr
+    out_text = stdout + stderr
     staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
@@ -550,8 +559,8 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         # Taken from stdout alone: the runbook pastes what the CLI prints
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
-        if "Submit it" in done.stdout:
-            printed = done.stdout.split("Submit it", 1)[1].split("\n\n", 1)
+        if "Submit it" in stdout:
+            printed = stdout.split("Submit it", 1)[1].split("\n\n", 1)
             staged.printed_command = printed[1].strip() if len(printed) == 2 else ""
         submit = out_text.split("Submit it", 1)[1]
         staged.command = submit.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
@@ -576,6 +585,7 @@ QUOTED_DIRS = {
     "a single quote and a $": "corner 'run' $HOME",
     "a newline": "corner\nrun",
     "a backslash before a newline": "corner\\\nrun",
+    "a carriage return": "corner\rrun",
 }
 
 
@@ -613,7 +623,9 @@ def raw_words(text: str) -> list[str]:
             # would hand the flags to another command (`| tee --out ...`) or
             # change where they go, so the words after it prove nothing.
             raise ValueError(f"unquoted {c!r} in the command (flags could reach another command)")
-        elif c.isspace():
+        elif c in " \t":
+            # Only a space or tab separates words in Bash; a carriage return
+            # stays in its word, where the word check rejects it.
             if cur:
                 words.append(cur)
             cur = ""
@@ -695,9 +707,9 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     except ValueError as exc:
         tokens = []
         problems.append(f"shlex.split cannot read the whole command: {exc}")
-    syntax = subprocess.run(["bash", "-n"], input=staged.printed_command, capture_output=True, text=True, check=False, timeout=300)
+    syntax = subprocess.run(["bash", "-n"], input=staged.printed_command.encode(), capture_output=True, check=False, timeout=300)
     if syntax.returncode:
-        problems.append(f"bash -n rejects the command: {syntax.stderr.strip()}")
+        problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
     # Required even when the shell would read no tokens at all (a command
     # commented out whole): each flag must be present with its path.
     for flag, want in wants.items():
@@ -729,11 +741,12 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
         if not SAFE_WORD.fullmatch(word):
             problems.append(f"the {flag} word {word!r} is not plain shell quoting, so bash is not asked to read it")
             continue
-        bash = subprocess.run(BASH_WORD + [word], capture_output=True, text=True, check=False, timeout=300)
+        bash = subprocess.run(BASH_WORD + [word], capture_output=True, check=False, timeout=300)
+        got_word = decode(bash.stdout)
         if bash.returncode:
-            problems.append(f"bash cannot read the {flag} word as one argument: {bash.stderr.strip()}")
-        elif bash.stdout != want:
-            problems.append(f"bash reads {flag} as {bash.stdout!r}")
+            problems.append(f"bash cannot read the {flag} word as one argument: {decode(bash.stderr).strip()}")
+        elif got_word != want:
+            problems.append(f"bash reads {flag} as {got_word!r}")
         if plain and word != want:
             problems.append(f"{flag} prints its plain path quoted")
     return problems
@@ -871,6 +884,25 @@ def main() -> int:
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
                 stage(case_dir, committed, case_dir / name),
             )
+        # The CLI capture boundary: a stager that ends the command's lines
+        # with CRLF prints a command Bash reads as ending after the first
+        # line (the backslash escapes the carriage return, and the newline
+        # ends the command). Only the final print is changed.
+        def crlf_print(checkout: Path) -> None:
+            path = checkout / STAGER
+            text = path.read_text(encoding="utf-8")
+            call = "submit_command(tarball, out, klt_version, slices, args.issue)"
+            assert call in text, "the stager's final print moved; update this mutation"
+            path.write_text(text.replace("{" + call + "}", "{" + call + '.replace(chr(10), chr(13) + chr(10))}'), encoding="utf-8")
+
+        crlf_dir = Path(tmp) / "crlf"
+        crlf = stage(crlf_dir, Case("crlf", True, mutation=crlf_print), crlf_dir / "stage")
+        crlf_problems = path_problems(crlf) if "\r\n" in crlf.printed_command else ["the mutation printed no CRLF"]
+        check(
+            "a command the stager prints with CRLF line endings is flagged, not read as continued",
+            "\r\n" in crlf.printed_command and any("does not continue" in p for p in crlf_problems),
+            f"{crlf_problems}",
+        )
         # A backslash-newline inside single quotes is part of the path, not a
         # continuation: dropping it names another file. The same text, with the
         # characters moved out of the quotes, is an ordinary continuation.
@@ -910,7 +942,7 @@ def main() -> int:
             and join_continuations("a\nb") == ("a\nb", [1]),
             repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
         )
-    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 4
+    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 5
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
