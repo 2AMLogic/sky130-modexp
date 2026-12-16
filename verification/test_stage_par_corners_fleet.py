@@ -577,7 +577,8 @@ QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' 
 def raw_words(text: str) -> list[str]:
     """Split one logical command line into its shell words, each kept as the
     raw text it was written as (quotes and escapes intact). Parse-only: a word
-    that starts with an unquoted `#` begins a comment, which ends the line."""
+    that starts with an unquoted `#` begins a comment, which ends the line. An
+    unquoted command separator, redirection, grouping or backtick raises."""
     words: list[str] = []
     cur = ""
     quote = ""
@@ -602,6 +603,11 @@ def raw_words(text: str) -> list[str]:
         elif c in "'\"":
             quote = c
             cur += c
+        elif c in "|&;<>()`\n":
+            # An unquoted separator, redirection, grouping or substitution
+            # would hand the flags to another command (`| tee --out ...`) or
+            # change where they go, so the words after it prove nothing.
+            raise ValueError(f"unquoted {c!r} in the command (flags could reach another command)")
         elif c.isspace():
             if cur:
                 words.append(cur)
@@ -632,12 +638,18 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     # and with no further copy of it anywhere in the command.
     lines = staged.printed_command.split("\n")
     for number, line in enumerate(lines[:-1], 1):
-        if not line.endswith(" \\"):
+        # An odd run of trailing backslashes is a line continuation; Bash
+        # removes the backslash-newline, so no space is needed before it.
+        if (len(line) - len(line.rstrip("\\"))) % 2 == 0:
             problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
+    # The lines as Bash joins them: a continuation backslash and its newline
+    # vanish (the next line's indentation separates the arguments); a line that
+    # does not continue keeps its newline, which ends the command.
+    joined = "".join(line[:-1] if line.endswith("\\") else line + "\n" for line in lines[:-1]) + lines[-1]
     try:
         # comments=True: an unquoted `#` starts a shell comment, so a flag (or
         # any later line) the shell would ignore is absent from the tokens.
-        tokens = shlex.split(" ".join(line.removesuffix(" \\") for line in lines), comments=True)
+        tokens = shlex.split(joined, comments=True)
     except ValueError as exc:
         tokens = []
         problems.append(f"shlex.split cannot read the whole command: {exc}")
@@ -653,7 +665,7 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
         if tokens.count(want) != 1:
             problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
     try:
-        raw = raw_words(" ".join(line.removesuffix(" \\") for line in lines))
+        raw = raw_words(joined)
     except ValueError as exc:
         raw = []
         problems.append(f"the command's shell words cannot be split: {exc}")
