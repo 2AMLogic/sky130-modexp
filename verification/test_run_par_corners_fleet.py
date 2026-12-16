@@ -22,17 +22,23 @@ third stands in for "a corner the shard did not request". Each case asserts
 the exit status, the `SHARD OK` / `SHARD FAILED` verdict line, and that the
 run raised no traceback:
 
-1. the requested corners, committed order -> exit 0, `SHARD OK`;
-2. the requested corners, reversed -> exit 0, `SHARD OK`;
-3. a substituted corner (the second replaced by the third) -> nonzero,
+1. the requested corners, reversed -> exit 0, `SHARD OK`;
+2. a substituted corner (the second replaced by the third) -> nonzero,
    `SHARD FAILED`;
-4. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
-5. a missing corner (one row) -> nonzero, `SHARD FAILED`;
-6. a non-route stage -> nonzero, `SHARD FAILED`;
-7. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
-8. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
+3. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
+4. a missing corner (one row) -> nonzero, `SHARD FAILED`;
+5. a non-route stage -> nonzero, `SHARD FAILED`;
+6. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
+7. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
    (the row count is load-bearing here: the map alone equals the expected one);
-9. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
+8. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
+
+The committed-order success is not a row of its own (issue #624): the
+reversed-subset request case (14) names the corners in reverse on the
+command line, gets a report whose rows are in the committed order, and
+asserts the same exit 0, `SHARD OK` and no traceback. With 1, success is
+required with report rows in either order, each under a command line that
+named them in the other order.
 
 Collection: with `$STUB_STAGE_FILES` set, the stub's `place-and-route` also
 leaves the stage directory a routed corner leaves behind, under
@@ -53,13 +59,13 @@ relative paths, byte counts and SHA-256 against hashes computed here, the
 files under `stage-metrics/` byte for byte, the walks, and that no entry
 neither suffix list names gets a file-type check:
 
-10. a routed corner is walked once, and every output is collected;
-11. a listing failure (the first corner's directory) and
-12. a hash failure (its GDS) each skip that corner's metrics and index
+9. a routed corner is walked once, and every output is collected;
+10. a listing failure (the first corner's directory) and
+11. a hash failure (its GDS) each skip that corner's metrics and index
     entry, and still collect the other corner;
-13. a copy failure (its nested log) keeps that corner's completed index
+12. a copy failure (its nested log) keeps that corner's completed index
     entry, and still collects the other corner;
-14. a file-type check set to fail on the database is never made (issue
+13. a file-type check set to fail on the database is never made (issue
     #609): the collector checks an entry's suffix before its file type, so
     the corner is collected whole.
 
@@ -72,10 +78,11 @@ that one list replaced, and compared byte for byte with what it wrote, in
 `flow/` and in the output copy; the output copy of the committed request is
 compared byte for byte with the repository's:
 
-15. a reversed subset (`second first`) -> the shard request carries the
-    committed order, exit 0, `SHARD OK`;
-16. an unknown corner and
-17. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+14. a reversed subset (`second first`) -> the shard request carries the
+    committed order, exit 0, `SHARD OK` over a report whose rows are in
+    the committed order;
+15. an unknown corner and
+16. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
 
 Environment (issue #614): the runner writes the environment snapshot to
@@ -88,13 +95,13 @@ the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
 CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
 snapshot's last line, ends in CRLF:
 
-18. a healthy shard -> exit 0, `SHARD OK`, no traceback; the snapshot holds
+17. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+    traceback: the shard is not stopped, because the snapshot is never
+    opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-19. a read failure on the snapshot -> the same as 18: the shard is not
-    stopped, because the snapshot is never opened to read;
-20. a write failure on the snapshot -> nonzero, the failure on stderr,
+18. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -104,7 +111,9 @@ empty fixture directory. Before, the child kept this test's `$PATH`, so
 the real runner's environment report ran whatever `openroad` and `yosys`
 the host had installed -- once per tool per case, outside every assertion.
 Recording stand-ins for both now sit first on the parent `$PATH`, where a
-host's own install would; no case may launch them.
+host's own install would; no case may launch them. They are stand-ins of
+`_path_standins.py`, the fixture the stager's self-test shares for the
+tool it guards (issue #615).
 
 Usage: python3 verification/test_run_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -112,16 +121,15 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
 from pathlib import Path
+
+from _path_standins import launches, standins_on_parent_path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -255,40 +263,10 @@ def stage(source_root: Path, probe: bool = False) -> Path:
     return source_root
 
 
-@contextlib.contextmanager
-def sentinels_on_parent_path(directory: Path) -> Iterator[Path]:
-    """Put a stand-in for each host EDA tool first on this process's `$PATH` -- the parent environment a shard child would inherit, where a host's own install sits -- for the block, and yield the log they write when launched."""
-    directory.mkdir(parents=True, exist_ok=True)
-    log = directory / "launched.log"
-    for name in SENTINEL_TOOLS:
-        path = directory / name
-        path.write_text(
-            f"#!{sys.executable}\n"
-            "import sys\n"
-            f"\nwith open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
-            f"    handle.write({name!r} + '\\n')\n"
-            f"sys.exit('sentinel {name}: launched from the parent $PATH')\n",
-            encoding="utf-8",
-        )
-        path.chmod(0o755)
-    parent = os.environ.get("PATH")
-    os.environ["PATH"] = str(directory) + (os.pathsep + parent if parent is not None else "")
-    try:
-        yield log
-    finally:
-        if parent is None:
-            del os.environ["PATH"]
-        else:
-            os.environ["PATH"] = parent
-
-
 def sentinel_problems(log: Path) -> list[str]:
-    """Whether a stand-in on the parent `$PATH` was launched, as the problem it is; the log is cleared for the next case either way."""
-    if not log.exists():
-        return []
-    launched = log.read_text(encoding="utf-8").splitlines()
-    log.unlink()
-    return [f"launched the stand-ins on the parent $PATH: {launched}"]
+    """Whether a stand-in on the parent `$PATH` was launched, as the problem it is, naming the tools; the log is cleared for the next case either way."""
+    launched = launches(log)
+    return [f"launched the stand-ins on the parent $PATH: {launched}"] if launched else []
 
 
 def run_shard(
@@ -510,7 +488,6 @@ def main() -> int:
     first, second, third = committed[:3]
     shard = [first, second]
     cases = [
-        ("requested corners in committed order exit 0", shard, [[first, "route"], [second, "route"]], "ok", True),
         ("requested corners in reverse order exit 0", shard, [[second, "route"], [first, "route"]], "ok", True),
         ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok", False),
         ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok", False),
@@ -520,7 +497,7 @@ def main() -> int:
         ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok", False),
         ("no report exits nonzero", shard, None, "ok", False),
     ]
-    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, sentinels_on_parent_path(Path(tmp) / "sentinels") as sentinel_log:
+    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
         for number, (label, corners, runs, status, expect_ok) in enumerate(cases, 1):
             done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
             problems = sentinel_problems(sentinel_log)
@@ -569,8 +546,7 @@ def main() -> int:
             problems = (request_problems(source_root, done, wanted) if wanted else refusal_problems(source_root, done, refusal)) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         environment_cases = [
-            ("the snapshot is written once, raw, and logged with CRLF and CR as LF", None),
-            ("a read failure on the snapshot does not stop the shard", "read"),
+            ("a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF", "read"),
             ("a write failure on the snapshot stops the shard before the probes", "write"),
         ]
         for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
@@ -581,9 +557,8 @@ def main() -> int:
                 "PDK_ROOT": RAW_PDK_ROOT,
                 "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
                 "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
+                f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
             }
-            if failed:
-                env[f"STUB_FAIL_{failed.upper()}"] = str(ENVIRONMENT)
             done = run_shard(source_root, shard, routed, "ok", env)
             if failed == "write":
                 problems = stopped_problems(source_root, done)
