@@ -135,9 +135,9 @@ def shard_request(committed: dict, corners: list[str]) -> dict:
     return shard
 
 
-def hashed_outputs(corner_dir: Path) -> dict[str, dict]:
+def hashed_outputs(corner_dir: Path, paths: list[Path]) -> dict[str, dict]:
     index: dict[str, dict] = {}
-    for path in sorted(corner_dir.rglob("*")):
+    for path in paths:
         if path.is_file() and path.suffix in HASHED_SUFFIXES:
             index[str(path.relative_to(corner_dir))] = {
                 "bytes": path.stat().st_size,
@@ -154,10 +154,11 @@ def collect(shard_corners: list[str]) -> None:
             say(f"no output directory for {corner}")
             continue
         try:
-            index[corner] = hashed_outputs(corner_dir)
+            paths = sorted(corner_dir.rglob("*"))
+            index[corner] = hashed_outputs(corner_dir, paths)
             target = OUT / "stage-metrics" / corner
             target.mkdir(parents=True, exist_ok=True)
-            for path in sorted(corner_dir.rglob("*")):
+            for path in paths:
                 if path.is_file() and path.suffix in KEEP_SUFFIXES:
                     relative = path.relative_to(corner_dir)
                     (target / relative).parent.mkdir(parents=True, exist_ok=True)
