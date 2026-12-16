@@ -449,6 +449,10 @@ def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
             os.environ["PATH"] = parent
 
 
+# The sentence that introduces the command, at the start of its own line.
+SUBMIT_HEADING = re.compile(r"^Submit it", re.MULTILINE)
+
+
 def printed_command_of(stdout: str) -> str:
     """The command after the "Submit it" sentence, as a shell would receive it.
 
@@ -457,9 +461,12 @@ def printed_command_of(stdout: str) -> str:
     as are the LF characters that end the output: any other trailing byte, a
     carriage return included, belongs to the final argument as Bash reads it.
     Empty when stdout carries no command."""
-    if "Submit it" not in stdout:
+    # The heading starts its line: the same words inside a path the CLI prints
+    # earlier (a `TMPDIR` named "Submit it") are not the heading.
+    heading = SUBMIT_HEADING.search(stdout)
+    if heading is None:
         return ""
-    _, newline, rest = stdout.split("Submit it", 1)[1].partition("\n")
+    _, newline, rest = stdout[heading.end() :].partition("\n")
     return rest.lstrip().rstrip("\n") if newline else ""
 
 
@@ -586,8 +593,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
         staged.printed_command = printed_command_of(stdout)
-        submit = out_text.split("Submit it", 1)[1]
-        staged.command = submit.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
+        staged.command = staged.printed_command.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
     return staged
 
 
@@ -713,6 +719,15 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
 
 
+def read_word(word: str) -> str | None:
+    """One raw shell word as the shell reads it, or None when it is not one word."""
+    try:
+        got = shlex.split(word)
+    except ValueError:
+        return None
+    return got[0] if len(got) == 1 else None
+
+
 def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     """What is wrong with the printed command's two path arguments (empty if none)."""
     wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
@@ -753,12 +768,16 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     except ValueError as exc:
         raw = []
         problems.append(f"the command's shell words cannot be split: {exc}")
-    if not raw or raw[0] != SUBMITTER:
+    # Executable and flags are matched by what the shell reads them as, so
+    # `'infra/aws/repo-script-submit.py'` or `'--tarball'` are the same words;
+    # only the path values keep their raw spelling for the checks below.
+    decoded = [read_word(word) for word in raw]
+    if not decoded or decoded[0] != SUBMITTER:
         problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
     for flag, want in wants.items():
         # One raw shell word after the flag, cut at shell word boundaries, so
         # an option placed after the path never joins the path's word.
-        at = [i for i, word in enumerate(raw) if word == flag]
+        at = [i for i, name in enumerate(decoded) if name == flag]
         if len(at) != 1 or at[0] + 1 >= len(raw):
             problems.append(f"{flag} appears {len(at)} times as a shell word with a value after it")
             continue
