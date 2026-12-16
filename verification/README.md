@@ -84,7 +84,13 @@ need a concrete schema to be checkable rather than aspirational:
   nothing from the parent `$PATH` (issue #604); the collector checks an
   entry's suffix before its file type, so the database and the nested
   directory get no file-type check, and one set to fail on the database
-  fails nothing (issue #609).
+  fails nothing (issue #609); the shard request is the committed request
+  with only `pdk.rebuild_corners` replaced -- by the requested corners in
+  the committed order, whatever order they were named in -- byte for byte
+  in `flow/` and in the output copy, the output copy of the committed
+  request matches the source byte for byte, and an unknown or repeated
+  corner name is refused on stderr before any request is written
+  (issue #612).
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
   `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
