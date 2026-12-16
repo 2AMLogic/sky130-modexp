@@ -59,7 +59,9 @@ this test's `$PATH`, so a checkout stub that could not run -- on a `noexec`
 temporary filesystem -- sent the resolver to the host's `klt`, which began
 staging the installed PDK. A sentinel `klt` now sits first on the parent
 `$PATH`, where a host's own install would; it only records that it was
-launched, and no case may launch it:
+launched, and no case may launch it. It is a stand-in of
+`_path_standins.py`, the fixture the runner's self-test shares for the
+tools it guards (issue #615):
 
 13. an unset `$KLT` beside a checkout `.venv/bin/klt` without its execute
     bit and no `klt` on `$PATH` fails before an archive, without reaching
@@ -88,7 +90,6 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -101,8 +102,9 @@ import tarfile
 import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable
 
+from _path_standins import launches, standins_on_parent_path
 from check_pins import ParseError, parse_pin_block, parse_pin_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -412,41 +414,6 @@ def install_klt(path: Path, *, executable: bool = True) -> Path:
     path.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
     path.chmod(0o755 if executable else 0o644)
     return path
-
-
-def install_sentinel(directory: Path, marker: Path) -> Path:
-    """Write a sentinel `klt` into `directory`: it records `marker` and fails,
-    so a stager child that reaches its parent's `$PATH` is caught whatever
-    `klt` the host has installed there."""
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "klt"
-    path.write_text(
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        f"\nopen({str(marker)!r}, 'w').close()\n"
-        "sys.exit('sentinel klt: launched from the parent $PATH')\n",
-        encoding="utf-8",
-    )
-    path.chmod(0o755)
-    return path
-
-
-@contextlib.contextmanager
-def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
-    """Put the sentinel `klt` first on this process's `$PATH` -- the parent
-    environment a stager child would inherit, where a host's own install
-    sits -- for the block, and yield the marker it writes when launched."""
-    marker = directory / "ran"
-    sentinel = install_sentinel(directory, marker)
-    parent = os.environ.get("PATH")
-    os.environ["PATH"] = str(sentinel.parent) + (os.pathsep + parent if parent is not None else "")
-    try:
-        yield marker
-    finally:
-        if parent is None:
-            del os.environ["PATH"]
-        else:
-            os.environ["PATH"] = parent
 
 
 # The sentence that introduces the command, at the start of its own line.
@@ -846,11 +813,10 @@ def main() -> int:
     committed, indented = CASES[0], CASES[1]
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
-    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, sentinel_on_parent_path(Path(tmp) / "sentinel") as sentinel_ran:
+    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, standins_on_parent_path(Path(tmp) / "sentinel", ("klt",)) as sentinel_log:
         for number, case in enumerate(CASES, 1):
             staged = stage(Path(tmp) / f"case-{number}", case)
-            staged.sentinel_ran = sentinel_ran.exists()
-            sentinel_ran.unlink(missing_ok=True)
+            staged.sentinel_ran = bool(launches(sentinel_log))
             results[case.label] = staged
             problems = []
             if staged.sentinel_ran:
