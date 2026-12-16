@@ -81,7 +81,10 @@ need a concrete schema to be checkable rather than aspirational:
   index entry while a copy failure keeps the completed entry, the other
   corner collected either way; the shard child runs with none of the test's
   environment, so the runner's `openroad` and `yosys` version probes launch
-  nothing from the parent `$PATH` (issue #604).
+  nothing from the parent `$PATH` (issue #604); the collector checks an
+  entry's suffix before its file type, so the database and the nested
+  directory get no file-type check, and one set to fail on the database
+  fails nothing (issue #609).
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
   `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
