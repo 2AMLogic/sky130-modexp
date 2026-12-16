@@ -34,11 +34,12 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    name other record ids in continuation prose.
 4. **Provenance hash freshness** -- for every record that is *not*
    superseded by another record (a "live" record), every
-   `provenance.inputs[].content_hash` is recomputed from the working tree
-   and must match. A live record whose cited source has since changed is a
-   stale record -- exactly the case this check exists to catch. Superseded
-   records are exempt (they are frozen history, not a claim about current
-   sources).
+   `provenance.inputs[].content_hash` is compared with the file's current
+   SHA-256, recomputed from the working tree once per run for each cited
+   path and shared by every record citing it, and must match. A live
+   record whose cited source has since changed is a stale record -- exactly
+   the case this check exists to catch. Superseded records are exempt (they
+   are frozen history, not a claim about current sources).
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -343,7 +344,20 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
     return errors
 
 
-def check_hash_freshness(record: _LoadedRecord, superseded_ids: set) -> list[str]:
+def check_hash_freshness(
+    record: _LoadedRecord, superseded_ids: set, current_hashes: dict[Path, str]
+) -> list[str]:
+    """Freshness of one record's cited inputs against the working tree.
+
+    `current_hashes` is the digest lookup the invocation owns, keyed by
+    working-tree path (issue #591). Live records routinely cite the same
+    inputs -- the RTL, the routed layout -- so the first record to cite a
+    file hashes it and every later record citing that file reuses the
+    digest instead of reading the bytes again. Only the digest is shared:
+    each record's own recorded hash is compared against it and keeps its own
+    diagnostic, so two live records minted against different revisions of
+    one file go stale independently. A missing path never enters the lookup;
+    it is checked and reported per record."""
     errors = []
     path = record.path
     if record.meta_error is not None:
@@ -365,7 +379,9 @@ def check_hash_freshness(record: _LoadedRecord, superseded_ids: set) -> list[str
                 f"{path}: input `{rel_path}` no longer exists in the working tree"
             )
             continue
-        current_hash = sha256_of(src)
+        current_hash = current_hashes.get(src)
+        if current_hash is None:
+            current_hash = current_hashes[src] = sha256_of(src)
         if current_hash != recorded_hash:
             errors.append(
                 f"{path}: provenance hash for `{rel_path}` is stale -- "
@@ -465,9 +481,12 @@ def main() -> int:
         except ValueError:
             pass  # reported by lint_record
 
+    # Created inside main() so every invocation -- including a second call
+    # in one process -- hashes the tree it actually sees (issue #591).
+    current_hashes: dict[Path, str] = {}
     for record in records:
         errors = lint_record(record, all_ids_by_experiment)
-        errors += check_hash_freshness(record, superseded_ids)
+        errors += check_hash_freshness(record, superseded_ids, current_hashes)
         if errors:
             print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
             for e in errors:

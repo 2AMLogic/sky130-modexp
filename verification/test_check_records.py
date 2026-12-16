@@ -14,11 +14,14 @@ it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
 monkeypatched, so this exercises the shipped entry point rather than a
 stand-in.
 
-One check looks inside that black box: to prove each record is read and its
+Two checks look inside that black box: to prove each record is read and its
 metadata parsed exactly once per invocation, a small driver imports the
 copied linter, wraps its file read and metadata parser in pass-through
 counters (they count and delegate, nothing else) and runs the shipped
-`main()` with the flags CI uses.
+`main()` with the flags CI uses. A second driver wraps the content hash the
+same way: an input several live records cite is hashed once per invocation,
+every record is still compared against its own recorded hash, and a later
+`main()` call in the same process hashes the file again.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -53,6 +56,8 @@ REPO_UTILS = SCRIPT_DIR / "_repo_utils.py"
 BASE_REF = "refs/heads/fixture-base"
 
 DUMMY_RTL = "module dut(input wire clk); endmodule\n"
+V2_RTL = DUMMY_RTL + "// v2\n"
+V3_RTL = V2_RTL + "// v3\n"
 
 
 def _sha256_text(text: str) -> str:
@@ -209,6 +214,16 @@ def record_path(repo: Path, experiment: str, record_id: str) -> Path:
     )
 
 
+def stale_diagnostic(record_id: str, recorded: str, current: str) -> str:
+    """The freshness diagnostic for `record_id` citing `rtl/dut.v`, as the
+    linter prints it. Record paths are printed absolute (the fixture's temp
+    dir), so the match starts at the file name."""
+    return (
+        f"{record_id}.md: provenance hash for `rtl/dut.v` is stale -- "
+        f"recorded {_sha256_text(recorded)}, current {_sha256_text(current)}"
+    )
+
+
 # --- cases -----------------------------------------------------------------
 # Each case mutates a fresh fixture repo and returns nothing; the harness
 # asserts the expected exit code and a substring of the linter's output.
@@ -292,6 +307,31 @@ def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
         repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
         "fixture: supersede the first record", rtl=new_rtl,
     )
+
+
+def case_shared_input_stale_for_each_live_record(repo: Path) -> None:
+    """Two live records minted against different earlier revisions of one
+    file (the semantic-merge shape `verification/README.md` describes) are
+    each compared against that file's one current digest: both go stale, and
+    each diagnostic carries its own record's recorded hash."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _add_record(
+        repo, "20260119-000000-abc1234", None, "fixture: record minted against v2",
+        rtl=V2_RTL,
+    )
+    (repo / "rtl" / "dut.v").write_text(V3_RTL, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
+
+
+def case_missing_input_reported_per_record(repo: Path) -> None:
+    """An input deleted from the working tree is reported by every live
+    record citing it, each under its own record path."""
+    _add_record(
+        repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
+    )
+    _git(repo, "rm", "--quiet", "rtl/dut.v")
+    _git(repo, "commit", "--quiet", "-m", "fixture: delete a cited input")
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
@@ -608,6 +648,24 @@ CASES = [
         "PASS: all records valid",
     ),
     (
+        "two live records stale on one shared input each report their own diagnostic",
+        case_shared_input_stale_for_each_live_record,
+        1,
+        (
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V3_RTL),
+            stale_diagnostic("20260119-000000-abc1234", V2_RTL, V3_RTL),
+        ),
+    ),
+    (
+        "a cited input missing from the working tree is reported by each record citing it",
+        case_missing_input_reported_per_record,
+        1,
+        (
+            "20260101-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+            "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        ),
+    ),
+    (
         "malformed record id fails",
         case_bad_record_id_grammar,
         1,
@@ -902,6 +960,91 @@ def check_each_record_read_and_parsed_once() -> list[str]:
     return problems
 
 
+HASH_COUNTING_DRIVER = """\
+import sys
+
+import check_records as linter
+
+hashes = []
+sha256_of = linter.sha256_of
+
+
+def counting_sha256_of(path, *args, **kwargs):
+    hashes.append(path.name)
+    return sha256_of(path, *args, **kwargs)
+
+
+linter.sha256_of = counting_sha256_of
+linter.main()
+print("FIRST_RUN_HASHES=" + ",".join(hashes))
+
+source = linter.REPO_ROOT / "rtl" / "dut.v"
+source.write_text(source.read_text(encoding="utf-8") + "// v3\\n", encoding="utf-8")
+hashes.clear()
+status = linter.main()
+print("SECOND_RUN_HASHES=" + ",".join(hashes))
+sys.exit(status)
+"""
+
+
+def check_shared_input_hashed_once_per_run() -> list[str]:
+    """A provenance input several live records cite is hashed once per
+    invocation, and only the digest is shared: each record is still compared
+    against its own recorded hash and keeps its own diagnostic. The fixture's
+    record was minted against the committed RTL and a second live record
+    against a later revision, so with that revision checked out the first is
+    stale and the second fresh; once the driver edits the source again, both
+    are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()` twice in one
+    process to prove the lookup is per invocation: the second call must hash
+    the edited file again, not reuse the first call's digest."""
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
+        repo = build_fixture_repo(Path(tmpdir))
+        (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+        _add_record(
+            repo, "20260119-000000-abc1234", None,
+            "fixture: record minted against v2", rtl=V2_RTL,
+        )
+
+        driver = repo / "verification" / "count_input_hashes.py"
+        driver.write_text(HASH_COUNTING_DRIVER, encoding="utf-8")
+        exit_code, output = run_linter(repo, script=driver)
+        if exit_code != 1:
+            problems.append(
+                f"instrumented run exited {exit_code}, expected 1 "
+                f"(two stale records after the edit): {output.strip()}"
+            )
+
+        counted = dict(
+            line.split("=", 1)
+            for line in output.splitlines()
+            if line.startswith(("FIRST_RUN_HASHES=", "SECOND_RUN_HASHES="))
+        )
+        for key in ("FIRST_RUN_HASHES", "SECOND_RUN_HASHES"):
+            seen = [name for name in counted.get(key, "").split(",") if name]
+            if seen != ["dut.v"]:
+                problems.append(
+                    f"{key.replace('_', ' ').lower()}: {seen}; "
+                    f"expected rtl/dut.v hashed exactly once"
+                )
+
+        minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
+        edited_rtl = (repo / "rtl" / "dut.v").read_text(encoding="utf-8")
+        for substring in (
+            # first invocation: the early record is stale, the later one fresh
+            "FAIL: 1 record-lint error(s)",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            f"OK:   {minted_later.relative_to(repo)}",
+            # second invocation: both stale against the edited file
+            "FAIL: 2 record-lint error(s)",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, edited_rtl),
+            stale_diagnostic("20260119-000000-abc1234", V2_RTL, edited_rtl),
+        ):
+            if substring not in output:
+                problems.append(f"output missing {substring!r}")
+    return problems
+
+
 EXTRA_CHECKS = [
     (
         "nested copy resolves the repo root via git; REPO_ROOT overrides",
@@ -910,6 +1053,10 @@ EXTRA_CHECKS = [
     (
         "each record is read and its metadata parsed once per run",
         check_each_record_read_and_parsed_once,
+    ),
+    (
+        "an input shared by several live records is hashed once per run",
+        check_shared_input_hashed_once_per_run,
     ),
 ]
 
