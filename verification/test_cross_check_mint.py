@@ -55,12 +55,12 @@ sys.exit(0)
 
 # A `klt` that *simulates*: a passing `functional-verification` (writes
 # exactly $CROSS_CHECK_CASES matching vectors to $CROSS_CHECK_TRANSCRIPT and
-# prints a pass envelope) plus the same `artifact put` the plain STUB serves,
-# so the real CLI can run to completion -- and to `--mint-record` -- against
-# a throwaway repo without a simulator (issue #421).
-SIM_KLT_STUB = """#!/usr/bin/env python3
-import hashlib, json, os, sys
-a = sys.argv[1:]
+# prints a pass envelope) plus a version answer, so the real CLI can run to
+# completion -- and to `--mint-record` -- against a throwaway repo without a
+# simulator (issue #421). The simulated commands are spliced into the plain
+# STUB ahead of its `artifact put` handling: one fake store command for both
+# mint paths.
+SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
     sys.exit(0)
@@ -70,23 +70,9 @@ if a[:1] == ["functional-verification"]:
         for i in range(cases):
             f.write(json.dumps({"width": 0, "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
-    sys.exit(0)
-if a[:2] != ["artifact", "put"]:
-    sys.exit(2)
-if a[2] == "--help":
-    sys.exit(0)
-manifest, name, path = a[a.index("--manifest") + 1], a[a.index("--name") + 1], a[-1]
-data = open(path, "rb").read()
-sha = hashlib.sha256(data).hexdigest()
-try:
-    doc = json.load(open(manifest))
-except FileNotFoundError:
-    doc = {"schema_version": 1, "entries": []}
-doc["entries"].append({"sha256": sha, "size": len(data), "kind": "evidence",
-    "producer": {"tool": "klt", "version": "0", "loom.repo": "o/r", "commit": None},
-    "uri": "artifact:evidence/o__r/" + sha[:2] + "/" + sha, "name": name})
-json.dump(doc, open(manifest, "w"))
-"""
+    sys.exit(0)"""
+_SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
+SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 
 # Minimal `iverilog` stub for the offline CLI test: `cross_check.py` checks
 # `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
@@ -360,6 +346,9 @@ def test_cli_mints_repeated_supersedes() -> None:
             "KLT": str(klt),
             "REPO_ROOT": str(root),
             "KLT_ARTIFACT_BROKER": "stub-broker",
+            # The store half is now the shared STUB, which reads $STUB_MODE:
+            # pin its success mode so an ambient value cannot make it refuse.
+            "STUB_MODE": "ok",
             "CROSS_CHECK_NO_REEXEC": "1",
         }
         proc = subprocess.run(
