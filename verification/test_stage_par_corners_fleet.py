@@ -231,9 +231,6 @@ class Case:
     archive: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
-    # Rewrite every LF the real stager wrote to stdout as CRLF, at the
-    # subprocess boundary, so the case does not depend on the stager's source.
-    stdout_crlf: bool = False
 
     def __post_init__(self) -> None:
         if self.archive is None:
@@ -448,6 +445,18 @@ def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
             os.environ["PATH"] = parent
 
 
+def printed_command_of(stdout: str) -> str:
+    """The command after the "Submit it" sentence, as a shell would receive it.
+
+    Only the leading indentation and the single LF that ends the output are
+    dropped: any other trailing byte, a carriage return included, belongs to
+    the final argument as Bash reads it. Empty when stdout carries no command."""
+    if "Submit it" not in stdout:
+        return ""
+    printed = re.split(r"\r?\n\r?\n", stdout.split("Submit it", 1)[1], maxsplit=1)
+    return printed[1].lstrip().removesuffix("\n") if len(printed) == 2 else ""
+
+
 def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
 
@@ -549,8 +558,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     # Captured as bytes and decoded without newline translation: a CRLF the
     # stager prints is two characters to Bash, and text mode would fold it
     # into the LF a continuation needs.
-    raw_stdout = done.stdout.replace(b"\n", b"\r\n") if case.stdout_crlf else done.stdout
-    stdout, stderr = decode(raw_stdout), decode(done.stderr)
+    stdout, stderr = decode(done.stdout), decode(done.stderr)
     lint = subprocess.run(
         [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
         capture_output=True,
@@ -571,9 +579,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         # Taken from stdout alone: the runbook pastes what the CLI prints
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
-        if "Submit it" in stdout:
-            printed = re.split(r"\r?\n\r?\n", stdout.split("Submit it", 1)[1], maxsplit=1)
-            staged.printed_command = printed[1].strip() if len(printed) == 2 else ""
+        staged.printed_command = printed_command_of(stdout)
         submit = out_text.split("Submit it", 1)[1]
         staged.command = submit.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
     return staged
@@ -902,18 +908,32 @@ def main() -> int:
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
                 stage(case_dir, committed, case_dir / name),
             )
-        # The CLI capture boundary: a stager that ends the command's lines
-        # with CRLF prints a command Bash reads as ending after the first
-        # line (the backslash escapes the carriage return, and the newline
-        # ends the command). The real stager runs unchanged; its stdout
-        # bytes are rewritten after capture.
+        # A command printed with CRLF line endings reads to Bash as ending
+        # after the first line (the backslash escapes the carriage return and
+        # the newline ends the command). The stdout is a fixed multiline sample
+        # fed through the same extraction and validation as the real CLI's
+        # output, so it does not depend on how the stager lays its command out.
         crlf_dir = Path(tmp) / "crlf"
-        crlf = stage(crlf_dir, Case("crlf", True, stdout_crlf=True), crlf_dir / "stage")
-        crlf_problems = path_problems(crlf) if "\r\n" in crlf.printed_command else ["the stager stdout carried no CRLF"]
+        crlf_good = stage(crlf_dir, committed, crlf_dir / "stage")
+        flags = {"--tarball": str(crlf_good.stage_dir / ARCHIVE), "--out": str(crlf_good.stage_dir / "run")}
+        sample = (
+            "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
+            f"klt submit \\\r\n  --tarball {shlex.quote(flags['--tarball'])} \\\r\n  --out {shlex.quote(flags['--out'])}\r\n"
+        )
+        crlf = replace(crlf_good, printed_command=printed_command_of(sample))
+        crlf_problems = path_problems(crlf)
         check(
             "a command the stager prints with CRLF line endings is flagged, not read as continued",
             "\r\n" in crlf.printed_command and any("does not continue" in p for p in crlf_problems),
             f"{crlf_problems}",
+        )
+        # The final argument keeps a carriage return the stager prints before
+        # its closing LF: Bash reads it as part of the path.
+        tail = printed_command_of("Submit it with:\n\nklt submit --out /stage/run\r\n")
+        check(
+            "extraction drops only the final LF, keeping a carriage return on the last argument",
+            tail == "klt submit --out /stage/run\r",
+            f"{tail!r}",
         )
         # A backslash-newline inside single quotes is part of the path, not a
         # continuation: dropping it names another file. The same text, with the
