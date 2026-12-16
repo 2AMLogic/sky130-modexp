@@ -28,17 +28,11 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
-if [ ! -r "${COCOTB_PIN_FILE}" ]; then
-  echo "FATAL: missing shared cocotb pin file ${COCOTB_PIN_FILE}" >&2
+# shellcheck source=pin-env.sh
+. "${REPO_ROOT}/scripts/pin-env.sh" || {
+  echo "FATAL: cannot source ${REPO_ROOT}/scripts/pin-env.sh -- it must travel with this script." >&2
   exit 1
-fi
-unset COCOTB_VERSION
-# shellcheck source=scripts/cocotb-pin.sh
-. "${COCOTB_PIN_FILE}"
-if [ -z "${COCOTB_VERSION:-}" ]; then
-  echo "FATAL: ${COCOTB_PIN_FILE} did not define COCOTB_VERSION" >&2
-  exit 1
-fi
+}
+pin_env_require_version cocotb "${REPO_ROOT}/scripts/cocotb-pin.sh" COCOTB_VERSION
 
 python3 -m pip install --disable-pip-version-check "cocotb==${COCOTB_VERSION}"

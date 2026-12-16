@@ -245,6 +245,7 @@ fi
 SIGNOFF_SB="${SANDBOX}/signoff-repo"
 mkdir -p "${SIGNOFF_SB}/scripts" "${SIGNOFF_SB}/spec" "${SIGNOFF_SB}/verification/signoff/evidence"
 [ -r "${KLT_PIN_FILE}" ] && cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
+cp "${REPO_ROOT}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh"
 cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
 chmod +x "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
 cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${SIGNOFF_SB}/verification/signoff/tier-report.json"
@@ -303,6 +304,60 @@ else
   no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
 fi
 
+# Every entry point that reads a shared pin goes through one sourced helper,
+# scripts/pin-env.sh (issue #636), so a broken pin file stops each of them the
+# same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
+# runs -- even under a conflicting inherited version, which must be cleared
+# rather than stand in for the pin.
+# break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
+# the sandbox copy of that pin file that way, and print how to describe it
+break_pin() {
+  local file="$1/$2-pin.sh"
+  case "$4" in
+    missing)
+      rm -f "${file}"
+      printf 'is missing' ;;
+    unset)
+      grep -v "^$3=" "${REPO_ROOT}/scripts/$2-pin.sh" > "${file}"
+      printf 'declares no %s' "$3" ;;
+    empty)
+      printf '%s=""\n' "$3" > "${file}"
+      printf 'declares an empty %s' "$3" ;;
+  esac
+}
+# pin_fatal <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: the one
+# line an entry point prints, and nothing else, for that broken pin
+pin_fatal() {
+  case "$4" in
+    missing) printf 'FATAL: missing shared %s pin file %s' "$2" "$1/$2-pin.sh" ;;
+    *)       printf 'FATAL: %s did not define %s' "$1/$2-pin.sh" "$3" ;;
+  esac
+}
+run_signoff_check() { # run-signoff.sh --check on the sandbox, under a conflicting ambient KLT_VERSION
+  env PATH="/usr/bin:/bin" KLT_VERSION="0.0.0-ambient" KLT="${STUB_KLT}" \
+    STUB_KLT_VER="${CHECK_VER}" STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
+    "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1
+}
+for fault in missing unset empty; do
+  what="$(break_pin "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")"
+  out="$(run_signoff_check)"; rc=$?
+  if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")" ]; then
+    ok "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line (ambient KLT_VERSION ignored)"
+  else
+    no "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line" "exit ${rc}: ${out}"
+  fi
+  cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
+done
+
+mv "${SIGNOFF_SB}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh.away"
+out="$(run_signoff_check)"; rc=$?
+if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
+  ok "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why"
+else
+  no "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: ${out}"
+fi
+mv "${SIGNOFF_SB}/scripts/pin-env.sh.away" "${SIGNOFF_SB}/scripts/pin-env.sh"
+
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
@@ -328,7 +383,8 @@ fi
 # Pin-bump proof for every executable cocotb and klt install (issues #558,
 # #582, #596): setup-env.sh and the two shared CI installers,
 # scripts/install-cocotb.sh and scripts/install-klt.sh, run against a sandbox
-# copy of the pin files, with stubbed python3/pip/sudo/klt that install
+# copy of the pin files and of the one pin helper they source,
+# scripts/pin-env.sh, with stubbed python3/pip/sudo/klt that install
 # nothing and only echo their arguments. Bumping the sandbox's copy of one
 # pin file alone must move every recorded spec that names that package.
 # setup-env.sh reuses the sandbox's fake .venv, whose pip refuses the
@@ -343,8 +399,9 @@ COCOTB_INSTALLER="scripts/install-cocotb.sh"
 KLT_INSTALLER="scripts/install-klt.sh"
 CI_INSTALLERS=("${COCOTB_INSTALLER}" "${KLT_INSTALLER}")
 CI_JOBS=(cross-check signoff)
+PIN_ENTRY_POINTS=("${CI_INSTALLERS[@]}" "scripts/setup-env.sh")
 mkdir -p "${PIN_SB}/scripts" "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
-cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/klt-pin.sh" "${PIN_SB}/scripts/"
+cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/klt-pin.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${PIN_SB}/scripts/"
 [ -r "${COCOTB_PIN_FILE}" ] && cp "${COCOTB_PIN_FILE}" "${PIN_SB}/scripts/"
 for installer in "${CI_INSTALLERS[@]}"; do
   [ -r "${REPO_ROOT}/${installer}" ] && cp "${REPO_ROOT}/${installer}" "${PIN_SB}/scripts/"
@@ -434,22 +491,19 @@ run_installer() { # $1 = a shared CI installer, run against the stubs under conf
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
-run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it)
+run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables
   ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" HOME="${PIN_SB}" \
+    COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/scripts/setup-env.sh" 2>&1 )
+}
+run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs under conflicting ambient pin variables
+  if [ "$1" = "scripts/setup-env.sh" ]; then run_setup_env; else run_installer "$1"; fi
 }
 cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per line
   printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
 }
 klt_args() { # the klayout-tools pip argument(s) the stubs recorded in $1, one per line
   printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*klayout-tools[^ ]*' | sort
-}
-pip_calls() { # the stubbed pip invocations in $1, one per line; empty when nothing reached pip
-  printf '%s\n' "$1" | grep -E '^python3 -m pip ' || true
-}
-fails_before_pip() { # $1 = an installer's output, $2 = its diagnostic; true when that diagnostic is printed and neither pip nor `klt --version` was reached
-  [ -z "$(pip_calls "$1")" ] && ! printf '%s\n' "$1" | grep -E '^klt ' >/dev/null \
-    && printf '%s\n' "$1" | grep -q -- "$2"
 }
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
@@ -564,31 +618,36 @@ else
     "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
 fi
 
-rm "${PIN_SB}/scripts/klt-pin.sh"
-out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "missing shared klt pin file"; then
-  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh is missing"
-else
-  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh is missing" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
+# The same proof for the installers and setup-env.sh as for the signoff driver
+# above: each stops at a broken pin before any stubbed tool runs. Each entry
+# names "<entry point> <pin> <variable>" for every pin that entry point reads.
+for entry in "scripts/install-klt.sh klt KLT_VERSION" \
+             "scripts/install-cocotb.sh cocotb COCOTB_VERSION" \
+             "scripts/setup-env.sh klt KLT_VERSION" \
+             "scripts/setup-env.sh cocotb COCOTB_VERSION"; do
+  read -r entry_point pin var <<< "${entry}"
+  for fault in missing unset empty; do
+    what="$(break_pin "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
+    out="$(run_entry_point "${entry_point}")"; rc=$?
+    if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")" ]; then
+      ok "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line (ambient ${var} ignored)"
+    else
+      no "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+    fi
+    cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+  done
+done
 
-# The pin file without its assignment: the ambient KLT_VERSION the installer
-# runs under must not stand in for the pin.
-grep -v '^KLT_VERSION=' "${REPO_ROOT}/scripts/klt-pin.sh" > "${PIN_SB}/scripts/klt-pin.sh"
-out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "did not define KLT_VERSION"; then
-  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares no KLT_VERSION (ambient KLT_VERSION not used)"
-else
-  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares no KLT_VERSION" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
-
-printf 'KLT_VERSION=""\n' > "${PIN_SB}/scripts/klt-pin.sh"
-out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 1 ] && fails_before_pip "${out}" "did not define KLT_VERSION"; then
-  ok "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares an empty KLT_VERSION"
-else
-  no "${KLT_INSTALLER} fails before pip when scripts/klt-pin.sh declares an empty KLT_VERSION" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
+mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
+for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
+  out="$(run_entry_point "${entry_point}")"; rc=$?
+  if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
+    ok "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why"
+  else
+    no "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  fi
+done
+mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"

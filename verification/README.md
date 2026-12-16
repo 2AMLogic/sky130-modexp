@@ -570,10 +570,12 @@ since a checker that silently stops catching a violation is worse than none:
   `scripts/test-design-env.sh` proves the consumers honour them: it bumps
   each pin file in a sandbox and watches `scripts/setup-env.sh` and that
   pin's installer (run directly against stubbed `pip` and `klt`) move, holds
-  the klt installer to passing nothing to `pip` when its pin file is
-  missing, declares no `KLT_VERSION`, or declares an empty one, and holds
-  each CI job (`cross-check`, `signoff`) to invoking each installer exactly
-  once.
+  every shell consumer of a pin -- both installers, `scripts/setup-env.sh`
+  and `verification/signoff/run-signoff.sh`, which read it through the one
+  sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
+  before any tool runs when that pin file is missing, declares no version,
+  or declares an empty one, and holds each CI job (`cross-check`,
+  `signoff`) to invoking each installer exactly once.
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a
