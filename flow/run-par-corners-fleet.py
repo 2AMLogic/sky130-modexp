@@ -123,16 +123,13 @@ def environment(pdk_root: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-def shard_request(committed: dict, corners: list[str]) -> dict:
-    rebuild = committed["pdk"]["rebuild_corners"]
-    unknown = [corner for corner in corners if corner not in rebuild]
+def select_corners(committed: list[str], corners: list[str]) -> list[str]:
+    unknown = [corner for corner in corners if corner not in committed]
     if unknown:
         raise SystemExit(f"corner(s) not in {REQUEST}: {', '.join(unknown)}")
     if len(set(corners)) != len(corners):
         raise SystemExit("a corner was named more than once")
-    shard = json.loads(json.dumps(committed))
-    shard["pdk"]["rebuild_corners"] = [corner for corner in rebuild if corner in corners]
-    return shard
+    return [corner for corner in committed if corner in corners]
 
 
 def hashed_outputs(corner_dir: Path, paths: list[Path]) -> dict[str, dict]:
@@ -178,8 +175,8 @@ def main(argv: list[str]) -> int:
     if not corners:
         raise SystemExit(__doc__)
     OUT.mkdir(parents=True, exist_ok=True)
-    committed = json.loads(REQUEST.read_text(encoding="utf-8"))
-    shard = shard_request(committed, corners)
+    shard = json.loads(REQUEST.read_text(encoding="utf-8"))
+    shard["pdk"]["rebuild_corners"] = select_corners(shard["pdk"]["rebuild_corners"], corners)
     SHARD_REQUEST.write_text(json.dumps(shard, indent=2) + "\n", encoding="utf-8")
     shutil.copy2(SHARD_REQUEST, OUT / SHARD_REQUEST.name)
     shutil.copy2(REQUEST, OUT / REQUEST.name)
