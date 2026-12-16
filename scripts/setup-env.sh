@@ -37,37 +37,16 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
-# Source the shared klayout-tools PyPI release pin (`KLT_VERSION`), used here,
-# in CI, in verification/signoff/run-signoff.sh, and in
-# flow/stage-par-corners-fleet.py.
-KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
-if [ ! -r "${KLT_PIN_FILE}" ]; then
-  echo "FATAL: missing shared klt pin file ${KLT_PIN_FILE}" >&2
+# The shared klayout-tools and cocotb PyPI release pins (`KLT_VERSION`,
+# `COCOTB_VERSION`), read through the one pin helper the CI installers and
+# verification/signoff/run-signoff.sh use too (issue #636).
+# shellcheck source=pin-env.sh
+. "${REPO_ROOT}/scripts/pin-env.sh" || {
+  echo "FATAL: cannot source ${REPO_ROOT}/scripts/pin-env.sh -- it must travel with this script." >&2
   exit 1
-fi
-unset KLT_VERSION
-# shellcheck source=scripts/klt-pin.sh
-. "${KLT_PIN_FILE}"
-if [ -z "${KLT_VERSION:-}" ]; then
-  echo "FATAL: ${KLT_PIN_FILE} did not define KLT_VERSION" >&2
-  exit 1
-fi
-
-# Source the shared cocotb PyPI release pin (`COCOTB_VERSION`), used here and
-# in `scripts/install-cocotb.sh`, the cocotb install both jobs in
-# .github/workflows/ci.yml invoke.
-COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
-if [ ! -r "${COCOTB_PIN_FILE}" ]; then
-  echo "FATAL: missing shared cocotb pin file ${COCOTB_PIN_FILE}" >&2
-  exit 1
-fi
-unset COCOTB_VERSION
-# shellcheck source=scripts/cocotb-pin.sh
-. "${COCOTB_PIN_FILE}"
-if [ -z "${COCOTB_VERSION:-}" ]; then
-  echo "FATAL: ${COCOTB_PIN_FILE} did not define COCOTB_VERSION" >&2
-  exit 1
-fi
+}
+pin_env_require_version klt "${REPO_ROOT}/scripts/klt-pin.sh" KLT_VERSION
+pin_env_require_version cocotb "${REPO_ROOT}/scripts/cocotb-pin.sh" COCOTB_VERSION
 
 # --- pinned versions -- keep in sync with docs/environment.md -------------
 # Enforced by verification/check_pins.py (npm run lint / CI `records` job):
