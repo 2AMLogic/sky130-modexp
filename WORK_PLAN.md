@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T22:59:58Z (snapshot; compare against live labels)_
+_Generated: 2026-12-16T08:54:26Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -43,13 +43,14 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#576**: verification(gate-level): add negative-control self-tests for nets[]-membership and structural --check guards in spice_to_verilog.py
+- **#593**: Check fleet submit-path quoting through the stager CLI
+- **#604**: Keep host EDA tools out of the fleet shard self-test
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#595**: test(flow): check the stager's submit-command quoting through its CLI
 
 ## Approved (Awaiting Merge)
 
@@ -63,11 +64,10 @@ Issues carrying `loom:curated`.
 
 - **#211**: Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth *(curated)* *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#576**: verification(gate-level): add negative-control self-tests for nets[]-membership and structural --check guards in spice_to_verilog.py *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-- **#574**: Use the shared KLT resolver when staging fleet corner sweeps *(hermit)* *(held)*
+_None._
 
 ## Epics
 
@@ -81,11 +81,11 @@ _None._
 | Very important | 0 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 3 |
-| Architect / Hermit proposals | 1 |
+| Curated | 2 |
+| Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
