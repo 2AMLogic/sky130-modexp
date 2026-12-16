@@ -105,7 +105,10 @@ need a concrete schema to be checkable rather than aspirational:
   `$PATH` when the `.venv` copy lacks its execute bit (issue #574); the
   stager child runs with none of the test's environment, so a checkout stub
   that cannot run fails before an archive without reaching a `klt` on the
-  parent `$PATH` (issue #600); drives the real CLI against a stub `klt`.
+  parent `$PATH` (issue #600); the submit command it prints carries a staging
+  directory with a space, a single quote or a `$` to `--tarball` and `--out`
+  as one shell word, read back by `shlex.split` and by bash alike, and a plain
+  one unquoted (issue #560); drives the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency

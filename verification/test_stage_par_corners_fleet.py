@@ -77,6 +77,15 @@ is held to the sum of the fixture's deck file lengths (issue #608), in a
 fixture that reaches `tech.lyt` through a symlink and a hardlink as well:
 the stager copies both as regular files, so the count covers them.
 
+And the submit command is held to the shell an operator pastes it into,
+as printed (issue #560): the committed checkout is staged once more into
+a directory with a space and once more into one with a single quote and a
+`$`, and each `--tarball` and `--out` value of the command the CLI printed
+must come back as ONE word, read both as `shlex.split` reads it and as bash
+itself tokenizes it (they disagree on a `$` inside double quotes), while a
+plain directory prints both unquoted. Only the printed command is parsed;
+nothing is executed.
+
 Usage: python3 verification/test_stage_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
 """
@@ -88,12 +97,13 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -109,6 +119,7 @@ SETUP_REL = Path("scripts/setup-env.sh")
 KLT_PIN_REL = Path("scripts/klt-pin.sh")
 VARIANT = "sky130A"
 ARCHIVE = Path("source.tar.gz")
+SUBMITTER = "infra/aws/repo-script-submit.py"
 
 REQUEST_DOC: dict = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
 NETLIST_REL = (REPO_ROOT / REQUEST).parent.joinpath(REQUEST_DOC["netlist"]).resolve().relative_to(REPO_ROOT)
@@ -152,9 +163,12 @@ else:
 """
 
 failures: list[str] = []
+checks_run = 0
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:
+    global checks_run
+    checks_run += 1
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
@@ -352,7 +366,12 @@ class Staged:
     lint_rc: int | None
     archive: bool
     deck: dict[str, bytes]
+    # The stager's --out: the directory the printed command's two paths name.
+    stage_dir: Path
     payload: dict[str, bytes] = field(default_factory=dict)
+    # The submit command as the CLI printed it, read before the case
+    # directory is replaced for the pin-to-pin comparison (`command`).
+    printed_command: str = ""
     command: str = ""
     archive_path: Path | None = None
     # The `$KLT` the stager was given, when it was given one.
@@ -363,6 +382,12 @@ class Staged:
     selected_ran: bool = False
     # Whether the sentinel `klt` on the parent `$PATH` was launched.
     sentinel_ran: bool = False
+
+
+def decode(data: bytes) -> str:
+    """Child output as the characters it wrote: no newline translation, so a
+    carriage return stays one."""
+    return data.decode("utf-8", errors="replace")
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -429,7 +454,30 @@ def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
             os.environ["PATH"] = parent
 
 
-def stage(case_dir: Path, case: Case) -> Staged:
+# The sentence that introduces the command, at the start of its own line.
+SUBMIT_HEADING = re.compile(r"^Submit it", re.MULTILINE)
+
+
+def printed_command_of(stdout: str) -> str:
+    """The command after the "Submit it" sentence, as a shell would receive it.
+
+    The rest of the "Submit it" line, any blank lines around the command and
+    its leading indentation are dropped, whatever the CLI puts between them,
+    as are the LF characters that end the output: any other trailing byte, a
+    carriage return included, belongs to the final argument as Bash reads it.
+    Empty when stdout carries no command."""
+    # The heading starts its line: the same words inside a path the CLI prints
+    # earlier (a `TMPDIR` named "Submit it") are not the heading.
+    heading = SUBMIT_HEADING.search(stdout)
+    if heading is None:
+        return ""
+    _, newline, rest = stdout[heading.end() :].partition("\n")
+    # Only shell indentation and blank lines go: a carriage return before the
+    # executable belongs to the executable's word, as Bash reads it.
+    return rest.lstrip(" \t\n").rstrip("\n") if newline else ""
+
+
+def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     """Run the real stager CLI, and the real lint where `case.lints` is set, in a throwaway checkout carrying `case`'s mutation.
 
     `case.klt` says how the stager is given the stub. `override` pins it
@@ -508,7 +556,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
         raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
     if override:
         env["KLT"] = override
-    out = case_dir / "stage"
+    out = case_dir / "stage" if stage_dir is None else stage_dir
     done = subprocess.run(
         [
             sys.executable,
@@ -525,9 +573,12 @@ def stage(case_dir: Path, case: Case) -> Staged:
         cwd=checkout,
         env=env,
         capture_output=True,
-        text=True,
         timeout=300,
     )
+    # Captured as bytes and decoded without newline translation: a CRLF the
+    # stager prints is two characters to Bash, and text mode would fold it
+    # into the LF a continuation needs.
+    stdout, stderr = decode(done.stdout), decode(done.stderr)
     lint_rc = None
     if case.lints is not None:
         lint_rc = subprocess.run(
@@ -536,8 +587,8 @@ def stage(case_dir: Path, case: Case) -> Staged:
             text=True,
             timeout=300,
         ).returncode
-    out_text = done.stdout + done.stderr
-    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), deck, override=override)
+    out_text = stdout + stderr
+    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
@@ -545,8 +596,257 @@ def stage(case_dir: Path, case: Case) -> Staged:
         staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
             staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
-        staged.command = out_text.split("Submit it", 1)[1].replace(str(case_dir), "<case>")
+        # The command alone, without the "Submit it" sentence above it: what
+        # the runbook has an operator paste, and what a shell can parse.
+        # Taken from stdout alone: the runbook pastes what the CLI prints
+        # there, and a diagnostic on stderr must not reach a shell. A command
+        # that is missing from stdout is left empty, which fails the checks.
+        staged.printed_command = printed_command_of(stdout)
+        staged.command = staged.printed_command.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
     return staged
+
+
+# The submit command is pasted into a shell as printed (the flow/README.md
+# runbook), so a staging directory with a space must reach
+# repo-script-submit.py as ONE argument per path instead of being split by
+# shell tokenization (issue #560). Each path word is read as `shlex.split`
+# reads it AND as bash itself tokenizes it -- they disagree on a `$` inside
+# double quotes. Bash only ever sees one path word at a time, and only after
+# the word is checked to be plain quoting (single-quoted runs, escaped
+# quotes, shell-safe characters): `eval "set -- <word>"` then only assigns a
+# positional parameter and nothing the printed text carries can be executed.
+BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$1"', "bash"]
+SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|\\[ '\"$`]|[A-Za-z0-9_@%+=:,./-])+")
+
+# Directories the command must quote its two paths for, by what they carry.
+QUOTED_DIRS = {
+    "a space": "corner run",
+    "a single quote and a $": "corner 'run' $HOME",
+    "a newline": "corner\nrun",
+    "a backslash before a newline": "corner\\\nrun",
+    "a carriage return": "corner\rrun",
+}
+
+
+def raw_words(text: str) -> list[str]:
+    """Split one logical command line into its shell words, each kept as the
+    raw text it was written as (quotes and escapes intact). Parse-only: a word
+    that starts with an unquoted `#` begins a comment, which ends the line. An
+    unquoted command separator, redirection, grouping or backtick raises."""
+    words: list[str] = []
+    cur = ""
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            cur += c
+            quote = "" if c == "'" else quote
+        elif quote == '"':
+            cur += c
+            if c == "\\" and i + 1 < len(text):
+                i += 1
+                cur += text[i]
+            elif c == '"':
+                quote = ""
+        elif c == "\\":
+            if i + 1 >= len(text):
+                raise ValueError("a backslash ends the command")
+            cur += c + text[i + 1]
+            i += 1
+        elif c in "'\"":
+            quote = c
+            cur += c
+        elif c in "|&;<>()`\n":
+            # An unquoted separator, redirection, grouping or substitution
+            # would hand the flags to another command (`| tee --out ...`) or
+            # change where they go, so the words after it prove nothing.
+            raise ValueError(f"unquoted {c!r} in the command (flags could reach another command)")
+        elif c in " \t":
+            # Only a space or tab separates words in Bash; a carriage return
+            # stays in its word, where the word check rejects it.
+            if cur:
+                words.append(cur)
+            cur = ""
+        elif c == "#" and not cur:
+            break
+        else:
+            cur += c
+        i += 1
+    if quote:
+        raise ValueError(f"unterminated {quote} quote")
+    if cur:
+        words.append(cur)
+    return words
+
+
+def join_continuations(text: str) -> tuple[str, list[int]]:
+    """Join `text` the way Bash reads its lines. Returns the joined text and the
+    numbers of the lines that end the command without continuing.
+
+    A backslash-newline outside single quotes is a continuation: Bash removes
+    both characters (the next line's indentation separates the arguments). Inside
+    single quotes a backslash and a newline are both literal and stay. A newline
+    outside quotes that no backslash continues ends the command and is kept, so
+    the word splitter rejects it."""
+    out: list[str] = []
+    ends: list[int] = []
+    quote = ""
+    line = 1
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            out.append(c)
+            quote = "" if c == "'" else quote
+            line += c == "\n"
+        elif c == "\\" and i + 1 < len(text):
+            if text[i + 1] == "\n":
+                line += 1
+            else:
+                out.append(c + text[i + 1])
+            i += 1
+        else:
+            if c in "'\"" and not (quote == '"' and c == "'"):
+                quote = "" if quote == c else (quote or c)
+            if c == "\n":
+                line += 1
+                if not quote:
+                    ends.append(line - 1)
+            out.append(c)
+        i += 1
+    return "".join(out), ends
+
+
+def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> None:
+    """The printed command carries the staged tarball and the run directory to
+    `--tarball` and `--out` as one shell word each."""
+    if not staged.printed_command:
+        check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
+        return
+    problems = path_problems(staged, plain)
+    check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
+
+
+def read_word(word: str) -> str | None:
+    """One raw shell word as the shell reads it, or None when it is not one word.
+
+    Only space, tab and newline separate words, as in Bash: `shlex.split`
+    would treat a carriage return as a separator and drop it from the name, so
+    `--out\\r` would read as `--out` and the submitter would still be handed
+    an option it does not recognise."""
+    lexer = shlex.shlex(word, posix=True)
+    lexer.whitespace_split = True
+    lexer.whitespace = " \t\n"
+    lexer.commenters = ""
+    try:
+        got = list(lexer)
+    except ValueError:
+        return None
+    return got[0] if len(got) == 1 else None
+
+
+def is_submitter(name: str | None) -> bool:
+    """Whether `name` is the documented submitter, with or without a leading `./`.
+
+    Run from the checkout (flow/README.md), `./infra/aws/repo-script-submit.py`
+    and `infra/aws/repo-script-submit.py` are the same file."""
+    return name in (SUBMITTER, "./" + SUBMITTER)
+
+
+def path_problems(staged: Staged, plain: bool = False) -> list[str]:
+    """What is wrong with the printed command's two path arguments (empty if none)."""
+    wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
+    problems: list[str] = []
+    # The whole logical command, parsed and never executed: every line but the
+    # last must continue onto the next (else the shell ends the command early),
+    # and each path must be the value of its own flag, exactly once and with no
+    # further copy of it anywhere in the command.
+    joined, ends = join_continuations(staged.printed_command)
+    for number in ends:
+        problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
+    try:
+        # comments=True: an unquoted `#` starts a shell comment, so a flag (or
+        # any later line) the shell would ignore is absent from the tokens.
+        tokens = shlex.split(joined, comments=True)
+    except ValueError as exc:
+        tokens = []
+        problems.append(f"shlex.split cannot read the whole command: {exc}")
+    syntax = subprocess.run(["bash", "-n"], input=staged.printed_command.encode(), capture_output=True, check=False, timeout=300)
+    if syntax.returncode:
+        problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
+    # The documented submitter invocation (flow/README.md: "run the command the
+    # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
+    # the command word itself: a stdout that starts at a flag would have bash
+    # launch a program named `--tarball`, so no path would reach the submitter.
+    if not tokens or not is_submitter(tokens[0]):
+        problems.append(f"the command does not start with {SUBMITTER!r} (first word: {tokens[0] if tokens else None!r})")
+    # Required even when the shell would read no tokens at all (a command
+    # commented out whole): each flag must be present with its path.
+    for flag, want in wants.items():
+        at = [i for i, token in enumerate(tokens) if token == flag]
+        if len(at) != 1 or at[0] + 1 >= len(tokens) or tokens[at[0] + 1] != want:
+            problems.append(f"{flag} is not followed by exactly {want!r} once in the command")
+        if tokens.count(want) != 1:
+            problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
+    try:
+        raw = raw_words(joined)
+    except ValueError as exc:
+        raw = []
+        problems.append(f"the command's shell words cannot be split: {exc}")
+    # Executable and flags are matched by what the shell reads them as, so
+    # `'infra/aws/repo-script-submit.py'` or `'--tarball'` are the same words;
+    # only the path values keep their raw spelling for the checks below.
+    decoded = [read_word(word) for word in raw]
+    if not decoded or not is_submitter(decoded[0]):
+        problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
+    for flag, want in wants.items():
+        # One raw shell word after the flag, cut at shell word boundaries, so
+        # an option placed after the path never joins the path's word.
+        at = [i for i, name in enumerate(decoded) if name == flag]
+        if len(at) != 1 or at[0] + 1 >= len(raw):
+            problems.append(f"{flag} appears {len(at)} times as a shell word with a value after it")
+            continue
+        word = raw[at[0] + 1]
+        try:
+            got = shlex.split(word)
+        except ValueError as exc:
+            problems.append(f"shlex.split cannot read the {flag} word: {exc}")
+            got = None
+        if got is not None and got != [want]:
+            problems.append(f"shlex.split reads {flag} as {got!r}")
+        if not SAFE_WORD.fullmatch(word):
+            problems.append(f"the {flag} word {word!r} is not plain shell quoting, so bash is not asked to read it")
+            continue
+        bash = subprocess.run(BASH_WORD + [word], capture_output=True, check=False, timeout=300)
+        got_word = decode(bash.stdout)
+        if bash.returncode:
+            problems.append(f"bash cannot read the {flag} word as one argument: {decode(bash.stderr).strip()}")
+        elif got_word != want:
+            problems.append(f"bash reads {flag} as {got_word!r}")
+        if plain and word != want:
+            problems.append(f"{flag} prints its plain path quoted")
+    return problems
+
+
+def plain_base() -> Path:
+    """A directory whose path needs no shell quoting, whatever `TMPDIR` is.
+
+    The plain-path case asserts the paths print unquoted, so its staging
+    output directory must be genuinely shell-safe; the caller's temporary
+    directory may not be (a `TMPDIR` with a space). Only the staging output
+    goes here, never the executable fixture (stub `klt`, checkout copy), which
+    stays on the caller's temporary filesystem. The writable checkout comes
+    first because it can hold the archive; `/dev/shm` may be small."""
+    for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
+        try:
+            base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
+        except OSError:
+            continue
+        if shlex.quote(str(base)) == str(base):
+            return base
+        shutil.rmtree(base, ignore_errors=True)
+    raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
 def main() -> int:
@@ -651,7 +951,128 @@ def main() -> int:
             re.search(rf"\[stage\] deck {deck_bytes} bytes uncompressed;", base.out) is not None,
             " / ".join(line for line in base.out.splitlines() if "deck" in line),
         )
-    total = len(CASES) + 10
+
+        plain_dir = plain_base()
+        try:
+            check_path_arguments(
+                "the submit command for a plain staging directory prints both paths unquoted",
+                stage(Path(tmp) / "plain", committed, plain_dir / "stage"),
+                plain=True,
+            )
+        finally:
+            shutil.rmtree(plain_dir, ignore_errors=True)
+        for number, (carries, name) in enumerate(QUOTED_DIRS.items(), 1):
+            case_dir = Path(tmp) / f"quoted-{number}"
+            check_path_arguments(
+                f"the submit command for a staging directory with {carries} carries one shell word per path",
+                stage(case_dir, committed, case_dir / name),
+            )
+        # A command printed with CRLF line endings reads to Bash as ending
+        # after the first line (the backslash escapes the carriage return and
+        # the newline ends the command). The stdout is a fixed multiline sample
+        # fed through the same extraction and validation as the real CLI's
+        # output, so it does not depend on how the stager lays its command out.
+        crlf_dir = Path(tmp) / "crlf"
+        crlf_good = stage(crlf_dir, committed, crlf_dir / "stage")
+        flags = {"--tarball": str(crlf_good.stage_dir / ARCHIVE), "--out": str(crlf_good.stage_dir / "run")}
+        sample = (
+            "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
+            f"klt submit \\\r\n  --tarball {shlex.quote(flags['--tarball'])} \\\r\n  --out {shlex.quote(flags['--out'])}\r\n"
+        )
+        crlf = replace(crlf_good, printed_command=printed_command_of(sample))
+        crlf_problems = path_problems(crlf)
+        check(
+            "a command the stager prints with CRLF line endings is flagged, not read as continued",
+            "\r\n" in crlf.printed_command and any("does not continue" in p for p in crlf_problems),
+            f"{crlf_problems}",
+        )
+        # The final argument keeps a carriage return the stager prints before
+        # its closing LF: Bash reads it as part of the path.
+        tail = printed_command_of("Submit it with:\n\nklt submit --out /stage/run\r\n")
+        check(
+            "extraction drops only the final LF, keeping a carriage return on the last argument",
+            tail == "klt submit --out /stage/run\r",
+            f"{tail!r}",
+        )
+        # A backslash-newline inside single quotes is part of the path, not a
+        # continuation: dropping it names another file. The same text, with the
+        # characters moved out of the quotes, is an ordinary continuation.
+        # The words are built here, not cut out of the CLI's output, so the
+        # fixture does not depend on how the stager chooses to quote or space
+        # its arguments.
+        quoted_nl = Path(tmp) / "malformed"
+        good = stage(quoted_nl, committed, quoted_nl / "corner\nrun")
+        wants = {"--tarball": str(good.stage_dir / ARCHIVE), "--out": str(good.stage_dir / "run")}
+
+        def hand_built(smuggle: str = "") -> Staged:
+            words = {}
+            for flag, want in wants.items():
+                word = shlex.quote(want)
+                if flag == smuggle:
+                    cut = word.index("corner") + len("corner")
+                    word = word[:cut] + "\\\n" + word[cut:]
+                words[flag] = word
+            command = f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
+            return replace(good, printed_command=command)
+
+        check(
+            "a hand-built single-quoted command for a newline-bearing directory passes",
+            not path_problems(hand_built()),
+            f"{path_problems(hand_built())}",
+        )
+        for flag in ("--tarball", "--out"):
+            broken = hand_built(flag)
+            check(
+                f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
+                any(flag in p for p in path_problems(broken)),
+                f"no problem named {flag}: {path_problems(broken)}",
+            )
+        # The printed command must begin at the submitter: a stdout that starts
+        # at `--tarball` (first word dropped) or at another program is flagged.
+        full = hand_built().printed_command
+        for label, command in (
+            ("starts at --tarball (submitter word dropped)", full.split(" ", 1)[1]),
+            ("starts with another program", full.replace(SUBMITTER, "klt submit", 1)),
+        ):
+            problems = path_problems(replace(good, printed_command=command))
+            check(
+                f"a command that {label} is flagged",
+                any("submitter" in p or "does not start" in p for p in problems),
+                f"no submitter problem: {problems}",
+            )
+        # A carriage return is not a word separator in Bash: on the executable
+        # or either flag it makes a different word, which the submitter would
+        # not recognise, so the command must be flagged.
+        for label, command in (
+            ("the submitter", full.replace(SUBMITTER, SUBMITTER + "\r", 1)),
+            ("--tarball", full.replace("--tarball ", "--tarball\r ", 1)),
+            ("--out", full.replace("--out ", "--out\r ", 1)),
+        ):
+            check(
+                f"a carriage return after {label} is flagged",
+                command != full and bool(path_problems(replace(good, printed_command=command))),
+                f"no problem for {command!r}",
+            )
+        lead = printed_command_of("Submit it:\n\n  \r" + full + "\n")
+        check(
+            "a carriage return before the executable survives the extraction and is flagged",
+            lead.startswith("\r" + SUBMITTER) and bool(path_problems(replace(good, printed_command=lead))),
+            repr(lead[:60]),
+        )
+        # Run from the checkout, `./infra/...` names the same submitter.
+        dotted = full.replace(SUBMITTER, "./" + SUBMITTER, 1)
+        check(
+            "the submitter with a leading ./ is accepted",
+            not path_problems(replace(good, printed_command=dotted)),
+            f"{path_problems(replace(good, printed_command=dotted))}",
+        )
+        check(
+            "a continuation outside quotes joins and one inside single quotes stays",
+            join_continuations("a \\\n b '\\\n' c") == ("a  b '\\\n' c", [])
+            and join_continuations("a\nb") == ("a\nb", [1]),
+            repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
+        )
+    total = checks_run
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
