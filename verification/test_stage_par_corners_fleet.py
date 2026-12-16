@@ -472,7 +472,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         timeout=300,
     )
     out_text = done.stdout + done.stderr
-    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, stage_dir=out, override=override)
+    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
@@ -489,18 +489,21 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
             printed = done.stdout.split("Submit it", 1)[1].split("\n\n", 1)
             staged.printed_command = printed[1].strip() if len(printed) == 2 else ""
         submit = out_text.split("Submit it", 1)[1]
-        staged.command = submit.replace(str(case_dir), "<case>")
+        staged.command = submit.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
     return staged
 
 
 # The submit command is pasted into a shell as printed (the flow/README.md
 # runbook), so a staging directory with a space must reach
 # repo-script-submit.py as ONE argument per path instead of being split by
-# shell tokenization (issue #560). The printed command is read as
-# `shlex.split` reads it AND as bash itself tokenizes it -- they disagree on
-# a `$` inside double quotes -- through bash's positional parameters alone:
-# `eval "set -- $1"` only assigns them; nothing is executed.
-BASH_ARGV = ["bash", "-c", 'eval "set -- $1"; printf "%s\\n" "$@"', "bash"]
+# shell tokenization (issue #560). Each path word is read as `shlex.split`
+# reads it AND as bash itself tokenizes it -- they disagree on a `$` inside
+# double quotes. Bash only ever sees one path word at a time, and only after
+# the word is checked to be plain quoting (single-quoted runs, escaped
+# quotes, shell-safe characters): `eval "set -- <word>"` then only assigns a
+# positional parameter and nothing the printed text carries can be executed.
+BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$1"', "bash"]
+SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|[A-Za-z0-9_@%+=:,./-])+")
 
 # Directories the command must quote its two paths for, by what they carry.
 QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
@@ -513,27 +516,30 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     if not staged.printed_command:
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
-    readings: dict[str, list[str]] = {}
     problems: list[str] = []
-    try:
-        readings["shlex.split"] = shlex.split(staged.printed_command)
-    except ValueError as exc:
-        problems.append(f"shlex.split cannot read the printed command: {exc}")
-    bash = subprocess.run(
-        BASH_ARGV + [staged.printed_command], capture_output=True, text=True, check=False, timeout=300
-    )
-    if bash.returncode:
-        problems.append(f"bash cannot read the printed command: {bash.stderr.strip()}")
-    else:
-        readings["bash"] = bash.stdout.splitlines()
-    for parser, argv in readings.items():
-        for flag, want in wants.items():
-            got = argv[argv.index(flag) + 1] if flag in argv else None
-            if got != want or argv.count(want) != 1:
-                problems.append(f"{parser} reads {flag} as {got!r} ({argv.count(want)} copies of the path)")
-    if plain:
-        quoted = [flag for flag, want in wants.items() if f"{flag} {want} \\\n" not in staged.printed_command]
-        problems += [f"{flag} prints its plain path quoted" for flag in quoted]
+    for flag, want in wants.items():
+        found = re.findall(rf"(?:^|\s){re.escape(flag)} (.+?) \\\n", staged.printed_command)
+        if len(found) != 1:
+            problems.append(f"{flag} appears {len(found)} times in the printed command")
+            continue
+        word = found[0]
+        try:
+            got = shlex.split(word)
+        except ValueError as exc:
+            problems.append(f"shlex.split cannot read the {flag} word: {exc}")
+            got = None
+        if got is not None and got != [want]:
+            problems.append(f"shlex.split reads {flag} as {got!r}")
+        if not SAFE_WORD.fullmatch(word):
+            problems.append(f"the {flag} word {word!r} is not plain shell quoting, so bash is not asked to read it")
+            continue
+        bash = subprocess.run(BASH_WORD + [word], capture_output=True, text=True, check=False, timeout=300)
+        if bash.returncode:
+            problems.append(f"bash cannot read the {flag} word as one argument: {bash.stderr.strip()}")
+        elif bash.stdout != want:
+            problems.append(f"bash reads {flag} as {bash.stdout!r}")
+        if plain and word != want:
+            problems.append(f"{flag} prints its plain path quoted")
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
 
 
