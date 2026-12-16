@@ -182,8 +182,9 @@ def main(argv: list[str]) -> int:
     shutil.copy2(REQUEST, OUT / REQUEST.name)
 
     pdk_root = Path(os.environ.get("PDK_ROOT_SHIPPED", "pdk")).resolve()
-    (OUT / "environment.txt").write_text(environment(pdk_root), encoding="utf-8")
-    emit((OUT / "environment.txt").read_text(encoding="utf-8").rstrip("\n"))
+    snapshot = environment(pdk_root)
+    (OUT / "environment.txt").write_text(snapshot, encoding="utf-8")
+    emit(snapshot.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n"))
 
     find = klt_argv("pdk", "find", "--pdk", PDK_VARIANT, "--format", "json")
     image_rc = run(find, OUT / "pdk-find-image.json", OUT / "pdk-find-image.err")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569),
-for its output collection (issue #601) and for the requests it writes
-(issue #612).
+for its output collection (issue #601), for the requests it writes
+(issue #612) and for the environment snapshot it logs (issue #614).
 
 The runner documents success as an `ok` report in which every shard corner
 reached `route`, and the rebuild collector trusts its exit status when it
@@ -42,11 +42,12 @@ log to copy; a database file that belongs to neither list; and a directory
 whose name ends in `.log`, which the suffix admits and the file-type check
 rejects. A probe
 (`sitecustomize.py`, read off the same `$PYTHONPATH`) records every recursive
-walk of the runner (`Path.rglob`) and every file-type check (`Path.is_file`),
-and makes `Path.rglob` / `Path.open` / `shutil.copy2` / `Path.is_file` fail
-one named directory or file with `EIO` (`$STUB_FAIL_WALK`, `$STUB_FAIL_READ`,
-`$STUB_FAIL_COPY`, `$STUB_FAIL_STAT`); in every other process, the stub `klt`
-included, it does nothing. Each case asserts the exit status, the verdict
+walk of the runner (`Path.rglob`), every file-type check (`Path.is_file`) and
+every `Path.open`, and makes `Path.rglob` / `Path.open` / `shutil.copy2` /
+`Path.is_file` fail one named directory or file with `EIO` (`$STUB_FAIL_WALK`,
+`$STUB_FAIL_READ` on a read-mode open, `$STUB_FAIL_WRITE` on a write-mode
+open, `$STUB_FAIL_COPY`, `$STUB_FAIL_STAT`); in every other process, the stub
+`klt` included, it does nothing. Each case asserts the exit status, the verdict
 line, no traceback, the index (`routed-artifacts-index.json`) down to
 relative paths, byte counts and SHA-256 against hashes computed here, the
 files under `stage-metrics/` byte for byte, the walks, and that no entry
@@ -76,6 +77,26 @@ compared byte for byte with the repository's:
 16. an unknown corner and
 17. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
+
+Environment (issue #614): the runner writes the environment snapshot to
+`build/par-corners/environment.txt` and logs the string it still holds in
+memory, where it used to reopen the file it had just written to read the
+text back -- so a read failure on that file could abort a shard whose
+artifact was written. The file keeps its bytes; stdout and `run.log` keep
+what a universal newline read of the file gives: CRLF and a lone CR as LF,
+the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
+CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
+snapshot's last line, ends in CRLF:
+
+18. a healthy shard -> exit 0, `SHARD OK`, no traceback; the snapshot holds
+    both values raw and is opened once, to write; stdout and `run.log`
+    carry the file as a universal newline read gives it, ended by one
+    newline;
+19. a read failure on the snapshot -> the same as 18: the shard is not
+    stopped, because the snapshot is never opened to read;
+20. a write failure on the snapshot -> nonzero, the failure on stderr,
+    before either PDK probe: no probe line, no probe output, no report, no
+    verdict.
 
 The shard child inherits nothing (issue #604): it runs with the module
 path, the PDK path, the stub's controls and a `$PATH` that holds only an
@@ -120,6 +141,12 @@ EMPTY_BIN = Path("empty-bin")
 SHARD_REQUEST = Path("flow/par-modexp-corners.shard.json")
 UNKNOWN_LINE = f"corner(s) not in {REQUEST}: no-such-corner"
 TWICE_LINE = "a corner was named more than once"
+ENVIRONMENT = OUT / "environment.txt"
+LOG = OUT / "run.log"
+RAW_PDK_ROOT = "/opt\r\npdk\rcorners é"
+RAW_SHIPPED_ROOT = "pdk\r\n"
+EMITTED_AFTER_SNAPSHOT = ("image find_pdk", "shipped deck find_pdk", "place-and-route rc=", OK_LINE, FAIL_LINE)
+WRITTEN_AFTER_SNAPSHOT = ("pdk-find-image.json", "pdk-find-shipped.json", "corner-rebuild-output.json")
 
 STUB_KLT = r'''import json
 import os
@@ -182,8 +209,11 @@ if sys.argv[0].endswith("run-par-corners-fleet.py"):
         return is_file(self, *args, **kwargs)
 
     def failing_open(self, *args, **kwargs):
-        if str(self) == os.environ.get("STUB_FAIL_READ"):
-            raise OSError(errno.EIO, "injected read failure")
+        mode = args[0] if args else kwargs.get("mode", "r")
+        calls.append(f"open {mode} {self}")
+        kind = "write" if any(flag in mode for flag in "wax+") else "read"
+        if str(self) == os.environ.get(f"STUB_FAIL_{kind.upper()}"):
+            raise OSError(errno.EIO, f"injected {kind} failure")
         return path_open(self, *args, **kwargs)
 
     def failing_copy2(source, *args, **kwargs):
@@ -284,6 +314,7 @@ def run_shard(
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=300,
     )
 
@@ -421,6 +452,55 @@ def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
     return problems
 
 
+def environment_problems(source_root: Path, probe_log: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
+    """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: it must exit 0 with the verdict and no traceback; the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
+    snapshot = source_root / ENVIRONMENT
+    try:
+        raw = snapshot.read_bytes()
+        log = (source_root / LOG).read_bytes()
+    except OSError as exc:
+        return problems + [f"unreadable output ({exc})"]
+    wanted_raw = (
+        (f"env_PDK_ROOT={RAW_PDK_ROOT}\n", "$PDK_ROOT"),
+        (f"{(source_root / RAW_SHIPPED_ROOT).resolve()}\n", "the shipped PDK root, CRLF included"),
+    )
+    for wanted, label in wanted_raw:
+        if wanted.encode("utf-8") not in raw:
+            problems.append(f"the snapshot does not hold {label} raw: {raw[-200:]!r}")
+    logged = snapshot.read_text(encoding="utf-8").rstrip("\n") + "\n"
+    for name, text in (("stdout", done.stdout), ("run.log", log.decode("utf-8"))):
+        _, found, after = text.partition(logged)
+        if not found or after.startswith("\n"):
+            problems.append(f"{name} does not carry the snapshot as a universal newline read gives it, ended by one newline")
+    calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
+    opens = [call for call in calls if call.endswith(f" {ENVIRONMENT}")]
+    wanted = [f"open w {ENVIRONMENT}"]
+    if opens != wanted:
+        problems.append(f"opens of {ENVIRONMENT}: {opens}, wanted {wanted}")
+    return problems
+
+
+def stopped_problems(source_root: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
+    """Problems in a run whose snapshot write the probe failed: the runner must stop on that failure, before either PDK probe -- nonzero exit with the injected failure on stderr, and nothing the probes or the routing would leave: no line the runner emits only later, no file it writes only later."""
+    problems: list[str] = []
+    if done.returncode == 0:
+        problems.append("exit 0, wanted nonzero")
+    if INJECTED_LINE.format("write") not in done.stderr:
+        problems.append(f"missing {INJECTED_LINE.format('write')!r} on stderr")
+    for line in EMITTED_AFTER_SNAPSHOT:
+        if line in done.stdout:
+            problems.append(f"emitted {line!r} after the snapshot write failed")
+    for name in WRITTEN_AFTER_SNAPSHOT:
+        if (source_root / OUT / name).exists():
+            problems.append(f"wrote {name} after the snapshot write failed")
+    return problems
+
+
 def main() -> int:
     committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))["pdk"][
         "rebuild_corners"
@@ -488,7 +568,30 @@ def main() -> int:
             done = run_shard(source_root, corners, routed, "ok")
             problems = (request_problems(source_root, done, wanted) if wanted else refusal_problems(source_root, done, refusal)) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
-    total = len(cases) + len(collection_cases) + len(request_cases)
+        environment_cases = [
+            ("the snapshot is written once, raw, and logged with CRLF and CR as LF", None),
+            ("a read failure on the snapshot does not stop the shard", "read"),
+            ("a write failure on the snapshot stops the shard before the probes", "write"),
+        ]
+        for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
+            source_root = stage(Path(tmp) / f"case-{number}", probe=True)
+            probe_log = Path(tmp) / f"case-{number}.probe"
+            env = {
+                "STUB_PROBE_LOG": str(probe_log),
+                "PDK_ROOT": RAW_PDK_ROOT,
+                "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
+                "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
+            }
+            if failed:
+                env[f"STUB_FAIL_{failed.upper()}"] = str(ENVIRONMENT)
+            done = run_shard(source_root, shard, routed, "ok", env)
+            if failed == "write":
+                problems = stopped_problems(source_root, done)
+            else:
+                problems = environment_problems(source_root, probe_log, done)
+            problems += sentinel_problems(sentinel_log)
+            check(f"case {number}: {label}", not problems, "; ".join(problems))
+    total = len(cases) + len(collection_cases) + len(request_cases) + len(environment_cases)
     print(f"{total - len(failures)}/{total} cases passed")
     return 1 if failures else 0
 
