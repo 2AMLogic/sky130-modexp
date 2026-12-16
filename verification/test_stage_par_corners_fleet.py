@@ -82,13 +82,16 @@ fixture that reaches `tech.lyt` through a symlink and a hardlink as well:
 the stager copies both as regular files, so the count covers them.
 
 And the submit command is held to the shell an operator pastes it into,
-as printed (issue #560): the committed checkout is staged once more into
-a directory with a space and once more into one with a single quote and a
-`$`, and each `--tarball` and `--out` value of the command the CLI printed
-must come back as ONE word, read both as shlex reads it and as bash
-itself tokenizes it (they disagree on a `$` inside double quotes), while a
-plain directory prints both unquoted. Only the printed command is parsed;
-nothing is executed.
+as printed (issue #560). Every numbered case stages into a directory of
+its own under a shell-safe root, so the committed-pin case's own command
+is the one held to printing both paths unquoted. The committed checkout
+is then staged once more into each of five directories whose names need
+quoting (a space; a single quote and a `$`; a newline; a backslash before
+a newline; a carriage return), and each `--tarball` and `--out` value of
+the command the CLI printed must come back as ONE word, read both as
+shlex reads it and as bash itself tokenizes it (they disagree on a `$`
+inside double quotes). Only the printed command is parsed; nothing is
+executed.
 
 Usage: python3 verification/test_stage_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -106,6 +109,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
@@ -371,7 +376,7 @@ class Staged:
     archive: bool
     # The stager's --out: the directory the printed command's two paths name.
     stage_dir: Path
-    # The submit command as the CLI printed it, read before the case
+    # The submit command as the CLI printed it, read before the staging
     # directory is replaced for the pin-to-pin comparison (`command`).
     printed_command: str = ""
     command: str = ""
@@ -444,17 +449,20 @@ def printed_command_of(stdout: str) -> str:
     return rest.lstrip(" \t\n").rstrip("\n") if newline else ""
 
 
-def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path | None = None) -> Staged:
+def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     """Run the real stager CLI, and the real lint where `case.lints` is set, in a throwaway checkout carrying `case`'s mutation.
 
-    `pdk` is the synthetic `sky130A` install (`make_pdk`) the case stages
-    from; the stager only reads it, into `--out`, so one build serves every
-    case. `case.klt` says how the stager is given the stub. `override` pins it
-    through `$KLT`; `missing` points `$KLT` at a nonexistent path beside a
-    working checkout `.venv/bin/klt`; `venv` leaves `$KLT` unset with the
-    stub at the checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with
-    the stub the only `klt` on `$PATH` and a copy without its execute bit at
-    the checkout's `.venv/bin/klt`; `none` is the same without the stub on
+    The checkout and the executable fixtures live in `case_dir`, on the
+    caller's temporary filesystem; `stage_dir` is the stager's `--out`, the
+    directory the printed command's two paths name. `pdk` is the synthetic
+    `sky130A` install (`make_pdk`) the case stages from; the stager only
+    reads it, into `--out`, so one build serves every case. `case.klt` says
+    how the stager is given the stub. `override` pins it through `$KLT`;
+    `missing` points `$KLT` at a nonexistent path beside a working checkout
+    `.venv/bin/klt`; `venv` leaves `$KLT` unset with the stub at the
+    checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with the stub the
+    only `klt` on `$PATH` and a copy without its execute bit at the
+    checkout's `.venv/bin/klt`; `none` is the same without the stub on
     `$PATH`, so nothing resolves."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
@@ -524,13 +532,12 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path | None = None) 
         raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
     if override:
         env["KLT"] = override
-    out = case_dir / "stage" if stage_dir is None else stage_dir
     done = subprocess.run(
         [
             sys.executable,
             str(checkout / STAGER),
             "--out",
-            str(out),
+            str(stage_dir),
             "--expect-netlist-sha256",
             NETLIST_SHA,
             "--shards",
@@ -556,19 +563,19 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path | None = None) 
             timeout=300,
         ).returncode
     out_text = stdout + stderr
-    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), stage_dir=out.resolve(), override=override)
+    staged = Staged(done.returncode, out_text, lint_rc, (stage_dir / ARCHIVE).is_file(), stage_dir=stage_dir.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
-    staged.out_created = out.exists()
+    staged.out_created = stage_dir.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
     if staged.archive:
-        staged.archive_path = out / ARCHIVE
+        staged.archive_path = stage_dir / ARCHIVE
         # The command alone, without the "Submit it" sentence above it: what
         # the runbook has an operator paste, and what a shell can parse.
         # Taken from stdout alone: the runbook pastes what the CLI prints
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
         staged.printed_command = printed_command_of(stdout)
-        staged.command = staged.printed_command.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
+        staged.command = staged.printed_command.replace(str(staged.stage_dir), "<stage>")
     return staged
 
 
@@ -796,38 +803,50 @@ def path_problems(command: str, stage_dir: Path, plain: bool = False) -> list[st
     return problems
 
 
-def plain_base() -> Path:
-    """A directory whose path needs no shell quoting, whatever `TMPDIR` is.
+@contextmanager
+def plain_base() -> Iterator[Path]:
+    """A directory whose path needs no shell quoting, whatever `TMPDIR` is, for the numbered cases' staging output.
 
-    The plain-path case asserts the paths print unquoted, so its staging
-    output directory must be genuinely shell-safe; the caller's temporary
-    directory may not be (a `TMPDIR` with a space). Only the staging output
-    goes here, never the executable fixture (stub `klt`, checkout copy), which
-    stays on the caller's temporary filesystem. The writable checkout comes
-    first because it can hold the archive; `/dev/shm` may be small."""
+    The committed-pin case's printed command is asserted to print its two
+    paths unquoted, so every numbered case stages into a directory of its
+    own here, and the root must be genuinely shell-safe; the caller's
+    temporary directory may not be (a `TMPDIR` with a space). A directory
+    per case keeps `--out was created` meaningful for the cases that must
+    fail before creating one. Only the staging output goes here, never the
+    executable fixture (stub `klt`, checkout copy), which stays on the
+    caller's temporary filesystem. The writable checkout comes first
+    because it can hold the archive; `/dev/shm` may be small."""
     for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
             base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
         except OSError:
             continue
         if shlex.quote(str(base)) == str(base):
-            return base
+            try:
+                yield base
+            finally:
+                shutil.rmtree(base, ignore_errors=True)
+            return
         shutil.rmtree(base, ignore_errors=True)
     raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
-    # The path-quoting fixtures stage the baseline pin files for the stager's
-    # printed command only; the numbered cases above already ran the pin lint.
+    # The quoted-directory fixtures stage the baseline pin files for the
+    # stager's printed command only; the numbered cases already ran the pin lint.
     unlinted = replace(committed, lints=None)
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
-    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, standins_on_parent_path(Path(tmp) / "sentinel", ("klt",)) as sentinel_log:
+    with (
+        tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp,
+        standins_on_parent_path(Path(tmp) / "sentinel", ("klt",)) as sentinel_log,
+        plain_base() as plain_root,
+    ):
         pdk = Path(tmp) / "pdk" / VARIANT
         deck = make_pdk(pdk)
         for number, case in enumerate(CASES, 1):
-            staged = stage(Path(tmp) / f"case-{number}", case, pdk)
+            staged = stage(Path(tmp) / f"case-{number}", case, pdk, plain_root / f"case-{number}")
             staged.sentinel_ran = bool(launches(sentinel_log))
             results[case.label] = staged
             problems = []
@@ -925,15 +944,11 @@ def main() -> int:
             " / ".join(line for line in base.out.splitlines() if "deck" in line),
         )
 
-        plain_dir = plain_base()
-        try:
-            check_path_arguments(
-                "the submit command for a plain staging directory prints both paths unquoted",
-                stage(Path(tmp) / "plain", unlinted, pdk, plain_dir / "stage"),
-                plain=True,
-            )
-        finally:
-            shutil.rmtree(plain_dir, ignore_errors=True)
+        check_path_arguments(
+            "the submit command for a plain staging directory prints both paths unquoted",
+            base,
+            plain=True,
+        )
         for number, (carries, name) in enumerate(QUOTED_DIRS.items(), 1):
             case_dir = Path(tmp) / f"quoted-{number}"
             check_path_arguments(
