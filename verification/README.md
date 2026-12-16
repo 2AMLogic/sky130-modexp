@@ -72,7 +72,14 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
   (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
   `ok` report whose corner runs are exactly the requested corners at `route`
-  (issue #569), driving the real CLI against a stub `klt`.
+  (issue #569), driving the real CLI against a stub `klt`; and its output
+  collection, against a stub stage directory the stub `klt` leaves behind
+  (issue #601): each corner directory is walked once, the DEF/GDS/Verilog
+  index matches hashes computed in the test down to relative paths, bytes
+  and SHA-256, the metrics and logs are copied byte for byte and nothing
+  else is, and a listing or hash failure skips that corner's metrics and
+  index entry while a copy failure keeps the completed entry, the other
+  corner collected either way.
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
   `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
