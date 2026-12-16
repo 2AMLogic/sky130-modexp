@@ -96,7 +96,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -571,7 +571,12 @@ BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$
 SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|\\[ '\"$`]|[A-Za-z0-9_@%+=:,./-])+")
 
 # Directories the command must quote its two paths for, by what they carry.
-QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
+QUOTED_DIRS = {
+    "a space": "corner run",
+    "a single quote and a $": "corner 'run' $HOME",
+    "a newline": "corner\nrun",
+    "a backslash before a newline": "corner\\\nrun",
+}
 
 
 def raw_words(text: str) -> list[str]:
@@ -624,28 +629,65 @@ def raw_words(text: str) -> list[str]:
     return words
 
 
+def join_continuations(text: str) -> tuple[str, list[int]]:
+    """Join `text` the way Bash reads its lines. Returns the joined text and the
+    numbers of the lines that end the command without continuing.
+
+    A backslash-newline outside single quotes is a continuation: Bash removes
+    both characters (the next line's indentation separates the arguments). Inside
+    single quotes a backslash and a newline are both literal and stay. A newline
+    outside quotes that no backslash continues ends the command and is kept, so
+    the word splitter rejects it."""
+    out: list[str] = []
+    ends: list[int] = []
+    quote = ""
+    line = 1
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            out.append(c)
+            quote = "" if c == "'" else quote
+            line += c == "\n"
+        elif c == "\\" and i + 1 < len(text):
+            if text[i + 1] == "\n":
+                line += 1
+            else:
+                out.append(c + text[i + 1])
+            i += 1
+        else:
+            if c in "'\"" and not (quote == '"' and c == "'"):
+                quote = "" if quote == c else (quote or c)
+            if c == "\n":
+                line += 1
+                if not quote:
+                    ends.append(line - 1)
+            out.append(c)
+        i += 1
+    return "".join(out), ends
+
+
 def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> None:
     """The printed command carries the staged tarball and the run directory to
     `--tarball` and `--out` as one shell word each."""
-    wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
     if not staged.printed_command:
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
+    problems = path_problems(staged, plain)
+    check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
+
+
+def path_problems(staged: Staged, plain: bool = False) -> list[str]:
+    """What is wrong with the printed command's two path arguments (empty if none)."""
+    wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
     problems: list[str] = []
     # The whole logical command, parsed and never executed: every line but the
-    # last must continue onto the next (else the shell ends the submission
-    # early), and each path must be the value of its own flag, exactly once
-    # and with no further copy of it anywhere in the command.
-    lines = staged.printed_command.split("\n")
-    for number, line in enumerate(lines[:-1], 1):
-        # An odd run of trailing backslashes is a line continuation; Bash
-        # removes the backslash-newline, so no space is needed before it.
-        if (len(line) - len(line.rstrip("\\"))) % 2 == 0:
-            problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
-    # The lines as Bash joins them: a continuation backslash and its newline
-    # vanish (the next line's indentation separates the arguments); a line that
-    # does not continue keeps its newline, which ends the command.
-    joined = "".join(line[:-1] if line.endswith("\\") else line + "\n" for line in lines[:-1]) + lines[-1]
+    # last must continue onto the next (else the shell ends the command early),
+    # and each path must be the value of its own flag, exactly once and with no
+    # further copy of it anywhere in the command.
+    joined, ends = join_continuations(staged.printed_command)
+    for number in ends:
+        problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
     try:
         # comments=True: an unquoted `#` starts a shell comment, so a flag (or
         # any later line) the shell would ignore is absent from the tokens.
@@ -694,7 +736,7 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
             problems.append(f"bash reads {flag} as {bash.stdout!r}")
         if plain and word != want:
             problems.append(f"{flag} prints its plain path quoted")
-    check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
+    return problems
 
 
 def plain_base() -> Path:
@@ -829,7 +871,27 @@ def main() -> int:
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
                 stage(case_dir, committed, case_dir / name),
             )
-    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS)
+        # A backslash-newline inside single quotes is part of the path, not a
+        # continuation: dropping it names another file. The same text, with the
+        # characters moved out of the quotes, is an ordinary continuation.
+        quoted_nl = Path(tmp) / "malformed"
+        good = stage(quoted_nl, committed, quoted_nl / "corner\nrun")
+        for flag in ("--tarball", "--out"):
+            at = good.printed_command.index(flag + " ")
+            cut = good.printed_command.index("corner", at) + len("corner")
+            broken = replace(good, printed_command=good.printed_command[:cut] + "\\\n" + good.printed_command[cut:])
+            check(
+                f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
+                any(flag in p for p in path_problems(broken)),
+                f"no problem named {flag}: {path_problems(broken)}",
+            )
+        check(
+            "a continuation outside quotes joins and one inside single quotes stays",
+            join_continuations("a \\\n b '\\\n' c") == ("a  b '\\\n' c", [])
+            and join_continuations("a\nb") == ("a\nb", [1]),
+            repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
+        )
+    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 3
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
