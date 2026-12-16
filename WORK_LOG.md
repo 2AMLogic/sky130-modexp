@@ -13,6 +13,15 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #647**: chore(loom): resync installed Loom to v0.20.144
+- **PR #646**: test(flow): reuse the committed-pin run for the plain-path assertion
+- **PR #643**: test(flow): read the submit command's arguments from one word list
+- **PR #644**: test(flow): build one synthetic PDK for the fleet stager self-test
+- **PR #641**: test(flow): fold the snapshot read probe into the reversed-subset case
+- **Issue #645** (closed): Remove the repeated committed-pin staging run
+- **Issue #639** (closed): Use one token list in the fleet stager quoting test
+- **Issue #642** (closed): Reuse one synthetic PDK in the fleet stager self-test
+- **Issue #638** (closed): Check snapshot logging in the reversed-subset fleet self-test
 - **PR #637**: refactor(scripts): read shared version pins through one helper
 - **PR #635**: test(flow): check reversed report rows in the collection success case
 - **PR #634**: test(flow): run each submit quoting check's shell validation once
