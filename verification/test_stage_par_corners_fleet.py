@@ -568,7 +568,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
 # quotes, shell-safe characters): `eval "set -- <word>"` then only assigns a
 # positional parameter and nothing the printed text carries can be executed.
 BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$1"', "bash"]
-SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|[A-Za-z0-9_@%+=:,./-])+")
+SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|\\[ '\"$`]|[A-Za-z0-9_@%+=:,./-])+")
 
 # Directories the command must quote its two paths for, by what they carry.
 QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
@@ -591,7 +591,9 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
         if not line.endswith(" \\"):
             problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
     try:
-        tokens = shlex.split(" ".join(line.removesuffix(" \\") for line in lines))
+        # comments=True: an unquoted `#` starts a shell comment, so a flag (or
+        # any later line) the shell would ignore is absent from the tokens.
+        tokens = shlex.split(" ".join(line.removesuffix(" \\") for line in lines), comments=True)
     except ValueError as exc:
         tokens = []
         problems.append(f"shlex.split cannot read the whole command: {exc}")
