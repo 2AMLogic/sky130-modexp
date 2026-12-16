@@ -66,6 +66,16 @@ for its red-gate diagnostics, which bound exactly like
 `verification/test_repo_utils.py`; the callers' own self-tests pin their
 script-specific legs.
 
+The fleet stager resolves through `resolve_klt()` too (issue #574). Its
+private loop tried `$KLT`, the checkout `.venv` and `$PATH` and passed over
+a missing `$KLT`, so a mistyped pin staged with whatever else was installed
+-- the silent fallback #376 took out of the drivers. `preferred=` lets a
+caller name that second candidate itself: the stager's is its checkout's
+`.venv/bin/klt`, where the drivers keep the `klt` beside their running
+interpreter (the default). The `$KLT`-first contract is unchanged, so it is
+the stager, not the resolver, that refuses a `$KLT` which cannot be
+executed -- in its own words, before any probe or tarball.
+
 `PINNED_BASE_SEED`, `DEFAULT_CASES`, `width_seed()` and `run_klt_cross_check()`
 extend the same consolidation to the last duplicated block (issue #491): the
 pinned cross-check constants each driver kept a private copy of -- held equal
@@ -276,7 +286,7 @@ def reexec_into_venv_if_needed(script_path: Path, no_reexec_env: str) -> None:
     os.execv(str(venv_python), [str(venv_python), str(script_path.resolve()), *sys.argv[1:]])
 
 
-def resolve_klt() -> str | None:
+def resolve_klt(*, preferred: Path | str | None = None) -> str | None:
     """Path to the `klt` executable this run drives its simulations
     through, or `None` when nothing resolves.
 
@@ -291,6 +301,14 @@ def resolve_klt() -> str | None:
     `$PATH`'s klt instead could reach a different release whose own
     interpreter cannot import that cocotb at all), then `$PATH`.
 
+    `preferred` puts another executable in that middle leg's place
+    (issue #574): the fleet stager names its checkout's `.venv/bin/klt`,
+    which it locates by its own repo root rather than by where the
+    interpreter running it lives. The leg keeps its terms either way -- a
+    file carrying an execute bit, else straight on to `$PATH` -- and the
+    interpreter-adjacent `klt` is not tried behind a `preferred` that
+    cannot run.
+
     Returns `None` rather than exiting so each caller owns its own
     actionable "nothing found" FATAL (`cross_check.py` raises
     `SystemExit(1)` with its provisioning recipe,
@@ -302,9 +320,9 @@ def resolve_klt() -> str | None:
     override = os.environ.get("KLT")
     if override:
         return override
-    beside = Path(sys.executable).parent / "klt"
-    if beside.is_file() and os.access(beside, os.X_OK):
-        return str(beside)
+    candidate = Path(preferred) if preferred is not None else Path(sys.executable).parent / "klt"
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
     return shutil.which("klt")
 
 

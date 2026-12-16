@@ -39,7 +39,11 @@ source .venv/bin/activate
 **Stub-driven self-tests and the in-checkout `.venv` (issue #580).** The
 Python drivers resolve `klt` as `$KLT` → the `klt` **beside the running
 interpreter** (`.venv/bin/klt`, once the venv above exists) → `$PATH`
-(`resolve_klt()` in `verification/_repo_utils.py`). The cross-check
+(`resolve_klt()` in `verification/_repo_utils.py`). The fleet stager
+(`flow/stage-par-corners-fleet.py`) resolves through the same helper with the
+checkout's `.venv/bin/klt` in place of the beside-interpreter leg, and
+refuses a `$KLT` that cannot be executed instead of staging with another
+installation (issue #574). The cross-check
 self-tests that drive a stub `klt` (`verification/test_cross_check_fail.py`,
 `verification/test_cross_check_mint.py`) therefore pin it through `$KLT`
 rather than relying on `$PATH` alone; without that pin a provisioned
@@ -360,7 +364,7 @@ cleanly. It takes these inputs, all optional here:
 |---|---|---|
 | `REPO_ROOT` | Root of the repository the script operates on | `git rev-parse --show-toplevel`, run from the script's own directory -- for the Python entry points, from `_repo_utils.py`'s directory (`find_repo_root()` is `$REPO_ROOT` if set, else the git lookup from the module's own dir); `check_pins.py --repo-root` and `check_artifact_manifests.py --repo-root` beat it |
 | `DESIGN` | Design name used for file names and the top cell/module | The stem of the repo's single `rtl/*.v`; with zero or several RTL files there is no default and the script fails |
-| `KLT` | The `klt` executable the shell runners invoke. Set it to run a leg against a specific `klayout-tools` pin (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`, then `KLT=/tmp/v/bin/klt`) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
+| `KLT` | The `klt` executable the shell runners invoke, and the fleet stager (`flow/stage-par-corners-fleet.py`, through `_repo_utils.resolve_klt()`). Set it to run a leg against a specific `klayout-tools` pin (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`, then `KLT=/tmp/v/bin/klt`). A `KLT` that cannot be executed stops the fleet stager before it probes the deck or writes the tarball (issue #574) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
 | `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script; if that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
 | `OPENROAD_SMOKE_DIR` | Directory holding `smoke.tcl` and `smoke_top.v` | `openroad-smoke/` next to `openroad-smoke-test.sh` |
 

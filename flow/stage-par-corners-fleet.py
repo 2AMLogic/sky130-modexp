@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stage the `flow/par-modexp-corners.json` sweep for the batch fleet.
 
-Usage (from a checkout, with the pinned klt on $PATH or at $KLT):
+Usage (from a checkout, with the pinned klt at $KLT, in its .venv, or on
+$PATH):
 
     flow/stage-par-corners-fleet.py --out <dir> --expect-netlist-sha256 <hex> [--shards N]
 
@@ -16,6 +17,15 @@ repo-relative path, checked against the expected sha256), the shard runner
 exactly the request's corners plus the LEF/tech-LEF/GDS views of its cell
 library. The heavy image resolves no deck of its own, so the tarball carries
 one; the host install is used as the source and never modified.
+
+The host `klt` that discovers that deck is `$KLT` when set and nonempty,
+else the checkout's `.venv/bin/klt`, else `klt` on `$PATH`
+(`_repo_utils.resolve_klt`, issue #574). `$KLT` is the operator's selection
+and is authoritative: one that cannot be executed stops staging before the
+deck probe and the tarball, naming it, rather than quietly discovering the
+deck with another installation. (The `--pip` pin in the printed submit
+command selects the tool on the worker; this one only discovers the host
+deck.)
 
 Shards are contiguous slices of the committed corner order, as equal in
 size as possible, so every shard is one `klt` multi-corner request and the
@@ -39,11 +49,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # The pins are read with CI's own parsers (`verification/check_pins.py`,
 # issue #585), so an assignment the pin lint accepts is one this stager can
 # read; the files it hashes go through the repository's one content hash,
-# `_repo_utils.sha256_of` (issue #587). `check_pins` imports that sibling
-# module, so the directory, not the file, has to be importable.
+# `_repo_utils.sha256_of` (issue #587), and its host `klt` through the one
+# `klt` resolver, `_repo_utils.resolve_klt` (issue #574). `check_pins`
+# imports that sibling module, so the directory, not the file, has to be
+# importable.
 sys.path.insert(0, str(REPO_ROOT / "verification"))
 
-from _repo_utils import sha256_of  # noqa: E402
+from _repo_utils import resolve_klt, sha256_of  # noqa: E402
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
@@ -71,14 +83,48 @@ def die(message: str) -> int:
     sys.exit(f"stage-par-corners-fleet.py: {message}")
 
 
+def runnable(command: str) -> str | None:
+    """The path `command` launches through, the way this stager launches
+    `klt` (`subprocess.run([command, ...])`): a file carrying an execute
+    bit, at the given path or, for a bare name, the first such file on
+    `$PATH`; `None` when there is none."""
+    found = shutil.which(command)
+    if found is None or not Path(found).is_file():
+        return None
+    # Never a bare name, so the launch cannot search `$PATH` again: an empty
+    # `$PATH` entry makes `which` return a bare `klt` that `subprocess.run`
+    # would re-resolve against another directory. Joined, not `abspath`ed:
+    # `abspath` collapses `..` before the OS follows a preceding directory
+    # symlink, which names a different file than the one that was checked.
+    return os.path.join(".", found)
+
+
 def klt() -> str:
+    """The host `klt` that discovers the deck, by the precedence every
+    `klt` caller in the repo shares (`_repo_utils.resolve_klt`, issue #574):
+    `$KLT` when set and nonempty, else the checkout's `.venv/bin/klt`, else
+    `klt` on `$PATH`. `$KLT` is the operator's selection, so one that cannot
+    be executed stops staging here -- before the deck probe and the tarball
+    -- instead of discovering the deck with another installation, as the
+    private candidate loop this replaced did. The two automatic legs are
+    executable-checked by the resolver itself."""
+    venv_klt = REPO_ROOT / ".venv" / "bin" / "klt"
+    resolved = resolve_klt(preferred=venv_klt)
+    if resolved is None:
+        die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     override = os.environ.get("KLT", "")
-    candidates = [override] if override else []
-    candidates += [str(REPO_ROOT / ".venv" / "bin" / "klt"), shutil.which("klt") or ""]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return candidate
-    die("no klt: activate the repo .venv or set $KLT to a pinned klt")
+    if override:
+        # Launch the exact file that was checked: a bare name handed to
+        # `subprocess.run` is searched on `$PATH` again, and could land on
+        # another installation than the one `runnable` examined.
+        launch = runnable(override)
+        if launch is None:
+            die(
+                f"$KLT names {override}, which cannot be executed; point $KLT at a pinned klt, "
+                f"or unset it to stage with {venv_klt} or the klt on $PATH"
+            )
+        return launch
+    return resolved
 
 
 def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
@@ -108,11 +154,19 @@ def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
 
 
 def resolve_pdk() -> tuple[Path, str]:
-    found = subprocess.run(
-        [klt(), "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
-        capture_output=True,
-        text=True,
-    )
+    command = klt()
+    try:
+        found = subprocess.run(
+            [command, "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        which = "$KLT" if os.environ.get("KLT") else "the resolved klt"
+        die(
+            f"{which} ({command}) could not be started: {exc}; point $KLT at a working pinned klt, "
+            f"or unset it to stage with the checkout .venv or the klt on $PATH"
+        )
     if found.returncode != 0:
         die(f"`klt pdk find --pdk {PDK_VARIANT}` failed: {found.stderr.strip()}")
     try:
