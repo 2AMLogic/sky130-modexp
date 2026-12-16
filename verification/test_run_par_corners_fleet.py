@@ -19,26 +19,28 @@ and both `pdk find` probes print a fixed answer, and `place-and-route`
 prints the report the case prescribes (`$STUB_STATUS`,
 `$STUB_CORNER_RUNS`). The shard is the first two committed corners; the
 third stands in for "a corner the shard did not request". Each case asserts
-the exit status, the `SHARD OK` / `SHARD FAILED` verdict line, and that the
-run raised no traceback:
+a nonzero exit, a failure verdict line (`SHARD FAILED`, or `FATAL` when no
+report is written) rather than `SHARD OK`, and that the run raised no
+traceback:
 
-1. the requested corners, reversed -> exit 0, `SHARD OK`;
-2. a substituted corner (the second replaced by the third) -> nonzero,
+1. a substituted corner (the second replaced by the third) -> nonzero,
    `SHARD FAILED`;
-3. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
-4. a missing corner (one row) -> nonzero, `SHARD FAILED`;
-5. a non-route stage -> nonzero, `SHARD FAILED`;
-6. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
-7. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
+2. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
+3. a missing corner (one row) -> nonzero, `SHARD FAILED`;
+4. a non-route stage -> nonzero, `SHARD FAILED`;
+5. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
+6. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
    (the row count is load-bearing here: the map alone equals the expected one);
-8. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
+7. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
 
-The committed-order success is not a row of its own (issue #624): the
-reversed-subset request case (13) names the corners in reverse on the
-command line, gets a report whose rows are in the committed order, and
-asserts the same exit 0, `SHARD OK` and no traceback. With 1, success is
-required with report rows in either order, each under a command line that
-named them in the other order.
+Success is not a row of its own: each report order is checked by a case
+that runs the real CLI for more than the verdict. The reversed-subset
+request case (12) names the corners in reverse on the command line, gets
+a report whose rows are in the committed order, and asserts exit 0,
+`SHARD OK` and no traceback (issue #624); the successful collection case
+(8) names them in the committed order and gets a report whose rows are
+reversed (issue #633). So success is required with report rows in either
+order, each under a command line that named them in the other order.
 
 Collection: with `$STUB_STAGE_FILES` set, the stub's `place-and-route` also
 leaves the stage directory a routed corner leaves behind, under
@@ -63,11 +65,13 @@ SHA-256 against hashes computed here, the files under `stage-metrics/`
 byte for byte, the walks, and that no entry neither suffix list names
 gets a file-type check:
 
-9. a routed corner is walked once, and every output is collected;
-10. a listing failure (the first corner's directory) and
-11. a hash failure (its GDS) each skip that corner's metrics and index
+8. a routed corner is walked once, and every output is collected, over a
+   report whose rows are in reverse order -- the failure cases keep the
+   committed order;
+9. a listing failure (the first corner's directory) and
+10. a hash failure (its GDS) each skip that corner's metrics and index
     entry, and still collect the other corner;
-12. a copy failure (its nested log) keeps that corner's completed index
+11. a copy failure (its nested log) keeps that corner's completed index
     entry, and still collects the other corner.
 
 Requests (issue #612): the runner derives the shard request from the
@@ -79,11 +83,11 @@ that one list replaced, and compared byte for byte with what it wrote, in
 `flow/` and in the output copy; the output copy of the committed request is
 compared byte for byte with the repository's:
 
-13. a reversed subset (`second first`) -> the shard request carries the
+12. a reversed subset (`second first`) -> the shard request carries the
     committed order, exit 0, `SHARD OK` over a report whose rows are in
     the committed order;
-14. an unknown corner and
-15. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+13. an unknown corner and
+14. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
 
 Environment (issue #614): the runner writes the environment snapshot to
@@ -96,13 +100,13 @@ the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
 CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
 snapshot's last line, ends in CRLF:
 
-16. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+15. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
     traceback: the shard is not stopped, because the snapshot is never
     opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-17. a write failure on the snapshot -> nonzero, the failure on stderr,
+16. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -489,24 +493,23 @@ def main() -> int:
     first, second, third = committed[:3]
     shard = [first, second]
     cases = [
-        ("requested corners in reverse order exit 0", shard, [[second, "route"], [first, "route"]], "ok", True),
-        ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok", False),
-        ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok", False),
-        ("a missing corner exits nonzero", shard, [[first, "route"]], "ok", False),
-        ("a non-route stage exits nonzero", shard, [[first, "route"], [second, "place"]], "ok", False),
-        ("a failed report exits nonzero", shard, [[first, "route"], [second, "route"]], "error", False),
-        ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok", False),
-        ("no report exits nonzero", shard, None, "ok", False),
+        ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok"),
+        ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok"),
+        ("a missing corner exits nonzero", shard, [[first, "route"]], "ok"),
+        ("a non-route stage exits nonzero", shard, [[first, "route"], [second, "place"]], "ok"),
+        ("a failed report exits nonzero", shard, [[first, "route"], [second, "route"]], "error"),
+        ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok"),
+        ("no report exits nonzero", shard, None, "ok"),
     ]
     with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
-        for number, (label, corners, runs, status, expect_ok) in enumerate(cases, 1):
+        for number, (label, corners, runs, status) in enumerate(cases, 1):
             done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
             problems = sentinel_problems(sentinel_log)
-            if (done.returncode == 0) != expect_ok:
-                problems.append(f"exit {done.returncode}, wanted {'0' if expect_ok else 'nonzero'}")
-            if (OK_LINE in done.stdout) != expect_ok:
-                problems.append(f"{'missing' if expect_ok else 'unexpected'} {OK_LINE!r}")
-            if runs is not None and not expect_ok and FAIL_LINE not in done.stdout:
+            if done.returncode == 0:
+                problems.append("exit 0, wanted nonzero")
+            if OK_LINE in done.stdout:
+                problems.append(f"unexpected {OK_LINE!r}")
+            if runs is not None and FAIL_LINE not in done.stdout:
                 problems.append(f"missing {FAIL_LINE!r}")
             if runs is None and NO_REPORT_LINE not in done.stdout:
                 problems.append(f"missing {NO_REPORT_LINE!r}")
@@ -517,14 +520,15 @@ def main() -> int:
                 detail += " | stdout tail: " + " / ".join(done.stdout.strip().splitlines()[-3:])
             check(f"case {number}: {label}", not problems, detail)
         routed = [[first, "route"], [second, "route"]]
+        routed_reversed = [[second, "route"], [first, "route"]]
         tree = json.dumps({corner: stage_files(corner) for corner in shard})
         collection_cases = [
-            ("a routed corner is walked once and collected whole", None),
-            ("a listing failure skips that corner's metrics and index entry", ("walk", "")),
-            ("a hash failure skips that corner's metrics and index entry", ("read", "modexp.gds")),
-            ("a copy failure keeps that corner's completed index entry", ("copy", "nested/openroad.log")),
+            ("a routed corner is walked once and collected whole over a report whose rows are in reverse order", None, routed_reversed),
+            ("a listing failure skips that corner's metrics and index entry", ("walk", ""), routed),
+            ("a hash failure skips that corner's metrics and index entry", ("read", "modexp.gds"), routed),
+            ("a copy failure keeps that corner's completed index entry", ("copy", "nested/openroad.log"), routed),
         ]
-        for number, (label, failure) in enumerate(collection_cases, len(cases) + 1):
+        for number, (label, failure, runs) in enumerate(collection_cases, len(cases) + 1):
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
             env = {
@@ -535,7 +539,7 @@ def main() -> int:
             if failure:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
-            done = run_shard(source_root, shard, routed, "ok", env)
+            done = run_shard(source_root, shard, runs, "ok", env)
             problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         request_cases = [
