@@ -104,7 +104,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -370,7 +370,6 @@ class Staged:
     deck: dict[str, bytes]
     # The stager's --out: the directory the printed command's two paths name.
     stage_dir: Path
-    payload: dict[str, bytes] = field(default_factory=dict)
     # The submit command as the CLI printed it, read before the case
     # directory is replaced for the pin-to-pin comparison (`command`).
     printed_command: str = ""
@@ -561,8 +560,6 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     staged.selected_ran = (case_dir / "selected-ran").exists()
     if staged.archive:
         staged.archive_path = out / ARCHIVE
-        with tarfile.open(out / ARCHIVE, "r:gz") as tar:
-            staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
         # The command alone, without the "Submit it" sentence above it: what
         # the runbook has an operator paste, and what a shell can parse.
         # Taken from stdout alone: the runbook pastes what the CLI prints
@@ -571,6 +568,17 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         staged.printed_command = printed_command_of(stdout)
         staged.command = staged.printed_command.replace(str(case_dir.resolve()), "<case>").replace(str(case_dir), "<case>")
     return staged
+
+
+def payload_of(archive: Path | None) -> dict[str, bytes]:
+    """The archive's regular members as path -> bytes, the form the payload is
+    compared in; empty when no archive was written. Only the payload assertions
+    read an archive: the other cases hold the stager to its exit, its output
+    and the archive's existence, not to the archive's members."""
+    if archive is None:
+        return {}
+    with tarfile.open(archive, "r:gz") as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
 
 
 # The submit command is pasted into a shell as printed (the flow/README.md
@@ -863,19 +871,21 @@ def main() -> int:
             check(f"case {number}: {case.label}", not problems, detail)
 
         base = results[committed.label]
+        base_payload = payload_of(base.archive_path)
         for label, other in (
             ("the indented pin", results[indented.label]),
             ("the checkout .venv's klt", results[klt_labels["venv"]]),
             ("the klt on $PATH", results[klt_labels["path"]]),
         ):
+            other_payload = payload_of(other.archive_path)
             differing = sorted(
                 name
-                for name in base.payload.keys() | other.payload.keys()
-                if base.payload.get(name) != other.payload.get(name)
+                for name in base_payload.keys() | other_payload.keys()
+                if base_payload.get(name) != other_payload.get(name)
             )
             check(
                 f"{label} stages the same payload paths and bytes",
-                bool(base.payload) and not differing,
+                bool(base_payload) and not differing,
                 f"differing entries: {differing}",
             )
             check(
@@ -886,7 +896,7 @@ def main() -> int:
 
         want = {f"./{rel.as_posix()}": (REPO_ROOT / rel).read_bytes() for rel in (REQUEST, RUNNER, NETLIST_REL)}
         want.update({f"./pdk/{VARIANT}/{rel}": content for rel, content in base.deck.items()})
-        wrong = sorted(name for name, content in want.items() if base.payload.get(name) != content)
+        wrong = sorted(name for name, content in want.items() if base_payload.get(name) != content)
         check(
             "the committed payload carries the request, runner, netlist and deck byte-for-byte",
             not wrong,
