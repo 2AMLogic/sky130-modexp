@@ -52,6 +52,19 @@ authoritative. Most cases pin the stub through it; three say otherwise:
 Cases 11 and 12 stage the payload and the submit command of case 1, whose
 `$KLT` names a valid override.
 
+The stager child inherits nothing (issue #600): it runs with the two
+variables the stub reads, a `$PATH` that is empty or holds only the case's
+own directories, and `$KLT` when the case gives one. Before, the child kept
+this test's `$PATH`, so a checkout stub that could not run -- on a `noexec`
+temporary filesystem -- sent the resolver to the host's `klt`, which began
+staging the installed PDK. A sentinel `klt` now sits first on the parent
+`$PATH`, where a host's own install would; it only records that it was
+launched, and no case may launch it:
+
+13. an unset `$KLT` beside a checkout `.venv/bin/klt` without its execute
+    bit and no `klt` on `$PATH` fails before an archive, without reaching
+    the sentinel.
+
 Beyond the cases, the staging log's two digests are held to the files they
 name (issue #587): the netlist line to a hash of the committed netlist, and
 the tarball line's size and checksum to the archive the stager just wrote,
@@ -72,6 +85,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -84,7 +98,7 @@ import tarfile
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from check_pins import ParseError, parse_pin_block, parse_pin_file
 
@@ -324,6 +338,12 @@ CASES = [
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="path",
     ),
+    Case(
+        "an unset $KLT beside a checkout .venv klt without its execute bit and no klt on $PATH fails before an archive",
+        False,
+        "no klt: activate the repo .venv or set $KLT to a pinned klt",
+        klt="none",
+    ),
 ]
 
 
@@ -348,6 +368,8 @@ class Staged:
     second_ran: bool = False
     out_created: bool = False
     selected_ran: bool = False
+    # Whether the sentinel `klt` on the parent `$PATH` was launched.
+    sentinel_ran: bool = False
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -374,6 +396,41 @@ def install_klt(path: Path, *, executable: bool = True) -> Path:
     return path
 
 
+def install_sentinel(directory: Path, marker: Path) -> Path:
+    """Write a sentinel `klt` into `directory`: it records `marker` and fails,
+    so a stager child that reaches its parent's `$PATH` is caught whatever
+    `klt` the host has installed there."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "klt"
+    path.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        f"\nopen({str(marker)!r}, 'w').close()\n"
+        "sys.exit('sentinel klt: launched from the parent $PATH')\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+    return path
+
+
+@contextlib.contextmanager
+def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
+    """Put the sentinel `klt` first on this process's `$PATH` -- the parent
+    environment a stager child would inherit, where a host's own install
+    sits -- for the block, and yield the marker it writes when launched."""
+    marker = directory / "ran"
+    sentinel = install_sentinel(directory, marker)
+    parent = os.environ.get("PATH")
+    os.environ["PATH"] = str(sentinel.parent) + (os.pathsep + parent if parent is not None else "")
+    try:
+        yield marker
+    finally:
+        if parent is None:
+            del os.environ["PATH"]
+        else:
+            os.environ["PATH"] = parent
+
+
 def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
 
@@ -382,7 +439,8 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     working checkout `.venv/bin/klt`; `venv` leaves `$KLT` unset with the
     stub at the checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with
     the stub the only `klt` on `$PATH` and a copy without its execute bit at
-    the checkout's `.venv/bin/klt`."""
+    the checkout's `.venv/bin/klt`; `none` is the same without the stub on
+    `$PATH`, so nothing resolves."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -393,8 +451,13 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     stub = install_klt(case_dir / "klt")
     venv_klt = checkout / ".venv" / "bin" / "klt"
     override = ""
-    env = dict(os.environ, STUB_PDK_ROOT=str(case_dir / "pdk" / VARIANT), STUB_PDK_REVISION=case.revision)
-    env.pop("KLT", None)
+    # The stager child's whole environment (issue #600): what the stub reads,
+    # a `$PATH` with no directory at all, and `$KLT` when the case gives one.
+    # Nothing is inherited -- this test's `$PATH` carries a sentinel where a
+    # host's own `klt` sits, which the resolver reached whenever the
+    # checkout's stub could not run. A case that needs a `$PATH` says which
+    # fixture directories it holds.
+    env = {"STUB_PDK_ROOT": str(case_dir / "pdk" / VARIANT), "STUB_PDK_REVISION": case.revision, "PATH": ""}
     if case.klt == "override":
         override = str(stub)
     elif case.klt == "missing":
@@ -405,6 +468,8 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     elif case.klt == "path":
         install_klt(venv_klt, executable=False)
         env["PATH"] = str(stub.parent)
+    elif case.klt == "none":
+        install_klt(venv_klt, executable=False)
     elif case.klt in ("stale-abs", "stale-bare", "stale-empty"):
         stale = case_dir / "stale" / "klt"
         stale.parent.mkdir(parents=True, exist_ok=True)
@@ -590,11 +655,15 @@ def main() -> int:
     committed, indented = CASES[0], CASES[1]
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
-    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, sentinel_on_parent_path(Path(tmp) / "sentinel") as sentinel_ran:
         for number, case in enumerate(CASES, 1):
             staged = stage(Path(tmp) / f"case-{number}", case)
+            staged.sentinel_ran = sentinel_ran.exists()
+            sentinel_ran.unlink(missing_ok=True)
             results[case.label] = staged
             problems = []
+            if staged.sentinel_ran:
+                problems.append("the sentinel klt on the parent $PATH was launched")
             if (staged.rc == 0) != case.stages:
                 problems.append(f"exit {staged.rc}, wanted {'0' if case.stages else 'nonzero'}")
             if case.diagnostic and case.diagnostic not in staged.out:
@@ -606,11 +675,12 @@ def main() -> int:
                     problems.append("the lexically collapsed klt was started")
                 if not staged.selected_ran:
                     problems.append("the klt the OS resolves was not started")
+            if case.klt in ("stale-abs", "stale-bare", "stale-empty", "none"):
+                if staged.out_created:
+                    problems.append("--out was created")
             if case.klt in ("stale-abs", "stale-bare", "stale-empty"):
                 if staged.second_ran:
                     problems.append("the second candidate was started")
-                if staged.out_created:
-                    problems.append("--out was created")
                 if "$KLT" not in staged.out:
                     problems.append("does not name $KLT")
             if case.lints is not None and (staged.lint_rc == 0) != case.lints:

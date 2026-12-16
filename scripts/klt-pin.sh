@@ -4,10 +4,11 @@
 # `klayout-tools` (`klt`) PyPI release.
 #
 # SOURCED, NEVER EXECUTED (no shebang, mode 644, side-effect-free), so
-# tool-light callers (CI installs, verification/signoff/run-signoff.sh) can
-# read `KLT_VERSION` without running `scripts/setup-env.sh` or requiring a
-# PDK or simulator. `flow/stage-par-corners-fleet.py` reads the same
-# assignment directly.
+# tool-light callers (`scripts/install-klt.sh`, the CI klt install both
+# jobs in .github/workflows/ci.yml invoke, and
+# verification/signoff/run-signoff.sh) can read `KLT_VERSION` without
+# running `scripts/setup-env.sh` or requiring a PDK or simulator.
+# `flow/stage-par-corners-fleet.py` reads the same assignment directly.
 #
 # Keep in sync with `docs/environment.md` ("## Pinned versions"), enforced by
 # `verification/check_pins.py`. Keep the assignment in plain NAME="value"
