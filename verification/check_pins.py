@@ -117,8 +117,10 @@ ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
 # Canonical shell form for a shared pin file (scripts/klt-pin.sh,
 # scripts/cocotb-pin.sh): column 0, no whitespace around `=`, and a trailing
 # comment only after whitespace. Anything looser is read differently by Bash
-# (`"0.8.0"#x` -> `0.8.0#x`) and by the line-anchored readers
-# (`^KLT_VERSION="..."` in flow/stage-par-corners-fleet.py).
+# (`"0.8.0"#x` -> `0.8.0#x`). `parse_pin_file()` is the one reader of this
+# form and `parse_pin_block()` of setup-env.sh's pin block: CI's pin lint and
+# `flow/stage-par-corners-fleet.py` both go through them (issue #585), so a
+# pin the lint accepts is one fleet staging can read.
 PIN_ASSIGNMENT = r'({name})="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$'
 SHARED_NAME_ANY = re.compile(
     r"^(?:(?:export|readonly|declare(?:\s+-\w+)*|typeset)\s+)?"

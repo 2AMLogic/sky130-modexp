@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Self-test for the pin reads in `flow/stage-par-corners-fleet.py` (issue #585).
+
+The stager gates the host deck on `CIEL_SKY130_VERSION` (the pinned-versions
+block of `scripts/setup-env.sh`) and builds the worker's `--pip` argument
+from `KLT_VERSION` (`scripts/klt-pin.sh`). It used to read both with a
+private, column-zero regex while CI's pin lint (`verification/check_pins.py`)
+matches the setup block after stripping indentation, so indenting the PDK pin
+by two spaces passed lint and stopped staging with `no CIEL_SKY130_VERSION pin
+in scripts/setup-env.sh`, before the tarball was written. The stager now reads
+both through the checker's own parsers: a pin the lint accepts is one staging
+reads.
+
+Method: lay out a throwaway checkout -- the real stager, runner, checker and
+`_repo_utils.py`, the committed corner request with the frozen netlist it
+names, the pin files, the doc table and the CI workflow -- beside a synthetic
+`sky130A` install and a stub `klt` (pinned through `$KLT`) that answers
+exactly `pdk find --pdk sky130A --format json` and hard-errors on anything
+else, so no real `klt` is ever invoked. Each case mutates the checkout, runs
+the real pin lint there with `--repo-root`, then runs the real stager CLI
+there as a subprocess, and asserts the exit status, the diagnostic, and
+whether an archive was written:
+
+1. the committed pin files stage the request: the payload carries the
+   request, the runner, the netlist and the pruned deck byte-for-byte, and
+   the submit command carries `--pip "klayout-tools==<KLT_VERSION>"`;
+2. an indented `CIEL_SKY130_VERSION` passes the lint and stages a payload
+   whose paths and bytes, and whose submit command, equal case 1's;
+3. a missing `CIEL_SKY130_VERSION` fails naming the pin, before an archive;
+4. an empty `CIEL_SKY130_VERSION` fails naming the pin, before an archive;
+5. a `scripts/setup-env.sh` with no pinned-versions marker fails naming the
+   file, without a traceback, before an archive;
+6. an indented `KLT_VERSION` fails naming the non-canonical line, without a
+   traceback, before an archive;
+7. a missing `scripts/klt-pin.sh` fails naming the file, without a
+   traceback, before an archive;
+8. a host deck at another open_pdks revision fails naming both revisions,
+   before an archive;
+9. a bumped `KLT_VERSION` moves the worker's `--pip` argument.
+
+Usage: python3 verification/test_stage_par_corners_fleet.py
+Exit codes: 0 all cases behave as specified, 1 at least one did not.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
+STAGER = Path("flow/stage-par-corners-fleet.py")
+RUNNER = Path("flow/run-par-corners-fleet.py")
+REQUEST = Path("flow/par-modexp-corners.json")
+CHECKER = Path("verification/check_pins.py")
+SETUP_REL = Path("scripts/setup-env.sh")
+KLT_PIN_REL = Path("scripts/klt-pin.sh")
+VARIANT = "sky130A"
+ARCHIVE = Path("source.tar.gz")
+
+REQUEST_DOC: dict = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
+NETLIST_REL = (REPO_ROOT / REQUEST).parent.joinpath(REQUEST_DOC["netlist"]).resolve().relative_to(REPO_ROOT)
+NETLIST_SHA = hashlib.sha256((REPO_ROOT / NETLIST_REL).read_bytes()).hexdigest()
+CELL_LIBRARY: str = REQUEST_DOC["pdk"]["cell_library"]
+CORNERS: list[str] = REQUEST_DOC["pdk"]["rebuild_corners"]
+
+# What the stager copies into its payload or reads a pin from, plus what the
+# pin lint reads: a checkout carrying these is one both can run in.
+CHECKOUT_FILES = (
+    STAGER,
+    RUNNER,
+    REQUEST,
+    NETLIST_REL,
+    CHECKER,
+    Path("verification/_repo_utils.py"),
+    SETUP_REL,
+    KLT_PIN_REL,
+    Path("scripts/cocotb-pin.sh"),
+    Path("docs/environment.md"),
+    Path(".github/workflows/ci.yml"),
+)
+
+STUB_KLT = """\
+import json
+import os
+import sys
+
+argv = sys.argv[1:]
+if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    root = os.environ["STUB_PDK_ROOT"]
+    print(json.dumps({
+        "version": "open_pdks " + os.environ["STUB_PDK_REVISION"],
+        "assets": {
+            "libs_ref": os.path.join(root, "libs.ref"),
+            "klayout": os.path.join(root, "libs.tech", "klayout"),
+        },
+    }))
+else:
+    sys.exit(f"stub klt: unexpected argv {argv}")
+"""
+
+failures: list[str] = []
+
+
+def check(label: str, ok: bool, detail: str = "") -> None:
+    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
+    if not ok:
+        failures.append(label)
+
+
+def _pin(name: str, rel: Path) -> str:
+    text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+    m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
+    if not m:
+        raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
+    return m.group(1)
+
+
+KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
+CIEL_REV = _pin("CIEL_SKY130_VERSION", SETUP_REL)
+OTHER_REV = "0123456789abcdef0123456789abcdef01234567"
+BUMP_VER = f"99.{KLT_VER}"
+
+Mutation = Callable[[Path], None]
+
+
+def _edit(rel: Path, fn: Callable[[str], str]) -> Mutation:
+    def apply(root: Path) -> None:
+        path = root / rel
+        path.write_text(fn(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+    return apply
+
+
+def _indent(name: str, value: str) -> Callable[[str], str]:
+    return lambda s: s.replace(f'\n{name}="{value}"', f'\n  {name}="{value}"')
+
+
+@dataclass
+class Case:
+    label: str
+    stages: bool
+    diagnostic: str = ""
+    mutation: Mutation | None = None
+    revision: str = CIEL_REV
+    # None: the lint's exit status is not part of this case.
+    lints: bool | None = True
+    archive: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.archive is None:
+            self.archive = self.stages
+
+
+CASES = [
+    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"'),
+    Case(
+        "an indented CIEL_SKY130_VERSION passes the lint and stages",
+        True,
+        f'--pip "klayout-tools=={KLT_VER}"',
+        _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION", CIEL_REV)),
+    ),
+    Case(
+        "a missing CIEL_SKY130_VERSION fails before an archive",
+        False,
+        f"no CIEL_SKY130_VERSION pin in {SETUP_REL}",
+        _edit(SETUP_REL, lambda s: re.sub(r'^CIEL_SKY130_VERSION="[^\n]*"\n', "", s, count=1, flags=re.MULTILINE)),
+        lints=False,
+    ),
+    Case(
+        "an empty CIEL_SKY130_VERSION fails before an archive",
+        False,
+        f"{SETUP_REL}: pin CIEL_SKY130_VERSION is empty",
+        _edit(SETUP_REL, lambda s: s.replace(f'CIEL_SKY130_VERSION="{CIEL_REV}"', 'CIEL_SKY130_VERSION=""')),
+        lints=False,
+    ),
+    Case(
+        "a setup-env.sh with no pinned-versions marker fails without a traceback",
+        False,
+        f"{SETUP_REL}: no '# --- pinned versions' marker",
+        _edit(SETUP_REL, lambda s: s.replace("# --- pinned versions", "# --- versions")),
+        lints=False,
+    ),
+    Case(
+        "an indented KLT_VERSION fails without a traceback",
+        False,
+        f"{KLT_PIN_REL}: unexpected or non-canonical line",
+        _edit(KLT_PIN_REL, _indent("KLT_VERSION", KLT_VER)),
+        lints=False,
+    ),
+    Case(
+        "a missing scripts/klt-pin.sh fails without a traceback",
+        False,
+        f"cannot read the pin file {KLT_PIN_REL}",
+        lambda root: (root / KLT_PIN_REL).unlink(),
+        lints=False,
+    ),
+    Case(
+        "a host deck at another open_pdks revision fails before an archive",
+        False,
+        f"is `open_pdks {OTHER_REV}`, not the pin `open_pdks {CIEL_REV}`",
+        revision=OTHER_REV,
+    ),
+    Case(
+        "a bumped KLT_VERSION moves the worker's --pip argument",
+        True,
+        f'--pip "klayout-tools=={BUMP_VER}"',
+        _edit(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{BUMP_VER}"')),
+        lints=None,
+    ),
+]
+
+
+@dataclass
+class Staged:
+    rc: int
+    out: str
+    lint_rc: int
+    archive: bool
+    deck: dict[str, bytes]
+    payload: dict[str, bytes] = field(default_factory=dict)
+    command: str = ""
+
+
+def make_pdk(root: Path) -> dict[str, bytes]:
+    """A synthetic `sky130A` install holding exactly the views the stager copies.
+
+    Returns it as variant-relative path -> bytes, the form the payload is
+    compared in."""
+    lib = f"libs.ref/{CELL_LIBRARY}"
+    files = ["SOURCES", ".config/options.json", "libs.tech/klayout/tech.lyt"]
+    files += [f"{lib}/{view}/{CELL_LIBRARY}.{view}" for view in ("lef", "techlef", "gds")]
+    files += [f"{lib}/lib/{CELL_LIBRARY}__{corner}.lib" for corner in CORNERS]
+    for rel in files:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"stub {rel}\n", encoding="utf-8")
+    return {rel: f"stub {rel}\n".encode() for rel in files}
+
+
+def stage(case_dir: Path, case: Case) -> Staged:
+    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation."""
+    checkout = case_dir / "checkout"
+    for rel in CHECKOUT_FILES:
+        (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, checkout / rel)
+    if case.mutation:
+        case.mutation(checkout)
+    deck = make_pdk(case_dir / "pdk" / VARIANT)
+    stub = case_dir / "klt"
+    stub.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
+    stub.chmod(0o755)
+    out = case_dir / "stage"
+    env = dict(
+        os.environ,
+        KLT=str(stub),
+        STUB_PDK_ROOT=str(case_dir / "pdk" / VARIANT),
+        STUB_PDK_REVISION=case.revision,
+    )
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(checkout / STAGER),
+            "--out",
+            str(out),
+            "--expect-netlist-sha256",
+            NETLIST_SHA,
+            "--shards",
+            "2",
+            "--issue",
+            "211",
+        ],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    lint = subprocess.run(
+        [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    out_text = done.stdout + done.stderr
+    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck)
+    if staged.archive:
+        with tarfile.open(out / ARCHIVE, "r:gz") as tar:
+            staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        staged.command = out_text.split("Submit it", 1)[1].replace(str(case_dir), "<case>")
+    return staged
+
+
+def main() -> int:
+    committed, indented = CASES[0], CASES[1]
+    results: dict[str, Staged] = {}
+    with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp:
+        for number, case in enumerate(CASES, 1):
+            staged = stage(Path(tmp) / f"case-{number}", case)
+            results[case.label] = staged
+            problems = []
+            if (staged.rc == 0) != case.stages:
+                problems.append(f"exit {staged.rc}, wanted {'0' if case.stages else 'nonzero'}")
+            if case.diagnostic and case.diagnostic not in staged.out:
+                problems.append(f"missing {case.diagnostic!r}")
+            if case.lints is not None and (staged.lint_rc == 0) != case.lints:
+                problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
+            if staged.archive != case.archive:
+                wanted = "written" if case.archive else "not written"
+                problems.append(f"archive {'written' if staged.archive else 'not written'}, wanted {wanted}")
+            if "Traceback" in staged.out:
+                problems.append("traceback")
+            detail = "; ".join(problems)
+            if problems:
+                detail += " | stager output tail: " + " / ".join(staged.out.strip().splitlines()[-3:])
+            check(f"case {number}: {case.label}", not problems, detail)
+
+        base, reindented = results[committed.label], results[indented.label]
+        differing = sorted(
+            name
+            for name in base.payload.keys() | reindented.payload.keys()
+            if base.payload.get(name) != reindented.payload.get(name)
+        )
+        check(
+            "the indented pin stages the same payload paths and bytes",
+            bool(base.payload) and not differing,
+            f"differing entries: {differing}",
+        )
+        check(
+            "the indented pin prints the same submit command",
+            bool(base.command) and base.command == reindented.command,
+            f"committed: {base.command.strip()!r} / indented: {reindented.command.strip()!r}",
+        )
+
+        want = {f"./{rel.as_posix()}": (REPO_ROOT / rel).read_bytes() for rel in (REQUEST, RUNNER, NETLIST_REL)}
+        want.update({f"./pdk/{VARIANT}/{rel}": content for rel, content in base.deck.items()})
+        wrong = sorted(name for name, content in want.items() if base.payload.get(name) != content)
+        check(
+            "the committed payload carries the request, runner, netlist and deck byte-for-byte",
+            not wrong,
+            f"missing or different: {wrong}",
+        )
+    total = len(CASES) + 3
+    print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
