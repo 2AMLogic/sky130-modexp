@@ -68,7 +68,10 @@ launched, and no case may launch it:
 Beyond the cases, the staging log's two digests are held to the files they
 name (issue #587): the netlist line to a hash of the committed netlist, and
 the tarball line's size and checksum to the archive the stager just wrote,
-each computed here through none of the stager's code.
+each computed here through none of the stager's code. Its deck byte count
+is held to the sum of the fixture's deck file lengths (issue #608), in a
+fixture that reaches `tech.lyt` through a symlink and a hardlink as well:
+the stager copies both as regular files, so the count covers them.
 
 And the submit command is held to the shell an operator pastes it into,
 as printed (issue #560): the committed checkout is staged once more into
@@ -385,16 +388,21 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     """A synthetic `sky130A` install holding exactly the views the stager copies.
 
     Returns it as variant-relative path -> bytes, the form the payload is
-    compared in."""
+    compared in. `tech.lyt` is also reached through a symlink and a hardlink,
+    which the stager's copy turns into regular files carrying its bytes."""
     lib = f"libs.ref/{CELL_LIBRARY}"
-    files = ["SOURCES", ".config/options.json", "libs.tech/klayout/tech.lyt"]
+    tech = "libs.tech/klayout/tech.lyt"
+    links = [f"libs.tech/klayout/tech-{kind}.lyt" for kind in ("symlink", "hardlink")]
+    files = ["SOURCES", ".config/options.json", tech]
     files += [f"{lib}/{view}/{CELL_LIBRARY}.{view}" for view in ("lef", "techlef", "gds")]
     files += [f"{lib}/lib/{CELL_LIBRARY}__{corner}.lib" for corner in CORNERS]
     for rel in files:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"stub {rel}\n", encoding="utf-8")
-    return {rel: f"stub {rel}\n".encode() for rel in files}
+    (root / links[0]).symlink_to(Path(tech).name)
+    os.link(root / tech, root / links[1])
+    return {rel: f"stub {rel}\n".encode() for rel in files} | {rel: f"stub {tech}\n".encode() for rel in links}
 
 
 def install_klt(path: Path, *, executable: bool = True) -> Path:
@@ -872,6 +880,12 @@ def main() -> int:
             f"printed {printed.group(0) if printed else 'no tarball digest'}, "
             f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
         )
+        deck_bytes = sum(len(content) for content in base.deck.values())
+        check(
+            "the printed deck byte count is the sum of the fixture's deck file lengths",
+            re.search(rf"\[stage\] deck {deck_bytes} bytes uncompressed;", base.out) is not None,
+            " / ".join(line for line in base.out.splitlines() if "deck" in line),
+        )
 
         plain_dir = plain_base()
         try:
@@ -940,7 +954,7 @@ def main() -> int:
             and join_continuations("a\nb") == ("a\nb", [1]),
             repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
         )
-    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 5
+    total = len(CASES) + 10 + 1 + len(QUOTED_DIRS) + 5
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
