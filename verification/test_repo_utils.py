@@ -39,8 +39,9 @@ testing anything checker-specific. So the contracts live here, once:
    consolidating the two drivers' private copies, issues #350/#376): `$KLT`
    verbatim when set and non-empty -- even when the path does not exist, so
    a typo'd pin fails loudly at the `klt` invocation it drives instead of
-   silently falling back -- then the `klt` beside the running interpreter,
-   then `klt` on `$PATH`, then `None` (each caller owns its own FATAL
+   silently falling back -- then the `klt` beside the running interpreter
+   (or the caller's `preferred=` executable, item 12), then `klt` on
+   `$PATH`, then `None` (each caller owns its own FATAL
    wording for the `None` case, pinned in the callers' own self-tests).
 9. `klt_error_message()` unwraps klt's `--format json` stderr error
    envelope to the bare message and passes anything else (a traceback, a
@@ -60,6 +61,14 @@ testing anything checker-specific. So the contracts live here, once:
     on stdout) as a result rather than an error, and raises
     `KltInvocationError` -- carrying the exit code and the unwrapped stderr
     -- when stdout is not the envelope.
+    12. The fleet stager also resolves `klt` through `resolve_klt()`
+    (issue #574), checked statically like 6, so its private candidate
+    loop -- which passed over a missing `$KLT` to the checkout venv --
+    cannot return. `resolve_klt(preferred=...)` stands in for the
+    interpreter-adjacent leg with the caller's own executable (the
+    stager's checkout `.venv/bin/klt`): still behind `$KLT`, skipping a
+    candidate that cannot execute, and never falling back to the
+    interpreter-adjacent `klt` it replaced.
 
 Usage: python3 verification/test_repo_utils.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -434,9 +443,47 @@ def case_stager_takes_sha256_of_from_here() -> None:
            "hashlib" not in imported_modules, f"imports {sorted(imported_modules & {'hashlib'})}")
 
 
+def case_stager_resolves_klt_through_here() -> None:
+    """The fleet stager resolves `klt` through `resolve_klt()` (issue #574),
+    not a private candidate loop.
+
+    Read statically like the hash above. The stager's own loop tried `$KLT`,
+    the checkout `.venv` and `$PATH` and passed over a missing `$KLT`, so a
+    mistyped pin staged with whatever else was installed -- the silent
+    fallback issues #376/#382 took out of the cross-check drivers. The legs
+    themselves run through the real CLI in
+    `verification/test_stage_par_corners_fleet.py`."""
+    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
+    tree = ast.parse(stager.read_text(encoding="utf-8"))
+    imported = {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+    record("stage-par-corners-fleet.py imports resolve_klt from _repo_utils",
+           "resolve_klt" in imported, f"imported {sorted(imported)}")
+    called = {
+        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
+    }
+    record("stage-par-corners-fleet.py calls resolve_klt",
+           "resolve_klt" in called, f"calls {sorted(name for name in called if 'klt' in name)}")
+    defined = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    record("stage-par-corners-fleet.py defines no resolve_klt of its own",
+           not defined & {"resolve_klt", "_resolve_klt"},
+           f"defines {sorted(defined & {'resolve_klt', '_resolve_klt'})}")
+
+
 def case_resolve_klt_precedence() -> None:
     """`resolve_klt()` precedence: `$KLT` verbatim (even nonexistent) ->
-    beside-interpreter -> `$PATH` -> `None`.
+    beside-interpreter -> `$PATH` -> `None`, and with `preferred=` given,
+    that executable in the beside-interpreter leg's place (issue #574).
 
     These are the legs both cross-check drivers used to carry as private
     `_resolve_klt()` copies kept in sync by prose (issues #350/#376); one
@@ -454,7 +501,9 @@ def case_resolve_klt_precedence() -> None:
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
         return path
 
-    def _resolve(klt: str | None, fake_root: Path, path_env: str) -> str | None:
+    def _resolve(
+        klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
+    ) -> str | None:
         saved_env = dict(os.environ)
         saved_executable = sys.executable
         try:
@@ -464,7 +513,7 @@ def case_resolve_klt_precedence() -> None:
             else:
                 os.environ["KLT"] = klt
             sys.executable = str(fake_root / ".venv" / "bin" / "python")
-            return resolve_klt()
+            return resolve_klt(preferred=preferred)
         finally:
             os.environ.clear()
             os.environ.update(saved_env)
@@ -512,6 +561,31 @@ def case_resolve_klt_precedence() -> None:
         (tmp / "empty-bin").mkdir()
         resolved = _resolve(None, tmp / "repo-no-venv", str(tmp / "empty-bin"))
         record("nothing anywhere resolves to None (callers own the FATAL)",
+               resolved is None, f"got {resolved!r}")
+
+        # A caller's `preferred=` executable stands in for the
+        # interpreter-adjacent leg (the fleet stager names its checkout's
+        # .venv/bin/klt, issue #574): it beats $PATH and loses to $KLT.
+        preferred_klt = _write_exec_stub(tmp / "checkout" / ".venv" / "bin" / "klt")
+        resolved = _resolve(None, fake_root, stub_path, preferred=preferred_klt)
+        record("an unset KLT prefers the caller's preferred executable to $PATH",
+               resolved == str(preferred_klt), f"got {resolved!r}")
+        resolved = _resolve(str(env_klt), fake_root, stub_path, preferred=preferred_klt)
+        record("$KLT beats the caller's preferred executable",
+               resolved == str(env_klt), f"got {resolved!r}")
+
+        # A preferred executable that cannot run is skipped for $PATH --
+        # not for the interpreter-adjacent klt it replaced, which is
+        # runnable here (fake_root/.venv/bin/klt) and must be ignored.
+        preferred_klt.chmod(preferred_klt.stat().st_mode & ~stat.S_IXUSR)
+        resolved = _resolve(None, fake_root, stub_path, preferred=preferred_klt)
+        record("a preferred executable without its execute bit falls to $PATH",
+               resolved == str(path_klt), f"got {resolved!r}")
+        resolved = _resolve(None, fake_root, stub_path, preferred=tmp / "no-such" / "klt")
+        record("a nonexistent preferred executable falls to $PATH",
+               resolved == str(path_klt), f"got {resolved!r}")
+        resolved = _resolve(None, fake_root, str(tmp / "empty-bin"), preferred=tmp / "no-such" / "klt")
+        record("with a preferred executable given, the interpreter-adjacent klt is never the fallback",
                resolved is None, f"got {resolved!r}")
 
 
@@ -819,6 +893,7 @@ def main() -> int:
     case_sha256_prefix_contract()
     case_sha256_streams_large_files()
     case_stager_takes_sha256_of_from_here()
+    case_stager_resolves_klt_through_here()
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()

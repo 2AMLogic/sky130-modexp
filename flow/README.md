@@ -139,8 +139,11 @@ instead:
 ```bash
 # 1. Stage the tarball: the request, the frozen netlist at its repo-relative
 #    path, the runner, and a pruned sky130A deck (the heavy image resolves
-#    no deck of its own). Prints the tarball's sha256, the shard layout, and
-#    the complete submit command, carrying --issue for the tracked rebuild.
+#    no deck of its own). The host klt that finds the deck is $KLT if set
+#    (a $KLT that cannot run stops staging), else this checkout's
+#    .venv/bin/klt, else klt on $PATH. Prints the tarball's sha256, the
+#    shard layout, and the complete submit command, carrying --issue for
+#    the tracked rebuild.
 flow/stage-par-corners-fleet.py --out <stage-dir> \
     --expect-netlist-sha256 67a218e16cf51e4f3010e5f87404b829f0574d9765b2569278abd54a4fdc7486 \
     --issue 211
