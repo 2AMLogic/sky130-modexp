@@ -158,9 +158,12 @@ else:
 """
 
 failures: list[str] = []
+checks_run = 0
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:
+    global checks_run
+    checks_run += 1
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
@@ -448,13 +451,15 @@ def sentinel_on_parent_path(directory: Path) -> Iterator[Path]:
 def printed_command_of(stdout: str) -> str:
     """The command after the "Submit it" sentence, as a shell would receive it.
 
-    Only the leading indentation and the single LF that ends the output are
-    dropped: any other trailing byte, a carriage return included, belongs to
-    the final argument as Bash reads it. Empty when stdout carries no command."""
+    The rest of the "Submit it" line, any blank lines around the command and
+    its leading indentation are dropped, whatever the CLI puts between them,
+    as are the LF characters that end the output: any other trailing byte, a
+    carriage return included, belongs to the final argument as Bash reads it.
+    Empty when stdout carries no command."""
     if "Submit it" not in stdout:
         return ""
-    printed = re.split(r"\r?\n\r?\n", stdout.split("Submit it", 1)[1], maxsplit=1)
-    return printed[1].lstrip().removesuffix("\n") if len(printed) == 2 else ""
+    _, newline, rest = stdout.split("Submit it", 1)[1].partition("\n")
+    return rest.lstrip().rstrip("\n") if newline else ""
 
 
 def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
@@ -974,7 +979,7 @@ def main() -> int:
             and join_continuations("a\nb") == ("a\nb", [1]),
             repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
         )
-    total = len(CASES) + 10 + 1 + len(QUOTED_DIRS) + 5
+    total = checks_run
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
