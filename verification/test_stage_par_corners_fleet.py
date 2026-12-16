@@ -13,12 +13,14 @@ reads.
 
 Method: lay out a throwaway checkout -- the real stager, runner, checker and
 `_repo_utils.py`, the committed corner request with the frozen netlist it
-names, the pin files, the doc table and the CI workflow -- beside a synthetic
-`sky130A` install and a stub `klt` that answers exactly `pdk find --pdk
-sky130A --format json` and hard-errors on anything else, so no real `klt` is
-ever invoked. Each case mutates the checkout, says how the stager is given
-the stub, runs the real stager CLI there as a subprocess, and asserts the
-exit status, the diagnostic, and whether an archive was written. The real
+names, the pin files, the doc table and the CI workflow -- and a stub `klt`
+that answers exactly `pdk find --pdk sky130A --format json` and hard-errors on
+anything else, so no real `klt` is ever invoked. The synthetic `sky130A`
+install is laid out once for the whole run and every case stages from it: the
+stager only reads it, into its `--out`. Each case mutates the checkout, says
+how the stager is given the stub, runs the real stager CLI there as a
+subprocess, and asserts the exit status, the diagnostic, and whether an
+archive was written. The real
 pin lint runs there with `--repo-root` only in the cases that ask for it:
 the baseline, the indented setup pin and the malformed or missing pin
 fixtures, where the checker and the stager are compared on the changed pin
@@ -367,7 +369,6 @@ class Staged:
     out: str
     lint_rc: int | None
     archive: bool
-    deck: dict[str, bytes]
     # The stager's --out: the directory the printed command's two paths name.
     stage_dir: Path
     # The submit command as the CLI printed it, read before the case
@@ -443,10 +444,12 @@ def printed_command_of(stdout: str) -> str:
     return rest.lstrip(" \t\n").rstrip("\n") if newline else ""
 
 
-def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
+def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path | None = None) -> Staged:
     """Run the real stager CLI, and the real lint where `case.lints` is set, in a throwaway checkout carrying `case`'s mutation.
 
-    `case.klt` says how the stager is given the stub. `override` pins it
+    `pdk` is the synthetic `sky130A` install (`make_pdk`) the case stages
+    from; the stager only reads it, into `--out`, so one build serves every
+    case. `case.klt` says how the stager is given the stub. `override` pins it
     through `$KLT`; `missing` points `$KLT` at a nonexistent path beside a
     working checkout `.venv/bin/klt`; `venv` leaves `$KLT` unset with the
     stub at the checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with
@@ -459,7 +462,6 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
         shutil.copy2(REPO_ROOT / rel, checkout / rel)
     if case.mutation:
         case.mutation(checkout)
-    deck = make_pdk(case_dir / "pdk" / VARIANT)
     stub = install_klt(case_dir / "klt")
     venv_klt = checkout / ".venv" / "bin" / "klt"
     override = ""
@@ -469,7 +471,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     # host's own `klt` sits, which the resolver reached whenever the
     # checkout's stub could not run. A case that needs a `$PATH` says which
     # fixture directories it holds.
-    env = {"STUB_PDK_ROOT": str(case_dir / "pdk" / VARIANT), "STUB_PDK_REVISION": case.revision, "PATH": ""}
+    env = {"STUB_PDK_ROOT": str(pdk), "STUB_PDK_REVISION": case.revision, "PATH": ""}
     if case.klt == "override":
         override = str(stub)
     elif case.klt == "missing":
@@ -554,7 +556,7 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
             timeout=300,
         ).returncode
     out_text = stdout + stderr
-    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
+    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), stage_dir=out.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
@@ -836,8 +838,10 @@ def main() -> int:
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
     with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, standins_on_parent_path(Path(tmp) / "sentinel", ("klt",)) as sentinel_log:
+        pdk = Path(tmp) / "pdk" / VARIANT
+        deck = make_pdk(pdk)
         for number, case in enumerate(CASES, 1):
-            staged = stage(Path(tmp) / f"case-{number}", case)
+            staged = stage(Path(tmp) / f"case-{number}", case, pdk)
             staged.sentinel_ran = bool(launches(sentinel_log))
             results[case.label] = staged
             problems = []
@@ -899,7 +903,7 @@ def main() -> int:
             )
 
         want = {f"./{rel.as_posix()}": (REPO_ROOT / rel).read_bytes() for rel in (REQUEST, RUNNER, NETLIST_REL)}
-        want.update({f"./pdk/{VARIANT}/{rel}": content for rel, content in base.deck.items()})
+        want.update({f"./pdk/{VARIANT}/{rel}": content for rel, content in deck.items()})
         wrong = sorted(name for name, content in want.items() if base_payload.get(name) != content)
         check(
             "the committed payload carries the request, runner, netlist and deck byte-for-byte",
@@ -928,7 +932,7 @@ def main() -> int:
             f"printed {printed.group(0) if printed else 'no tarball digest'}, "
             f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
         )
-        deck_bytes = sum(len(content) for content in base.deck.values())
+        deck_bytes = sum(len(content) for content in deck.values())
         check(
             "the printed deck byte count is the sum of the fixture's deck file lengths",
             re.search(rf"\[stage\] deck {deck_bytes} bytes uncompressed;", base.out) is not None,
@@ -939,7 +943,7 @@ def main() -> int:
         try:
             check_path_arguments(
                 "the submit command for a plain staging directory prints both paths unquoted",
-                stage(Path(tmp) / "plain", unlinted, plain_dir / "stage"),
+                stage(Path(tmp) / "plain", unlinted, pdk, plain_dir / "stage"),
                 plain=True,
             )
         finally:
@@ -948,7 +952,7 @@ def main() -> int:
             case_dir = Path(tmp) / f"quoted-{number}"
             check_path_arguments(
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
-                stage(case_dir, unlinted, case_dir / name),
+                stage(case_dir, unlinted, pdk, case_dir / name),
             )
         # A command printed with CRLF line endings reads to Bash as ending
         # after the first line (the backslash escapes the carriage return and
