@@ -467,7 +467,9 @@ def printed_command_of(stdout: str) -> str:
     if heading is None:
         return ""
     _, newline, rest = stdout[heading.end() :].partition("\n")
-    return rest.lstrip().rstrip("\n") if newline else ""
+    # Only shell indentation and blank lines go: a carriage return before the
+    # executable belongs to the executable's word, as Bash reads it.
+    return rest.lstrip(" \t\n").rstrip("\n") if newline else ""
 
 
 def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
@@ -720,12 +722,29 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
 
 
 def read_word(word: str) -> str | None:
-    """One raw shell word as the shell reads it, or None when it is not one word."""
+    """One raw shell word as the shell reads it, or None when it is not one word.
+
+    Only space, tab and newline separate words, as in Bash: `shlex.split`
+    would treat a carriage return as a separator and drop it from the name, so
+    `--out\\r` would read as `--out` and the submitter would still be handed
+    an option it does not recognise."""
+    lexer = shlex.shlex(word, posix=True)
+    lexer.whitespace_split = True
+    lexer.whitespace = " \t\n"
+    lexer.commenters = ""
     try:
-        got = shlex.split(word)
+        got = list(lexer)
     except ValueError:
         return None
     return got[0] if len(got) == 1 else None
+
+
+def is_submitter(name: str | None) -> bool:
+    """Whether `name` is the documented submitter, with or without a leading `./`.
+
+    Run from the checkout (flow/README.md), `./infra/aws/repo-script-submit.py`
+    and `infra/aws/repo-script-submit.py` are the same file."""
+    return name in (SUBMITTER, "./" + SUBMITTER)
 
 
 def path_problems(staged: Staged, plain: bool = False) -> list[str]:
@@ -753,7 +772,7 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
     # the command word itself: a stdout that starts at a flag would have bash
     # launch a program named `--tarball`, so no path would reach the submitter.
-    if not tokens or tokens[0] != SUBMITTER:
+    if not tokens or not is_submitter(tokens[0]):
         problems.append(f"the command does not start with {SUBMITTER!r} (first word: {tokens[0] if tokens else None!r})")
     # Required even when the shell would read no tokens at all (a command
     # commented out whole): each flag must be present with its path.
@@ -772,7 +791,7 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     # `'infra/aws/repo-script-submit.py'` or `'--tarball'` are the same words;
     # only the path values keep their raw spelling for the checks below.
     decoded = [read_word(word) for word in raw]
-    if not decoded or decoded[0] != SUBMITTER:
+    if not decoded or not is_submitter(decoded[0]):
         problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
     for flag, want in wants.items():
         # One raw shell word after the flag, cut at shell word boundaries, so
@@ -1014,6 +1033,32 @@ def main() -> int:
                 any("submitter" in p or "does not start" in p for p in problems),
                 f"no submitter problem: {problems}",
             )
+        # A carriage return is not a word separator in Bash: on the executable
+        # or either flag it makes a different word, which the submitter would
+        # not recognise, so the command must be flagged.
+        for label, command in (
+            ("the submitter", full.replace(SUBMITTER, SUBMITTER + "\r", 1)),
+            ("--tarball", full.replace("--tarball ", "--tarball\r ", 1)),
+            ("--out", full.replace("--out ", "--out\r ", 1)),
+        ):
+            check(
+                f"a carriage return after {label} is flagged",
+                command != full and bool(path_problems(replace(good, printed_command=command))),
+                f"no problem for {command!r}",
+            )
+        lead = printed_command_of("Submit it:\n\n  \r" + full + "\n")
+        check(
+            "a carriage return before the executable survives the extraction and is flagged",
+            lead.startswith("\r" + SUBMITTER) and bool(path_problems(replace(good, printed_command=lead))),
+            repr(lead[:60]),
+        )
+        # Run from the checkout, `./infra/...` names the same submitter.
+        dotted = full.replace(SUBMITTER, "./" + SUBMITTER, 1)
+        check(
+            "the submitter with a leading ./ is accepted",
+            not path_problems(replace(good, printed_command=dotted)),
+            f"{path_problems(replace(good, printed_command=dotted))}",
+        )
         check(
             "a continuation outside quotes joins and one inside single quotes stays",
             join_continuations("a \\\n b '\\\n' c") == ("a  b '\\\n' c", [])
