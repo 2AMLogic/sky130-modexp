@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #651**: test(flow): derive the stager self-test's archive check from staging
+- **Issue #649** (closed): Remove duplicate archive state from the fleet stager self-test
 - **PR #647**: chore(loom): resync installed Loom to v0.20.144
 - **PR #646**: test(flow): reuse the committed-pin run for the plain-path assertion
 - **PR #643**: test(flow): read the submit command's arguments from one word list
