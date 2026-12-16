@@ -57,6 +57,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from check_pins import ParseError, parse_pin_block, parse_pin_file
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 STAGER = Path("flow/stage-par-corners-fleet.py")
@@ -119,11 +121,16 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def _pin(name: str, rel: Path) -> str:
+    """The committed pin, read with the lint's own parsers so an indented or
+    commented assignment the lint accepts is a fixture this test can build."""
     text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-    m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
-    if not m:
-        raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
-    return m.group(1)
+    try:
+        value = parse_pin_file(text, rel, name) if rel == KLT_PIN_REL else parse_pin_block(text).get(name)
+    except ParseError as exc:
+        raise RuntimeError(f"{exc}; self-test fixture cannot be built") from exc
+    if not value:
+        raise RuntimeError(f"{rel} has no {name} value; self-test fixture cannot be built")
+    return value
 
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
@@ -135,15 +142,35 @@ Mutation = Callable[[Path], None]
 
 
 def _edit(rel: Path, fn: Callable[[str], str]) -> Mutation:
+    """Rewrite `rel` with `fn`; a rewrite that changes nothing is a broken fixture, not a pass."""
+
     def apply(root: Path) -> None:
         path = root / rel
-        path.write_text(fn(path.read_text(encoding="utf-8")), encoding="utf-8")
+        before = path.read_text(encoding="utf-8")
+        after = fn(before)
+        if after == before:
+            raise RuntimeError(f"mutation of {rel} changed nothing; self-test fixture cannot be built")
+        path.write_text(after, encoding="utf-8")
 
     return apply
 
 
-def _indent(name: str, value: str) -> Callable[[str], str]:
-    return lambda s: s.replace(f'\n{name}="{value}"', f'\n  {name}="{value}"')
+def _line(name: str) -> str:
+    """Matches `name`'s assignment line, with any existing indentation and trailing comment."""
+    return rf"^[ \t]*{name}=[^\n]*\n?"
+
+
+def _indent(name: str) -> Callable[[str], str]:
+    """Two more leading spaces on the assignment, whatever indentation it already has."""
+    return lambda s: re.sub(rf"^([ \t]*)({name}=)", r"\1  \2", s, count=1, flags=re.MULTILINE)
+
+
+def _empty(name: str) -> Callable[[str], str]:
+    return lambda s: re.sub(rf'^([ \t]*{name}=)"[^"]*"', r'\1""', s, count=1, flags=re.MULTILINE)
+
+
+def _bump(name: str, value: str) -> Callable[[str], str]:
+    return lambda s: re.sub(rf'^({name}=)"[^"]*"', rf'\g<1>"{value}"', s, count=1, flags=re.MULTILINE)
 
 
 @dataclass
@@ -168,34 +195,34 @@ CASES = [
         "an indented CIEL_SKY130_VERSION passes the lint and stages",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
-        _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION", CIEL_REV)),
+        _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
         False,
         f"no CIEL_SKY130_VERSION pin in {SETUP_REL}",
-        _edit(SETUP_REL, lambda s: re.sub(r'^CIEL_SKY130_VERSION="[^\n]*"\n', "", s, count=1, flags=re.MULTILINE)),
+        _edit(SETUP_REL, lambda s: re.sub(_line("CIEL_SKY130_VERSION"), "", s, count=1, flags=re.MULTILINE)),
         lints=False,
     ),
     Case(
         "an empty CIEL_SKY130_VERSION fails before an archive",
         False,
         f"{SETUP_REL}: pin CIEL_SKY130_VERSION is empty",
-        _edit(SETUP_REL, lambda s: s.replace(f'CIEL_SKY130_VERSION="{CIEL_REV}"', 'CIEL_SKY130_VERSION=""')),
+        _edit(SETUP_REL, _empty("CIEL_SKY130_VERSION")),
         lints=False,
     ),
     Case(
         "a setup-env.sh with no pinned-versions marker fails without a traceback",
         False,
         f"{SETUP_REL}: no '# --- pinned versions' marker",
-        _edit(SETUP_REL, lambda s: s.replace("# --- pinned versions", "# --- versions")),
+        _edit(SETUP_REL, lambda s: re.sub(r"^#\s*---\s*pinned versions\b", "# --- versions", s, count=1, flags=re.MULTILINE | re.IGNORECASE)),
         lints=False,
     ),
     Case(
         "an indented KLT_VERSION fails without a traceback",
         False,
         f"{KLT_PIN_REL}: unexpected or non-canonical line",
-        _edit(KLT_PIN_REL, _indent("KLT_VERSION", KLT_VER)),
+        _edit(KLT_PIN_REL, _indent("KLT_VERSION")),
         lints=False,
     ),
     Case(
@@ -215,7 +242,7 @@ CASES = [
         "a bumped KLT_VERSION moves the worker's --pip argument",
         True,
         f'--pip "klayout-tools=={BUMP_VER}"',
-        _edit(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{BUMP_VER}"')),
+        _edit(KLT_PIN_REL, _bump("KLT_VERSION", BUMP_VER)),
         lints=None,
     ),
 ]
