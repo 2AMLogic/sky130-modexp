@@ -17,9 +17,13 @@ names, the pin files, the doc table and the CI workflow -- beside a synthetic
 `sky130A` install and a stub `klt` that answers exactly `pdk find --pdk
 sky130A --format json` and hard-errors on anything else, so no real `klt` is
 ever invoked. Each case mutates the checkout, says how the stager is given
-the stub, runs the real pin lint there with `--repo-root`, then runs the real
-stager CLI there as a subprocess, and asserts the exit status, the
-diagnostic, and whether an archive was written:
+the stub, runs the real stager CLI there as a subprocess, and asserts the
+exit status, the diagnostic, and whether an archive was written. The real
+pin lint runs there with `--repo-root` only in the cases that ask for it:
+the baseline, the indented setup pin and the malformed or missing pin
+fixtures, where the checker and the stager are compared on the changed pin
+inputs. The host deck and `klt` layout cases carry the baseline's pin,
+documentation and CI files, so they do not launch the checker again:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
@@ -232,8 +236,9 @@ class Case:
     diagnostic: str = ""
     mutation: Mutation | None = None
     revision: str = CIEL_REV
-    # None: the lint's exit status is not part of this case.
-    lints: bool | None = True
+    # Whether the pin lint runs in the case's checkout, and what it must
+    # return: True clean, False a mismatch, None not run.
+    lints: bool | None = None
     archive: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
@@ -244,12 +249,13 @@ class Case:
 
 
 CASES = [
-    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"'),
+    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"', lints=True),
     Case(
         "an indented CIEL_SKY130_VERSION passes the lint and stages",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
+        lints=True,
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
@@ -297,7 +303,6 @@ CASES = [
         True,
         f'--pip "klayout-tools=={BUMP_VER}"',
         _edit(KLT_PIN_REL, _bump("KLT_VERSION", BUMP_VER)),
-        lints=None,
     ),
     Case(
         "a $KLT naming a missing file fails before an archive, beside a working checkout .venv klt",
@@ -360,7 +365,7 @@ CASES = [
 class Staged:
     rc: int
     out: str
-    lint_rc: int
+    lint_rc: int | None
     archive: bool
     deck: dict[str, bytes]
     # The stager's --out: the directory the printed command's two paths name.
@@ -440,7 +445,7 @@ def printed_command_of(stdout: str) -> str:
 
 
 def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
-    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
+    """Run the real stager CLI, and the real lint where `case.lints` is set, in a throwaway checkout carrying `case`'s mutation.
 
     `case.klt` says how the stager is given the stub. `override` pins it
     through `$KLT`; `missing` points `$KLT` at a nonexistent path beside a
@@ -541,14 +546,16 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
     # stager prints is two characters to Bash, and text mode would fold it
     # into the LF a continuation needs.
     stdout, stderr = decode(done.stdout), decode(done.stderr)
-    lint = subprocess.run(
-        [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    lint_rc = None
+    if case.lints is not None:
+        lint_rc = subprocess.run(
+            [sys.executable, str(checkout / CHECKER), "--repo-root", str(checkout)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        ).returncode
     out_text = stdout + stderr
-    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
+    staged = Staged(done.returncode, out_text, lint_rc, (out / ARCHIVE).is_file(), deck, stage_dir=out.resolve(), override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
     staged.selected_ran = (case_dir / "selected-ran").exists()
@@ -811,6 +818,9 @@ def plain_base() -> Path:
 
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
+    # The path-quoting fixtures stage the baseline pin files for the stager's
+    # printed command only; the numbered cases above already ran the pin lint.
+    unlinted = replace(committed, lints=None)
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
     with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, standins_on_parent_path(Path(tmp) / "sentinel", ("klt",)) as sentinel_log:
@@ -840,7 +850,7 @@ def main() -> int:
                     problems.append("the second candidate was started")
                 if "$KLT" not in staged.out:
                     problems.append("does not name $KLT")
-            if case.lints is not None and (staged.lint_rc == 0) != case.lints:
+            if case.lints is not None and (staged.lint_rc is None or (staged.lint_rc == 0) != case.lints):
                 problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
             if staged.archive != case.archive:
                 wanted = "written" if case.archive else "not written"
@@ -915,7 +925,7 @@ def main() -> int:
         try:
             check_path_arguments(
                 "the submit command for a plain staging directory prints both paths unquoted",
-                stage(Path(tmp) / "plain", committed, plain_dir / "stage"),
+                stage(Path(tmp) / "plain", unlinted, plain_dir / "stage"),
                 plain=True,
             )
         finally:
@@ -924,7 +934,7 @@ def main() -> int:
             case_dir = Path(tmp) / f"quoted-{number}"
             check_path_arguments(
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
-                stage(case_dir, committed, case_dir / name),
+                stage(case_dir, unlinted, case_dir / name),
             )
         # A command printed with CRLF line endings reads to Bash as ending
         # after the first line (the backslash escapes the carriage return and
@@ -932,7 +942,7 @@ def main() -> int:
         # fed through the same extraction and validation as the real CLI's
         # output, so it does not depend on how the stager lays its command out.
         crlf_dir = Path(tmp) / "crlf"
-        crlf_good = stage(crlf_dir, committed, crlf_dir / "stage")
+        crlf_good = stage(crlf_dir, unlinted, crlf_dir / "stage")
         flags = {"--tarball": str(crlf_good.stage_dir / ARCHIVE), "--out": str(crlf_good.stage_dir / "run")}
         sample = (
             "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
@@ -960,7 +970,7 @@ def main() -> int:
         # fixture does not depend on how the stager chooses to quote or space
         # its arguments.
         quoted_nl = Path(tmp) / "malformed"
-        good = stage(quoted_nl, committed, quoted_nl / "corner\nrun")
+        good = stage(quoted_nl, unlinted, quoted_nl / "corner\nrun")
         wants = {"--tarball": str(good.stage_dir / ARCHIVE), "--out": str(good.stage_dir / "run")}
 
         def hand_built(smuggle: str = "") -> Staged:
