@@ -54,7 +54,8 @@ if [ -z "${KLT_VERSION:-}" ]; then
 fi
 
 # Source the shared cocotb PyPI release pin (`COCOTB_VERSION`), used here and
-# in both cocotb installs in .github/workflows/ci.yml.
+# in `scripts/install-cocotb.sh`, the cocotb install both jobs in
+# .github/workflows/ci.yml invoke.
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
 if [ ! -r "${COCOTB_PIN_FILE}" ]; then
   echo "FATAL: missing shared cocotb pin file ${COCOTB_PIN_FILE}" >&2

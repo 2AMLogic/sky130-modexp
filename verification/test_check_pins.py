@@ -61,7 +61,9 @@ COCOTB_VER = _pin("COCOTB_VERSION", COCOTB_PIN_REL)
 # docs table) can never make a negative fixture equal the current version.
 COCOTB_OLDER = f"0.{COCOTB_VER}"
 COCOTB_NEWER = f"99.{COCOTB_VER}"
-CI_COCOTB_INSTALL = f'"cocotb==${{COCOTB_VERSION:?}}"'
+# The shared CI cocotb install each job invokes; a job that swaps this call
+# for a literal spec is the "second copy of the version" drift.
+CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
 CIEL_REV = _pin("CIEL_SKY130_VERSION")
 YW_VER = _pin("YOWASP_YOSYS_VERSION")
 YW_SHA = _pin("YOWASP_YOSYS_WASM_SHA256")
@@ -287,13 +289,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "ci.yml cocotb install hard-codes a version in one of the two jobs (in sync today, a second copy tomorrow)",
-        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'"cocotb=={COCOTB_VER}"', 1)),
+        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'python3 -m pip install "cocotb=={COCOTB_VER}"', 1)),
         1,
         f"{CI_REL}: cocotb=={COCOTB_VER} install hard-codes",
     ),
     (
         "ci.yml cocotb install hard-codes a stale version in one of the two jobs",
-        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'"cocotb=={COCOTB_OLDER}"', 1)),
+        _mut_file(CI_REL, lambda s: s.replace(CI_COCOTB_INSTALL, f'python3 -m pip install "cocotb=={COCOTB_OLDER}"', 1)),
         1,
         f"cocotb=={COCOTB_OLDER} install hard-codes",
     ),

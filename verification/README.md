@@ -533,7 +533,10 @@ since a checker that silently stops catching a violation is worse than none:
   since #558, which retires #365's three-way version comparison), and
   `scripts/test-design-env.sh` proves the cocotb consumers honour it: it
   bumps `scripts/cocotb-pin.sh` in a sandbox and watches
-  `scripts/setup-env.sh` and every CI cocotb install spec move.
+  `scripts/setup-env.sh` and the shared CI installer
+  (`scripts/install-cocotb.sh`, run directly against a stubbed pip) move,
+  and holds each CI cocotb job (`cross-check`, `signoff`) to invoking that
+  installer exactly once.
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a
