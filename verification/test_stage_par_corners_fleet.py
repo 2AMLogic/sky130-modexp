@@ -541,9 +541,12 @@ def plain_base() -> Path:
     """A directory whose path needs no shell quoting, whatever `TMPDIR` is.
 
     The plain-path case asserts the paths print unquoted, so its staging
-    directory must be genuinely shell-safe; the caller's temporary directory
-    may not be (a `TMPDIR` with a space)."""
-    for candidate in (tempfile.gettempdir(), "/var/tmp", "/dev/shm", str(REPO_ROOT)):
+    output directory must be genuinely shell-safe; the caller's temporary
+    directory may not be (a `TMPDIR` with a space). Only the staging output
+    goes here, never the executable fixture (stub `klt`, checkout copy), which
+    stays on the caller's temporary filesystem. The writable checkout comes
+    first because it can hold the archive; `/dev/shm` may be small."""
+    for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
             base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
         except OSError:
@@ -650,7 +653,7 @@ def main() -> int:
         try:
             check_path_arguments(
                 "the submit command for a plain staging directory prints both paths unquoted",
-                stage(plain_dir, committed),
+                stage(Path(tmp) / "plain", committed, plain_dir / "stage"),
                 plain=True,
             )
         finally:
