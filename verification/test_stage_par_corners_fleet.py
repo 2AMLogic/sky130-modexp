@@ -997,17 +997,19 @@ def main() -> int:
                 words[flag] = word
             return f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
 
+        problems = path_problems(hand_built(), newline_dir)
         check(
             "a hand-built single-quoted command for a newline-bearing directory passes",
-            not path_problems(hand_built(), newline_dir),
-            f"{path_problems(hand_built(), newline_dir)}",
+            not problems,
+            f"{problems}",
         )
         for flag in ("--tarball", "--out"):
             broken = hand_built(flag)
+            problems = path_problems(broken, newline_dir)
             check(
                 f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
-                any(flag in p for p in path_problems(broken, newline_dir)),
-                f"no problem named {flag}: {path_problems(broken, newline_dir)}",
+                any(flag in p for p in problems),
+                f"no problem named {flag}: {problems}",
             )
         # The printed command must begin at the submitter: a stdout that starts
         # at `--tarball` (first word dropped) or at another program is flagged.
@@ -1043,10 +1045,11 @@ def main() -> int:
         )
         # Run from the checkout, `./infra/...` names the same submitter.
         dotted = full.replace(SUBMITTER, "./" + SUBMITTER, 1)
+        problems = path_problems(dotted, newline_dir)
         check(
             "the submitter with a leading ./ is accepted",
-            not path_problems(dotted, newline_dir),
-            f"{path_problems(dotted, newline_dir)}",
+            not problems,
+            f"{problems}",
         )
         check(
             "a continuation outside quotes joins and one inside single quotes stays",
