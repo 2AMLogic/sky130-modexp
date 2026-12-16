@@ -22,17 +22,23 @@ third stands in for "a corner the shard did not request". Each case asserts
 the exit status, the `SHARD OK` / `SHARD FAILED` verdict line, and that the
 run raised no traceback:
 
-1. the requested corners, committed order -> exit 0, `SHARD OK`;
-2. the requested corners, reversed -> exit 0, `SHARD OK`;
-3. a substituted corner (the second replaced by the third) -> nonzero,
+1. the requested corners, reversed -> exit 0, `SHARD OK`;
+2. a substituted corner (the second replaced by the third) -> nonzero,
    `SHARD FAILED`;
-4. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
-5. a missing corner (one row) -> nonzero, `SHARD FAILED`;
-6. a non-route stage -> nonzero, `SHARD FAILED`;
-7. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
-8. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
+3. a duplicate corner (two rows for the first) -> nonzero, `SHARD FAILED`;
+4. a missing corner (one row) -> nonzero, `SHARD FAILED`;
+5. a non-route stage -> nonzero, `SHARD FAILED`;
+6. a failed report (`status` not `ok`) -> nonzero, `SHARD FAILED`;
+7. a complete map plus one extra duplicate row -> nonzero, `SHARD FAILED`
    (the row count is load-bearing here: the map alone equals the expected one);
-9. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
+8. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
+
+The committed-order success is not a row of its own (issue #624): the
+reversed-subset request case (14) names the corners in reverse on the
+command line, gets a report whose rows are in the committed order, and
+asserts the same exit 0, `SHARD OK` and no traceback. With 1, success is
+required with report rows in either order, each under a command line that
+named them in the other order.
 
 Collection: with `$STUB_STAGE_FILES` set, the stub's `place-and-route` also
 leaves the stage directory a routed corner leaves behind, under
@@ -53,13 +59,13 @@ relative paths, byte counts and SHA-256 against hashes computed here, the
 files under `stage-metrics/` byte for byte, the walks, and that no entry
 neither suffix list names gets a file-type check:
 
-10. a routed corner is walked once, and every output is collected;
-11. a listing failure (the first corner's directory) and
-12. a hash failure (its GDS) each skip that corner's metrics and index
+9. a routed corner is walked once, and every output is collected;
+10. a listing failure (the first corner's directory) and
+11. a hash failure (its GDS) each skip that corner's metrics and index
     entry, and still collect the other corner;
-13. a copy failure (its nested log) keeps that corner's completed index
+12. a copy failure (its nested log) keeps that corner's completed index
     entry, and still collects the other corner;
-14. a file-type check set to fail on the database is never made (issue
+13. a file-type check set to fail on the database is never made (issue
     #609): the collector checks an entry's suffix before its file type, so
     the corner is collected whole.
 
@@ -72,10 +78,11 @@ that one list replaced, and compared byte for byte with what it wrote, in
 `flow/` and in the output copy; the output copy of the committed request is
 compared byte for byte with the repository's:
 
-15. a reversed subset (`second first`) -> the shard request carries the
-    committed order, exit 0, `SHARD OK`;
-16. an unknown corner and
-17. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+14. a reversed subset (`second first`) -> the shard request carries the
+    committed order, exit 0, `SHARD OK` over a report whose rows are in
+    the committed order;
+15. an unknown corner and
+16. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
 
 Environment (issue #614): the runner writes the environment snapshot to
@@ -88,13 +95,13 @@ the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
 CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
 snapshot's last line, ends in CRLF:
 
-18. a healthy shard -> exit 0, `SHARD OK`, no traceback; the snapshot holds
+17. a healthy shard -> exit 0, `SHARD OK`, no traceback; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-19. a read failure on the snapshot -> the same as 18: the shard is not
+18. a read failure on the snapshot -> the same as 17: the shard is not
     stopped, because the snapshot is never opened to read;
-20. a write failure on the snapshot -> nonzero, the failure on stderr,
+19. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -481,7 +488,6 @@ def main() -> int:
     first, second, third = committed[:3]
     shard = [first, second]
     cases = [
-        ("requested corners in committed order exit 0", shard, [[first, "route"], [second, "route"]], "ok", True),
         ("requested corners in reverse order exit 0", shard, [[second, "route"], [first, "route"]], "ok", True),
         ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok", False),
         ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok", False),
