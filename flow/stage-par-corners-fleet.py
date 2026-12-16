@@ -91,10 +91,12 @@ def runnable(command: str) -> str | None:
     found = shutil.which(command)
     if found is None or not Path(found).is_file():
         return None
-    # Absolute, so the launch cannot search `$PATH` again: an empty `$PATH`
-    # entry makes `which` return a bare `klt` that `subprocess.run` would
-    # re-resolve against another directory.
-    return os.path.abspath(found)
+    # Never a bare name, so the launch cannot search `$PATH` again: an empty
+    # `$PATH` entry makes `which` return a bare `klt` that `subprocess.run`
+    # would re-resolve against another directory. Joined, not `abspath`ed:
+    # `abspath` collapses `..` before the OS follows a preceding directory
+    # symlink, which names a different file than the one that was checked.
+    return os.path.join(".", found)
 
 
 def klt() -> str:

@@ -291,6 +291,18 @@ CASES = [
         klt="stale-empty",
     ),
     Case(
+        "a $KLT path through a directory symlink and `..` launches the file the OS resolves, not the lexical one",
+        True,
+        f'--pip "klayout-tools=={KLT_VER}"',
+        klt="symlink-abs",
+    ),
+    Case(
+        "a bare $KLT found through a $PATH entry with a symlink and `..` launches the file the OS resolves",
+        True,
+        f'--pip "klayout-tools=={KLT_VER}"',
+        klt="symlink-bare",
+    ),
+    Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
@@ -320,6 +332,7 @@ class Staged:
     # Whether a second, working `klt` candidate was started, and whether `--out` was created.
     second_ran: bool = False
     out_created: bool = False
+    selected_ran: bool = False
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -395,6 +408,24 @@ def stage(case_dir: Path, case: Case) -> Staged:
                 # `.` selects the working directory (the checkout), where the stale launcher sits.
                 shutil.copy2(stale, checkout / "klt")
                 env["PATH"] = f"{os.pathsep}{good.parent}"
+    elif case.klt in ("symlink-abs", "symlink-bare"):
+        # `tools/current` -> `../versions/selected/bin`, so `tools/current/..` is
+        # `versions/selected` to the OS but `tools` once `..` is collapsed
+        # lexically. Each stub records that it ran; only `selected` may.
+        tree = case_dir / "sym"
+        for rel, marker in (("versions/selected/klt", "selected-ran"), ("tools/klt", "second-candidate-ran")):
+            stub_path = install_klt(tree / rel)
+            stub_path.write_text(
+                stub_path.read_text(encoding="utf-8") + f"\nopen({str(case_dir / marker)!r}, 'w').close()\n",
+                encoding="utf-8",
+            )
+        (tree / "versions" / "selected" / "bin").mkdir()
+        (tree / "tools" / "current").symlink_to("../versions/selected/bin")
+        if case.klt == "symlink-abs":
+            override = f"{tree}/tools/current/../klt"
+        else:
+            override = "klt"
+            env["PATH"] = f"{tree}/tools/current/.."
     else:
         raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
     if override:
@@ -429,6 +460,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
     staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, override=override)
     staged.second_ran = (case_dir / "second-candidate-ran").exists()
     staged.out_created = out.exists()
+    staged.selected_ran = (case_dir / "selected-ran").exists()
     if staged.archive:
         staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
@@ -452,6 +484,11 @@ def main() -> int:
                 problems.append(f"missing {case.diagnostic!r}")
             if case.klt == "missing" and staged.override not in staged.out:
                 problems.append(f"does not name the override {staged.override!r}")
+            if case.klt in ("symlink-abs", "symlink-bare"):
+                if staged.second_ran:
+                    problems.append("the lexically collapsed klt was started")
+                if not staged.selected_ran:
+                    problems.append("the klt the OS resolves was not started")
             if case.klt in ("stale-abs", "stale-bare", "stale-empty"):
                 if staged.second_ran:
                     problems.append("the second candidate was started")
