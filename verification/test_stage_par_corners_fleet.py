@@ -574,6 +574,50 @@ SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|\\[ '\"$`]|[A-Za-z0-9_
 QUOTED_DIRS = {"a space": "corner run", "a single quote and a $": "corner 'run' $HOME"}
 
 
+def raw_words(text: str) -> list[str]:
+    """Split one logical command line into its shell words, each kept as the
+    raw text it was written as (quotes and escapes intact). Parse-only: a word
+    that starts with an unquoted `#` begins a comment, which ends the line."""
+    words: list[str] = []
+    cur = ""
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            cur += c
+            quote = "" if c == "'" else quote
+        elif quote == '"':
+            cur += c
+            if c == "\\" and i + 1 < len(text):
+                i += 1
+                cur += text[i]
+            elif c == '"':
+                quote = ""
+        elif c == "\\":
+            if i + 1 >= len(text):
+                raise ValueError("a backslash ends the command")
+            cur += c + text[i + 1]
+            i += 1
+        elif c in "'\"":
+            quote = c
+            cur += c
+        elif c.isspace():
+            if cur:
+                words.append(cur)
+            cur = ""
+        elif c == "#" and not cur:
+            break
+        else:
+            cur += c
+        i += 1
+    if quote:
+        raise ValueError(f"unterminated {quote} quote")
+    if cur:
+        words.append(cur)
+    return words
+
+
 def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> None:
     """The printed command carries the staged tarball and the run directory to
     `--tarball` and `--out` as one shell word each."""
@@ -600,19 +644,27 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     syntax = subprocess.run(["bash", "-n"], input=staged.printed_command, capture_output=True, text=True, check=False, timeout=300)
     if syntax.returncode:
         problems.append(f"bash -n rejects the command: {syntax.stderr.strip()}")
-    if tokens:
-        for flag, want in wants.items():
-            at = [i for i, token in enumerate(tokens) if token == flag]
-            if len(at) != 1 or at[0] + 1 >= len(tokens) or tokens[at[0] + 1] != want:
-                problems.append(f"{flag} is not followed by exactly {want!r} once in the command")
-            if tokens.count(want) != 1:
-                problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
+    # Required even when the shell would read no tokens at all (a command
+    # commented out whole): each flag must be present with its path.
     for flag, want in wants.items():
-        found = re.findall(rf"(?:^|\s){re.escape(flag)} (.+?) \\\n", staged.printed_command)
-        if len(found) != 1:
-            problems.append(f"{flag} appears {len(found)} times in the printed command")
+        at = [i for i, token in enumerate(tokens) if token == flag]
+        if len(at) != 1 or at[0] + 1 >= len(tokens) or tokens[at[0] + 1] != want:
+            problems.append(f"{flag} is not followed by exactly {want!r} once in the command")
+        if tokens.count(want) != 1:
+            problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
+    try:
+        raw = raw_words(" ".join(line.removesuffix(" \\") for line in lines))
+    except ValueError as exc:
+        raw = []
+        problems.append(f"the command's shell words cannot be split: {exc}")
+    for flag, want in wants.items():
+        # One raw shell word after the flag, cut at shell word boundaries, so
+        # an option placed after the path never joins the path's word.
+        at = [i for i, word in enumerate(raw) if word == flag]
+        if len(at) != 1 or at[0] + 1 >= len(raw):
+            problems.append(f"{flag} appears {len(at)} times as a shell word with a value after it")
             continue
-        word = found[0]
+        word = raw[at[0] + 1]
         try:
             got = shlex.split(word)
         except ValueError as exc:
