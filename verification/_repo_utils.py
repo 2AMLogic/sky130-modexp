@@ -32,6 +32,17 @@ carry the same vendorable-single-file rationale; #310 removed it.) That
 exception is the complete `def find_repo_root` census beyond this file;
 every other consumer imports from here.
 
+`sha256_of()` is the one content hash the fleet stager uses, too:
+`flow/stage-par-corners-fleet.py` imports it from here (issue #587) through
+the `verification/` directory it already puts on `sys.path` for
+`check_pins` (issue #585) -- bare hex for the netlist pin it checks, the
+`sha256:`-prefixed form for the archive digest it logs. Its companion
+`flow/run-par-corners-fleet.py` keeps a private chunked loop and is the
+second deliberate exception, named for the same reason: it is archived into
+the fleet payload as a single file, beside no `_repo_utils.py` to import.
+`verification/test_repo_utils.py` reads the stager statically (AST) to hold
+it to the shared function.
+
 `VENV_PYTHON` and `reexec_into_venv_if_needed()` are the analogous shared
 home for the "re-exec under `.venv/bin/python3` when the ambient interpreter
 can't import cocotb" handshake used by both `cross_check.py` and
@@ -194,9 +205,19 @@ def sha256_of(path: Path, *, prefix: bool = True) -> str:
     against pinned bare-hex values (`signoff/netlist-derivations.json`, the
     `entries[].sha256` of an artifact manifest). The algorithm lives here
     once either way -- the prefix is a serialization detail of the data being
-    compared, not a reason for a second implementation."""
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    return f"sha256:{digest}" if prefix else digest
+    compared, not a reason for a second implementation.
+
+    The file is read in 1 MiB chunks (issue #587, the loop the fleet stager
+    already used), so what is held in memory is bounded by the chunk, not
+    the file: a staged tarball or a routed layout costs the same few MiB as
+    a netlist. The digest is the whole file's, as `hashlib.sha256` over
+    `path.read_bytes()` computed it before."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    hexdigest = digest.hexdigest()
+    return f"sha256:{hexdigest}" if prefix else hexdigest
 
 
 def reexec_into_venv_if_needed(script_path: Path, no_reexec_env: str) -> None:

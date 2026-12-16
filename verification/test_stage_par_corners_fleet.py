@@ -38,6 +38,11 @@ whether an archive was written:
    before an archive;
 9. a bumped `KLT_VERSION` moves the worker's `--pip` argument.
 
+Beyond the cases, the staging log's two digests are held to the files they
+name (issue #587): the netlist line to a hash of the committed netlist, and
+the tarball line's size and checksum to the archive the stager just wrote,
+each computed here through none of the stager's code.
+
 Usage: python3 verification/test_stage_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
 """
@@ -257,6 +262,7 @@ class Staged:
     deck: dict[str, bytes]
     payload: dict[str, bytes] = field(default_factory=dict)
     command: str = ""
+    archive_path: Path | None = None
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -322,6 +328,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
     out_text = done.stdout + done.stderr
     staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck)
     if staged.archive:
+        staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
             staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
         staged.command = out_text.split("Submit it", 1)[1].replace(str(case_dir), "<case>")
@@ -377,7 +384,28 @@ def main() -> int:
             not wrong,
             f"missing or different: {wrong}",
         )
-    total = len(CASES) + 3
+
+        # The staging log names a digest for each artifact an operator acts
+        # on (issue #587): the netlist it just checked against the pin, and
+        # the archive that is then uploaded. Each is compared to the file's
+        # own bytes hashed here, through none of the stager's code, so a
+        # helper that drifted from what a verifier computes cannot print a
+        # checksum that looks right. The archive's size is read the same way.
+        check(
+            "the printed netlist digest is the committed netlist's",
+            f"netlist {NETLIST_REL.as_posix()} sha256:{NETLIST_SHA}" in base.out,
+            " / ".join(line for line in base.out.splitlines() if "netlist" in line),
+        )
+        tarball_bytes = base.archive_path.read_bytes() if base.archive_path else b""
+        tarball_sha = hashlib.sha256(tarball_bytes).hexdigest()
+        printed = re.search(rf"tarball {len(tarball_bytes)} bytes sha256:([0-9a-f]{{64}})", base.out)
+        check(
+            "the printed archive size and checksum are the staged tarball's",
+            bool(tarball_bytes) and printed is not None and printed.group(1) == tarball_sha,
+            f"printed {printed.group(0) if printed else 'no tarball digest'}, "
+            f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
+        )
+    total = len(CASES) + 5
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 

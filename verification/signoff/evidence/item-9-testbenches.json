@@ -80,7 +80,7 @@
         "role": "testbench",
         "path": "verification/test_repo_utils.py",
         "passed": true,
-        "content_hash": "sha256:b31164839be49136f8b35f10a91e0d802b11f8237cb9ba339be2515f52c03257"
+        "content_hash": "sha256:86c36b78e28dc545f89919b724ba4bcb8e7536b164bb8975dc2c51477aa98c50"
       },
       {
         "check": "command",

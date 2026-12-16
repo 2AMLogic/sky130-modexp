@@ -23,30 +23,37 @@ testing anything checker-specific. So the contracts live here, once:
    `find_repo_root` from outside a git work tree succeeds.
 5. `sha256_of()` hashes file bytes, `sha256:`-prefixed by default and bare
    hex under `prefix=False` -- the two forms the committed pins files and
-   artifact manifests compare against, from one implementation.
-6. The lazily resolved attributes stay patchable: assigning
+   artifact manifests compare against, from one implementation -- reading
+   the file in fixed-size chunks (issue #587): an empty file and a file
+   several chunks long with a partial tail each hash, in both forms, to an
+   independent whole-buffer hash, and hashing the long one never holds half
+   of it in memory.
+6. The fleet stager (`flow/stage-par-corners-fleet.py`) takes `sha256_of`
+   from here and carries no hash loop of its own (issue #587), checked
+   statically (AST) the way the cross-check drivers' imports are in 10.
+7. The lazily resolved attributes stay patchable: assigning
    `_repo_utils.REPO_ROOT` redirects `run_git()` -- the fixture-isolation
    contract `test_cross_check_mint.py` depends on, and exactly what a
    cache-only read silently deadened (PR #333 review).
-7. `resolve_klt()` implements the documented `klt` precedence (issue #382,
+8. `resolve_klt()` implements the documented `klt` precedence (issue #382,
    consolidating the two drivers' private copies, issues #350/#376): `$KLT`
    verbatim when set and non-empty -- even when the path does not exist, so
    a typo'd pin fails loudly at the `klt` invocation it drives instead of
    silently falling back -- then the `klt` beside the running interpreter,
    then `klt` on `$PATH`, then `None` (each caller owns its own FATAL
    wording for the `None` case, pinned in the callers' own self-tests).
-8. `klt_error_message()` unwraps klt's `--format json` stderr error
+9. `klt_error_message()` unwraps klt's `--format json` stderr error
    envelope to the bare message and passes anything else (a traceback, a
    crash before the envelope) through tail-truncated via `tail()`, which
    keeps the *end* -- where simulator diagnostics put the actual failure.
-9. `PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491,
+10. `PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491,
    consolidating the pinned cross-check constants each driver kept a
    private copy of, held equal only by a comment): the values are the
    recorded evidence's, the per-`WIDTH` seed is `base * 1000 + width` and
    distinct per width, and both cross-check drivers take all three from
    here -- checked statically (AST), so a re-added private copy in either
    driver file fails this test without a simulation run.
-10. `run_klt_cross_check()` (same issue, the last duplicated block): writes
+11. `run_klt_cross_check()` (same issue, the last duplicated block): writes
     the request, removes a stale transcript, forwards `CROSS_CHECK_*` over
     an inherited value, returns klt's decoded envelope / raw stderr /
     transcript verdict, treats klt's exit 3 (a *failing* verdict, envelope
@@ -332,6 +339,91 @@ def _rejects_positional(fn, arg) -> bool:
     except TypeError:
         return True
     return False
+
+
+# A file several chunks long, with a partial tail: about 8 MiB. Long enough
+# that a whole-file read and a chunked one peak at clearly different
+# allocations whatever the chunk size, small enough to write in a self-test.
+STREAMED_PAYLOAD = bytes(range(256)) * (8 * 1024 * 1024 // 256) + b"\x00\xffpartial tail"
+
+
+def case_sha256_streams_large_files() -> None:
+    """`sha256_of()` reads its file in chunks (issue #587), so hashing a
+    staged tarball or a routed layout never needs the file to fit in memory.
+
+    The digest first, in both forms, against an independent whole-buffer
+    hash: the empty file (whose only read is the loop's end-of-file one) and
+    the multi-chunk file. Then the property a whole-file read cannot meet,
+    which the digest alone would not detect because both read every byte:
+    tracing the Python allocations of one call over the multi-chunk file,
+    the peak stays under half the file."""
+    sys.path.insert(0, str(MODULE.parent))
+    import tracemalloc
+
+    from _repo_utils import sha256_of
+
+    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
+        want: dict[Path, str] = {}
+        for name, content in (("empty.bin", b""), ("multi-chunk.bin", STREAMED_PAYLOAD)):
+            f = Path(tmp) / name
+            f.write_bytes(content)
+            want[f] = hashlib.sha256(content).hexdigest()
+        for f, hexdigest in want.items():
+            record(f"{f.name}: sha256_of() returns sha256:<hex>",
+                   sha256_of(f) == f"sha256:{hexdigest}", sha256_of(f))
+            record(f"{f.name}: sha256_of(prefix=False) returns bare hex",
+                   sha256_of(f, prefix=False) == hexdigest, sha256_of(f, prefix=False))
+
+        big = Path(tmp) / "multi-chunk.bin"
+        tracemalloc.start()
+        try:
+            live = tracemalloc.is_tracing()
+            got = sha256_of(big, prefix=False)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        bound = len(STREAMED_PAYLOAD) // 2
+        record("hashing the multi-chunk file holds under half of it in memory (read in chunks)",
+               live and got == want[big] and peak < bound,
+               f"peak {peak} bytes traced of {len(STREAMED_PAYLOAD)}, tracing live: {live}")
+
+
+def case_stager_takes_sha256_of_from_here() -> None:
+    """The fleet stager hashes through `sha256_of()` (issue #587), not a
+    private copy.
+
+    Read statically, the way the cross-check drivers' imports are read in
+    `case_pinned_constants_and_width_seed`, so a re-added helper fails here
+    without a staging run: a second implementation is a second place for the
+    netlist pin check and the tarball log to drift from the hash every
+    checker computes. `flow/run-par-corners-fleet.py` keeps its own loop on
+    purpose and is not read here -- it is archived into the fleet payload as
+    a single file, beside no `_repo_utils.py` to import."""
+    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
+    tree = ast.parse(stager.read_text(encoding="utf-8"))
+    imported = {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+    record("stage-par-corners-fleet.py imports sha256_of from _repo_utils",
+           "sha256_of" in imported, f"imported {sorted(imported)}")
+    defined = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    record("stage-par-corners-fleet.py defines no sha256_of of its own",
+           "sha256_of" not in defined, f"defines {sorted(defined & {'sha256_of'})}")
+    imported_modules = {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    record("stage-par-corners-fleet.py imports no hashlib (no hash loop of its own)",
+           "hashlib" not in imported_modules, f"imports {sorted(imported_modules & {'hashlib'})}")
 
 
 def case_resolve_klt_precedence() -> None:
@@ -717,6 +809,8 @@ def main() -> int:
     case_strict_modes_outside_a_git_tree()
     case_patching_repo_root_redirects_run_git()
     case_sha256_prefix_contract()
+    case_sha256_streams_large_files()
+    case_stager_takes_sha256_of_from_here()
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
