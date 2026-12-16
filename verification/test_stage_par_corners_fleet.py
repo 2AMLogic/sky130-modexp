@@ -851,6 +851,9 @@ def plain_base() -> Path:
 
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
+    # The path-quoting fixtures stage the baseline pin files for the stager's
+    # printed command only; the numbered cases above already ran the pin lint.
+    unlinted = replace(committed, lints=None)
     klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
     with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp, sentinel_on_parent_path(Path(tmp) / "sentinel") as sentinel_ran:
@@ -956,7 +959,7 @@ def main() -> int:
         try:
             check_path_arguments(
                 "the submit command for a plain staging directory prints both paths unquoted",
-                stage(Path(tmp) / "plain", committed, plain_dir / "stage"),
+                stage(Path(tmp) / "plain", unlinted, plain_dir / "stage"),
                 plain=True,
             )
         finally:
@@ -965,7 +968,7 @@ def main() -> int:
             case_dir = Path(tmp) / f"quoted-{number}"
             check_path_arguments(
                 f"the submit command for a staging directory with {carries} carries one shell word per path",
-                stage(case_dir, committed, case_dir / name),
+                stage(case_dir, unlinted, case_dir / name),
             )
         # A command printed with CRLF line endings reads to Bash as ending
         # after the first line (the backslash escapes the carriage return and
@@ -973,7 +976,7 @@ def main() -> int:
         # fed through the same extraction and validation as the real CLI's
         # output, so it does not depend on how the stager lays its command out.
         crlf_dir = Path(tmp) / "crlf"
-        crlf_good = stage(crlf_dir, committed, crlf_dir / "stage")
+        crlf_good = stage(crlf_dir, unlinted, crlf_dir / "stage")
         flags = {"--tarball": str(crlf_good.stage_dir / ARCHIVE), "--out": str(crlf_good.stage_dir / "run")}
         sample = (
             "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
@@ -1001,7 +1004,7 @@ def main() -> int:
         # fixture does not depend on how the stager chooses to quote or space
         # its arguments.
         quoted_nl = Path(tmp) / "malformed"
-        good = stage(quoted_nl, committed, quoted_nl / "corner\nrun")
+        good = stage(quoted_nl, unlinted, quoted_nl / "corner\nrun")
         wants = {"--tarball": str(good.stage_dir / ARCHIVE), "--out": str(good.stage_dir / "run")}
 
         def hand_built(smuggle: str = "") -> Staged:
