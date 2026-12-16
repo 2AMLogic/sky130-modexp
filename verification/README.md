@@ -53,9 +53,10 @@ need a concrete schema to be checkable rather than aspirational:
   and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
   self-test (see "Enforcement").
-- `_repo_utils.py` / `test_repo_utils.py` — the shared repo-root, `git` and
-  content-hash helpers every entry point here imports (and the fleet stager's
-  content hash, `flow/stage-par-corners-fleet.py`), and their self-test.
+- `_repo_utils.py` / `test_repo_utils.py` — the shared repo-root, `git`,
+  content-hash and `klt`-resolution helpers every entry point here imports
+  (and the fleet stager's content hash and `klt` resolution,
+  `flow/stage-par-corners-fleet.py`), and their self-test.
 - `artifact_store.py` / `test_artifact_store.py` — the fail-closed
   `klt artifact put` writer (see "Artifact store") and its self-test.
 - `check_artifact_manifests.py` / `test_check_artifact_manifests.py` — the
@@ -79,7 +80,11 @@ need a concrete schema to be checkable rather than aspirational:
   missing, empty, malformed or unreadable pin, or a host deck at another
   revision, fails with a one-line message before an archive is written
   (issue #585); the netlist and archive digests it prints are held to hashes
-  of the committed netlist and of the staged tarball (issue #587); drives
+  of the committed netlist and of the staged tarball (issue #587); a `$KLT`
+  that cannot be executed stops staging before an archive, naming the
+  override, even beside a working checkout `.venv/bin/klt`, while an unset
+  `$KLT` stages the same payload through the checkout `.venv`, or through
+  `$PATH` when the `.venv` copy lacks its execute bit (issue #574); drives
   the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,

@@ -14,12 +14,12 @@ reads.
 Method: lay out a throwaway checkout -- the real stager, runner, checker and
 `_repo_utils.py`, the committed corner request with the frozen netlist it
 names, the pin files, the doc table and the CI workflow -- beside a synthetic
-`sky130A` install and a stub `klt` (pinned through `$KLT`) that answers
-exactly `pdk find --pdk sky130A --format json` and hard-errors on anything
-else, so no real `klt` is ever invoked. Each case mutates the checkout, runs
-the real pin lint there with `--repo-root`, then runs the real stager CLI
-there as a subprocess, and asserts the exit status, the diagnostic, and
-whether an archive was written:
+`sky130A` install and a stub `klt` that answers exactly `pdk find --pdk
+sky130A --format json` and hard-errors on anything else, so no real `klt` is
+ever invoked. Each case mutates the checkout, says how the stager is given
+the stub, runs the real pin lint there with `--repo-root`, then runs the real
+stager CLI there as a subprocess, and asserts the exit status, the
+diagnostic, and whether an archive was written:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
@@ -37,6 +37,20 @@ whether an archive was written:
 8. a host deck at another open_pdks revision fails naming both revisions,
    before an archive;
 9. a bumped `KLT_VERSION` moves the worker's `--pip` argument.
+
+How the stager finds `klt` is part of every case (issue #574): it resolves
+through `_repo_utils.resolve_klt()`, where a nonempty `$KLT` is
+authoritative. Most cases pin the stub through it; three say otherwise:
+
+10. a `$KLT` naming a missing file stops staging naming that override, before
+    an archive, even beside a working checkout `.venv/bin/klt` -- the
+    fallback the stager's private candidate loop used to take silently;
+11. an unset `$KLT` stages through the checkout's `.venv/bin/klt`;
+12. an unset `$KLT` stages through the `klt` on `$PATH` when the checkout's
+    `.venv/bin/klt` exists without its execute bit.
+
+Cases 11 and 12 stage the payload and the submit command of case 1, whose
+`$KLT` names a valid override.
 
 Beyond the cases, the staging log's two digests are held to the files they
 name (issue #587): the netlist line to a hash of the committed netlist, and
@@ -188,6 +202,8 @@ class Case:
     # None: the lint's exit status is not part of this case.
     lints: bool | None = True
     archive: bool | None = None
+    # How the stager is given `klt`: override, missing, venv or path (see `stage`).
+    klt: str = "override"
 
     def __post_init__(self) -> None:
         if self.archive is None:
@@ -250,6 +266,24 @@ CASES = [
         _edit(KLT_PIN_REL, _bump("KLT_VERSION", BUMP_VER)),
         lints=None,
     ),
+    Case(
+        "a $KLT naming a missing file fails before an archive, beside a working checkout .venv klt",
+        False,
+        ", which cannot be executed; point $KLT at a pinned klt, or unset it",
+        klt="missing",
+    ),
+    Case(
+        "an unset $KLT stages through the checkout .venv's klt",
+        True,
+        f'--pip "klayout-tools=={KLT_VER}"',
+        klt="venv",
+    ),
+    Case(
+        "an unset $KLT stages through the klt on $PATH when the checkout .venv's lacks its execute bit",
+        True,
+        f'--pip "klayout-tools=={KLT_VER}"',
+        klt="path",
+    ),
 ]
 
 
@@ -263,6 +297,8 @@ class Staged:
     payload: dict[str, bytes] = field(default_factory=dict)
     command: str = ""
     archive_path: Path | None = None
+    # The `$KLT` the stager was given, when it was given one.
+    override: str = ""
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -281,8 +317,23 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     return {rel: f"stub {rel}\n".encode() for rel in files}
 
 
+def install_klt(path: Path, *, executable: bool = True) -> Path:
+    """Write the stub `klt` at `path`: mode 755, or 644 without its execute bit."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
+    path.chmod(0o755 if executable else 0o644)
+    return path
+
+
 def stage(case_dir: Path, case: Case) -> Staged:
-    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation."""
+    """Run the real lint and the real stager CLI in a throwaway checkout carrying `case`'s mutation.
+
+    `case.klt` says how the stager is given the stub. `override` pins it
+    through `$KLT`; `missing` points `$KLT` at a nonexistent path beside a
+    working checkout `.venv/bin/klt`; `venv` leaves `$KLT` unset with the
+    stub at the checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with
+    the stub the only `klt` on `$PATH` and a copy without its execute bit at
+    the checkout's `.venv/bin/klt`."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -290,16 +341,26 @@ def stage(case_dir: Path, case: Case) -> Staged:
     if case.mutation:
         case.mutation(checkout)
     deck = make_pdk(case_dir / "pdk" / VARIANT)
-    stub = case_dir / "klt"
-    stub.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
-    stub.chmod(0o755)
+    stub = install_klt(case_dir / "klt")
+    venv_klt = checkout / ".venv" / "bin" / "klt"
+    override = ""
+    env = dict(os.environ, STUB_PDK_ROOT=str(case_dir / "pdk" / VARIANT), STUB_PDK_REVISION=case.revision)
+    env.pop("KLT", None)
+    if case.klt == "override":
+        override = str(stub)
+    elif case.klt == "missing":
+        install_klt(venv_klt)
+        override = str(case_dir / "no-such" / "klt")
+    elif case.klt == "venv":
+        install_klt(venv_klt)
+    elif case.klt == "path":
+        install_klt(venv_klt, executable=False)
+        env["PATH"] = str(stub.parent)
+    else:
+        raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
+    if override:
+        env["KLT"] = override
     out = case_dir / "stage"
-    env = dict(
-        os.environ,
-        KLT=str(stub),
-        STUB_PDK_ROOT=str(case_dir / "pdk" / VARIANT),
-        STUB_PDK_REVISION=case.revision,
-    )
     done = subprocess.run(
         [
             sys.executable,
@@ -326,7 +387,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
         timeout=300,
     )
     out_text = done.stdout + done.stderr
-    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck)
+    staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, override=override)
     if staged.archive:
         staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
@@ -337,6 +398,7 @@ def stage(case_dir: Path, case: Case) -> Staged:
 
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
+    klt_labels = {case.klt: case.label for case in CASES}
     results: dict[str, Staged] = {}
     with tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp:
         for number, case in enumerate(CASES, 1):
@@ -347,6 +409,8 @@ def main() -> int:
                 problems.append(f"exit {staged.rc}, wanted {'0' if case.stages else 'nonzero'}")
             if case.diagnostic and case.diagnostic not in staged.out:
                 problems.append(f"missing {case.diagnostic!r}")
+            if case.klt == "missing" and staged.override not in staged.out:
+                problems.append(f"does not name the override {staged.override!r}")
             if case.lints is not None and (staged.lint_rc == 0) != case.lints:
                 problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
             if staged.archive != case.archive:
@@ -359,22 +423,27 @@ def main() -> int:
                 detail += " | stager output tail: " + " / ".join(staged.out.strip().splitlines()[-3:])
             check(f"case {number}: {case.label}", not problems, detail)
 
-        base, reindented = results[committed.label], results[indented.label]
-        differing = sorted(
-            name
-            for name in base.payload.keys() | reindented.payload.keys()
-            if base.payload.get(name) != reindented.payload.get(name)
-        )
-        check(
-            "the indented pin stages the same payload paths and bytes",
-            bool(base.payload) and not differing,
-            f"differing entries: {differing}",
-        )
-        check(
-            "the indented pin prints the same submit command",
-            bool(base.command) and base.command == reindented.command,
-            f"committed: {base.command.strip()!r} / indented: {reindented.command.strip()!r}",
-        )
+        base = results[committed.label]
+        for label, other in (
+            ("the indented pin", results[indented.label]),
+            ("the checkout .venv's klt", results[klt_labels["venv"]]),
+            ("the klt on $PATH", results[klt_labels["path"]]),
+        ):
+            differing = sorted(
+                name
+                for name in base.payload.keys() | other.payload.keys()
+                if base.payload.get(name) != other.payload.get(name)
+            )
+            check(
+                f"{label} stages the same payload paths and bytes",
+                bool(base.payload) and not differing,
+                f"differing entries: {differing}",
+            )
+            check(
+                f"{label} prints the same submit command",
+                bool(base.command) and base.command == other.command,
+                f"committed: {base.command.strip()!r} / {label}: {other.command.strip()!r}",
+            )
 
         want = {f"./{rel.as_posix()}": (REPO_ROOT / rel).read_bytes() for rel in (REQUEST, RUNNER, NETLIST_REL)}
         want.update({f"./pdk/{VARIANT}/{rel}": content for rel, content in base.deck.items()})
@@ -406,7 +475,7 @@ def main() -> int:
             f"printed {printed.group(0) if printed else 'no tarball digest'}, "
             f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
         )
-    total = len(CASES) + 5
+    total = len(CASES) + 9
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
