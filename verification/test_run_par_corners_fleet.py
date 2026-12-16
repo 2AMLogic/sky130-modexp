@@ -85,7 +85,7 @@ compared byte for byte with the repository's:
 
 12. a reversed subset (`second first`) -> the shard request carries the
     committed order, exit 0, `SHARD OK` over a report whose rows are in
-    the committed order;
+    the committed order -- the run the snapshot read probe below rides on;
 13. an unknown corner and
 14. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
@@ -96,17 +96,20 @@ memory, where it used to reopen the file it had just written to read the
 text back -- so a read failure on that file could abort a shard whose
 artifact was written. The file keeps its bytes; stdout and `run.log` keep
 what a universal newline read of the file gives: CRLF and a lone CR as LF,
-the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
-CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
-snapshot's last line, ends in CRLF:
+the trailing newlines collapsed to one. The runner writes its requests
+before it takes the snapshot, so the read probe rides on the
+reversed-subset run (12), whose requests and snapshot are both checked,
+with `$PDK_ROOT` carrying CRLF, a lone CR and a non-ASCII character and
+`$PDK_ROOT_SHIPPED`, the snapshot's last line, ending in CRLF; the write
+probe has a case of its own (issue #638):
 
-15. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+12. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
     traceback: the shard is not stopped, because the snapshot is never
     opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-16. a write failure on the snapshot -> nonzero, the failure on stderr,
+15. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -300,6 +303,17 @@ def run_shard(
         encoding="utf-8",
         timeout=300,
     )
+
+
+def snapshot_env(source_root: Path, probe_log: Path, failed: str) -> dict[str, str]:
+    """The environment of a run whose snapshot the probe fails to `read` or `write`: `$PDK_ROOT` carries CRLF, a lone CR and a non-ASCII character, `$PDK_ROOT_SHIPPED` ends in CRLF (the stub `klt` is told the root it resolves to, so it still answers the routing request), and the probe is armed on the snapshot."""
+    return {
+        "STUB_PROBE_LOG": str(probe_log),
+        "PDK_ROOT": RAW_PDK_ROOT,
+        "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
+        "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
+        f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
+    }
 
 
 def stage_files(corner: str) -> dict[str, str]:
@@ -543,35 +557,29 @@ def main() -> int:
             problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         request_cases = [
-            ("a reversed subset is the committed request with its corners in the committed order", [second, first], [first, second], None),
+            ("a reversed subset is the committed request with its corners in the committed order, and a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF", [second, first], [first, second], None),
             ("an unknown corner is refused", [first, "no-such-corner"], None, UNKNOWN_LINE),
             ("a corner named twice is refused", [first, second, first], None, TWICE_LINE),
         ]
         for number, (label, corners, wanted, refusal) in enumerate(request_cases, len(cases) + len(collection_cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}")
-            done = run_shard(source_root, corners, routed, "ok")
-            problems = (request_problems(source_root, done, wanted) if wanted else refusal_problems(source_root, done, refusal)) + sentinel_problems(sentinel_log)
+            source_root = stage(Path(tmp) / f"case-{number}", probe=wanted is not None)
+            probe_log = Path(tmp) / f"case-{number}.probe"
+            env = snapshot_env(source_root, probe_log, "read") if wanted else None
+            done = run_shard(source_root, corners, routed, "ok", env)
+            if wanted:
+                problems = request_problems(source_root, done, wanted) + environment_problems(source_root, probe_log, done)
+            else:
+                problems = refusal_problems(source_root, done, refusal)
+            problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         environment_cases = [
-            ("a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF", "read"),
             ("a write failure on the snapshot stops the shard before the probes", "write"),
         ]
         for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
-            env = {
-                "STUB_PROBE_LOG": str(probe_log),
-                "PDK_ROOT": RAW_PDK_ROOT,
-                "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
-                "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
-                f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
-            }
-            done = run_shard(source_root, shard, routed, "ok", env)
-            if failed == "write":
-                problems = stopped_problems(source_root, done)
-            else:
-                problems = environment_problems(source_root, probe_log, done)
-            problems += sentinel_problems(sentinel_log)
+            done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, failed))
+            problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
     total = len(cases) + len(collection_cases) + len(request_cases) + len(environment_cases)
     print(f"{total - len(failures)}/{total} cases passed")
