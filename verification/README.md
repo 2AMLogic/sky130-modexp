@@ -84,8 +84,10 @@ need a concrete schema to be checkable rather than aspirational:
   that cannot be executed stops staging before an archive, naming the
   override, even beside a working checkout `.venv/bin/klt`, while an unset
   `$KLT` stages the same payload through the checkout `.venv`, or through
-  `$PATH` when the `.venv` copy lacks its execute bit (issue #574); drives
-  the real CLI against a stub `klt`.
+  `$PATH` when the `.venv` copy lacks its execute bit (issue #574); the
+  stager child runs with none of the test's environment, so a checkout stub
+  that cannot run fails before an archive without reaching a `klt` on the
+  parent `$PATH` (issue #600); drives the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
