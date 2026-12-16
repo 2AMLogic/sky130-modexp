@@ -2,6 +2,12 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-16
+
+- **Issue #194** (closed): Committed layout/lvs abstracted extraction is not reproducible with the pinned klt (power_connectivity match depends on it)
+- **Issue #191** (closed): Re-qualify PDK-dependent evidence records under open_pdks f6eeac7 (split from #190)
+- **PR #203**: Bump Repo Skills 0.24.1 -> 0.24.3
+- **PR #202**: verification: regenerate layout/lvs with the pinned klt; power_connectivity recorded as measured mismatch
 ### 2026-10-15
 
 - **Issue #195** (closed): docs/baseline.md and flow/README.md say synthesis reproduces 682 cells; pinned toolchain gives 717

@@ -11,8 +11,33 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-16
+
+- **PR #603**: perf(flow): walk each fleet corner's stage directory once
+- **Issue #601** (closed): Walk each fleet corner output directory once
+- **PR #602**: test(flow): give the stager self-test child a fixture-only environment
+- **Issue #600** (closed): Remove the fleet stager self-test’s dependency on the host KLT
+- **PR #599**: test: reuse the artifact-store stub in the mint CLI self-test
+- **Issue #597** (closed): Reuse the artifact-store stub in the end-to-end mint self-test
+- **PR #598**: refactor(ci): share one pinned klt installer across CI jobs
+- **Issue #596** (closed): Share the pinned KLT installer across the cross-check and signoff CI jobs
+- **PR #589**: fix(flow): resolve the fleet stager's klt through the shared resolver
+- **Issue #574** (closed): Use the shared KLT resolver when staging fleet corner sweeps
+- **PR #594**: refactor: hash each shared provenance input once per lint run
+- **Issue #591** (closed): Hash each shared provenance input once per record-lint run
+- **PR #592**: test(scripts): drop the redundant fleet stager pin check
+- **Issue #590** (closed): Drop the redundant fleet stager pin check from the shell suite
+- **PR #588**: refactor: share one chunked file hash with the fleet stager
+- **Issue #587** (closed): Consolidate file checksums with bounded memory
+- **PR #584**: refactor(ci): share one pinned cocotb installer across CI jobs
+- **Issue #582** (closed): Share the CI cocotb installer and remove workflow shell extraction
+- **PR #586**: fix(flow): read fleet-staging pins with the pin lint's own parsers
+- **Issue #585** (closed): Use the same pin parsers in fleet staging and pin lint
+
 ### 2026-12-15
 
+- **PR #581**: test: pin stub klt via KLT in cross-check self-tests
+- **Issue #580** (closed): verification: in-checkout .venv klt defeats the PATH stubs in test_cross_check_mint/fail, so npm run lint is red locally and green in CI
 - **PR #579**: test: add negative controls for untested spice_to_verilog guards
 - **Issue #576** (closed): verification(gate-level): add negative-control self-tests for nets[]-membership and structural --check guards in spice_to_verilog.py
 - **PR #554**: docs(spec): record ratification status and partial supersession pointers
@@ -372,10 +397,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #209**: feat(signoff): add hash-bound item 6 not_applicable statement and spec-drift guard
 - **PR #208**: chore(env): bump evidence-leg KLT_REV to 36956c6
 - **PR #207**: feat(signoff): add T1 item 8 characterization report with generated envelope
-
-### 2026-10-16
-
-- **Issue #194** (closed): Committed layout/lvs abstracted extraction is not reproducible with the pinned klt (power_connectivity match depends on it)
-- **Issue #191** (closed): Re-qualify PDK-dependent evidence records under open_pdks f6eeac7 (split from #190)
-- **PR #203**: Bump Repo Skills 0.24.1 -> 0.24.3
-- **PR #202**: verification: regenerate layout/lvs with the pinned klt; power_connectivity recorded as measured mismatch
