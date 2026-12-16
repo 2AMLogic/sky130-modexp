@@ -874,12 +874,31 @@ def main() -> int:
         # A backslash-newline inside single quotes is part of the path, not a
         # continuation: dropping it names another file. The same text, with the
         # characters moved out of the quotes, is an ordinary continuation.
+        # The words are built here, not cut out of the CLI's output, so the
+        # fixture does not depend on how the stager chooses to quote or space
+        # its arguments.
         quoted_nl = Path(tmp) / "malformed"
         good = stage(quoted_nl, committed, quoted_nl / "corner\nrun")
+        wants = {"--tarball": str(good.stage_dir / ARCHIVE), "--out": str(good.stage_dir / "run")}
+
+        def hand_built(smuggle: str = "") -> Staged:
+            words = {}
+            for flag, want in wants.items():
+                word = shlex.quote(want)
+                if flag == smuggle:
+                    cut = word.index("corner") + len("corner")
+                    word = word[:cut] + "\\\n" + word[cut:]
+                words[flag] = word
+            command = f"klt submit \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
+            return replace(good, printed_command=command)
+
+        check(
+            "a hand-built single-quoted command for a newline-bearing directory passes",
+            not path_problems(hand_built()),
+            f"{path_problems(hand_built())}",
+        )
         for flag in ("--tarball", "--out"):
-            at = good.printed_command.index(flag + " ")
-            cut = good.printed_command.index("corner", at) + len("corner")
-            broken = replace(good, printed_command=good.printed_command[:cut] + "\\\n" + good.printed_command[cut:])
+            broken = hand_built(flag)
             check(
                 f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
                 any(flag in p for p in path_problems(broken)),
@@ -891,7 +910,7 @@ def main() -> int:
             and join_continuations("a\nb") == ("a\nb", [1]),
             repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
         )
-    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 3
+    total = len(CASES) + 9 + 1 + len(QUOTED_DIRS) + 4
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
 
