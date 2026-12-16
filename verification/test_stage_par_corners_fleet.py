@@ -350,8 +350,13 @@ def stage(case_dir: Path, case: Case, stage_dir: Path | None = None) -> Staged:
             staged.payload = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
         # The command alone, without the "Submit it" sentence above it: what
         # the runbook has an operator paste, and what a shell can parse.
+        # Taken from stdout alone: the runbook pastes what the CLI prints
+        # there, and a diagnostic on stderr must not reach a shell. A command
+        # that is missing from stdout is left empty, which fails the checks.
+        if "Submit it" in done.stdout:
+            printed = done.stdout.split("Submit it", 1)[1].split("\n\n", 1)
+            staged.printed_command = printed[1].strip() if len(printed) == 2 else ""
         submit = out_text.split("Submit it", 1)[1]
-        staged.printed_command = submit.split("\n\n", 1)[1].strip()
         staged.command = submit.replace(str(case_dir), "<case>")
     return staged
 
@@ -373,8 +378,9 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     """The printed command carries the staged tarball and the run directory to
     `--tarball` and `--out` as one shell word each."""
     wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
-    if plain and shlex.quote(str(staged.stage_dir)) != str(staged.stage_dir):
-        raise RuntimeError(f"{staged.stage_dir} is not a plain path; self-test fixture cannot be built")
+    if not staged.printed_command:
+        check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
+        return
     readings: dict[str, list[str]] = {}
     problems: list[str] = []
     try:
@@ -397,6 +403,23 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
         quoted = [flag for flag, want in wants.items() if f"{flag} {want} \\\n" not in staged.printed_command]
         problems += [f"{flag} prints its plain path quoted" for flag in quoted]
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
+
+
+def plain_base() -> Path:
+    """A directory whose path needs no shell quoting, whatever `TMPDIR` is.
+
+    The plain-path case asserts the paths print unquoted, so its staging
+    directory must be genuinely shell-safe; the caller's temporary directory
+    may not be (a `TMPDIR` with a space)."""
+    for candidate in (tempfile.gettempdir(), "/var/tmp", "/dev/shm", str(REPO_ROOT)):
+        try:
+            base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
+        except OSError:
+            continue
+        if shlex.quote(str(base)) == str(base):
+            return base
+        shutil.rmtree(base, ignore_errors=True)
+    raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
 def main() -> int:
@@ -471,9 +494,15 @@ def main() -> int:
             f"staged {len(tarball_bytes)} bytes sha256:{tarball_sha}",
         )
 
-        check_path_arguments(
-            "the submit command for a plain staging directory prints both paths unquoted", base, plain=True
-        )
+        plain_dir = plain_base()
+        try:
+            check_path_arguments(
+                "the submit command for a plain staging directory prints both paths unquoted",
+                stage(plain_dir, committed),
+                plain=True,
+            )
+        finally:
+            shutil.rmtree(plain_dir, ignore_errors=True)
         for number, (carries, name) in enumerate(QUOTED_DIRS.items(), 1):
             case_dir = Path(tmp) / f"quoted-{number}"
             check_path_arguments(
