@@ -88,13 +88,13 @@ the trailing newlines collapsed to one. In every case `$PDK_ROOT` carries
 CRLF, a lone CR and a non-ASCII character, and `$PDK_ROOT_SHIPPED`, the
 snapshot's last line, ends in CRLF:
 
-18. a healthy shard -> exit 0, `SHARD OK`, no traceback; the snapshot holds
+18. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+    traceback: the shard is not stopped, because the snapshot is never
+    opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-19. a read failure on the snapshot -> the same as 18: the shard is not
-    stopped, because the snapshot is never opened to read;
-20. a write failure on the snapshot -> nonzero, the failure on stderr,
+19. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -569,8 +569,7 @@ def main() -> int:
             problems = (request_problems(source_root, done, wanted) if wanted else refusal_problems(source_root, done, refusal)) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         environment_cases = [
-            ("the snapshot is written once, raw, and logged with CRLF and CR as LF", None),
-            ("a read failure on the snapshot does not stop the shard", "read"),
+            ("a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF", "read"),
             ("a write failure on the snapshot stops the shard before the probes", "write"),
         ]
         for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
@@ -581,9 +580,8 @@ def main() -> int:
                 "PDK_ROOT": RAW_PDK_ROOT,
                 "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
                 "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
+                f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
             }
-            if failed:
-                env[f"STUB_FAIL_{failed.upper()}"] = str(ENVIRONMENT)
             done = run_shard(source_root, shard, routed, "ok", env)
             if failed == "write":
                 problems = stopped_problems(source_root, done)
