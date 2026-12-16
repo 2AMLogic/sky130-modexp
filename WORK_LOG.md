@@ -13,6 +13,14 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #613**: refactor(flow): select shard corners without a JSON round trip
+- **PR #611**: perf(flow): check suffix before file type in the shard collector
+- **PR #610**: perf(flow): size the staged deck from the tarball's own members
+- **PR #607**: test(flow): give the shard self-test child a fixture-only environment
+- **Issue #612** (closed): Remove the JSON round trip when selecting rebuild corners
+- **Issue #609** (closed): Filter by suffix before checking file type in the fleet shard collector
+- **Issue #608** (closed): Reuse archive metadata for the fleet stager’s deck size
+- **Issue #604** (closed): Keep host EDA tools out of the fleet shard self-test
 - **PR #603**: perf(flow): walk each fleet corner's stage directory once
 - **Issue #601** (closed): Walk each fleet corner output directory once
 - **PR #602**: test(flow): give the stager self-test child a fixture-only environment

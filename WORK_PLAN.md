@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-16T08:54:26Z (snapshot; compare against live labels)_
+_Generated: 2026-12-16T10:29:34Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -44,13 +44,15 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#593**: Check fleet submit-path quoting through the stager CLI
-- **#604**: Keep host EDA tools out of the fleet shard self-test
+- **#614**: Reuse the fleet environment snapshot for logging
+- **#615**: Share the PATH stand-ins for the fleet self-tests
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#595**: test(flow): check the stager's submit-command quoting through its CLI
+- **#616**: refactor(flow): log the environment snapshot without re-reading it
 
 ## Approved (Awaiting Merge)
 
@@ -67,7 +69,8 @@ Issues carrying `loom:curated`.
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#606**: Require separate JSON and diagnostic files in the fleet shard runner *(hermit)* *(held)*
+- **#617**: Run pin lint only in fleet stager tests that check pin compatibility *(hermit)*
 
 ## Epics
 
@@ -81,11 +84,11 @@ _None._
 | Very important | 0 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 1 |
+| PRs awaiting review | 2 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 2 |
-| Architect / Hermit proposals | 0 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
