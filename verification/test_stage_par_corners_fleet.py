@@ -85,7 +85,7 @@ And the submit command is held to the shell an operator pastes it into,
 as printed (issue #560): the committed checkout is staged once more into
 a directory with a space and once more into one with a single quote and a
 `$`, and each `--tarball` and `--out` value of the command the CLI printed
-must come back as ONE word, read both as `shlex.split` reads it and as bash
+must come back as ONE word, read both as shlex reads it and as bash
 itself tokenizes it (they disagree on a `$` inside double quotes), while a
 plain directory prints both unquoted. Only the printed command is parsed;
 nothing is executed.
@@ -586,7 +586,7 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
 # The submit command is pasted into a shell as printed (the flow/README.md
 # runbook), so a staging directory with a space must reach
 # repo-script-submit.py as ONE argument per path instead of being split by
-# shell tokenization (issue #560). Each path word is read as `shlex.split`
+# shell tokenization (issue #560). Each path word is read as shlex
 # reads it AND as bash itself tokenizes it -- they disagree on a `$` inside
 # double quotes. Bash only ever sees one path word at a time, and only after
 # the word is checked to be plain quoting (single-quoted runs, escaped
@@ -746,42 +746,32 @@ def path_problems(command: str, stage_dir: Path, plain: bool = False) -> list[st
     joined, ends = join_continuations(command)
     for number in ends:
         problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
-    try:
-        # comments=True: an unquoted `#` starts a shell comment, so a flag (or
-        # any later line) the shell would ignore is absent from the tokens.
-        tokens = shlex.split(joined, comments=True)
-    except ValueError as exc:
-        tokens = []
-        problems.append(f"shlex.split cannot read the whole command: {exc}")
     syntax = subprocess.run(["bash", "-n"], input=command.encode(), capture_output=True, check=False, timeout=300)
     if syntax.returncode:
         problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
-    # The documented submitter invocation (flow/README.md: "run the command the
-    # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
-    # the command word itself: a stdout that starts at a flag would have bash
-    # launch a program named `--tarball`, so no path would reach the submitter.
-    if not tokens or not is_submitter(tokens[0]):
-        problems.append(f"the command does not start with {SUBMITTER!r} (first word: {tokens[0] if tokens else None!r})")
-    # Required even when the shell would read no tokens at all (a command
-    # commented out whole): each flag must be present with its path.
-    for flag, want in wants.items():
-        at = [i for i, token in enumerate(tokens) if token == flag]
-        if len(at) != 1 or at[0] + 1 >= len(tokens) or tokens[at[0] + 1] != want:
-            problems.append(f"{flag} is not followed by exactly {want!r} once in the command")
-        if tokens.count(want) != 1:
-            problems.append(f"{want!r} appears {tokens.count(want)} times as an argument")
     try:
         raw = raw_words(joined)
     except ValueError as exc:
         raw = []
         problems.append(f"the command's shell words cannot be split: {exc}")
-    # Executable and flags are matched by what the shell reads them as, so
+    # One word list carries every argument rule, each word read as the shell
+    # reads it. A `#` begins a comment only where a word begins, as in Bash,
+    # so a hash inside a word (`--issue 211#2`) hides none of the flags after
+    # it. Executable and flags are matched by what the shell reads them as, so
     # `'infra/aws/repo-script-submit.py'` or `'--tarball'` are the same words;
     # only the path values keep their raw spelling for the checks below.
     decoded = [read_word(word) for word in raw]
+    # The documented submitter invocation (flow/README.md: "run the command the
+    # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
+    # the command word itself: a stdout that starts at a flag would have bash
+    # launch a program named `--tarball`, so no path would reach the submitter.
     if not decoded or not is_submitter(decoded[0]):
         problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
     for flag, want in wants.items():
+        # Required even when the shell would read no words at all (a command
+        # commented out whole): the path must be an argument once, and no more.
+        if decoded.count(want) != 1:
+            problems.append(f"{want!r} appears {decoded.count(want)} times as an argument")
         # One raw shell word after the flag, cut at shell word boundaries, so
         # an option placed after the path never joins the path's word.
         at = [i for i, name in enumerate(decoded) if name == flag]
@@ -789,13 +779,9 @@ def path_problems(command: str, stage_dir: Path, plain: bool = False) -> list[st
             problems.append(f"{flag} appears {len(at)} times as a shell word with a value after it")
             continue
         word = raw[at[0] + 1]
-        try:
-            got = shlex.split(word)
-        except ValueError as exc:
-            problems.append(f"shlex.split cannot read the {flag} word: {exc}")
-            got = None
-        if got is not None and got != [want]:
-            problems.append(f"shlex.split reads {flag} as {got!r}")
+        got = decoded[at[0] + 1]
+        if got != want:
+            problems.append(f"shlex reads the {flag} word as {got!r}, not {want!r}")
         if not SAFE_WORD.fullmatch(word):
             problems.append(f"the {flag} word {word!r} is not plain shell quoting, so bash is not asked to read it")
             continue
@@ -1025,7 +1011,7 @@ def main() -> int:
             problems = path_problems(command, newline_dir)
             check(
                 f"a command that {label} is flagged",
-                any("submitter" in p or "does not start" in p for p in problems),
+                any("submitter" in p for p in problems),
                 f"no submitter problem: {problems}",
             )
         # A carriage return is not a word separator in Bash: on the executable
@@ -1053,6 +1039,45 @@ def main() -> int:
         check(
             "the submitter with a leading ./ is accepted",
             not problems,
+            f"{problems}",
+        )
+        # The arguments are read from one word list, split as Bash splits a
+        # line: a `#` begins a comment only at the start of a word. Inside a
+        # word it is an ordinary character, so the flags after it are still
+        # seen; a whole-line `shlex.split` with comments would end the line
+        # at that hash and report every later flag missing. The staging
+        # directory is only named, never created: no stager runs for it.
+        argument_dir = Path(tmp) / "arguments"
+        tarball = shlex.quote(str(argument_dir / ARCHIVE))
+        run_dir = shlex.quote(str(argument_dir / "run"))
+        flags = f"--tarball {tarball} --out {run_dir}"
+        problems = path_problems(f"{SUBMITTER} --issue 211#2 {flags}", argument_dir)
+        check(
+            "a hash inside an unrelated word does not hide the flags after it",
+            not problems,
+            f"{problems}",
+        )
+        problems = path_problems(f"{SUBMITTER} # {flags}", argument_dir)
+        check(
+            "a hash that begins a word comments out the flags after it",
+            any("--tarball appears 0 times" in p for p in problems) and any("--out appears 0 times" in p for p in problems),
+            f"{problems}",
+        )
+        # A second copy of a path is a second argument, flagged, though its
+        # flag is still followed by the right word.
+        doubled = f"{SUBMITTER} --tarball {tarball} {tarball} --out {run_dir}"
+        problems = path_problems(doubled, argument_dir)
+        check(
+            "a second copy of a path is flagged as appearing twice",
+            any("appears 2 times" in p for p in problems),
+            f"{problems}",
+        )
+        # Each flag once: a second --tarball is flagged, whatever follows it.
+        repeated = f"{SUBMITTER} --tarball {tarball} --tarball /elsewhere/source.tar.gz --out {run_dir}"
+        problems = path_problems(repeated, argument_dir)
+        check(
+            "a repeated flag is flagged as appearing twice",
+            any("--tarball appears 2 times" in p for p in problems),
             f"{problems}",
         )
         check(
