@@ -393,12 +393,13 @@ def main() -> int:
         # checksum that looks right. The archive's size is read the same way.
         check(
             "the printed netlist digest is the committed netlist's",
-            f"netlist {NETLIST_REL.as_posix()} sha256:{NETLIST_SHA}" in base.out,
+            re.search(rf"netlist {re.escape(NETLIST_REL.as_posix())} sha256:{NETLIST_SHA}[ \t]*$", base.out, re.M)
+            is not None,
             " / ".join(line for line in base.out.splitlines() if "netlist" in line),
         )
         tarball_bytes = base.archive_path.read_bytes() if base.archive_path else b""
         tarball_sha = hashlib.sha256(tarball_bytes).hexdigest()
-        printed = re.search(rf"tarball {len(tarball_bytes)} bytes sha256:([0-9a-f]{{64}})", base.out)
+        printed = re.search(rf"tarball {len(tarball_bytes)} bytes sha256:([0-9a-f]+)[ \t]*$", base.out, re.M)
         check(
             "the printed archive size and checksum are the staged tarball's",
             bool(tarball_bytes) and printed is not None and printed.group(1) == tarball_sha,

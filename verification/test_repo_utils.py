@@ -375,13 +375,21 @@ def case_sha256_streams_large_files() -> None:
                    sha256_of(f, prefix=False) == hexdigest, sha256_of(f, prefix=False))
 
         big = Path(tmp) / "multi-chunk.bin"
-        tracemalloc.start()
+        # Measure only this hash's own allocations, and leave a caller's
+        # tracing session (`python -X tracemalloc`) running afterwards.
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
         try:
             live = tracemalloc.is_tracing()
+            tracemalloc.reset_peak()
+            before, _ = tracemalloc.get_traced_memory()
             got = sha256_of(big, prefix=False)
-            _, peak = tracemalloc.get_traced_memory()
+            _, peak_abs = tracemalloc.get_traced_memory()
+            peak = peak_abs - before
         finally:
-            tracemalloc.stop()
+            if not was_tracing:
+                tracemalloc.stop()
         bound = len(STREAMED_PAYLOAD) // 2
         record("hashing the multi-chunk file holds under half of it in memory (read in chunks)",
                live and got == want[big] and peak < bound,
