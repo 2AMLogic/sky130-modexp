@@ -54,7 +54,8 @@ need a concrete schema to be checkable rather than aspirational:
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
   self-test (see "Enforcement").
 - `_repo_utils.py` / `test_repo_utils.py` — the shared repo-root, `git` and
-  content-hash helpers every entry point here imports, and their self-test.
+  content-hash helpers every entry point here imports (and the fleet stager's
+  content hash, `flow/stage-par-corners-fleet.py`), and their self-test.
 - `artifact_store.py` / `test_artifact_store.py` — the fail-closed
   `klt artifact put` writer (see "Artifact store") and its self-test.
 - `check_artifact_manifests.py` / `test_check_artifact_manifests.py` — the
@@ -77,7 +78,9 @@ need a concrete schema to be checkable rather than aspirational:
   the lint accepts stages (an indented one stages the same payload), while a
   missing, empty, malformed or unreadable pin, or a host deck at another
   revision, fails with a one-line message before an archive is written
-  (issue #585); drives the real CLI against a stub `klt`.
+  (issue #585); the netlist and archive digests it prints are held to hashes
+  of the committed netlist and of the staged tarball (issue #587); drives
+  the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency

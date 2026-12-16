@@ -25,7 +25,6 @@ union of the shards is the committed request.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shlex
@@ -39,10 +38,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The pins are read with CI's own parsers (`verification/check_pins.py`,
 # issue #585), so an assignment the pin lint accepts is one this stager can
-# read. That module imports its sibling `_repo_utils`, so the directory, not
-# the file, has to be importable.
+# read; the files it hashes go through the repository's one content hash,
+# `_repo_utils.sha256_of` (issue #587). `check_pins` imports that sibling
+# module, so the directory, not the file, has to be importable.
 sys.path.insert(0, str(REPO_ROOT / "verification"))
 
+from _repo_utils import sha256_of  # noqa: E402
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
@@ -68,14 +69,6 @@ def say(message: str) -> None:
 
 def die(message: str) -> int:
     sys.exit(f"stage-par-corners-fleet.py: {message}")
-
-
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def klt() -> str:
@@ -179,7 +172,7 @@ def main() -> int:
 
     netlist = (REPO_ROOT / REQUEST).parent.joinpath(request["netlist"]).resolve()
     netlist_rel = netlist.relative_to(REPO_ROOT)
-    netlist_hash = sha256_of(netlist)
+    netlist_hash = sha256_of(netlist, prefix=False)
     if netlist_hash != args.expect_netlist_sha256:
         die(f"{netlist} hashes to {netlist_hash}, expected {args.expect_netlist_sha256}")
 
@@ -227,7 +220,7 @@ def main() -> int:
     deck_bytes = sum(p.stat().st_size for p in deck.rglob("*") if p.is_file())
     say(f"{PDK_VARIANT} {version} from {variant_root}")
     say(f"netlist {netlist_rel} sha256:{netlist_hash}")
-    say(f"deck {deck_bytes} bytes uncompressed; tarball {tarball.stat().st_size} bytes sha256:{sha256_of(tarball)}")
+    say(f"deck {deck_bytes} bytes uncompressed; tarball {tarball.stat().st_size} bytes {sha256_of(tarball)}")
     for index, slice_ in enumerate(slices):
         say(f"shard {index}: {' '.join(slice_)}")
     print(
