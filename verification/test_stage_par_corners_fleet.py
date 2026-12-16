@@ -699,7 +699,7 @@ def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> Non
     if not staged.printed_command:
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
-    problems = path_problems(staged, plain)
+    problems = path_problems(staged.printed_command, staged.stage_dir, plain)
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
 
 
@@ -729,15 +729,19 @@ def is_submitter(name: str | None) -> bool:
     return name in (SUBMITTER, "./" + SUBMITTER)
 
 
-def path_problems(staged: Staged, plain: bool = False) -> list[str]:
-    """What is wrong with the printed command's two path arguments (empty if none)."""
-    wants = {"--tarball": str(staged.stage_dir / ARCHIVE), "--out": str(staged.stage_dir / "run")}
+def path_problems(command: str, stage_dir: Path, plain: bool = False) -> list[str]:
+    """What is wrong with a printed command's two path arguments (empty if none).
+
+    `command` is the command as the shell would receive it and `stage_dir` the
+    stager's `--out`, whose tarball and run directory its two paths must name;
+    a hand-written command may name a directory that was never staged."""
+    wants = {"--tarball": str(stage_dir / ARCHIVE), "--out": str(stage_dir / "run")}
     problems: list[str] = []
     # The whole logical command, parsed and never executed: every line but the
     # last must continue onto the next (else the shell ends the command early),
     # and each path must be the value of its own flag, exactly once and with no
     # further copy of it anywhere in the command.
-    joined, ends = join_continuations(staged.printed_command)
+    joined, ends = join_continuations(command)
     for number in ends:
         problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
     try:
@@ -747,7 +751,7 @@ def path_problems(staged: Staged, plain: bool = False) -> list[str]:
     except ValueError as exc:
         tokens = []
         problems.append(f"shlex.split cannot read the whole command: {exc}")
-    syntax = subprocess.run(["bash", "-n"], input=staged.printed_command.encode(), capture_output=True, check=False, timeout=300)
+    syntax = subprocess.run(["bash", "-n"], input=command.encode(), capture_output=True, check=False, timeout=300)
     if syntax.returncode:
         problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
     # The documented submitter invocation (flow/README.md: "run the command the
@@ -951,18 +955,18 @@ def main() -> int:
         # the newline ends the command). The stdout is a fixed multiline sample
         # fed through the same extraction and validation as the real CLI's
         # output, so it does not depend on how the stager lays its command out.
-        crlf_dir = Path(tmp) / "crlf"
-        crlf_good = stage(crlf_dir, unlinted, crlf_dir / "stage")
-        flags = {"--tarball": str(crlf_good.stage_dir / ARCHIVE), "--out": str(crlf_good.stage_dir / "run")}
+        # Its staging directory is only named, never created: no stager runs.
+        crlf_dir = Path(tmp) / "crlf" / "stage"
+        flags = {"--tarball": str(crlf_dir / ARCHIVE), "--out": str(crlf_dir / "run")}
         sample = (
             "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
             f"klt submit \\\r\n  --tarball {shlex.quote(flags['--tarball'])} \\\r\n  --out {shlex.quote(flags['--out'])}\r\n"
         )
-        crlf = replace(crlf_good, printed_command=printed_command_of(sample))
-        crlf_problems = path_problems(crlf)
+        crlf = printed_command_of(sample)
+        crlf_problems = path_problems(crlf, crlf_dir)
         check(
             "a command the stager prints with CRLF line endings is flagged, not read as continued",
-            "\r\n" in crlf.printed_command and any("does not continue" in p for p in crlf_problems),
+            "\r\n" in crlf and any("does not continue" in p for p in crlf_problems),
             f"{crlf_problems}",
         )
         # The final argument keeps a carriage return the stager prints before
@@ -978,12 +982,12 @@ def main() -> int:
         # characters moved out of the quotes, is an ordinary continuation.
         # The words are built here, not cut out of the CLI's output, so the
         # fixture does not depend on how the stager chooses to quote or space
-        # its arguments.
-        quoted_nl = Path(tmp) / "malformed"
-        good = stage(quoted_nl, unlinted, quoted_nl / "corner\nrun")
-        wants = {"--tarball": str(good.stage_dir / ARCHIVE), "--out": str(good.stage_dir / "run")}
+        # its arguments, and its staging directory is only named, never
+        # created: no stager runs for it.
+        newline_dir = Path(tmp) / "malformed" / "corner\nrun"
+        wants = {"--tarball": str(newline_dir / ARCHIVE), "--out": str(newline_dir / "run")}
 
-        def hand_built(smuggle: str = "") -> Staged:
+        def hand_built(smuggle: str = "") -> str:
             words = {}
             for flag, want in wants.items():
                 word = shlex.quote(want)
@@ -991,29 +995,28 @@ def main() -> int:
                     cut = word.index("corner") + len("corner")
                     word = word[:cut] + "\\\n" + word[cut:]
                 words[flag] = word
-            command = f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
-            return replace(good, printed_command=command)
+            return f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
 
         check(
             "a hand-built single-quoted command for a newline-bearing directory passes",
-            not path_problems(hand_built()),
-            f"{path_problems(hand_built())}",
+            not path_problems(hand_built(), newline_dir),
+            f"{path_problems(hand_built(), newline_dir)}",
         )
         for flag in ("--tarball", "--out"):
             broken = hand_built(flag)
             check(
                 f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
-                any(flag in p for p in path_problems(broken)),
-                f"no problem named {flag}: {path_problems(broken)}",
+                any(flag in p for p in path_problems(broken, newline_dir)),
+                f"no problem named {flag}: {path_problems(broken, newline_dir)}",
             )
         # The printed command must begin at the submitter: a stdout that starts
         # at `--tarball` (first word dropped) or at another program is flagged.
-        full = hand_built().printed_command
+        full = hand_built()
         for label, command in (
             ("starts at --tarball (submitter word dropped)", full.split(" ", 1)[1]),
             ("starts with another program", full.replace(SUBMITTER, "klt submit", 1)),
         ):
-            problems = path_problems(replace(good, printed_command=command))
+            problems = path_problems(command, newline_dir)
             check(
                 f"a command that {label} is flagged",
                 any("submitter" in p or "does not start" in p for p in problems),
@@ -1029,21 +1032,21 @@ def main() -> int:
         ):
             check(
                 f"a carriage return after {label} is flagged",
-                command != full and bool(path_problems(replace(good, printed_command=command))),
+                command != full and bool(path_problems(command, newline_dir)),
                 f"no problem for {command!r}",
             )
         lead = printed_command_of("Submit it:\n\n  \r" + full + "\n")
         check(
             "a carriage return before the executable survives the extraction and is flagged",
-            lead.startswith("\r" + SUBMITTER) and bool(path_problems(replace(good, printed_command=lead))),
+            lead.startswith("\r" + SUBMITTER) and bool(path_problems(lead, newline_dir)),
             repr(lead[:60]),
         )
         # Run from the checkout, `./infra/...` names the same submitter.
         dotted = full.replace(SUBMITTER, "./" + SUBMITTER, 1)
         check(
             "the submitter with a leading ./ is accepted",
-            not path_problems(replace(good, printed_command=dotted)),
-            f"{path_problems(replace(good, printed_command=dotted))}",
+            not path_problems(dotted, newline_dir),
+            f"{path_problems(dotted, newline_dir)}",
         )
         check(
             "a continuation outside quotes joins and one inside single quotes stays",
