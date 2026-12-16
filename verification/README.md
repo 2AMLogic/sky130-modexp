@@ -69,6 +69,12 @@ need a concrete schema to be checkable rather than aspirational:
   (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
+- `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
+  self-tests below share (issue #615): a recording stand-in for each named
+  tool, first on the test process's `$PATH` for the run, with `$PATH`
+  restored on exit, and the invocation log each suite reads and clears
+  between cases. Each suite keeps its own tool set, its fixture-only child
+  environment and its own diagnostic.
 - `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
   (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
   `ok` report whose corner runs are exactly the requested corners at `route`

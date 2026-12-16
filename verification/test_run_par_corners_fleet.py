@@ -83,7 +83,9 @@ empty fixture directory. Before, the child kept this test's `$PATH`, so
 the real runner's environment report ran whatever `openroad` and `yosys`
 the host had installed -- once per tool per case, outside every assertion.
 Recording stand-ins for both now sit first on the parent `$PATH`, where a
-host's own install would; no case may launch them.
+host's own install would; no case may launch them. They are stand-ins of
+`_path_standins.py`, the fixture the stager's self-test shares for the
+tool it guards (issue #615).
 
 Usage: python3 verification/test_run_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -91,16 +93,15 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
 from pathlib import Path
+
+from _path_standins import launches, standins_on_parent_path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -225,40 +226,10 @@ def stage(source_root: Path, probe: bool = False) -> Path:
     return source_root
 
 
-@contextlib.contextmanager
-def sentinels_on_parent_path(directory: Path) -> Iterator[Path]:
-    """Put a stand-in for each host EDA tool first on this process's `$PATH` -- the parent environment a shard child would inherit, where a host's own install sits -- for the block, and yield the log they write when launched."""
-    directory.mkdir(parents=True, exist_ok=True)
-    log = directory / "launched.log"
-    for name in SENTINEL_TOOLS:
-        path = directory / name
-        path.write_text(
-            f"#!{sys.executable}\n"
-            "import sys\n"
-            f"\nwith open({str(log)!r}, 'a', encoding='utf-8') as handle:\n"
-            f"    handle.write({name!r} + '\\n')\n"
-            f"sys.exit('sentinel {name}: launched from the parent $PATH')\n",
-            encoding="utf-8",
-        )
-        path.chmod(0o755)
-    parent = os.environ.get("PATH")
-    os.environ["PATH"] = str(directory) + (os.pathsep + parent if parent is not None else "")
-    try:
-        yield log
-    finally:
-        if parent is None:
-            del os.environ["PATH"]
-        else:
-            os.environ["PATH"] = parent
-
-
 def sentinel_problems(log: Path) -> list[str]:
-    """Whether a stand-in on the parent `$PATH` was launched, as the problem it is; the log is cleared for the next case either way."""
-    if not log.exists():
-        return []
-    launched = log.read_text(encoding="utf-8").splitlines()
-    log.unlink()
-    return [f"launched the stand-ins on the parent $PATH: {launched}"]
+    """Whether a stand-in on the parent `$PATH` was launched, as the problem it is, naming the tools; the log is cleared for the next case either way."""
+    launched = launches(log)
+    return [f"launched the stand-ins on the parent $PATH: {launched}"] if launched else []
 
 
 def run_shard(
@@ -440,7 +411,7 @@ def main() -> int:
         ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok", False),
         ("no report exits nonzero", shard, None, "ok", False),
     ]
-    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, sentinels_on_parent_path(Path(tmp) / "sentinels") as sentinel_log:
+    with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
         for number, (label, corners, runs, status, expect_ok) in enumerate(cases, 1):
             done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
             problems = sentinel_problems(sentinel_log)
