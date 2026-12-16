@@ -28,7 +28,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -37,10 +36,26 @@ import tarfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# The pins are read with CI's own parsers (`verification/check_pins.py`,
+# issue #585), so an assignment the pin lint accepts is one this stager can
+# read. That module imports its sibling `_repo_utils`, so the directory, not
+# the file, has to be importable.
+sys.path.insert(0, str(REPO_ROOT / "verification"))
+
+from check_pins import (  # noqa: E402
+    KLT_PIN_REL,
+    SCRIPT_REL,
+    SHARED_PINS,
+    ParseError,
+    parse_pin_block,
+    parse_pin_file,
+)
+
 REQUEST = Path("flow/par-modexp-corners.json")
 RUNNER = Path("flow/run-par-corners-fleet.py")
-SETUP_ENV = Path("scripts/setup-env.sh")
-KLT_PIN = Path("scripts/klt-pin.sh")
+SETUP_ENV = SCRIPT_REL
+KLT_PIN = KLT_PIN_REL
 PDK_VARIANT = "sky130A"
 MARKER = ".par-corners-stage"
 VIEWS = ("lef", "techlef", "gds")
@@ -74,10 +89,29 @@ def klt() -> str:
 
 
 def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
-    match = re.search(rf'^{name}="([^"]+)"', (REPO_ROOT / pin_file).read_text(encoding="utf-8"), re.MULTILINE)
-    if not match:
+    """`name`'s value in `pin_file`, read the way `verification/check_pins.py` reads it.
+
+    A shared pin file (`scripts/klt-pin.sh`) is held to its canonical
+    column-0 form; the guarded block of `scripts/setup-env.sh` is matched the
+    way the pin lint matches it, indentation aside. Unreadable, malformed,
+    missing and empty pins each die with their own message, before anything
+    is staged."""
+    try:
+        text = (REPO_ROOT / pin_file).read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        die(f"cannot read the pin file {pin_file}: {exc}")
+    try:
+        if any(rel == pin_file for rel, _, _ in SHARED_PINS):
+            value = parse_pin_file(text, pin_file, name)
+        else:
+            value = parse_pin_block(text).get(name)
+    except ParseError as exc:
+        die(f"{exc}; python3 verification/check_pins.py reports the same defect")
+    if value is None:
         die(f"no {name} pin in {pin_file}")
-    return match.group(1)
+    if not value:
+        die(f"{pin_file}: pin {name} is empty")
+    return value
 
 
 def resolve_pdk() -> tuple[Path, str]:

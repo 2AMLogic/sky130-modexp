@@ -71,6 +71,13 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
   `ok` report whose corner runs are exactly the requested corners at `route`
   (issue #569), driving the real CLI against a stub `klt`.
+- `test_stage_par_corners_fleet.py` — the fleet stager's self-test
+  (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
+  `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
+  the lint accepts stages (an indented one stages the same payload), while a
+  missing, empty, malformed or unreadable pin, or a host deck at another
+  revision, fails with a one-line message before an archive is written
+  (issue #585); drives the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
