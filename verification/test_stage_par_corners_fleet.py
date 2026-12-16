@@ -273,6 +273,18 @@ CASES = [
         klt="missing",
     ),
     Case(
+        "a $KLT naming a launcher with a missing interpreter (absolute path) fails before an archive",
+        False,
+        "could not be started",
+        klt="stale-abs",
+    ),
+    Case(
+        "a bare $KLT whose first $PATH match is a stale launcher fails, the second candidate never runs",
+        False,
+        "could not be started",
+        klt="stale-bare",
+    ),
+    Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
@@ -299,6 +311,9 @@ class Staged:
     archive_path: Path | None = None
     # The `$KLT` the stager was given, when it was given one.
     override: str = ""
+    # Whether a second, working `klt` candidate was started, and whether `--out` was created.
+    second_ran: bool = False
+    out_created: bool = False
 
 
 def make_pdk(root: Path) -> dict[str, bytes]:
@@ -356,6 +371,19 @@ def stage(case_dir: Path, case: Case) -> Staged:
     elif case.klt == "path":
         install_klt(venv_klt, executable=False)
         env["PATH"] = str(stub.parent)
+    elif case.klt in ("stale-abs", "stale-bare"):
+        stale = case_dir / "stale" / "klt"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_text("#!/no/such/interpreter\n", encoding="utf-8")
+        stale.chmod(0o755)
+        good = install_klt(case_dir / "good" / "klt")
+        marker = case_dir / "second-candidate-ran"
+        good.write_text(good.read_text(encoding="utf-8") + f"\nopen({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+        if case.klt == "stale-abs":
+            override = str(stale)
+        else:
+            override = "klt"
+            env["PATH"] = f"{stale.parent}{os.pathsep}{good.parent}{os.pathsep}{env['PATH']}"
     else:
         raise ValueError(f"unknown klt source {case.klt!r} in case {case.label!r}")
     if override:
@@ -388,6 +416,8 @@ def stage(case_dir: Path, case: Case) -> Staged:
     )
     out_text = done.stdout + done.stderr
     staged = Staged(done.returncode, out_text, lint.returncode, (out / ARCHIVE).is_file(), deck, override=override)
+    staged.second_ran = (case_dir / "second-candidate-ran").exists()
+    staged.out_created = out.exists()
     if staged.archive:
         staged.archive_path = out / ARCHIVE
         with tarfile.open(out / ARCHIVE, "r:gz") as tar:
@@ -411,6 +441,13 @@ def main() -> int:
                 problems.append(f"missing {case.diagnostic!r}")
             if case.klt == "missing" and staged.override not in staged.out:
                 problems.append(f"does not name the override {staged.override!r}")
+            if case.klt in ("stale-abs", "stale-bare"):
+                if staged.second_ran:
+                    problems.append("the second candidate was started")
+                if staged.out_created:
+                    problems.append("--out was created")
+                if "$KLT" not in staged.out:
+                    problems.append("does not name $KLT")
             if case.lints is not None and (staged.lint_rc == 0) != case.lints:
                 problems.append(f"pin lint exit {staged.lint_rc}, wanted {'0' if case.lints else 'nonzero'}")
             if staged.archive != case.archive:

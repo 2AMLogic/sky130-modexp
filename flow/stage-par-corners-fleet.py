@@ -83,12 +83,13 @@ def die(message: str) -> int:
     sys.exit(f"stage-par-corners-fleet.py: {message}")
 
 
-def runnable(command: str) -> bool:
-    """Whether `command` launches the way this stager launches `klt`,
-    through `subprocess.run([command, ...])`: a file carrying an execute
-    bit, at the given path or, for a bare name, on `$PATH`."""
+def runnable(command: str) -> str | None:
+    """The path `command` launches through, the way this stager launches
+    `klt` (`subprocess.run([command, ...])`): a file carrying an execute
+    bit, at the given path or, for a bare name, the first such file on
+    `$PATH`; `None` when there is none."""
     found = shutil.which(command)
-    return found is not None and Path(found).is_file()
+    return found if found is not None and Path(found).is_file() else None
 
 
 def klt() -> str:
@@ -105,11 +106,17 @@ def klt() -> str:
     if resolved is None:
         die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     override = os.environ.get("KLT", "")
-    if override and not runnable(override):
-        die(
-            f"$KLT names {override}, which cannot be executed; point $KLT at a pinned klt, "
-            f"or unset it to stage with {venv_klt} or the klt on $PATH"
-        )
+    if override:
+        # Launch the exact file that was checked: a bare name handed to
+        # `subprocess.run` is searched on `$PATH` again, and could land on
+        # another installation than the one `runnable` examined.
+        launch = runnable(override)
+        if launch is None:
+            die(
+                f"$KLT names {override}, which cannot be executed; point $KLT at a pinned klt, "
+                f"or unset it to stage with {venv_klt} or the klt on $PATH"
+            )
+        return launch
     return resolved
 
 
@@ -140,11 +147,19 @@ def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
 
 
 def resolve_pdk() -> tuple[Path, str]:
-    found = subprocess.run(
-        [klt(), "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
-        capture_output=True,
-        text=True,
-    )
+    command = klt()
+    try:
+        found = subprocess.run(
+            [command, "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        which = "$KLT" if os.environ.get("KLT") else "the resolved klt"
+        die(
+            f"{which} ({command}) could not be started: {exc}; point $KLT at a working pinned klt, "
+            f"or unset it to stage with the checkout .venv or the klt on $PATH"
+        )
     if found.returncode != 0:
         die(f"`klt pdk find --pdk {PDK_VARIANT}` failed: {found.stderr.strip()}")
     try:
