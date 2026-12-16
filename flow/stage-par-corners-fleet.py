@@ -42,7 +42,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -271,7 +271,10 @@ def main() -> int:
 
     with tarfile.open(tarball, "w:gz") as archive:
         archive.add(src, arcname=".")
-    deck_bytes = sum(p.stat().st_size for p in deck.rglob("*") if p.is_file())
+        deck_arcname = PurePosixPath(deck.relative_to(src))
+        deck_bytes = sum(
+            member.size for member in archive.getmembers() if member.isfile() and PurePosixPath(member.name).is_relative_to(deck_arcname)
+        )
     say(f"{PDK_VARIANT} {version} from {variant_root}")
     say(f"netlist {netlist_rel} sha256:{netlist_hash}")
     say(f"deck {deck_bytes} bytes uncompressed; tarball {tarball.stat().st_size} bytes {sha256_of(tarball)}")
