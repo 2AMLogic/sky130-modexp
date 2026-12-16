@@ -461,27 +461,39 @@ printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
 cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
-# Wiring: every required CI job invokes the shared installer exactly once.
-# Only the job name of each line whose command names the installer is read
-# off the workflow -- comment lines, trailing comments and `name:` prose do
-# not count -- so the check is indifferent to `run:` layout, quoting or
-# reindentation, and a job that dropped or duplicated the call fails.
-installer_callers() { # the job of every ci.yml command line invoking the shared installer, one per line
+# Wiring: every required CI job invokes the shared installer exactly once,
+# as a command of its own. A line counts only when, after dropping a trailing
+# comment, a leading `- `, a `run:` key and quotes, it is the installer path
+# and nothing else (`./scripts/...` or `scripts/...`). Comment lines and
+# `name:` prose are ignored. Any other command line that merely names the
+# installer (`echo <path>`, `<path> && <path>`, ...) is reported as unsupported
+# instead of being counted, so it can neither hide a missing call nor pass as
+# one. Quoting, `run:` spacing and block reindentation do not matter.
+installer_callers() { # $1 = workflow file; "<job> ok|bad" for each command line naming the shared installer
   awk -v inst="${COCOTB_INSTALLER}" '
     /^[^ #]/ { injobs = ($0 ~ /^jobs:/); next }
     injobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
     injobs && job != "" && $0 !~ /^[[:space:]]*#/ && $0 !~ /^[[:space:]]*(-[[:space:]]+)?name:/ {
       line = $0; sub(/[[:space:]]#.*$/, "", line)
-      if (index(line, inst)) print job
+      if (!index(line, inst)) next
+      gsub(/["\x27]/, "", line)
+      sub(/^[[:space:]]*(-[[:space:]]+)?(run:)?[[:space:]]*/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      print job, ((line == inst || line == "./" inst) ? "ok" : "bad")
     }
-  ' "${REPO_ROOT}/.github/workflows/ci.yml"
+  ' "$1"
 }
-wiring_failures() { # prints each required job whose installer invocation count is not exactly 1
-  local job callers n
-  callers="$(installer_callers)"
+wiring_failures() { # $1 = workflow file; prints each required job whose installer call is not exactly one plain command
+  local job callers n bad
+  callers="$(installer_callers "$1")"
   for job in "${CI_JOBS[@]}"; do
-    n="$(printf '%s\n' "${callers}" | grep -cx -- "${job}")"
-    [ "${n}" -eq 1 ] || printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "${COCOTB_INSTALLER}" "${n}"
+    n="$(printf '%s\n' "${callers}" | grep -cx -- "${job} ok")"
+    bad="$(printf '%s\n' "${callers}" | grep -cx -- "${job} bad")"
+    if [ "${bad}" -ne 0 ]; then
+      printf '%s has %s line(s) naming %s that are not a plain invocation\n' "${job}" "${bad}" "${COCOTB_INSTALLER}"
+    elif [ "${n}" -ne 1 ]; then
+      printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "${COCOTB_INSTALLER}" "${n}"
+    fi
   done
 }
 run_installer() { # the shared CI installer against the stubs, under a conflicting ambient COCOTB_VERSION
@@ -496,12 +508,38 @@ cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per l
   printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
 }
 
-bad="$(wiring_failures)"
+CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
+bad="$(wiring_failures "${CI_YML}")"
 if [ -z "${bad}" ]; then
   ok "each of ci.yml jobs ${CI_JOBS[*]} invokes ${COCOTB_INSTALLER} exactly once"
 else
   no "each required ci.yml job invokes the shared installer exactly once" "${bad}"
 fi
+
+# Regression: the wiring check must reject a job that only prints the
+# installer path, or that runs it twice, and must accept the plain forms.
+wiring_mutant() { # $1 = job, $2 = sed expression applied inside that job's section; prints wiring_failures
+  local f="${SANDBOX}/ci-mutant.yml"
+  awk '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { cur = $0; sub(/^  /, "", cur); sub(/:.*/, "", cur) }
+    { print cur "\t" $0 }
+  ' "${CI_YML}" | while IFS=$'\t' read -r j rest; do
+    if [ "${j}" = "$1" ]; then printf '%s\n' "${rest}" | sed -E "$2"; else printf '%s\n' "${rest}"; fi
+  done > "${f}"
+  wiring_failures "${f}"
+}
+for job in "${CI_JOBS[@]}"; do
+  w="$(wiring_mutant "${job}" "s#^( *)(run: )?\./scripts/install-cocotb\.sh\$#\1\2echo ./scripts/install-cocotb.sh#")"
+  case "${w}" in
+    *"${job}"*) ok "wiring check rejects ${job} printing the installer path instead of running it" ;;
+    *) no "wiring check rejects ${job} printing the installer path instead of running it" "got: ${w:-<pass>}" ;;
+  esac
+  w="$(wiring_mutant "${job}" "s#^( *)(run: )?\./scripts/install-cocotb\.sh\$#\1\2./scripts/install-cocotb.sh \&\& ./scripts/install-cocotb.sh#")"
+  case "${w}" in
+    *"${job}"*) ok "wiring check rejects ${job} running the installer twice on one line" ;;
+    *) no "wiring check rejects ${job} running the installer twice on one line" "got: ${w:-<pass>}" ;;
+  esac
+done
 
 out="$(run_installer)"; rc=$?
 if [ "${rc}" -eq 0 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
