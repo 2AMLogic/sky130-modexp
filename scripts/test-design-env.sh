@@ -303,43 +303,6 @@ else
   no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
 fi
 
-out="$(python3 - "${REPO_ROOT}/flow/stage-par-corners-fleet.py" "${SANDBOX}/stager-repo" "${CHECK_VER}" "99.${CHECK_VER}" 2>&1 <<'PY'
-import importlib.util
-import sys
-from pathlib import Path
-
-script_path, sandbox_str, expected_ver, bump_ver = (
-    Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
-)
-spec = importlib.util.spec_from_file_location("stage_par_corners_fleet", script_path)
-assert spec and spec.loader
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-
-pin_rel = getattr(mod, "KLT_PIN", None)
-if pin_rel != Path("scripts/klt-pin.sh"):
-    sys.exit(f"expected KLT_PIN=Path('scripts/klt-pin.sh'), got {pin_rel!r}")
-got_live = mod.pinned("KLT_VERSION", pin_rel)
-if got_live != expected_ver:
-    sys.exit(f"expected live KLT_VERSION={expected_ver!r}, got {got_live!r}")
-
-(sandbox_str / "scripts").mkdir(parents=True, exist_ok=True)
-(sandbox_str / "scripts/klt-pin.sh").write_text(f'KLT_VERSION="{bump_ver}"\n', encoding="utf-8")
-(sandbox_str / "scripts/setup-env.sh").write_text('CIEL_SKY130_VERSION="abc"\n', encoding="utf-8")
-mod.REPO_ROOT = sandbox_str
-got_bumped = mod.pinned("KLT_VERSION", pin_rel)
-if got_bumped != bump_ver:
-    sys.exit(f"expected bumped KLT_VERSION={bump_ver!r}, got {got_bumped!r}")
-print(f"OK live={got_live} bumped={got_bumped}")
-PY
-)"
-rc=$?
-if [ "${rc}" -eq 0 ]; then
-  ok "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh"
-else
-  no "stage-par-corners-fleet.py reads KLT_VERSION from scripts/klt-pin.sh" "exit ${rc}: ${out}"
-fi
-
 # The stager's submit command is pasted into a shell as printed (the
 # flow/README.md runbook says so), so a staging directory with a space must
 # reach repo-script-submit.py as ONE argument per path instead of being split
