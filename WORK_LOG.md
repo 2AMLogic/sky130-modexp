@@ -13,6 +13,7 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-16
 
+- **PR #653**: Bump Repo Skills 0.27.3 -> 0.29.20
 - **PR #651**: test(flow): derive the stager self-test's archive check from staging
 - **Issue #649** (closed): Remove duplicate archive state from the fleet stager self-test
 - **PR #647**: chore(loom): resync installed Loom to v0.20.144
@@ -429,14 +430,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 - **Issue #193** (closed): setup-env.sh enables only sky130_fd_pr, so a fresh provision cannot run klt synthesize (no sky130_fd_sc_hd)
 - **PR #197**: fix(setup-env): fetch sky130_fd_sc_hd and fail when it is missing
-
-### 2026-10-17
-
-- **Issue #206** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools#3443 and #3550 to unblock #199 (T1 item 7) and #201
-- **Issue #205** (closed): T1 item 8: aggregated characterization report (Fmax, area, power across corners) with a generated generic envelope
-- **Issue #199** (closed): Gate-level SDF leg (T1 item 7) is blocked at open_pdks f6eeac7: klt rejects an interleaved SDF warning
-- **PR #212**: feat(flow): resolve repo root via git and take design name from DESIGN for vendored reuse
-- **PR #210**: feat(verification): record annotated SDF gate-level pass at open_pdks f6eeac7
-- **PR #209**: feat(signoff): add hash-bound item 6 not_applicable statement and spec-drift guard
-- **PR #208**: chore(env): bump evidence-leg KLT_REV to 36956c6
-- **PR #207**: feat(signoff): add T1 item 8 characterization report with generated envelope

@@ -2,6 +2,16 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-17
+
+- **Issue #206** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools#3443 and #3550 to unblock #199 (T1 item 7) and #201
+- **Issue #205** (closed): T1 item 8: aggregated characterization report (Fmax, area, power across corners) with a generated generic envelope
+- **Issue #199** (closed): Gate-level SDF leg (T1 item 7) is blocked at open_pdks f6eeac7: klt rejects an interleaved SDF warning
+- **PR #212**: feat(flow): resolve repo root via git and take design name from DESIGN for vendored reuse
+- **PR #210**: feat(verification): record annotated SDF gate-level pass at open_pdks f6eeac7
+- **PR #209**: feat(signoff): add hash-bound item 6 not_applicable statement and spec-drift guard
+- **PR #208**: chore(env): bump evidence-leg KLT_REV to 36956c6
+- **PR #207**: feat(signoff): add T1 item 8 characterization report with generated envelope
 ### 2026-10-16
 
 - **Issue #194** (closed): Committed layout/lvs abstracted extraction is not reproducible with the pinned klt (power_connectivity match depends on it)
