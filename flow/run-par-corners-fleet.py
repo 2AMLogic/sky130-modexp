@@ -81,13 +81,9 @@ def first_line(argv: list[str]) -> str:
     return f"{text[0]} (rc={done.returncode})" if text else f"(no output, rc={done.returncode})"
 
 
-def run(argv: list[str], stdout_path: Path, stderr_path: Path | None = None) -> int:
-    with stdout_path.open("wb") as out:
-        if stderr_path is None:
-            done = subprocess.run(argv, stdout=out, stderr=subprocess.STDOUT)
-        else:
-            with stderr_path.open("wb") as err:
-                done = subprocess.run(argv, stdout=out, stderr=err)
+def run(argv: list[str], stdout_path: Path, stderr_path: Path) -> int:
+    with stdout_path.open("wb") as out, stderr_path.open("wb") as err:
+        done = subprocess.run(argv, stdout=out, stderr=err)
     return done.returncode
 
 
