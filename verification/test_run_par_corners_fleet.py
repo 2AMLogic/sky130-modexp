@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Self-test for the shard verdict in `flow/run-par-corners-fleet.py` (issue #569),
 for its output collection (issue #601), for the requests it writes
-(issue #612) and for the environment snapshot it logs (issue #614).
+(issue #612), for the environment snapshot it logs (issue #614) and for
+the stderr it keeps out of the `klt` JSON (issue #606).
 
 The runner documents success as an `ok` report in which every shard corner
 reached `route`, and the rebuild collector trusts its exit status when it
@@ -15,10 +16,11 @@ throwaway source root, put a stub `klayout_tools` package first on
 and run the real CLI there as a subprocess -- the entry point a fleet job
 runs. The stub answers exactly the four invocations the runner makes and
 hard-errors on anything else, so no real `klt` is ever invoked: `--version`
-and both `pdk find` probes print a fixed answer, and `place-and-route`
-prints the report the case prescribes (`$STUB_STATUS`,
-`$STUB_CORNER_RUNS`). The shard is the first two committed corners; the
-third stands in for "a corner the shard did not request". Each case asserts
+prints a fixed answer, both `pdk find` probes print a fixed answer with a
+diagnostic on stderr, and `place-and-route` prints the report the case
+prescribes (`$STUB_STATUS`, `$STUB_CORNER_RUNS`) with a diagnostic on
+stderr too. The shard is the first two committed corners; the third stands
+in for "a corner the shard did not request". Each case asserts
 a nonzero exit, a failure verdict line (`SHARD FAILED`, or `FATAL` when no
 report is written) rather than `SHARD OK`, and that the run raised no
 traceback:
@@ -85,7 +87,8 @@ compared byte for byte with the repository's:
 
 12. a reversed subset (`second first`) -> the shard request carries the
     committed order, exit 0, `SHARD OK` over a report whose rows are in
-    the committed order -- the run the snapshot read probe below rides on;
+    the committed order -- the run the snapshot read probe and the stream
+    check below ride on;
 13. an unknown corner and
 14. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
@@ -112,6 +115,21 @@ probe has a case of its own (issue #638):
 15. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
+
+Streams (issue #606): the stub prints a diagnostic on stderr in each of
+the three commands whose stdout the runner keeps as JSON -- the image
+probe, the shipped-deck probe and the routing request -- beside what it
+prints on stdout. The runner's `run` helper takes the stderr file as a
+required argument and opens it for the command; it used to let a call
+leave it out and then merged the two streams into the JSON file. The
+reversed-subset run (12) is checked on each of the six files alone:
+
+12. a run that reaches routing -> each JSON file holds exactly what the
+    stub printed on stdout (`{}` for a PDK probe, the report for the
+    routing request) and each stderr file exactly the diagnostic of its
+    own command, so a runner that merges the streams of any of the three
+    commands, gives one another's stderr file or writes no stderr file
+    for one fails that case.
 
 The shard child inherits nothing (issue #604): it runs with the module
 path, the PDK path, the stub's controls and a `$PATH` that holds only an
@@ -177,11 +195,21 @@ place_and_route = [
     "--backend", "local", "--format", "json",
 ]
 
+
+def diagnostic(message):
+    print(f"stub klt: {message}", file=sys.stderr)
+
+
 if argv == ["--version"]:
     print("klt 0.0.0-stub")
-elif argv in (find, [*find, "--pdk-root", pdk_root]):
+elif argv == find:
+    diagnostic("image find_pdk")
+    print("{}")
+elif argv == [*find, "--pdk-root", pdk_root]:
+    diagnostic("shipped deck find_pdk")
     print("{}")
 elif argv == place_and_route:
+    diagnostic("place-and-route")
     for corner, files in json.loads(os.environ.get("STUB_STAGE_FILES", "{}")).items():
         for relative, text in files.items():
             target = os.path.join("flow/.klt/place-and-route", corner, relative)
@@ -498,6 +526,41 @@ def stopped_problems(source_root: Path, done: subprocess.CompletedProcess[str]) 
     return problems
 
 
+def diagnostic(message: str) -> bytes:
+    """The line the stub `klt` prints on stderr for the command `message` names."""
+    line = f"stub klt: {message}\n"
+    return line.encode("utf-8")
+
+
+def routing_stdout(status: str, runs: list[list[str]]) -> bytes:
+    """What the stub `klt` prints on stdout for a routing request: the report it builds from `status` and `runs`, serialized here rather than read off the stub's own code."""
+    report = {
+        "status": status,
+        "corner_runs": [{"corner": corner, "stage_reached": stage} for corner, stage in runs],
+    }
+    return (json.dumps(report) + "\n").encode("utf-8")
+
+
+def stream_problems(source_root: Path, report: bytes) -> list[str]:
+    """Problems in the six files the three `klt` commands leave in a run that reached routing, each judged alone and in the runner's invocation order: a JSON file must hold exactly what the stub printed on stdout (`{}` for a PDK probe, `report` for the routing request) and the stderr file beside it exactly the diagnostic the stub printed with it, so no message printed on one stream may reach the other file."""
+    problems: list[str] = []
+    for path, wanted in (
+        (OUT / "pdk-find-image.json", b"{}\n"),
+        (OUT / "pdk-find-image.err", diagnostic("image find_pdk")),
+        (OUT / "pdk-find-shipped.json", b"{}\n"),
+        (OUT / "pdk-find-shipped.err", diagnostic("shipped deck find_pdk")),
+        (OUT / "corner-rebuild-output.json", report),
+        (OUT / "klt-stderr.log", diagnostic("place-and-route")),
+    ):
+        try:
+            found = (source_root / path).read_bytes()
+        except OSError as exc:
+            found = f"unreadable ({exc})"
+        if found != wanted:
+            problems.append(f"{path} holds {found!r}, wanted {wanted!r}")
+    return problems
+
+
 def main() -> int:
     committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))["pdk"][
         "rebuild_corners"
@@ -557,7 +620,7 @@ def main() -> int:
             problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         request_cases = [
-            ("a reversed subset is the committed request with its corners in the committed order, and a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF", [second, first], [first, second], None),
+            ("a reversed subset is the committed request with its corners in the committed order, a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF, and each klt command's JSON and stderr land in separate files", [second, first], [first, second], None),
             ("an unknown corner is refused", [first, "no-such-corner"], None, UNKNOWN_LINE),
             ("a corner named twice is refused", [first, second, first], None, TWICE_LINE),
         ]
@@ -567,7 +630,7 @@ def main() -> int:
             env = snapshot_env(source_root, probe_log, "read") if wanted else None
             done = run_shard(source_root, corners, routed, "ok", env)
             if wanted:
-                problems = request_problems(source_root, done, wanted) + environment_problems(source_root, probe_log, done)
+                problems = request_problems(source_root, done, wanted) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", routed))
             else:
                 problems = refusal_problems(source_root, done, refusal)
             problems += sentinel_problems(sentinel_log)
