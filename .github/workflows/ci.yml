@@ -234,8 +234,8 @@ jobs:
         # Some upstream hook suites cannot pass on this consumer repo's
         # runners (#185): test-guard-mcp-tools.sh is daemon-backed and already
         # tracked in upstream's ci-excluded.txt -- under defaults/hooks/tests/,
-        # which is why this job passes --manifest-prefix -- and two more are
-        # consumer-layout-skewed and tracked in the repo-owned supplement
+        # which is why this job passes --manifest-prefix -- and one more is
+        # consumer-skewed and tracked in the repo-owned supplement
         # .github/ci-suites-consumer-skips.txt. Both manifests are consulted by
         # basename so the skip set self-maintains across resyncs, and every
         # skip prints its reason, so the gap shows up in the log.
