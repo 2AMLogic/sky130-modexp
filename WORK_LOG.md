@@ -11,6 +11,15 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-19
+
+- **Issue #500** (closed): Route the corner sweep to a worker with the batch-runner-submit profile
+
+### 2026-12-18
+
+- **PR #655**: refactor(flow): require a separate stderr file in the fleet shard runner
+- **Issue #606** (closed): Require separate JSON and diagnostic files in the fleet shard runner
+
 ### 2026-12-16
 
 - **PR #653**: Bump Repo Skills 0.27.3 -> 0.29.20
