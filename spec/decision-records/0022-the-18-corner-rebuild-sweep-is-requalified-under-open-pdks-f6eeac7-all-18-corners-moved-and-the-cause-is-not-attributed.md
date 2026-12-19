@@ -48,8 +48,8 @@ Liberty deck has the predecessor's content hash. The toolchain around them
 did: `klt` 0.2.0 → 0.8.0, OpenROAD `26Q3-1260-g06a5a02279` →
 `26Q4-1310-g98c6045c72`, KLayout 0.30.10 → 0.30.14. **All 18 corners moved.**
 
-The #201 → #211 handoff makes every difference between the two sweeps a
-disclosure trigger, because no sweep-specific numeric tolerance exists in
+The #201 → #211 handoff makes every difference between the two sweeps in
+the seven specified metrics a disclosure trigger, because no sweep-specific numeric tolerance exists in
 the predecessor record or in record `0009`. Issue #657 carries that
 disclosure and asks whether the sweep is accepted on this evidence or only
 after the toolchain variables are separated. Round `20261219-r44` selected
@@ -106,8 +106,11 @@ that kind. The first entry of `0009` Decision 3 is closed by this record.
 
 The acceptance is of the run, not of a reproduction. The sweep qualifies
 under the new PDK pin and the current toolchain, and it does not reproduce
-the predecessor's per-corner figures. Every figure that differs is disclosed
-in 2 and is part of this decision, not a caveat on it.
+the predecessor's per-corner figures. Every difference in the seven
+specified metrics is disclosed in 2 and is part of this decision, not a
+caveat on it. Other reported fields differ too (for example
+`response.wirelength_um` differs at all 18 corners, 18,401 → 17,697 µm at
+`tt_025C_1v80`) and are outside that table.
 
 ### 2. What moved: all 18 corners
 
@@ -193,7 +196,10 @@ The design inputs are the same in both records. These are not:
 
 - `klt` 0.2.0 → 0.8.0. The response contract changed with it: the new report
   adds antenna, route-DRC, hold-slack, transition and capacitance counts and
-  an 18-corner analysis of each build, none of which the predecessor has.
+  a 16-corner timing analysis of each of the 18 rebuilds, none of which the
+  predecessor has. The 18 rebuilds and the 16 analysis corners are different
+  sets: `ff_n40C_1v95_ccsnoise` and `ss_n40C_1v60_ccsnoise` are rebuilt but
+  are in no rebuild's analysis table.
 - OpenROAD `26Q3-1260-g06a5a02279` (the Docker image, run on emulated amd64)
   → `26Q4-1310-g98c6045c72` (the fleet's heavy image on x86_64).
 - KLayout 0.30.10 → 0.30.14.
@@ -213,7 +219,7 @@ The design inputs are the same in both records. These are not:
 **This record does not attribute the movement among those variables.** No
 run varies one of them alone, so which of them produced the 5.132 ns at the
 binding corner, the 0.892 ns that carried `ss_n40C_1v76` across the line, or
-the 8.37 points of utilization there is not known from the two records. The
+the 8.37 points of utilization at `ss_n40C_1v28` is not known from the two records. The
 movement is a property of the combination that produced it, and it is
 disclosed, not explained.
 
@@ -290,9 +296,9 @@ one now.
   stays open (Consequences).
 - **Disclose only the two changes that cross a line** (`ss_n40C_1v76`
   closing, the binding corner still binding) and summarise the rest. Not
-  chosen: the #201 → #211 handoff makes every reported difference a
-  disclosure trigger because no tolerance exists to dismiss a difference
-  with, so all 126 comparisons are in 2.
+  chosen: the #201 → #211 handoff makes every reported difference in the
+  seven metrics a disclosure trigger because no tolerance exists to dismiss a
+  difference with, so all 126 comparisons are in 2.
 - **Edit `0009` Decision 3 to say the sweep is re-qualified.** Rejected: a
   decision record is extended by a new record that cites it, not rewritten.
   The partial supersession is recorded in `0009`'s header, as
