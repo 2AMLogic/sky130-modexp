@@ -312,6 +312,19 @@ an RTL restructuring of that chain — explicitly out of scope for the issue
 that produced this update (its own decision record, latency-formula
 re-derivation, and full bit-exact re-verification required first).
 
+**Re-qualified under `open_pdks f6eeac7…`, 2026-12-19: record
+[`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)
+(issue #211).** The table above is the predecessor's history (open_pdks
+`c6d73a3`, klt 0.2.0, the Docker OpenROAD). The same request, netlist and
+seed ran on the batch fleet with klt 0.8.0 and reached `route` at all
+eighteen corners; every per-corner figure moved against the predecessor
+and is disclosed in that record. In that sweep 100 MHz is met at ten of
+the eighteen corners — both `tt`, all seven `ff`, and `ss_n40C_1v76`, which
+the predecessor missed by 0.189 ns — and the binding corner is still
+`ss_n40C_1v28` (WNS -25.430 ns, Fmax 28.22 MHz). No spec value changes:
+the Clock row's per-corner periods come from the STA sweeps of the
+committed layout, not from this sweep. The movement is tracked in #657.
+
 ### STA corner characterization of the committed layout (issue #86)
 
 **Status: condensed to a pointer (issue #432).** The pre-#232 milestone

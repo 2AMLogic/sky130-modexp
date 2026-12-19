@@ -81,9 +81,10 @@ ratified set. Each kind of corner analysis has one entry point:
   never a hand-run loop (decision record
   [0009](../spec/decision-records/0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md)
   §3). See [Fleet run of the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
-  below. The superseding record that re-qualifies that sweep under the
-  current PDK is tracked in
-  [#211](https://github.com/2AMLogic/sky130-modexp/issues/211).
+  below. That run re-qualified the sweep under the current PDK: record
+  [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)
+  (issue
+  [#211](https://github.com/2AMLogic/sky130-modexp/issues/211)).
 
 **Archived: `flow/run-corner-sweep.sh`.** The per-corner rebuild loop
 behind record
@@ -106,13 +107,24 @@ floorplan that produced the committed
 hash its content. The record's "Run configuration" is the replay recipe;
 its artifact directory holds the raw
 [`corner-sweep-results.json`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/corner-sweep-results.json)
-and the byte-identical frozen copy of the script,
+and the frozen copy of the script that produced it,
 [`run-corner-sweep.sh`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
-The live script stays byte-identical too — the record hashes it as a
-provenance input. Until #211 mints that successor, the archived record
-remains the live evidence for the per-corner rebuild sweep. No equivalence
-between the script's loop and `klt`'s native `pdk.rebuild_corners` sweep is
-claimed here.
+The live script no longer matches that frozen copy. Since
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211)
+it takes the design from `DESIGN` (else the stem of the repo's one
+`rtl/*.v`), the repository root from `$REPO_ROOT` (else `git rev-parse
+--show-toplevel`) and `klt` from `$KLT`, through the same
+[environment variables and shared helper](../docs/environment.md#reusing-the-scripts-from-another-depth-common-copies)
+the other runners take, so a `common/` copy works from any depth. Two
+checks in `scripts/test-design-env.sh` hold its defaults: run against a
+request-capture stub, the eighteen requests it issues are byte-identical
+to the archived script's and equal `flow/par-modexp-corners.json` on the
+corner ids, the frozen netlist and every physical input. That checks the
+requests; it is not a claim that the loop and `klt`'s native
+`pdk.rebuild_corners` sweep route identically. The live evidence for the
+per-corner rebuild sweep is the successor record
+[`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md),
+which supersedes the archived one.
 
 ## Fleet run of the corner rebuild (`par-modexp-corners.json`)
 
@@ -168,12 +180,17 @@ the per-corner stage metrics and OpenROAD logs, and a sha256 index of the
 routed DEF/GDS/Verilog under `build/par-corners/`. The heavy profile runs at
 most four 16-vCPU shards at once and caps a job at two hours, so slice
 finely; the dispatch host runs nothing. The `f6eeac7d…` re-qualification of
-this sweep — fleet capacity, run collection and the superseding
-`place-and-route` record — is tracked in the live rebuild tracker
-[#211](https://github.com/2AMLogic/sky130-modexp/issues/211), whose
-worker-routing dependency is
-[#500](https://github.com/2AMLogic/sky130-modexp/issues/500). Status lives
-in those trackers, not on this page.
+this sweep ran this way on 2026-12-19 as fleet group
+`rs-20261219T174514Z` (three shards, heavy image, `klayout-tools==0.8.0`),
+collected with `repo-script-submit.py --collect`, and is recorded in
+[`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)
+(issue
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211);
+the worker-routing request was
+[#500](https://github.com/2AMLogic/sky130-modexp/issues/500)).
+Each shard's `klt` report, shard request, routed-artifact index and the
+environment its image provided are frozen under that record's artifact
+directory.
 
 ## Multi-corner STA of the committed layout (`run-sta-corner-sweep.sh`)
 
@@ -342,11 +359,12 @@ current requirement.
   therefore an interim substitute whose exit condition is met; the loop is
   archived, and the run that supersedes it is dispatched from [Fleet run of
   the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
-  above, which is this page's only description of how to run it. One caveat
-  for that re-run, unverified here: the aggregated
-  `rebuild_corners` response may lack per-unit wall-clock — the archived
-  script computes `elapsed_s` itself (`run-corner-sweep.sh:152`) — so
-  per-corner timing may surface as a friction-protocol item.
+  above, which is this page's only description of how to run it. The
+  caveat once noted here is now measured (record
+  [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)):
+  at the pinned klt the aggregated `rebuild_corners` response carries no
+  per-corner wall-clock, where the archived script computed `elapsed_s`
+  itself, so only each shard's `klt` wall time is on record.
 
 The gate-level re-simulation (issue #9) found further upstream gaps —
 netlist/SDF export, compile-time defines, testbench search path, and the

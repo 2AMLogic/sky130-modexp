@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "root": "/var/tmp/eda-job-rs-20261219T174514Z-s01/src/pdk",
+  "variant": "sky130A",
+  "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "layout": "open_pdks",
+  "commit": null,
+  "resolved_via": "--pdk-root flag",
+  "assets": {
+    "ngspice": null,
+    "xschem": null,
+    "klayout": "/var/tmp/eda-job-rs-20261219T174514Z-s01/src/pdk/sky130A/libs.tech/klayout",
+    "magic": null,
+    "netgen": null,
+    "libs_ref": "/var/tmp/eda-job-rs-20261219T174514Z-s01/src/pdk/sky130A/libs.ref"
+  },
+  "broken_symlinks": [],
+  "has_pcell_library": true,
+  "ambiguous_roots": [],
+  "alternative_variants": [],
+  "compatibility": {
+    "status": "match",
+    "package": "open_pdks-sky130",
+    "variant": "sky130A",
+    "expected": {
+      "namespace": "open_pdks-sources",
+      "value": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+    },
+    "installed": {
+      "namespace": "open_pdks-sources",
+      "value": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+    },
+    "source": "docker/eda-sim/pdk-versions.json pdks.families.sky130.open_pdks_commit",
+    "installed_source": "SOURCES"
+  }
+}

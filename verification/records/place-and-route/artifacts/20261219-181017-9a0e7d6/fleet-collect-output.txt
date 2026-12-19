@@ -1,0 +1,4 @@
+[repo-script-submit] group rs-20261219T174514Z finished: s00=done, s01=done, s02=done
+[repo-script-submit] rs-20261219T174514Z-s00: state=done ok=True retries=0 wall=808s type=m6i.4xlarge
+[repo-script-submit] rs-20261219T174514Z-s01: state=done ok=True retries=0 wall=897s type=m6i.4xlarge
+[repo-script-submit] rs-20261219T174514Z-s02: state=done ok=True retries=0 wall=908s type=m6i.4xlarge
