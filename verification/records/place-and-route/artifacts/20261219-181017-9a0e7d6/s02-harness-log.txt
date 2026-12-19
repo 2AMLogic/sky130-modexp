@@ -1,0 +1,37 @@
+[harness 2026-12-19T17:46:48Z] watchdog armed: unconditional poweroff in 90m
+[harness 2026-12-19T17:46:48Z] instance=i-01adf87290e8b65ea type=m6i.4xlarge az=us-east-1d ami=ami-0acb2e711dd62cf72 lifecycle=spot
+[harness 2026-12-19T17:46:48Z] job=rs-20261219T174514Z-s02 bucket=2am-batch-jobs-221082181346 prefix=jobs
+[harness 2026-12-19T17:46:48Z] watchdog armed: unconditional poweroff in 126m
+[harness 2026-12-19T17:46:48Z] profile=heavy
+[harness 2026-12-19T17:46:48Z] aws CLI already on the image
+[harness 2026-12-19T17:46:48Z] cpu: vcpus=16 physical_cores=8
+[harness 2026-12-19T17:46:52Z] concurrency: 8 (cores_per_job=1, physical_cores=8, vcpus=16)
+[harness 2026-12-19T17:46:52Z] status=running (fetching inputs)
+[harness 2026-12-19T17:46:54Z] inputs: 3 listed object(s) present (aws s3 cp exit 0)
+[harness 2026-12-19T17:46:56Z] status=running (executing)
+[harness 2026-12-19T17:46:56Z] running (timeout 7200s): RS_SRC_SHA256=87421209558101351c408dae8361a9cdfc46c223b4afd1b397a90454ab3b92d3 bash "$EDA_INPUT_DIR/repo-script-run.sh"
+[repo-script-run 2026-12-19T17:47:09Z] running flow/run-par-corners-fleet.py (6 args)
+host_uname=Linux 7.0.0-1021-aws x86_64
+nproc=16
+python=3.12.3 (/var/tmp/eda-job-rs-20261219T174514Z-s02/venv/bin/python)
+klt=klt 0.8.0 (rc=0)
+klt_on_path=/var/tmp/eda-job-rs-20261219T174514Z-s02/venv/bin/klt
+openroad_path=/usr/local/bin/openroad
+openroad_version=26Q4-1310-g98c6045c72 (rc=0)
+yosys_version=Yosys 0.68+ (git sha1 a5af9d690, Release, GNU /usr/bin/c++ 13.3.0) [github.com/The-OpenROAD-Project/yosys at HEAD] (rc=0)
+docker_path=ABSENT
+env_PDK_ROOT=/opt/pdk
+env_PDK=<unset>
+env_KLT_SIM_BACKEND=<unset>
+RS_COMMIT=
+RS_SOURCE_COMMIT=
+RS_SRC_SHA256=87421209558101351c408dae8361a9cdfc46c223b4afd1b397a90454ab3b92d3
+image_conf=# Bake-time DEFAULTS as data; runner.conf and job settings take precedence.;IMAGE_PROFILE=heavy;ORFS_ROOT=/opt/eda/orfs;PDK_ROOT=/opt/pdk;PDK_VARIANTS=sky130A gf180mcuD ihp-sg13g2;PIN_DIGEST=47c3d107a417beff27327346a3d85ae7d7d046ddde2a7e4672d0ab9e36259b18;
+shipped_pdk_root=/var/tmp/eda-job-rs-20261219T174514Z-s02/src/pdk
+[par-corners 2026-12-19T17:47:20Z] image find_pdk rc=0 (no --pdk-root)
+[par-corners 2026-12-19T17:47:20Z] shipped deck find_pdk rc=0 (/var/tmp/eda-job-rs-20261219T174514Z-s02/src/pdk)
+[par-corners 2026-12-19T17:47:20Z] klt place-and-route pdk.rebuild_corners=ss_n40C_1v35,ss_n40C_1v40,ss_n40C_1v44,ss_n40C_1v60,ss_n40C_1v60_ccsnoise,ss_n40C_1v76 (target_stage=route)
+[par-corners 2026-12-19T18:02:17Z] place-and-route rc=0 elapsed_s=896
+[par-corners 2026-12-19T18:02:17Z] status=ok stage_reached={'ss_n40C_1v35': 'route', 'ss_n40C_1v40': 'route', 'ss_n40C_1v44': 'route', 'ss_n40C_1v60': 'route', 'ss_n40C_1v60_ccsnoise': 'route', 'ss_n40C_1v76': 'route'}
+[par-corners 2026-12-19T18:02:17Z] SHARD OK: every corner reached route
+[repo-script-run 2026-12-19T18:02:17Z] complete: all 1 declared output(s) present

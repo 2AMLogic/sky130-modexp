@@ -1,0 +1,26 @@
+{
+ "kind": "repo-script",
+ "repo": "2AMLogic/sky130-modexp",
+ "commit": "",
+ "script": "flow/run-par-corners-fleet.py",
+ "shard": "s00",
+ "exit_code": 0,
+ "requirements_exit_code": 0,
+ "started_at": "2026-12-19T17:46:38Z",
+ "wall_seconds": 808,
+ "instance_type": "m6i.4xlarge",
+ "image_id": "ami-0acb2e711dd62cf72",
+ "retry_count": 0,
+ "input_sha256": {
+  "source_tarball": "87421209558101351c408dae8361a9cdfc46c223b4afd1b397a90454ab3b92d3",
+  "runner": "8c7f72118d883f756c9c90fa091bc0257f5477cb739a70d2503b2ef834408c5a"
+ },
+ "outputs": {
+  "found": [
+   "build/par-corners"
+  ],
+  "missing": []
+ },
+ "expected_pin_digest": "47c3d107a417beff27327346a3d85ae7d7d046ddde2a7e4672d0ab9e36259b18",
+ "image_pin_digest": "47c3d107a417beff27327346a3d85ae7d7d046ddde2a7e4672d0ab9e36259b18"
+}

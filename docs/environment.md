@@ -341,7 +341,7 @@ under `verification/` or `layout/`. Run it with:
 
 ### Reusing the scripts from another depth (`common/` copies)
 
-The flow and verification scripts (`flow/run-par.sh`,
+The flow and verification scripts (`flow/run-par.sh`, `flow/run-corner-sweep.sh`,
 `flow/run-sta-corner-sweep.sh`, `verification/gate-level/run-gate-level-sim.sh`,
 `verification/gate-level/spice_to_verilog.py`,
 `verification/_repo_utils.py`,
@@ -370,16 +370,15 @@ cleanly. It takes these inputs, all optional here:
 | `OPENROAD_SMOKE_DIR` | Directory holding `smoke.tcl` and `smoke_top.v` | `openroad-smoke/` next to `openroad-smoke-test.sh` |
 
 `DESIGN` and `KLT` have exactly one implementation between them:
-`scripts/design-env.sh`, which the three shell runners source after the
+`scripts/design-env.sh`, which the shell runners source after the
 one-line `REPO_ROOT` resolution each still has to do itself (a sourced file
 cannot resolve the root by which it is being located). It is the shell
 counterpart of `verification/_repo_utils.py` and carries the same constraint
 -- the pair travels together, so a vendored `common/` copy of any of those
 runners needs `scripts/design-env.sh` alongside it (issue #337).
 
-In this repo the defaults resolve to `DESIGN=modexp`, so existing invocations
-are unchanged. `flow/run-corner-sweep.sh` is not yet parametrized: a live
-evidence record pins its bytes, so changing it needs a decision (issue #211).
+In this repo the single RTL source is `rtl/modexp.v`, so all four runners
+default to `DESIGN=modexp`.
 
 ### Alternative: build from source
 

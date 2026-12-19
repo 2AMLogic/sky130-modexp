@@ -1,0 +1,134 @@
+{
+  "ff_n40C_1v95_ccsnoise": {
+    "modexp.cts.def": {
+      "bytes": 123552,
+      "sha256": "993ed0036e883efc409bba78e8353a580cc6e49c2025e92a3960585a593d7320"
+    },
+    "modexp.def": {
+      "bytes": 646665,
+      "sha256": "ab92c8c3575db64db72cd7216af1102a3643acd38ed5d4d08a22d3e3800ea1a1"
+    },
+    "modexp.gds": {
+      "bytes": 1068298,
+      "sha256": "f7ba72c14ba4af85163470d1ae98e772a9b80c673f6ab334b028aa59cc985d58"
+    },
+    "modexp.place.def": {
+      "bytes": 118700,
+      "sha256": "cb9d60bcd699ba15fd160fa3cec3139520351209656863bc8c841d7cde1b1ecc"
+    },
+    "modexp.v": {
+      "bytes": 78063,
+      "sha256": "07a9420dba002e29a427d9561cc2c68bdccfd3cecb3d14b6384cc7f1a8161385"
+    }
+  },
+  "ss_100C_1v40": {
+    "modexp.cts.def": {
+      "bytes": 136505,
+      "sha256": "31a6110d891a2ad18cc3ff6b2fd2cab2bf7b375ea027902f3f32e9d1a0161f2f"
+    },
+    "modexp.def": {
+      "bytes": 699029,
+      "sha256": "4c7bf867135522f0df355de371dc616d4cde1e3f613ee993d81d15cfa073f125"
+    },
+    "modexp.gds": {
+      "bytes": 1323950,
+      "sha256": "7a10d7568cc535ff14d774b5384fbbfe1c1f23de092464894e3f5fc33d803d8c"
+    },
+    "modexp.place.def": {
+      "bytes": 131727,
+      "sha256": "586f5349f96b4e6cdc47b94ef4d5c0bc465f1808a7a075dec0c5ce24dcaa9986"
+    },
+    "modexp.v": {
+      "bytes": 85423,
+      "sha256": "c05608ae001ee036d92231939659573f070270b3752f65f63c4801daef7c67de"
+    }
+  },
+  "ss_100C_1v60": {
+    "modexp.cts.def": {
+      "bytes": 131160,
+      "sha256": "7ad7139c73c4acf907fe69c918a55cb5c92a10cccc42f8b38d35946d602eb75e"
+    },
+    "modexp.def": {
+      "bytes": 678785,
+      "sha256": "4bbade7ffe9055515c3d0bd5a7d783e2b6197dc2ea0dfd15e248588defd379d4"
+    },
+    "modexp.gds": {
+      "bytes": 1151936,
+      "sha256": "0559a149e2a21308f4890b6f658d3dcd4c8ae93e5f82a8931f3f048d9ca75475"
+    },
+    "modexp.place.def": {
+      "bytes": 126304,
+      "sha256": "ce5912d18a1aa07335139f19013cef358d139d62b7b71a238dddd0d055e53869"
+    },
+    "modexp.v": {
+      "bytes": 82089,
+      "sha256": "58b14572e8e34394adec02c871c80a26c7d98fc0f40e9ba1cc6578a9ac8a215c"
+    }
+  },
+  "ss_n40C_1v28": {
+    "modexp.cts.def": {
+      "bytes": 149470,
+      "sha256": "1d3a394f3c109e753af6bf73fe978cccd33ec41538a8b264a684638811f5d86d"
+    },
+    "modexp.def": {
+      "bytes": 743992,
+      "sha256": "600e3c988c68410632ea730da8d8c74a18e927ba97774c25875fcfc8dafe5b5a"
+    },
+    "modexp.gds": {
+      "bytes": 1391222,
+      "sha256": "2ba658be33ac2f4ed700f1a3b45ecd77057116ba70bcbbe936c7e7cbb9f25491"
+    },
+    "modexp.place.def": {
+      "bytes": 144590,
+      "sha256": "710ae2a83f36fdf77c5a50a6674fb935266b00cd8d686977c0dcddda65ace232"
+    },
+    "modexp.v": {
+      "bytes": 92012,
+      "sha256": "d0ea6224c25e89a155729bfaf6101dae9bf6d0f01c2351d1868ea4e7828a2909"
+    }
+  },
+  "tt_025C_1v80": {
+    "modexp.cts.def": {
+      "bytes": 123712,
+      "sha256": "6fe7d099afd711f3a6c0898f977aa6c495f448eba42bf0ebdc760e3981e74af6"
+    },
+    "modexp.def": {
+      "bytes": 656823,
+      "sha256": "c23ff79356571558ec3ee9fd3e8baee7fea8ca4157f4c57b592cbba4be5f879d"
+    },
+    "modexp.gds": {
+      "bytes": 1095672,
+      "sha256": "b50cdc7184cf1318f4b32979b2277f9a0c6d0aaaf63f347035cf0e7da8baea2d"
+    },
+    "modexp.place.def": {
+      "bytes": 118852,
+      "sha256": "d2edf22790d985f67bc67d43e9a52766f693bcb79015188846ce61b7dfb78624"
+    },
+    "modexp.v": {
+      "bytes": 78214,
+      "sha256": "05016602b79d32af319d28856aaae8b2588e8db301e7190763543d5242a0229f"
+    }
+  },
+  "tt_100C_1v80": {
+    "modexp.cts.def": {
+      "bytes": 123728,
+      "sha256": "ba7b2ca615cd84c1eea94c496e3fe6af3d2a619d052a87a81c1ba2d76fb8b2b4"
+    },
+    "modexp.def": {
+      "bytes": 648228,
+      "sha256": "2d37b03b843d6eaef21b16b5c5056bb7d680ed86857bd532ec1b85300dcf2374"
+    },
+    "modexp.gds": {
+      "bytes": 1069418,
+      "sha256": "f119aa7c8355d1e4745647685a4b34b461999e7d7e4c308e36fc4cd0a61f8b26"
+    },
+    "modexp.place.def": {
+      "bytes": 118866,
+      "sha256": "63ae3456f43d118ad19361ad82f4a372576558b58c5c9ea546d1b5aeef22527b"
+    },
+    "modexp.v": {
+      "bytes": 78184,
+      "sha256": "7ced18ea07124ed623ebbaad6858d8b48ac0bde6daa0f76df5d03a8eb7424390"
+    }
+  }
+}

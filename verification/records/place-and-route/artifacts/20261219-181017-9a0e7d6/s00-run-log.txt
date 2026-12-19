@@ -1,0 +1,23 @@
+host_uname=Linux 7.0.0-1021-aws x86_64
+nproc=16
+python=3.12.3 (/var/tmp/eda-job-rs-20261219T174514Z-s00/venv/bin/python)
+klt=klt 0.8.0 (rc=0)
+klt_on_path=/var/tmp/eda-job-rs-20261219T174514Z-s00/venv/bin/klt
+openroad_path=/usr/local/bin/openroad
+openroad_version=26Q4-1310-g98c6045c72 (rc=0)
+yosys_version=Yosys 0.68+ (git sha1 a5af9d690, Release, GNU /usr/bin/c++ 13.3.0) [github.com/The-OpenROAD-Project/yosys at HEAD] (rc=0)
+docker_path=ABSENT
+env_PDK_ROOT=/opt/pdk
+env_PDK=<unset>
+env_KLT_SIM_BACKEND=<unset>
+RS_COMMIT=
+RS_SOURCE_COMMIT=
+RS_SRC_SHA256=87421209558101351c408dae8361a9cdfc46c223b4afd1b397a90454ab3b92d3
+image_conf=# Bake-time DEFAULTS as data; runner.conf and job settings take precedence.;IMAGE_PROFILE=heavy;ORFS_ROOT=/opt/eda/orfs;PDK_ROOT=/opt/pdk;PDK_VARIANTS=sky130A gf180mcuD ihp-sg13g2;PIN_DIGEST=47c3d107a417beff27327346a3d85ae7d7d046ddde2a7e4672d0ab9e36259b18;
+shipped_pdk_root=/var/tmp/eda-job-rs-20261219T174514Z-s00/src/pdk
+[par-corners 2026-12-19T17:46:49Z] image find_pdk rc=0 (no --pdk-root)
+[par-corners 2026-12-19T17:46:50Z] shipped deck find_pdk rc=0 (/var/tmp/eda-job-rs-20261219T174514Z-s00/src/pdk)
+[par-corners 2026-12-19T17:46:50Z] klt place-and-route pdk.rebuild_corners=ff_100C_1v65,ff_100C_1v95,ff_n40C_1v56,ff_n40C_1v65,ff_n40C_1v76,ff_n40C_1v95 (target_stage=route)
+[par-corners 2026-12-19T18:00:06Z] place-and-route rc=0 elapsed_s=796
+[par-corners 2026-12-19T18:00:06Z] status=ok stage_reached={'ff_100C_1v65': 'route', 'ff_100C_1v95': 'route', 'ff_n40C_1v56': 'route', 'ff_n40C_1v65': 'route', 'ff_n40C_1v76': 'route', 'ff_n40C_1v95': 'route'}
+[par-corners 2026-12-19T18:00:06Z] SHARD OK: every corner reached route
