@@ -60,3 +60,5 @@ Ratified specification and decision records.
     — issue #520, status `ratified`.
   - [`0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md`](decision-records/0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md)
     — issue #520, status `ratified`.
+  - [`0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md`](decision-records/0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md)
+    — issue #657, status `proposed`.

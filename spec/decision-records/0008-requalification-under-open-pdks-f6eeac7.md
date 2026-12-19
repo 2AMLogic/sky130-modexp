@@ -13,7 +13,11 @@
   (Decision 1's three `drc-lvs` rows and its `gate-level-sim` row only —
   replaced by the evidence records 0010 lists; the SDF replay is not re-run
   there, so T1 item 7 keeps the `20260923-054800-e26f603` citation. The
-  `synthesis-baseline` row keeps its existing citation)
+  `synthesis-baseline` row keeps its existing citation);
+  [0022](0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md#what-this-record-supersedes)
+  (Decision 5's 18-corner place-and-route rebuild entry only — carried
+  forward by 0009 Decision 3 and re-qualified by the record 0022 accepts,
+  `20261219-181017-9a0e7d6`)
 
 ## Context
 

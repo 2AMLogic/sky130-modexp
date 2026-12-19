@@ -6,6 +6,11 @@
   listed these legs as "not re-qualified" because `openroad` was not usable on
   the worker that ran it. No spec value is relaxed; ratification follows the
   same two-key step as the other records.
+- **Superseded in part by**: [0022](0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md#what-this-record-supersedes)
+  (Decision 3's 18-corner rebuild-sweep entry and the matching clause of
+  Consequences only — re-qualified by the record 0022 accepts,
+  `20261219-181017-9a0e7d6`; Decisions 1, 2 and 4 and the other two
+  Decision 3 entries stand)
 
 ## Context
 
