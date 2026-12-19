@@ -13,6 +13,9 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-19
 
+- **PR #664**: docs(spec): DR-0022 re-qualifies the 18-corner rebuild sweep
+- **Issue #657** (closed): All 18 corners of the corner-rebuild sweep moved under klt 0.8.0; ss_n40C_1v76 now closes 100 MHz
+- **Issue #351** (closed): Stage 2: delete flow/tie_constants.py at the next place-and-route record re-mint
 - **PR #662**: ci: drop retired consumer carve-out for installed-file-writes suite
 - **Issue #660** (closed): Retire the installed-file guard suite’s consumer CI exclusion
 - **PR #658**: feat(flow): parametrize the corner sweep and record the fleet re-run
