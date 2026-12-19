@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-19
 
+- **PR #662**: ci: drop retired consumer carve-out for installed-file-writes suite
+- **Issue #660** (closed): Retire the installed-file guard suite’s consumer CI exclusion
 - **PR #658**: feat(flow): parametrize the corner sweep and record the fleet re-run
 - **Issue #211** (closed): Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth
 - **Issue #500** (closed): Route the corner sweep to a worker with the batch-runner-submit profile
