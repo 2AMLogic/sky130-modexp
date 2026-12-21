@@ -3,7 +3,8 @@
 
 At every requested WIDTH, klt must report a pass and the transcript must
 show a bit-exact match with Python's pow(base, exp, mod) for every requested
-case. See verification/README.md for the procedure and evidence record format.
+case, each row reporting that WIDTH as the width the simulator elaborated.
+See verification/README.md for the procedure and evidence record format.
 
 With --exhaustive the cases are not drawn at random: every vector of the
 input domain (base < mod, mod > 1, every exp) is run, at WIDTH 4 and 5 only.
@@ -35,6 +36,7 @@ from _repo_utils import (
     run_klt_cross_check,
     sha256_of,
     tail,
+    transcript_width_error,
     width_seed,
 )
 
@@ -296,6 +298,11 @@ def run_width(
         "mismatches": mismatches,
         "observed": observed["total"] if observed else 0,
         "transcript_error": incomplete,
+        # Measured, not requested (issue #676): the testbench writes the
+        # width the simulator elaborated into every row, so this is what
+        # says the `parameters` override reached the DUT -- not `width`
+        # above, which is only what the request asked for.
+        "width_error": transcript_width_error(observed, width),
         "klt_pass": envelope.get("status") == "pass"
         and envelope.get("test_count", 0) > 0,
         "klt_status": envelope.get("status"),
@@ -709,6 +716,7 @@ def main() -> int:
                 if summary["mismatches"] == 0
                 and summary["klt_pass"]
                 and summary["transcript_error"] is None
+                and summary["width_error"] is None
                 else "FAIL"
             )
             if status == "FAIL":
@@ -736,6 +744,10 @@ def main() -> int:
             )
             if summary["transcript_error"] is not None:
                 verdict += f", INCOMPLETE: {summary['transcript_error']}"
+            # Likewise bit-exact, complete and still not this WIDTH's pass:
+            # the rows report a DUT elaborated at another width (issue #676).
+            if summary["width_error"] is not None:
+                verdict += f", WRONG WIDTH: {summary['width_error']}"
             print(
                 f"WIDTH={width}: {status} -- "
                 f"{summary['observed'] - summary['mismatches']}/{summary['cases']} "
