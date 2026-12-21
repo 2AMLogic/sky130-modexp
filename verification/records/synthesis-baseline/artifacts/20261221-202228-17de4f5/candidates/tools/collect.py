@@ -28,6 +28,8 @@ REPO_ROOT = next(
 )
 VARIANTS = ("control", "c1-fixed-latency", "c2-held-result", "c3-fixed-latency-held-result")
 CONTROL_PAR = REPO_ROOT / "verification/records/place-and-route/artifacts/20261027-013900-98bf55d/par-run1-output.json"
+GATE_WIDTHS = (4, 6, 8, 16)
+GATE_CASES = 500
 DR0021_PERIODS = {
     "ff_100C_1v65": 10.0, "ff_100C_1v95": 10.0, "ff_n40C_1v56": 10.0, "ff_n40C_1v65": 10.0,
     "ff_n40C_1v76": 10.0, "ff_n40C_1v95": 10.0, "ff_n40C_1v95_ccsnoise": 10.0, "tt_025C_1v80": 10.0,
@@ -60,10 +62,29 @@ def _synth(evidence: Path) -> dict:
     return out
 
 
+def _require_gate(variant: str, summary: dict) -> None:
+    """Refuse to report a price for a variant that did not pass issue #709's gate."""
+    passed = (
+        summary["ok"] is True
+        and tuple(g["width"] for g in summary["gate"]) == GATE_WIDTHS
+        and all(
+            g["cases"] == g["observed"] == GATE_CASES
+            and g["mismatches"] == 0
+            and g["klt_pass"]
+            and g["transcript_error"] is None
+            and g.get("width_error") is None
+            for g in summary["gate"]
+        )
+    )
+    if not passed:
+        raise SystemExit(f"{variant}: did not pass the gate; no result is reported")
+
+
 def _gate(evidence: Path) -> dict:
     out = {}
     for v in VARIANTS:
         s = json.loads((evidence / "gate" / v / "summary.json").read_text())[v]
+        _require_gate(v, s)
         out[v] = {
             "ok": s["ok"],
             "gate": [
@@ -150,7 +171,7 @@ def synth_table(s: dict) -> str:
 def gate_table(g: dict) -> str:
     lines = ["| variant | gate (WIDTH 4/6/8/16, 500 each) | leg | vectors | cycles min | cycles max | cycles mean | distinct cycle counts | busy edges with `result` != pre-start |", "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for v in VARIANTS:
-        gate = ", ".join(f"{x['cases'] - x['mismatches']}/{x['cases']}" for x in g[v]["gate"])
+        gate = ", ".join(f"{x['observed'] - x['mismatches']}/{x['cases']}" for x in g[v]["gate"])
         rows = []
         for m in g[v]["measure"]:
             rows.append(

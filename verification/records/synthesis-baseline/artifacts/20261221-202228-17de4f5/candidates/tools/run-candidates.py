@@ -163,6 +163,7 @@ def leg_ok(gate_summaries: list[dict], measures: list[dict]) -> bool:
     ok = all(
         s["mismatches"] == 0
         and s["klt_pass"]
+        and s["observed"] == s["cases"]
         and s["transcript_error"] is None
         and s.get("width_error") is None
         for s in gate_summaries
@@ -183,7 +184,10 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--variants", nargs="+", default=list(VARIANTS), choices=list(VARIANTS))
     parser.add_argument("--measure-only", action="store_true", help="skip the gate leg")
-    parser.add_argument("--measure-legs", nargs="+", default=[f"{m}:{w}" for m, w, _ in MEASURE_LEGS])
+    selectors = [f"{m}:{w}" for m, w, _ in MEASURE_LEGS]
+    # An unsupported selector is a usage error: dropping it would let a run that
+    # measured nothing report PASS.
+    parser.add_argument("--measure-legs", nargs="+", choices=selectors, default=selectors)
     args = parser.parse_args()
 
     klt = resolve_klt()
@@ -233,7 +237,7 @@ def main() -> int:
             "gate": gate_summaries,
             "measure": measures,
         }
-        gate_text = ", ".join(f"W{s['width']}:{s['cases'] - s['mismatches']}/{s['cases']}" for s in gate_summaries)
+        gate_text = ", ".join(f"W{s['width']}:{s['observed'] - s['mismatches']}/{s['cases']}" for s in gate_summaries)
         print(f"{variant:<32} {'PASS' if ok else 'FAIL'}  gate[{gate_text}]", flush=True)
         for m in measures:
             s = m["summary"] or {}

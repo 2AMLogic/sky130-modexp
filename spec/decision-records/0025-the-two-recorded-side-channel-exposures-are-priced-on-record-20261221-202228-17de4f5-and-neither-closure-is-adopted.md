@@ -107,8 +107,9 @@ outside it (`docs/baseline.md`, the overclaim rule).
   other.
 - **Held result (`c2`, `c3`) closes the `result`-port observable.** `result`
   equals its pre-`start` value on every busy cycle: 0 of 897,838 busy cycles at
-  `WIDTH` 16 and 0 of 3,335,032 at `WIDTH` 32, where the committed design
-  differs on 897,539 and on all 3,335,032. This is the correction record `0023`
+  `WIDTH` 16 and 0 of 3,335,032 at `WIDTH` 32 for `c2`, where the committed
+  design differs on 897,539 and on all 3,335,032; `c3`, on the longer
+  fixed-latency schedule, is 0 of 1,186,000 and 0 of 4,418,000. This is the correction record `0023`
   (status `proposed`) documents for the committed design, here obtained by
   construction rather than by a spec correction.
 - **It leaves the latency observable untouched.** On every measurement leg
@@ -161,16 +162,21 @@ the committed layout:
 
 The record sets out the options for the operator and chooses none:
 
+**No candidate meets the existing targets as routed**: `c2` misses 8 of the 18
+ratified periods, `c1` and `c3` miss 9 (3). Adopting any of them at those
+targets therefore requires timing work first.
+
 - **Leave both exposures recorded.** Nothing changes. The cost is that the
   silicon-path question is answered with the exposures open, as `CLAUDE.md`
   accepts for this stage of the program.
 - **Adopt at the next RTL re-spin.** When an RTL change is made for another
-  reason and the layout and T1 evidence are re-run anyway, the held-result edit
-  can ride along at +16 flops; the fixed-latency edit would need the clock row
-  re-closed first (3).
+  reason and the layout and T1 evidence are re-run anyway, either edit or both
+  can ride along, but only with the clock row re-closed: for the held-result
+  edit (+16 flops) that means its eight missed periods, and for the
+  fixed-latency edit its nine.
 - **Re-spin now for one or both edits.** This stales the layout and every T1
-  item that hashes it, and the fixed-latency edit does not meet the ratified
-  clock row as routed.
+  item that hashes it, and needs the same timing work: none of `c1`, `c2` or
+  `c3` meets the ratified clock row as routed.
 
 Ratification of this record ratifies the price and the record that nothing is
 adopted; it does not select an option. Selecting one is its own decision.
@@ -202,9 +208,10 @@ adopted; it does not select an option. Selecting one is its own decision.
   layout/` is empty for the PR that carries this record. `layout/` is not
   regenerated and its DRC/LVS evidence stands.
 - **The assumption that these edits are timing-free is retired.** Any later
-  proposal to adopt the fixed-latency edit must carry a timing closure at the
-  18 ratified periods, or accept a lower Fmax, and cannot cite the edit's
-  "control logic only" nature as evidence that it is free.
+  proposal to adopt either edit, the held-result one included, must carry a
+  timing closure at the 18 ratified periods, or propose accepting a lower Fmax,
+  and cannot cite the edit leaving the `S_MM_RUN` datapath untouched as
+  evidence that it is free.
 - **The candidates are not designs.** They are copies under a record's
   `artifacts/` tree, gated and measured; `candidates/` is not a library and a
   future re-spin re-derives its own source rather than importing one.
