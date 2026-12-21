@@ -65,6 +65,14 @@
    record or manifest. With widths `4 6` both run once per WIDTH and report
    four matches from two separately named two-row transcripts.
 
+9. The repeated-`--supersedes` CLI run of item 3 stores through the
+   *selected* `klt` (issue #673):
+   `$KLT` names one stub while a second, equally store-capable stub sits
+   first on `$PATH`, and each keeps its own call log. The capability check
+   and the upload must land in the selected stub's log and the `$PATH`
+   stub's log must stay empty. Before the fix the writer ran the bare `klt`
+   name, so the mint reached whichever installation `$PATH` offered.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -181,6 +189,17 @@ def _write_exec(path: Path, text: str) -> Path:
     return path
 
 
+def _with_call_log(stub: str, log: Path) -> str:
+    """A STUB-derived script with a call log spliced in behind its imports:
+    every invocation appends its argv to `log`. The log path is baked into
+    the text rather than read from the environment (as `LOGGING_STUB` does)
+    so two stubs in one run -- the selected `klt` and a decoy on `$PATH` --
+    each keep their own record (issue #673)."""
+    shebang, imports, rest = stub.split("\n", 2)
+    line = f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
+    return f"{shebang}\n{imports}\n{line}\n{rest}"
+
+
 def _init_repo(root: Path) -> None:
     git = ["git", "-C", str(root)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
@@ -230,9 +249,9 @@ def _summaries(root: Path) -> list[dict]:
 
 @contextlib.contextmanager
 def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
-    """Point the module's repo-root globals at `root`, put `klt` first on
-    `$PATH` (its calls logged to `calls.log` beside it) and freeze the mint
-    clock at `now`; restore the real ones on exit."""
+    """Point the module's repo-root globals at `root`, log `klt`'s calls to
+    `calls.log` beside it and freeze the mint clock at `now`; restore the
+    real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
     saved_globals = (
         cross_check.REPO_ROOT,
         cross_check.RTL_SOURCE,
@@ -241,7 +260,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
         _repo_utils.REPO_ROOT,
     )
     saved_env = {
-        k: os.environ.get(k) for k in ("PATH", "KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
+        k: os.environ.get(k) for k in ("KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
     }
     try:
         cross_check.REPO_ROOT = root
@@ -249,11 +268,6 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
         cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
         cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
-        # `$PATH` alone is enough here: `mint_record()` -> `store_files()` runs
-        # the literal `klt` name through `subprocess`, never `resolve_klt()`,
-        # so the interpreter-adjacent leg cannot shadow the stub (unlike the
-        # `_cli` legs below; issue #580).
-        os.environ["PATH"] = f"{klt.parent}{os.pathsep}{saved_env['PATH']}"
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
         os.environ["KLT_CALL_LOG"] = str(klt.parent / "calls.log")
         yield
@@ -277,7 +291,9 @@ def _mint(root: Path, klt: Path, *, now: datetime.datetime, **kwargs) -> Path:
     clock frozen at `now`."""
     summaries = _summaries(root)
     with _offline_checkout(root, klt, now):
-        return cross_check.mint_record(summaries, TOOL_VERSIONS, **kwargs)
+        return cross_check.mint_record(
+            summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
+        )
 
 
 def _calls(log: Path) -> list[str]:
@@ -545,7 +561,8 @@ def test_overlapping_mints_claim_one_id() -> None:
             start.wait()
             try:
                 outcome = cross_check.mint_record(
-                    summaries, TOOL_VERSIONS, author=f"writer-{n} (issue #677)"
+                    summaries, TOOL_VERSIONS, klt=str(klt),
+                    author=f"writer-{n} (issue #677)",
                 )
             except Exception as exc:  # any failure is an outcome, checked below
                 outcome = exc
@@ -675,7 +692,11 @@ def test_cli_mints_repeated_supersedes() -> None:
     """`--supersedes` twice, end to end through the real CLI (issue #421):
     the argparse `append` wiring must reach `mint_record` as a two-element
     list, landing in the metadata as a list and naming both ids in the
-    **Supersedes** bullet."""
+    **Supersedes** bullet.
+
+    The same run is the two-stub check of issue #673: the `klt` `$KLT`
+    selects must be the one the mint stores through, not whichever `klt`
+    `$PATH` offers first."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
         root.mkdir()
@@ -687,14 +708,25 @@ def test_cli_mints_repeated_supersedes() -> None:
         for rid in (prior_a, prior_b):
             (recs / f"{rid}.md").write_text(f"<!-- record-meta -->\n# {rid}\n")
 
-        klt_dir = root / "stub-bin"
-        klt_dir.mkdir()
-        klt = _write_exec(klt_dir / "klt", SIM_KLT_STUB)
-        _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
+        selected_dir = root / "selected-bin"
+        selected_dir.mkdir()
+        selected_log = selected_dir / "calls.log"
+        selected = _write_exec(
+            selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
+        )
+        # The decoy: store-capable but with no simulation behind it, first
+        # on `$PATH` beside the `iverilog` the CLI needs. Capable on purpose
+        # -- a mint that reached it would still "succeed", leaving a record
+        # whose provenance names a klt that never stored its bytes.
+        path_dir = root / "path-bin"
+        path_dir.mkdir()
+        path_log = path_dir / "calls.log"
+        _write_exec(path_dir / "klt", _with_call_log(STUB, path_log))
+        _write_exec(path_dir / "iverilog", IVERILOG_STUB)
         env = {
             **os.environ,
-            "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(klt),
+            "PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}",
+            "KLT": str(selected),
             "REPO_ROOT": str(root),
             "KLT_ARTIFACT_BROKER": "stub-broker",
             # The store half is now the shared STUB, which reads $STUB_MODE:
@@ -734,6 +766,27 @@ def test_cli_mints_repeated_supersedes() -> None:
             "manifest written for the minted record",
             len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1,
         )
+
+        # Issue #673: every klt call the CLI made went to the selected stub
+        # -- the version probe, the WIDTH, the store's capability check and
+        # the upload -- and none reached the decoy on `$PATH`.
+        selected_calls = _calls(selected_log)
+        path_calls = _calls(path_log)
+        check("selected klt answers --version", "--version" in selected_calls,
+              repr(selected_calls))
+        check(
+            "selected klt runs the functional-verification WIDTH",
+            any(c.startswith("functional-verification ") for c in selected_calls),
+            repr(selected_calls),
+        )
+        check("selected klt answers artifact put --help",
+              "artifact put --help" in selected_calls, repr(selected_calls))
+        check(
+            "selected klt uploads the transcript",
+            any(c.startswith("artifact put --manifest ") for c in selected_calls),
+            repr(selected_calls),
+        )
+        check("$PATH klt is never invoked", not path_calls, repr(path_calls))
 
 
 FRESH_REPO_WIDTH = 4
