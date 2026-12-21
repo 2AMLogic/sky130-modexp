@@ -101,7 +101,7 @@
         "role": "testbench",
         "path": "verification/test_modexp_interface.py",
         "passed": true,
-        "content_hash": "sha256:3299e54cba6576f39a68e01d30b38cf450c5c8dccdb5a949c68b43db477395d5"
+        "content_hash": "sha256:4c4a42bdf70f65cd4464d3f58cb1de28718ea5f59273d611e9827ea86b308f4f"
       },
       {
         "check": "present",

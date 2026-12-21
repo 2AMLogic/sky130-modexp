@@ -1,4 +1,4 @@
-# 0023: `result` is not held while the core is busy; the hold-during-computation clause of record `0001` Decision 3's `result` row is superseded
+# 0023: `result` is unspecified while the core is busy; the hold-during-computation clause of record `0001` Decision 3's `result` row is superseded
 
 - **Status**: proposed
 - **Date**: 2026-12-21
@@ -6,9 +6,10 @@
   by the Champion on 2026-12-21). No operator ruling covers this record, and it
   waives no review or ratification step: ratification follows the same two-key
   step (EE key, then market key) as the other records. This record changes no
-  RTL, no layout and no spec value. It edits no decision text: `spec/modexp.md`
-  is unchanged, and the only edit to the file of record `0001` is the
-  `**Superseded in part by**:` header line that `spec/README.md` provides for.
+  RTL, no layout and no spec value. It edits no existing text: `spec/modexp.md`
+  and the file of record `0001` are unchanged. The `**Superseded in part by**:`
+  header line that `spec/README.md` provides for is to be added to record
+  `0001` when this record is ratified, not before.
   **It does narrow what the port table promises**: it withdraws a guarantee
   that the as-built RTL has never met. That is a correction of a descriptive
   row against a measurement, and it is also a weaker promise to a consumer
@@ -29,7 +30,7 @@ accumulator of the square-and-multiply loop, not a register beside it
 overwritten with the product at every multiply commit (lines 131-132).
 
 **Measured.** `verification/test_modexp_interface.py` samples the ports on
-every cycle (issue #669). Its `test_result_is_not_held_while_busy` runs four
+every cycle (issue #669). Its `test_result_while_busy_is_reported` runs four
 computations back to back and reports what the port did between the `start`
 cycle and the `done` cycle. At `WIDTH=8`:
 
@@ -44,9 +45,9 @@ The value sequences are the same at `WIDTH` = 4 and 16; only the cycle counts
 scale (41 of 41, 29 of 29, 15 of 41, 34 of 41 at `WIDTH=4`; 341 of 341, 305 of
 305, 39 of 341, 322 of 341 at `WIDTH=16`). Reproduce with
 `python3 verification/interface_check.py --out-dir <dir>` and read the
-`previous result` lines of `<dir>/width-<n>/test_icarus.log`. The test asserts
-only that the port left the previous result in at least one busy cycle; the
-sequences are reported, not asserted.
+`previous result` lines of `<dir>/width-<n>/test_icarus.log`. These are
+observations of the as-built RTL: the test reports them and asserts nothing
+about the busy window.
 
 The first row is the loop made visible: 3, 9, 3, 9 are `3**1`, `3**2`, `3**4`
 and `3**5` modulo 13, the running power after each multiply commit for the
@@ -76,8 +77,8 @@ not edited.
    > `base_in ** exp_in mod mod_in`, valid on the cycle `done` pulses. While
    > the core then stays idle the port keeps that value, until a `start` is
    > accepted or `rst_n` falls. From the cycle after a `start` is accepted
-   > until the cycle `done` pulses, the port is **not** held and its value is
-   > unspecified.
+   > until the cycle `done` pulses, the port's value is unspecified: no
+   > consumer may rely on it being held or on it changing.
 
    The row's direction, width and domain entries stand. The domain entry's
    "`< mod_in`" is a statement about the answer, so it applies where the
@@ -97,8 +98,11 @@ not edited.
 
 4. **What the port does while busy is described, not specified.** As built it
    shows 1 from the cycle after `start` is accepted and the running product
-   after each multiply commit (Context). A later datapath may change that
-   without superseding this record, as long as items 1-3 still hold.
+   after each multiply commit (Context). A later datapath may change that,
+   including by suppressing the intermediate values (holding the previous
+   result, or driving a constant), without superseding this record, as long
+   as items 1 and 2 still hold. Item 3 then applies to whatever the port
+   still reveals.
 
 ## What this record supersedes
 
@@ -139,10 +143,11 @@ not edited.
   in its docstring maps them): reset state, `done` one cycle wide, `start`
   dropped in every busy cycle, reset between clock edges mid-computation and
   recovery, the latency formula, `result` valid and below the modulus on the
-  `done` cycle, the idle hold, the busy window not held, operand capture, and
-  the held-`start` hazard. CI runs it at the default `WIDTH` and at `WIDTH` =
+  `done` cycle, the idle hold, operand capture, and the held-`start` hazard.
+  One further test reports the busy window without asserting on it, so the
+  value there may be anything, including unresolved. CI runs it at the default `WIDTH` and at `WIDTH` =
   4, 6, 8, 16 (`.github/workflows/ci.yml`, job `cross-check`), and checks
-  that each test fails on a one-line mutant of the RTL written for it
+  that each asserting test fails on a one-line mutant of the RTL written for it
   (`verification/interface-mutants.json`). T1 item 9's inventory lists the
   new files.
 - **The latency clause is unchanged, and its counting convention is now
@@ -158,9 +163,6 @@ not edited.
   under the same reading, as the calibration of its own count; it is run by
   hand. No text of record `0001` is superseded by this; it is a reading, now
   held by a CI test and by the `done-one-cycle-early` mutant.
-- **The busy-window test fails if a later datapath holds the port.** That is
-  intended: such a change makes this record's description stale and needs its
-  own record, as the first alternative says.
 - **Not covered.** The regression runs against `rtl/modexp.v` under Icarus.
   It is not run against the routed gate-level netlist, so the interface
   contract is untested there: the gate-level request still runs

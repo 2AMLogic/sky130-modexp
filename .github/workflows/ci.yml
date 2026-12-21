@@ -167,7 +167,7 @@ jobs:
       - name: Interface-contract regression, default WIDTH and WIDTH = 4, 6, 8, 16 (npm run test:interface)
         run: npm run test:interface
 
-      # Each interface test must fail on the one-line RTL mutant written for
+      # Each asserting interface test must fail on the one-line RTL mutant for
       # it (verification/interface-mutants.json), applied by `klt
       # functional-verification --mutations` to a temporary copy of
       # rtl/modexp.v. A test weakened until its mutant survives fails here.

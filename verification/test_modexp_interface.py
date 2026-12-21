@@ -14,7 +14,7 @@ record 0001 Decision 3 ratifies and what decision record 0023 corrects:
 | latency is `WIDTH*(WIDTH+3) + popcount(exp_in)*(WIDTH+2) + 2` | 0001 | `test_latency_matches_the_dr0001_formula` |
 | `result` is the answer, and `< mod_in`, on the `done` cycle | 0001 | `test_result_is_valid_and_below_the_modulus_on_the_done_cycle` |
 | `result` keeps that answer while the core is idle | 0001 | `test_result_holds_while_idle_after_done` |
-| `result` is **not** held while the core is busy | 0023 | `test_result_is_not_held_while_busy` |
+| `result` is unspecified while the core is busy (observed, not asserted) | 0023 | `test_result_while_busy_is_reported` |
 | operands are captured on the `start` cycle and may change afterwards | 0001 | `test_operands_are_captured_on_the_start_cycle` |
 | `start` held across the return to idle restarts from the ports | 0001 | `test_start_held_through_done_restarts_from_the_ports` |
 
@@ -47,10 +47,12 @@ idle again in cycle `L` itself: a `start` in the `done` cycle is accepted.
 What this module deliberately does not assert
 ---------------------------------------------
 
-Nothing about *which* values `result` carries while the core is busy. Decision
-record 0023 leaves the port unspecified there, so a later datapath is free to
-change its working values; the only busy-window assertion is 0023's own
-statement, that the port does not hold the previous result.
+Nothing about `result` while the core is busy. Decision record 0023 leaves
+the port unspecified there, so it may move, hold, read zero or carry `X`/`Z`
+bits: a later datapath is free to suppress or change its working values.
+`test_result_while_busy_is_reported` logs what the port does, for 0023's
+measurement. `done` must be resolved in every cycle, and `result` in every
+cycle after reset in which the core is not busy.
 
 The bench uses the port list only (`clk`, `rst_n`, `start`, the three
 operands, `done`, `result`), never a hierarchical reference.
@@ -83,12 +85,19 @@ def dr0001_latency(width: int, exp: int) -> int:
 
 
 def _resolved(handle, name: str) -> int:
-    """`handle`'s value as an int. An `X`/`Z` bit on a sampled port is a
-    failure here, never silently read as 0: every sample is taken after
-    reset, when the contract gives both outputs a defined value."""
+    """`handle`'s value as an int. An `X`/`Z` bit is a failure here, never
+    silently read as 0."""
     value = handle.value
     assert value.is_resolvable, f"`{name}` carries an unresolved bit: {value}"
     return int(value)
+
+
+def _value_or_none(handle) -> int | None:
+    """`handle`'s value as an int, or `None` if any bit is `X`/`Z`. For
+    `result`, which record 0023 leaves unspecified while the core is busy.
+    `None` equals no int, so a comparison outside the busy window still fails."""
+    value = handle.value
+    return int(value) if value.is_resolvable else None
 
 
 @dataclass(frozen=True)
@@ -97,7 +106,7 @@ class Sample:
 
     start: int
     done: int
-    result: int
+    result: int | None  # `None`: unresolved bits
 
 
 @dataclass(frozen=True)
@@ -150,7 +159,7 @@ class Bench:
         dut.exp_in.value = exp
         dut.mod_in.value = mod
         await ReadOnly()
-        return Sample(start, _resolved(dut.done, "done"), _resolved(dut.result, "result"))
+        return Sample(start, _resolved(dut.done, "done"), _value_or_none(dut.result))
 
     async def idle(self, cycles: int) -> list[Sample]:
         return [await self.cycle() for _ in range(cycles)]
@@ -173,7 +182,7 @@ class Bench:
         dut.start.value = 0
         await Timer(1, unit="ns")
         await ReadOnly()
-        return Sample(0, _resolved(dut.done, "done"), _resolved(dut.result, "result"))
+        return Sample(0, _resolved(dut.done, "done"), _value_or_none(dut.result))
 
     async def release_reset(self) -> None:
         """Release `rst_n` at a falling edge, half a period away from the
@@ -221,8 +230,9 @@ async def transact(
     later cycles in which `start` is driven high again, with `extra_start`
     on the operand ports.
 
-    Asserts nothing about the contract: only that `done` arrives within the
-    bench's wait cap.
+    Asserts only that `done` arrives within the bench's wait cap and that
+    `result` is resolved outside the busy window (the `start` cycle, the
+    `done` cycle and the tail). The caller must start from an idle core.
     """
     base, exp, mod = operands
     later = operands if keep_operands else tuple(~v & bench.mask for v in operands)
@@ -243,6 +253,11 @@ async def transact(
             latency = k
     for _ in range(tail):
         window.append(await bench.cycle(0, *later))
+    for k in (0, *range(latency, len(window))):
+        assert window[k].result is not None, (
+            f"modexp{operands}{scenario}: `result` carries an unresolved bit in "
+            f"cycle {k}, outside the busy window (WIDTH={bench.width})"
+        )
     return Txn(operands, tuple(window), latency)
 
 
@@ -520,14 +535,12 @@ async def test_result_holds_while_idle_after_done(dut):
 
 
 @cocotb.test()
-async def test_result_is_not_held_while_busy(dut):
-    """Decision record 0023: while the core is busy `result` does not hold
-    the value it had before `start`.
+async def test_result_while_busy_is_reported(dut):
+    """Report what `result` does while the core is busy, the measurement
+    decision record 0023 cites.
 
-    This is the one assertion about the busy window, and it is about *that*
-    the port moves, never about what it moves to. If it fails because a later
-    datapath holds the port, the port no longer behaves as 0023 records: that
-    change needs its own decision record, and this test goes with it.
+    0023 leaves the port unspecified there, so nothing about the busy window
+    is asserted. The assertions are on the idle cycle before each `start`.
     """
     bench, _ = await bring_up(dut)
     previous = 0  # the reset value
@@ -539,8 +552,7 @@ async def test_result_is_not_held_while_busy(dut):
         )
         departures = sum(1 for s in txn.busy if s.result != previous)
         # The values the port took from the `start` cycle to the `done` cycle,
-        # in order. Reported, never asserted: this is the measurement decision
-        # record 0023 cites.
+        # in order (`None`: unresolved bits). Reported, never asserted.
         seen = [txn.window[0].result]
         for sample in txn.window[1 : txn.latency + 1]:
             if sample.result != seen[-1]:
@@ -557,12 +569,6 @@ async def test_result_is_not_held_while_busy(dut):
             " -> ".join(str(v) for v in seen),
             departures,
             len(txn.busy),
-        )
-        assert departures, (
-            f"modexp{operands}: `result` held the previous result {previous} "
-            f"in all {len(txn.busy)} busy cycles. Decision record 0023 says it "
-            f"is not held; if the datapath now holds it, 0023 needs a "
-            f"successor (WIDTH={bench.width})"
         )
         previous = txn.at_done.result
 

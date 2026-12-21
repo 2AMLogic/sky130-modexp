@@ -237,18 +237,17 @@ every number in it uses. In short:
   high. That is the count the record 0001 formula gives. Reading `done`
   straight after the edge that launches it gives one less.
 
-The bench uses the port list only. It asserts nothing about which values
-`result` carries while the core is busy, because record 0023 leaves the port
-unspecified there; the one busy-window assertion is record 0023's own, that
-the port does not hold the previous result.
+The bench uses the port list only. It asserts nothing about `result` while
+the core is busy, because record 0023 leaves the port unspecified there: it
+may move, hold, read zero or carry `X`/`Z` bits.
 
 `interface_check.py` runs it through `klt functional-verification`: first
 `request-modexp-interface.json` as committed, then the same request with
 `"parameters": {"WIDTH": <n>}` for each of 4, 6, 8, 16. A run with no tests, a
 skipped test, or a different set of tests than the first run fails.
 
-**The mutants.** A regression that cannot fail proves nothing, so each test
-is paired with at least one one-line mutation of `rtl/modexp.v` in
+**The mutants.** A regression that cannot fail proves nothing, so each
+asserting test is paired with at least one one-line mutation of `rtl/modexp.v` in
 `interface-mutants.json` (`done` held for two cycles, `start` honoured while
 busy, a reset that is synchronous or leaves `result` alone, a schedule one
 cycle short or long, a missing final reduction, and so on).
@@ -261,8 +260,8 @@ all fail the run. The tracked RTL is never edited. Editing `rtl/modexp.v`
 moves the anchors, and `test_interface_check.py` (in `npm run lint`) then
 names each mutant whose `original_code` no longer sits on its `line`.
 
-`test_result_is_not_held_while_busy` has no mutant: holding `result` through a
-computation needs a second register, which is not a one-line change.
+`test_result_while_busy_is_reported` has no mutant: it logs the busy window
+for record 0023 and asserts nothing about it.
 
 No evidence record is minted for this regression. It is a gate that CI runs
 on every commit, not a measurement taken once.
@@ -584,7 +583,11 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
 - **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
   artifact-manifest checkers, the design-env suite, and every self-test
-  under "Contents"; then the record linter once, as `npm run lint:records
+  under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
+  runs every tracked `test_*.py` under `verification/` carrying a module-level
+  `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
+  on one with neither, so a new self-test is gated without an edit to
+  `package.json`; then the record linter once, as `npm run lint:records
   -- --require-append-only --base-ref <base>`, where `<base>` is the merge
   queue group's own `base_sha` for `merge_group` runs (an empty or
   unresolvable one fails) and `origin/main` for every other event — one
