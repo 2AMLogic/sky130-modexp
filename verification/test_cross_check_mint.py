@@ -73,6 +73,14 @@
    stub's log must stay empty. Before the fix the writer ran the bare `klt`
    name, so the mint reached whichever installation `$PATH` offered.
 
+10. One revision per record (issue #728). The mint claims its id, then
+    stages and uploads the transcripts, then writes the metadata and the
+    **Design provenance** bullet, so a HEAD that advanced during the store
+    left a record whose parts named different revisions. With HEAD advancing
+    by one empty commit as soon as the stub upload returns, the id, the
+    metadata and the bullet must all cite the pre-store revision, from one
+    lookup.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -307,11 +315,15 @@ def _uploads(calls: list[str]) -> list[str]:
     return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
 
 
-def _short_sha(root: Path) -> str:
+def _head_revision(root: Path) -> str:
     return subprocess.run(
         ["git", "-C", str(root), "rev-parse", "HEAD"],
         capture_output=True, text=True, check=True,
-    ).stdout.strip()[:7]
+    ).stdout.strip()
+
+
+def _short_sha(root: Path) -> str:
+    return _head_revision(root)[:7]
 
 
 def _meta(record: Path) -> dict:
@@ -612,6 +624,67 @@ def test_overlapping_mints_claim_one_id() -> None:
                   len(entries) == len(summaries), f"{len(entries)} entries")
         check("overlapping mints: the claim is released",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+
+def test_mint_cites_one_revision() -> None:
+    """The record id, the metadata and the **Design provenance** bullet
+    cite one revision (issue #728). `mint_record()` claims the id, stages
+    and uploads the transcripts between deriving the id and writing the
+    other two, so a HEAD that advanced during the store left a record whose
+    parts named different revisions. Here HEAD advances by one empty commit
+    as soon as the stub upload returns: all three must still cite the
+    pre-store revision, from one lookup."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+
+        before = _head_revision(root)
+        real_store, real_revision = cross_check.store_files, cross_check._git_revision
+        lookups = []
+
+        def advancing_store(*args, **kwargs):
+            entries = real_store(*args, **kwargs)
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "--allow-empty", "-qm",
+                 "advance HEAD during the store"],
+                check=True,
+            )
+            return entries
+
+        def counting_revision() -> str:
+            lookups.append(1)
+            return real_revision()
+
+        with _offline_checkout(root, klt, _tick(0)):
+            cross_check.store_files = advancing_store
+            cross_check._git_revision = counting_revision
+            try:
+                record = cross_check.mint_record(
+                    _summaries(root), TOOL_VERSIONS, klt=str(klt),
+                    author="one-revision (issue #728)",
+                )
+            finally:
+                cross_check.store_files, cross_check._git_revision = (
+                    real_store, real_revision,
+                )
+
+        meta = _meta(record)
+        text = record.read_text(encoding="utf-8")
+        cited = re.search(r"@ `([0-9a-f]+)`", _bullet(text, "Design provenance"))
+        provenance = cited.group(1) if cited else ""
+        check("one revision: HEAD advanced during the store",
+              _head_revision(root) != before)
+        check("one revision: the record id cites the pre-store revision",
+              record.stem == f"{_tick(0):%Y%m%d-%H%M%S}-{before[:7]}", record.stem)
+        check("one revision: the metadata cites the pre-store revision",
+              meta["git_revision"] == before, repr(meta["git_revision"]))
+        check("one revision: the Design provenance bullet cites the pre-store revision",
+              provenance == before, provenance)
+        check("one revision: the mint looked the revision up once",
+              len(lookups) == 1, f"{len(lookups)} lookups")
 
 
 def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
@@ -1175,6 +1248,7 @@ def main() -> int:
     test_mint_statistical_convention()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
+    test_mint_cites_one_revision()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
