@@ -207,8 +207,20 @@ def exhaustive_case_count(width: int) -> int:
     return n * (n * (n - 1) // 2 - 1)
 
 
-def build_request(width: int, seed: int, testbench_module: str | None = None) -> dict:
+def build_request(
+    width: int,
+    seed: int,
+    testbench_module: str | None = None,
+    *,
+    rtl_source: Path | None = None,
+) -> dict:
     """The `klt functional-verification` request for one `WIDTH`.
+
+    `rtl_source` names another copy of the design to elaborate instead of
+    `rtl/modexp.v` (issue #671): `verification/mutation_check.py` passes a
+    seeded-mutant copy in a temp dir. It is a keyword argument only --
+    `main()` has no flag for it, so the gate and every record
+    `mint_record()` writes are always of `rtl/modexp.v`.
 
     `parameters` is what retired this script's old direct-`Runner` bypass:
     klt forwards the mapping verbatim to `Runner.build(parameters=...)` and
@@ -233,7 +245,7 @@ def build_request(width: int, seed: int, testbench_module: str | None = None) ->
     return {
         "schema": "klt.functional_verification.request/1",
         "engine": "icarus",
-        "sources": [str(RTL_SOURCE)],
+        "sources": [str(RTL_SOURCE if rtl_source is None else rtl_source)],
         "hdl_toplevel": "modexp",
         "parameters": {"WIDTH": width},
         "testbench": {
@@ -256,6 +268,8 @@ def run_width(
     build_root: Path,
     klt: str,
     testbench_module: str | None = None,
+    *,
+    rtl_source: Path | None = None,
 ) -> dict:
     """Elaborate `rtl/modexp.v` at `WIDTH=width` through `klt
     functional-verification` and run the cross-check testbench against it.
@@ -266,14 +280,15 @@ def run_width(
 
     Returns a summary dict. Raises `CrossCheckError` when the run produced
     no verdict at all; a run that produced a *failing* verdict comes back in
-    the summary with `klt_pass` false.
+    the summary with `klt_pass` false. `rtl_source` is `build_request()`'s:
+    the copy of the design to elaborate in place of `rtl/modexp.v`.
     """
     run_dir = build_root / f"klt-width{width}"
     transcript_path = build_root / f"width-{width}.jsonl"
     try:
         envelope, stderr, observed, incomplete = run_klt_cross_check(
             klt,
-            build_request(width, seed, testbench_module),
+            build_request(width, seed, testbench_module, rtl_source=rtl_source),
             run_dir=run_dir,
             transcript_path=transcript_path,
             seed=seed,
