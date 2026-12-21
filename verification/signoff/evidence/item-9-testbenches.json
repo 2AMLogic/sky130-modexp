@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "verification/test_check_records.py",
         "passed": true,
-        "content_hash": "sha256:c93a31df0d4e990f3375381aeaf5d952f2b54c1d160385383336ea35f2cc9e04"
+        "content_hash": "sha256:11866cfd93e53518dbd967ad220cd5cd17628be0096845f56ecafdaef45e9355"
       },
       {
         "check": "present",
