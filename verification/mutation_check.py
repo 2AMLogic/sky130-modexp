@@ -5,10 +5,14 @@ rtl/modexp.v (issue #671).
 `MUTANTS` is a short, hand-written table of single-edit faults. Each one is
 applied to a temporary copy of the design -- never to `rtl/` -- and that copy
 is run through the cross-check driver (`cross_check.run_width()`) on the
-gate's own pinned randomized vector streams (not the exhaustive leg). A mutant is KILLED when a run records at
-least one wrong result. Exit 0 only when every mutant is killed or survives
-with a recorded equivalence argument. See verification/README.md ->
-"Seeded-mutant check" for the procedure and how to resolve a survivor.
+gate's own pinned randomized vector streams (`npm run test`), then, when no
+randomized leg recorded a wrong result, on every in-domain vector at
+`WIDTH=4` (the exhaustive sweep of `cross_check.py --exhaustive`;
+`--exhaustive-every-mutant` runs it for every mutant). A mutant is KILLED
+when a leg records at least one wrong result. Exit 0 only when every mutant
+is killed or survives with a recorded equivalence argument. See
+verification/README.md -> "Seeded-mutant check" for the procedure and how to
+resolve a survivor.
 """
 
 from __future__ import annotations
@@ -44,6 +48,23 @@ RTL_SOURCE = cross_check.RTL_SOURCE
 # vector streams reach the boundary cases (a result of 0, a sum of exactly m
 # or 2m) most often per case.
 DEFAULT_WIDTHS = (4, 6)
+
+# The WIDTHs each copy is also run at exhaustively: every in-domain vector
+# (base < mod, mod > 1, every exp) through the testbench the CI exhaustive
+# sweep uses. WIDTH=4 is the smallest domain, 1,904 vectors, and the one the
+# 500-case sample reaches least: 26% of it.
+DEFAULT_EXHAUSTIVE_WIDTHS = (4,)
+
+# A leg is one `WIDTH` of one copy in one vector mode. The randomized mode is
+# the gate's own (`cross_check_tb.py`, a seeded sample); the exhaustive mode
+# enumerates the input domain (`cross_check_exhaustive_tb.py`).
+RANDOMIZED, EXHAUSTIVE = "randomized", "exhaustive"
+
+# Sub-directory of a copy's work dir holding one mode's build root. The
+# driver names its run dir and transcript by `WIDTH` alone, so the randomized
+# and the exhaustive run at the same `WIDTH` need separate build roots, or
+# the second would overwrite the first's transcript.
+LEG_DIR = {RANDOMIZED: "randomized", EXHAUSTIVE: "exhaustive"}
 
 # Name of the work-dir entry holding the copy of the unmodified design.
 BASELINE = "baseline"
@@ -86,10 +107,9 @@ MUTANTS: tuple[Mutant, ...] = (
         old="wire [WIDTH+1:0] mm_sum = mm_p2 + mm_add;",
         new="wire [WIDTH:0]   mm_sum = mm_p2 + mm_add;",
     ),
-    # Open survivor (issue #671): not equivalent -- modexp(6, 2, 9) returns 9
-    # instead of 0 under it -- but no vector the gate draws at random exposes it, so it
-    # carries no argument and the check exits 1 until a gate leg kills it.
-    # verification/README.md -> "Seeded-mutant check" has the detail.
+    # Survives every vector the gate draws at random (WIDTH 4, 6, 8 and 16)
+    # and is killed by the exhaustive WIDTH=4 leg alone: modexp(6, 2, 9)
+    # returns 9 instead of 0 under it. Not equivalent, so no argument.
     Mutant(
         "gt-for-ge-2m",
         "boundary comparison off by one: a sum of exactly 2m is under-reduced",
@@ -256,21 +276,35 @@ def _case_count(text: str) -> int:
     return count
 
 
-WRONG, CLEAN, INCONCLUSIVE = "wrong", "clean", "inconclusive"
+WRONG, CLEAN, INCONCLUSIVE, SKIPPED = "wrong", "clean", "inconclusive", "skipped"
+
+SKIPPED_AFTER_KILL = "not run: an earlier leg already recorded a wrong result"
+
+
+def _leg_cases(mode: str, width: int, cases: int) -> int:
+    """Vectors one leg must run: `cases` for a randomized leg, the whole
+    input domain (`cross_check.exhaustive_case_count`) for an exhaustive one."""
+    return cross_check.exhaustive_case_count(width) if mode == EXHAUSTIVE else cases
 
 
 def _run_copy(
     name: str,
     text: bytes,
     *,
-    widths: list[int],
+    legs: list[tuple[str, int]],
     cases: int,
     base_seed: int,
     work_root: Path,
     klt: str,
+    skip_exhaustive_once_killed: bool = False,
 ) -> list[dict]:
     """Write `text` to `<work_root>/<name>/modexp.v` and run it through the
-    cross-check driver at every `WIDTH`. Returns one result per `WIDTH`:
+    cross-check driver once per `leg`, a `(mode, WIDTH)` pair, in the order
+    given. A randomized leg runs the gate's own testbench on `cases` seeded
+    vectors; an exhaustive leg runs `cross_check_exhaustive_tb.py` on the
+    whole input domain at that `WIDTH`, as the CI exhaustive sweep does. Each
+    mode builds under the copy in its own directory (`LEG_DIR`). Returns one
+    result per leg:
 
     - `wrong`: the transcript records at least one result that differs from
       Python's `pow` -- the only state that counts as a kill.
@@ -278,40 +312,61 @@ def _run_copy(
     - `inconclusive`: anything else -- klt printed no verdict (the copy does
       not compile, a tool is missing), the testbench stopped without
       recording a wrong result, or the transcript does not show the requested
-      `WIDTH` (whether or not its results match). Not evidence about the arithmetic check.
+      `WIDTH` (whether or not its results match). Not evidence about the
+      arithmetic check.
+    - `skipped`: an exhaustive leg that did not run. With
+      `skip_exhaustive_once_killed` an exhaustive leg is skipped once an
+      earlier leg recorded a wrong result: a kill is a kill, and the
+      exhaustive legs are the expensive ones, there to decide a copy the
+      randomized legs leave undecided. The randomized legs always run. Never
+      set for the unmodified copy, which must be clean on every leg.
     """
     copy_dir = work_root / name
     # Exclusive: an existing directory may hold links into the design.
     copy_dir.mkdir(parents=True, exist_ok=False)
     copy = copy_dir / "modexp.v"
     copy.write_bytes(text)
-    results = []
-    for width in widths:
+    results: list[dict] = []
+    for mode, width in legs:
+        if mode == EXHAUSTIVE and skip_exhaustive_once_killed and any(
+            r["state"] == WRONG for r in results
+        ):
+            results.append(
+                {"mode": mode, "width": width, "state": SKIPPED, "detail": [SKIPPED_AFTER_KILL]}
+            )
+            continue
+        exhaustive = mode == EXHAUSTIVE
+        expected = _leg_cases(mode, width, cases)
         try:
             summary = cross_check.run_width(
-                width, cases, width_seed(base_seed, width), copy_dir, klt, rtl_source=copy
+                width,
+                expected,
+                width_seed(base_seed, width),
+                copy_dir / LEG_DIR[mode],
+                klt,
+                cross_check.EXHAUSTIVE_TESTBENCH_SOURCE.stem if exhaustive else None,
+                rtl_source=copy,
             )
         except cross_check.CrossCheckError as exc:
-            results.append({"width": width, "state": INCONCLUSIVE, "detail": [str(exc)]})
+            results.append(
+                {"mode": mode, "width": width, "state": INCONCLUSIVE, "detail": [str(exc)]}
+            )
             continue
+        result: dict = {"mode": mode, "width": width, "expected": expected}
         # Checked first: a run elaborated at another width says nothing about
         # this one, whether its results match or differ (issue #676).
         if summary["width_error"] is not None:
-            detail = [f"WRONG WIDTH: {summary['width_error']}"]
-            results.append({"width": width, "state": INCONCLUSIVE, "detail": detail})
+            result.update(state=INCONCLUSIVE, detail=[f"WRONG WIDTH: {summary['width_error']}"])
         elif summary["mismatches"] > 0:
             first = read_transcript(summary["transcript_path"], example_limit=1)["examples"][0]
-            results.append(
-                {
-                    "width": width,
-                    "state": WRONG,
-                    "mismatches": summary["mismatches"],
-                    "observed": summary["observed"],
-                    "first": first,
-                }
+            result.update(
+                state=WRONG,
+                mismatches=summary["mismatches"],
+                observed=summary["observed"],
+                first=first,
             )
         elif summary["klt_pass"] and summary["transcript_error"] is None:
-            results.append({"width": width, "state": CLEAN, "observed": summary["observed"]})
+            result.update(state=CLEAN, observed=summary["observed"])
         else:
             detail = [f"klt status={summary['klt_status']!r}, no wrong result recorded"]
             if summary["transcript_error"] is not None:
@@ -321,15 +376,16 @@ def _run_copy(
                 detail.extend(block.splitlines())
             if summary["klt_stderr_tail"]:
                 detail.extend(summary["klt_stderr_tail"].splitlines())
-            results.append({"width": width, "state": INCONCLUSIVE, "detail": detail})
+            result.update(state=INCONCLUSIVE, detail=detail)
+        results.append(result)
     return results
 
 
-def _describe(result: dict, cases: int) -> list[str]:
-    """Printable lines for one `WIDTH` result."""
-    head = f"WIDTH={result['width']}: "
+def _describe(result: dict) -> list[str]:
+    """Printable lines for one leg result."""
+    head = f"WIDTH={result['width']} {result['mode']}: "
     if result["state"] == CLEAN:
-        return [head + f"{result['observed']}/{cases} match"]
+        return [head + f"{result['observed']}/{result['expected']} match"]
     if result["state"] == WRONG:
         first = result["first"]
         return [
@@ -339,12 +395,15 @@ def _describe(result: dict, cases: int) -> list[str]:
             f"exp={first.get('exp')}, mod={first.get('mod')}) got "
             f"{first.get('got')}, want {first.get('want')}"
         ]
+    if result["state"] == SKIPPED:
+        return [head + result["detail"][0]]
     return [head + "no usable verdict", *("  " + line for line in result["detail"])]
 
 
 def _states(results: list[dict]) -> str:
-    """`killed` if any `WIDTH` recorded a wrong result, `survived` if every
-    `WIDTH` is clean, else `no-evidence`."""
+    """`killed` if any leg recorded a wrong result, `survived` if every leg
+    is clean, else `no-evidence`. A leg that did not run is neither clean
+    nor wrong, so a skip that did not follow a kill reads `no-evidence`."""
     if any(r["state"] == WRONG for r in results):
         return "killed"
     if all(r["state"] == CLEAN for r in results):
@@ -377,15 +436,41 @@ def main(
         type=int,
         nargs="+",
         default=list(DEFAULT_WIDTHS),
-        help=f"WIDTH values to run each mutant at (default: {list(DEFAULT_WIDTHS)})",
+        help=(
+            "WIDTH values to run each copy's randomized legs at "
+            f"(default: {list(DEFAULT_WIDTHS)})"
+        ),
     )
     parser.add_argument(
         "--cases",
         type=_case_count,
         default=DEFAULT_CASES,
         help=(
-            f"vectors per WIDTH, at least 1 (default: {DEFAULT_CASES}, the gate's "
-            "own count; a smaller count runs a prefix of the gate's stream)"
+            f"vectors per randomized leg, at least 1 (default: {DEFAULT_CASES}, the "
+            "gate's own count; a smaller count runs a prefix of the gate's stream). "
+            "An exhaustive leg runs the whole domain and takes no count"
+        ),
+    )
+    parser.add_argument(
+        "--exhaustive-widths",
+        type=int,
+        nargs="*",
+        default=list(DEFAULT_EXHAUSTIVE_WIDTHS),
+        metavar="WIDTH",
+        help=(
+            "also run every in-domain vector at these WIDTHs, after the randomized "
+            f"legs (default: {list(DEFAULT_EXHAUSTIVE_WIDTHS)}; give the flag with no "
+            f"WIDTH to run no exhaustive leg). Only {list(cross_check.EXHAUSTIVE_WIDTHS)} "
+            "have an exhaustive testbench"
+        ),
+    )
+    parser.add_argument(
+        "--exhaustive-every-mutant",
+        action="store_true",
+        help=(
+            "run the exhaustive legs for every mutant, even one a randomized leg "
+            "already killed (skipped by default: a kill is a kill), to report "
+            "each mutant's exhaustive kill count"
         ),
     )
     parser.add_argument(
@@ -427,6 +512,25 @@ def main(
         ),
     )
     args = parser.parse_args(argv)
+
+    # The legs, in the order every copy runs them: all randomized, then all
+    # exhaustive. Refused before anything simulates: a WIDTH no exhaustive
+    # testbench exists for would stop without a verdict, and the same leg
+    # twice is the same run twice into the same build root.
+    unsupported = [w for w in args.exhaustive_widths if w not in cross_check.EXHAUSTIVE_WIDTHS]
+    if unsupported:
+        parser.error(
+            f"--exhaustive-widths supports only WIDTH {list(cross_check.EXHAUSTIVE_WIDTHS)}, "
+            f"got {unsupported}"
+        )
+    legs = [(RANDOMIZED, w) for w in args.widths] + [
+        (EXHAUSTIVE, w) for w in args.exhaustive_widths
+    ]
+    if len(set(legs)) != len(legs):
+        parser.error(
+            "--widths / --exhaustive-widths name the same leg twice: each (mode, WIDTH) "
+            "is one run, whose transcript path derives from the WIDTH alone"
+        )
 
     if not rtl_source.is_file():
         print(f"FATAL: {rtl_source} not found", file=sys.stderr)
@@ -507,11 +611,12 @@ def main(
     print(f"design: {shown} ({sha_before})", flush=True)
     print(f"tool versions: {cross_check._tool_versions(klt)}", flush=True)
     print(
-        f"widths: {args.widths}  cases/width: {args.cases}  base seed: {args.seed}",
+        f"randomized legs: widths {args.widths}  cases/width: {args.cases}  "
+        f"base seed: {args.seed}",
         flush=True,
     )
     print(
-        "vectors: "
+        "    vectors: "
         + (
             f"the first {args.cases} of the gate's {DEFAULT_CASES} per WIDTH -- a "
             "kill here is a kill by `npm run test`"
@@ -521,9 +626,28 @@ def main(
         ),
         flush=True,
     )
+    if args.exhaustive_widths:
+        print(
+            "exhaustive legs: widths "
+            + str(args.exhaustive_widths)
+            + "  vectors: "
+            + ", ".join(
+                f"{cross_check.exhaustive_case_count(w)} at WIDTH={w}"
+                for w in args.exhaustive_widths
+            ),
+            flush=True,
+        )
+        print(
+            "    mode: every in-domain vector (base < mod, mod > 1, every exp), no "
+            "seed -- a kill here is a kill by the exhaustive CI sweep "
+            "(`cross_check.py --exhaustive`)",
+            flush=True,
+        )
+    else:
+        print("exhaustive legs: none (no exhaustive sweep is run)", flush=True)
     print(flush=True)
 
-    run = dict(widths=args.widths, cases=args.cases, base_seed=args.seed, work_root=work_root, klt=klt)
+    run = dict(legs=legs, cases=args.cases, base_seed=args.seed, work_root=work_root, klt=klt)
     keep: list[Path] = []
     counts = {"killed": 0, "equivalent": 0, "survived": 0, "no-evidence": 0, "refuted": 0}
     ok = True
@@ -538,7 +662,7 @@ def main(
             flush=True,
         )
         for result in baseline:
-            for line in _describe(result, args.cases):
+            for line in _describe(result):
                 print(f"    {line}", flush=True)
         if not baseline_clean:
             ok = False
@@ -552,7 +676,10 @@ def main(
             print(flush=True)
             for index, mutant in enumerate(selected, 1):
                 results = _run_copy(
-                    mutant.name, source.replace(mutant.old, mutant.new, 1).encode("utf-8"), **run
+                    mutant.name,
+                    source.replace(mutant.old, mutant.new, 1).encode("utf-8"),
+                    skip_exhaustive_once_killed=not args.exhaustive_every_mutant,
+                    **run,
                 )
                 state = _states(results)
                 waived = mutant.equivalent is not None and not args.ignore_equivalence_arguments
@@ -570,7 +697,7 @@ def main(
                 print(f"[{index}/{len(selected)}] {mutant.name}: {verdict}", flush=True)
                 print(f"    bug class: {mutant.rationale}", flush=True)
                 for result in results:
-                    for line in _describe(result, args.cases):
+                    for line in _describe(result):
                         print(f"    {line}", flush=True)
                 if verdict == "EQUIVALENT":
                     print(f"    equivalence argument: {mutant.equivalent}", flush=True)
@@ -581,18 +708,19 @@ def main(
                         flush=True,
                     )
                 elif verdict == "SURVIVED":
-                    print(
-                        "    no wrong result at any WIDTH on the randomized vector "
-                        "sample run here (not an exhaustive sweep). Add a directed "
-                        "vector that kills it, or record why the edit is equivalent "
-                        "(verification/README.md -> 'Seeded-mutant check')",
-                        flush=True,
+                    hint = (
+                        "no wrong result on any leg run here. Add a directed vector "
+                        "that kills it, or record why the edit is equivalent "
+                        "(verification/README.md -> 'Seeded-mutant check')"
                     )
+                    if not args.exhaustive_widths:
+                        hint += " No exhaustive leg ran: --exhaustive-widths names none."
+                    print(f"    {hint}", flush=True)
                 elif verdict == "NO EVIDENCE":
                     print(
-                        "    neither a recorded wrong result nor a clean pass: a run at "
-                        "another WIDTH, or a tool or compilation failure, says nothing "
-                        "about the arithmetic check",
+                        "    neither a recorded wrong result nor a clean pass: a leg "
+                        "run at another WIDTH, or a tool or compilation failure, says "
+                        "nothing about the arithmetic check",
                         flush=True,
                     )
                 if not good:

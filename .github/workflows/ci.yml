@@ -177,6 +177,17 @@ jobs:
             echo "WIDTH=$w: exhaustive transcripts byte-identical across runs"
           done
 
+      # Can the gate above fail at all (issue #671)? A green cross-check
+      # says the design matches `pow` on the vectors drawn; this says a
+      # broken design would have been caught. Each single-edit mutant of
+      # rtl/modexp.v, on a temporary copy, must record a wrong result on the
+      # randomized legs or on the exhaustive WIDTH=4 sweep, or carry a
+      # recorded equivalence argument. A survivor -- an edit the gate cannot
+      # see -- fails the step, so an RTL rewrite that blinds the gate does
+      # not land green. It reads rtl/ and writes nothing into it.
+      - name: Seeded-mutant check of rtl/modexp.v (npm run test:mutation)
+        run: npm run test:mutation
+
   signoff:
     name: T1 tier report (klt signoff manifest check)
     runs-on: ubuntu-latest
