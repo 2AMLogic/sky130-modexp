@@ -67,6 +67,10 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_cross_check_mint.py` / `test_cross_check_fail.py` /
   `test_cross_check_klt_resolution.py` — `cross_check.py`'s self-tests
   (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
+- `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
+  of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
+  faults, each run on a temporary copy through the cross-check driver, to
+  measure whether the gate can fail (see "Seeded-mutant check" below).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
@@ -206,6 +210,74 @@ separate knobs: the recorded vectors are drawn from
 `random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
 global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
 value so nothing in a run draws from OS entropy.
+
+## Seeded-mutant check (`mutation_check.py`)
+
+A gate is evidence only to the extent it can fail. The cross-check passing
+on `rtl/modexp.v` says the design matches `pow` on the vectors drawn; it does
+not say a broken design would have been caught. `mutation_check.py` measures
+that second thing (issue #671):
+
+```bash
+npm run test:mutation                                   # the whole table
+python3 verification/mutation_check.py --list           # the table and each edit; simulates nothing
+python3 verification/mutation_check.py --only gt-for-ge-m --work-dir /tmp/m   # one mutant, artifacts kept
+```
+
+`MUTANTS` in that script is a short, hand-written table of single-edit
+faults, each with the bug class it stands for (a dropped second subtraction,
+a sum one bit too narrow, an off-by-one comparison or counter, a swapped
+operand select, a wrong initial value). A run:
+
+1. copies the **unmodified** design to a temp dir and runs it through the
+   same path as every mutant. It must be clean, or nothing else runs: a
+   wrong result under a mutant could not be attributed to the mutant's edit;
+2. for each mutant, writes the edited copy to its own temp dir and calls
+   `cross_check.run_width()` on it at `WIDTH` = 4 and 6. `rtl_source` is the
+   seam: a keyword argument of `run_width()` / `build_request()`, with no
+   command-line flag, so the gate and every record are always of
+   `rtl/modexp.v`;
+3. re-hashes `rtl/modexp.v` and fails if it changed. Nothing is ever written
+   into `rtl/` (a `--work-dir` inside it is refused).
+
+The vectors are the gate's own: the pinned base seed, the per-`WIDTH` seed
+derivation, and all 500 cases. A smaller `--cases` runs a prefix of the same
+stream. Either way a kill here is a kill by `npm run test`. A different
+`--seed`, more than 500 cases, or a `WIDTH` the gate does not run is
+labelled exploratory in the output.
+
+| Verdict | Meaning | Passes |
+|---|---|---|
+| `KILLED` | some `WIDTH`'s transcript records a result that differs from `pow` | yes |
+| `EQUIVALENT` | clean at every `WIDTH`, and the mutant carries a recorded equivalence argument | yes |
+| `SURVIVED` | clean at every `WIDTH`, no argument: the gate did not see the fault | no |
+| `REFUTED` | carries an equivalence argument, yet a wrong result was recorded: the argument is false | no |
+| `NO EVIDENCE` | no recorded wrong result and not a clean pass either: the copy did not compile, klt printed no verdict, or the testbench stopped early | no |
+
+The script exits 0 only when every mutant is `KILLED` or `EQUIVALENT`. Only a
+recorded wrong result counts as a kill. A tool or compilation failure says
+nothing about the arithmetic check, so it is never one. Failing mutants keep
+their copy, transcripts and klt run dirs, and the paths are printed.
+
+**Resolving a survivor.** Either add a vector to the gate that kills it, or
+record why the edit cannot change any result as the mutant's `equivalent`
+argument. `--ignore-equivalence-arguments` shows the second kind going red:
+the table's one equivalent edit (`narrow-mm-red`) survives, and the run exits
+1. A new vector cannot go into `cross_check_tb.py`, `test_modexp.py` or
+`_dut.py`: live records pin those files' hashes (see "Provenance staleness"),
+so it needs its own testbench module.
+
+**After an RTL rewrite.** Each mutant's `old` text must occur exactly once
+in `rtl/modexp.v`. A rewrite of a line a mutant sits on fails the check
+(and `test_mutation_check.py`, in CI) until the mutant is re-seated on the
+new line, or replaced if the fault no longer has a counterpart.
+
+**Open survivor.** `gt-for-ge-2m` (`>=` changed to `>` in the `mm_m2`
+comparison of `mm_red`) survives every vector the gate draws, at `WIDTH` =
+4, 6, 8 and 16 alike, so the script exits 1 on `main` and is not a CI step
+yet. It is not equivalent: `modexp(6, 2, 9)` returns 9 instead of 0 under it. Issue #671 tracks the
+resolution, and #670's exhaustive small-`WIDTH` leg is the vector source
+that reaches it. The run mints no record (minting is held, #224).
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -497,6 +569,10 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   heartbeat-idempotency suite
   (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
   directly.
+
+The seeded-mutant check (`npm run test:mutation`) needs no PDK either, but
+it is **not** a CI step yet: it exits 1 while its table has an open survivor
+(see "Seeded-mutant check"). Its self-test runs in `records` with the others.
 
 CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
 `klt drc` / `klt lvs` / `klt erc`, or the gate-level simulation legs under
