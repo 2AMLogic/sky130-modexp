@@ -30,6 +30,13 @@
    must stay empty. Before the fix the writer ran the bare `klt` name, so
    the mint reached whichever installation `$PATH` happened to offer.
 
+5. The same CLI's seed rule (issue #674): `--mint-record` with a `--seed`
+   other than the pinned base seed exits nonzero having invoked no tool and
+   written no record or manifest, because the record would name a base seed
+   its vectors were not drawn from. The same seed still runs (and reaches
+   the simulator) without `--mint-record`, and the pinned seed mints whether
+   defaulted or passed explicitly.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -87,6 +94,22 @@ SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 IVERILOG_STUB = """#!/usr/bin/env python3
 print("Icarus Verilog version 0.0-stub")
 """
+
+# Call-logging variants of the two tool stubs for the seed-rule test (issue
+# #674): each appends its argv and the `$CROSS_CHECK_SEED` it was handed to
+# $KLT_CALL_LOG before doing anything else. One log then answers both "did a
+# rejected run invoke any tool at all?" and "which seed reached the simulator?".
+_LOG_CALL = (
+    'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
+    ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
+)
+LOGGING_SIM_KLT_STUB = (
+    f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
+)
+LOGGING_IVERILOG_STUB = (
+    f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
+    'print("Icarus Verilog version 0.0-stub")\n'
+)
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
@@ -440,10 +463,133 @@ def test_cli_mints_repeated_supersedes() -> None:
         check("$PATH klt is never invoked", not path_calls, repr(path_calls))
 
 
+SEED_RULE_WIDTH = 4
+
+
+def _seed_rule_cli(
+    tmp: Path, name: str, args: list[str]
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
+    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
+    the completed process, the repo root and the tools' call log.
+
+    A fresh repo per call: a record id is second-resolution, so two mints
+    into one repo inside the same second would land on the same file and
+    read as a single record.
+    """
+    root = tmp / name
+    root.mkdir()
+    _init_repo(root)
+    klt_dir = root / "stub-bin"
+    klt_dir.mkdir()
+    klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+    _write_exec(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
+    log = root / "calls.log"
+    env = {
+        **os.environ,
+        "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
+        "KLT": str(klt),
+        "KLT_CALL_LOG": str(log),
+        "REPO_ROOT": str(root),
+        "KLT_ARTIFACT_BROKER": "stub-broker",
+        "STUB_MODE": "ok",
+        "CROSS_CHECK_NO_REEXEC": "1",
+    }
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT_DIR / "cross_check.py"),
+            "--widths", str(SEED_RULE_WIDTH), "--cases", "2", *args,
+        ],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    return proc, root, log
+
+
+def _minted(root: Path) -> tuple[list[Path], list[Path]]:
+    """The record and manifest files a run left under `root`."""
+    records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+    return (
+        sorted(records.glob("*.md")),
+        sorted((root / "manifests" / "artifacts").glob("*.manifest.json")),
+    )
+
+
+def test_cli_seed_rule() -> None:
+    """A minted record always names `PINNED_BASE_SEED` as its base seed, so
+    `--mint-record` must refuse any other `--seed` before a tool runs (issue
+    #674): a record minted from a custom seed would describe a vector stream
+    its own run configuration cannot reproduce. The same seed stays usable on
+    an exploratory run, and the pinned seed mints whether it is defaulted or
+    spelled out."""
+    pinned = _repo_utils.PINNED_BASE_SEED
+    custom = 7
+    pinned_row = _repo_utils.width_seed(pinned, SEED_RULE_WIDTH)
+    custom_row = _repo_utils.width_seed(custom, SEED_RULE_WIDTH)
+    mint = ["--mint-record", "--author", "cli-test (issue #674)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _seed_rule_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
+        calls = log.read_text() if log.exists() else ""
+        records, manifests = _minted(root)
+        check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
+              f"rc={proc.returncode}")
+        check(
+            "custom --seed with --mint-record names the rule",
+            all(s in proc.stderr for s in ("--seed", str(pinned), "exploratory")),
+            proc.stderr[-300:],
+        )
+        check("custom --seed with --mint-record invokes no tool", not calls, calls)
+        check("custom --seed with --mint-record writes no record", not records,
+              ", ".join(p.name for p in records))
+        check("custom --seed with --mint-record writes no manifest", not manifests,
+              ", ".join(p.name for p in manifests))
+
+        proc, root, log = _seed_rule_cli(tmp_p, "exploratory", ["--seed", str(custom)])
+        calls = log.read_text() if log.exists() else ""
+        records, manifests = _minted(root)
+        check("custom --seed exploratory run passes", proc.returncode == 0,
+              (proc.stdout + proc.stderr)[-400:])
+        check("custom --seed exploratory run reports the requested base seed",
+              f"base seed: {custom}" in proc.stdout, proc.stdout[-400:])
+        check("custom --seed exploratory run reports the derived WIDTH seed",
+              f"(seed={custom_row})" in proc.stdout, proc.stdout[-400:])
+        check(
+            "custom --seed exploratory run hands the simulator the derived seed",
+            any(
+                line.startswith("functional-verification")
+                and line.endswith(f" seed={custom_row}")
+                for line in calls.splitlines()
+            ),
+            calls,
+        )
+        check("custom --seed exploratory run mints nothing", not records and not manifests)
+
+        for label, name, seed_args in (
+            ("default seed", "mint-default", []),
+            ("explicit pinned --seed", "mint-pinned", ["--seed", str(pinned)]),
+        ):
+            proc, root, _ = _seed_rule_cli(tmp_p, name, [*seed_args, *mint])
+            records, manifests = _minted(root)
+            check(f"{label} with --mint-record passes", proc.returncode == 0,
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label} mints one record and one manifest",
+                  len(records) == 1 and len(manifests) == 1,
+                  f"{len(records)} record(s), {len(manifests)} manifest(s)")
+            if len(records) == 1:
+                text = records[0].read_text(encoding="utf-8")
+                check(
+                    f"{label}: record's base seed and result-row seed agree",
+                    f"(base {pinned})" in text and f"(seed={pinned_row})" in text,
+                    text[-600:],
+                )
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
+    test_cli_seed_rule()
     return 1 if failures else 0
 
 
