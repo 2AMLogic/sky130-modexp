@@ -37,6 +37,12 @@ verdict:
 4. control: a missing external reference still prints the existing
    file-not-found diagnostic on stderr and finishes `RESULT: FAIL`, exit 1.
 
+Issue #693 adds the zero-case leg. `--cases 0` is driven through the same
+`main()` with the stub copying an *empty* file as the gate-level transcript
+-- what the real testbench leaves when its loop never runs -- while klt's
+envelope still says `pass`. The driver must print `INCOMPLETE: no vectors
+observed` on stderr, finish `RESULT: FAIL` and exit 1, not `RESULT: PASS`.
+
 Any other stub invocation is a hard stub error, and no real `klt` is ever
 invoked.
 
@@ -304,6 +310,35 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Pat
     )
 
 
+def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+    """`--cases 0` (issue #693): klt passes vacuously and the transcript is
+    "complete" at 0 of 0, yet the driver must not report a pass."""
+    for model in (prim, cells):
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text("// stub\n", encoding="utf-8")
+    stub_bin = tmp / "stub-bin"
+    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+    empty = tmp / "zero" / "empty.jsonl"
+    empty.parent.mkdir(exist_ok=True)
+    empty.write_text("", encoding="utf-8")
+    gl_dir = tmp / "gl-zero"
+
+    rc, out, err = _drive_main(
+        ["--cases", "0", "--transcript-dir", str(gl_dir)], stub, stub_bin, empty,
+    )
+    check("zero cases: exits 1", rc == 1, f"rc={rc}")
+    check("zero cases: the transcript the stub wrote is empty",
+          (gl_dir / "gate-level-width-16.jsonl").is_file()
+          and (gl_dir / "gate-level-width-16.jsonl").read_text() == "")
+    check("zero cases: klt's own verdict was a pass (the judge, not klt, refuses)",
+          "status='pass'" in out, out[-400:])
+    check("zero cases: INCOMPLETE names the cause on stderr",
+          "INCOMPLETE: no vectors observed (expected 0)" in err, err[-400:])
+    check("zero cases: RESULT: FAIL on stdout", "RESULT: FAIL" in out, out[-200:])
+    check("zero cases: no RESULT: PASS", "RESULT: PASS" not in out, out[-200:])
+    check("zero cases: no traceback", "Traceback" not in out + err, err[-400:])
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="klt-resolution-") as td:
         tmp = Path(td)
@@ -338,6 +373,7 @@ def main() -> int:
         )
 
         _test_compare_rtl_display_path(tmp, stub, prim, cells)
+        _test_zero_cases_is_not_a_pass(tmp, stub, prim, cells)
 
     print()
     if failures:
