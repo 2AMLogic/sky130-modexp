@@ -489,6 +489,20 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    # One WIDTH, one run: `run_width()` derives both the per-WIDTH seed and
+    # the transcript path from the width alone, so a repeated --widths value
+    # is the same run twice -- counted twice in the TOTAL, and listed twice
+    # under one name by a mint (issue #705). Refuse it before any tool runs.
+    repeated = sorted({w for w in args.widths if args.widths.count(w) > 1})
+    if repeated:
+        parser.error(
+            "--widths given the same WIDTH twice: "
+            + ", ".join(str(w) for w in repeated)
+            + " -- each WIDTH is one run whose seed and transcript path "
+            "derive from the width alone, so a repeat would count that "
+            "transcript twice"
+        )
+
     # Validate the record arguments before anything runs: `klt artifact put`
     # stores objects permanently, so a typo'd --supersedes must fail here,
     # not after a 2000-case simulation has already published transcripts.

@@ -38,6 +38,14 @@
    later a mint gets its own id and can supersede the first. The real CLI
    must report the collision as a FATAL, not a traceback.
 
+6. The same CLI's `--widths` uniqueness rule (issue #705). A WIDTH's seed and
+   transcript path both derive from the width alone, so a repeated `--widths`
+   value is the same run twice: counted twice in the TOTAL and listed twice
+   under one name by a mint. With widths `4 4`, both a report-only and a mint
+   run exit nonzero naming the WIDTH, having invoked no tool and written no
+   record or manifest. With widths `4 6` both run once per WIDTH and report
+   four matches from two separately named two-row transcripts.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -667,12 +675,13 @@ def test_cli_mints_repeated_supersedes() -> None:
 SEED_RULE_WIDTH = 4
 
 
-def _seed_rule_cli(
-    tmp: Path, name: str, args: list[str]
+def _sim_cli(
+    tmp: Path, name: str, widths: list[int], args: list[str]
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
-    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
-    the completed process, the repo root and the tools' call log.
+    """Run the real CLI (2 cases per WIDTH, at `--widths <widths>`) against a
+    fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process, the repo root and the
+    tools' call log.
 
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
@@ -699,11 +708,18 @@ def _seed_rule_cli(
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(SEED_RULE_WIDTH), "--cases", "2", *args,
+            "--widths", *map(str, widths), "--cases", "2", *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
     return proc, root, log
+
+
+def _seed_rule_cli(
+    tmp: Path, name: str, args: list[str]
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """`_sim_cli` at the one WIDTH the seed rule is exercised at."""
+    return _sim_cli(tmp, name, [SEED_RULE_WIDTH], args)
 
 
 def _minted(root: Path) -> tuple[list[Path], list[Path]]:
@@ -851,6 +867,71 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
+def test_cli_rejects_repeated_widths() -> None:
+    """A WIDTH's seed and transcript path both derive from the width alone,
+    so a repeated `--widths` value is the same run twice: the TOTAL counts
+    one transcript twice and a mint lists it under one name twice (issue
+    #705). Both modes must refuse the repeat before any tool runs; distinct
+    widths still run once each, each under its own two-row transcript."""
+    dup, distinct = 4, 6
+    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    modes = (
+        ("report-only", []),
+        ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        for label, extra in modes:
+            proc, root, log = _sim_cli(tmp_p, f"repeated-{label}", [dup, dup], extra)
+            calls = log.read_text() if log.exists() else ""
+            records, manifests = _minted(root)
+            check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"repeated --widths ({label}) names the WIDTH",
+                  f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
+            check(f"repeated --widths ({label}) writes no record", not records,
+                  ", ".join(p.name for p in records))
+            check(f"repeated --widths ({label}) writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+
+        for label, extra in modes:
+            build = tmp_p / f"distinct-{label}-build"
+            proc, root, log = _sim_cli(
+                tmp_p, f"distinct-{label}", [dup, distinct],
+                ["--transcript-dir", str(build), *extra],
+            )
+            out = proc.stdout + proc.stderr
+            calls = _calls(log)
+            transcripts = sorted(build.glob("width-*.jsonl")) if build.exists() else []
+            rows = {t.name: len(t.read_text().splitlines()) for t in transcripts}
+            check(f"distinct --widths ({label}) passes", proc.returncode == 0, out[-400:])
+            check(f"distinct --widths ({label}) reports four matches",
+                  "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
+            check(f"distinct --widths ({label}) runs each WIDTH once",
+                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  repr(calls))
+            check(f"distinct --widths ({label}) writes two separately named transcripts",
+                  [t.name for t in transcripts] == expected, repr(rows))
+            check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
+                  len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
+            if extra:
+                records, manifests = _minted(root)
+                check(f"distinct --widths ({label}) mints one record and one manifest",
+                      len(records) == 1 and len(manifests) == 1,
+                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
+        names = (
+            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
+            if len(stored) == 1 else []
+        )
+        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
+              names == expected, f"{len(stored)} manifest(s), names {names}")
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_mint_refuses_taken_record_id()
@@ -859,6 +940,7 @@ def main() -> int:
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
     test_cli_reports_taken_record_id()
+    test_cli_rejects_repeated_widths()
     return 1 if failures else 0
 
 
