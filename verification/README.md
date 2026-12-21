@@ -89,6 +89,12 @@ need a concrete schema to be checkable rather than aspirational:
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
   formula (issue #280). Not RTL; run with `verification/cycle-price/run.sh`.
+- `antenna/` — the antenna-ratio evidence's derivation and its self-test:
+  `summarize_erc_antenna.py` reduces a stored full `klt erc --pdk` report to
+  the per-level summary the `antenna` record commits (`--check`
+  byte-compares), and `test_summarize_erc_antenna.py` holds it to its
+  contract. See `antenna/README.md`, which also carries the record's
+  negative-control recipe.
 - `records/` — the append-only evidence records this convention produces.
 - `signoff/` — the `klt signoff --manifest` block manifest, the committed
   tier-verdict report, and the runner that checks it in CI against the T1
@@ -283,7 +289,10 @@ verification/records/
   `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable), and `power-estimate`. One directory per distinct claim,
+  interchangeable), `power-estimate`, and `antenna` (the per-gate
+  antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
+  sky130`; its full report is in the artifact store and git holds the derived
+  summary — see `antenna/README.md`). One directory per distinct claim,
   not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
