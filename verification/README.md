@@ -90,8 +90,9 @@ need a concrete schema to be checkable rather than aspirational:
   diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
-  faults, each run on a temporary copy through the cross-check driver, to
-  measure whether the gate can fail (see "Seeded-mutant check" below).
+  faults, each run on a temporary copy through the cross-check driver on the
+  gate's randomized legs and the exhaustive `WIDTH` = 4 sweep, to measure
+  whether the gate can fail (see "Seeded-mutant check" below).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `test_run_equiv.py` — `equiv/run_equiv.py`'s self-test, against a stub
@@ -350,22 +351,38 @@ that second thing (issue #671):
 npm run test:mutation                                   # the whole table
 python3 verification/mutation_check.py --list           # the table and each edit; simulates nothing
 python3 verification/mutation_check.py --only gt-for-ge-m --work-dir /tmp/m   # one mutant, artifacts kept
+python3 verification/mutation_check.py --skip-exhaustive-after-kill   # quicker: no exhaustive leg after a kill
 ```
 
 `MUTANTS` in that script is a short, hand-written table of single-edit
 faults, each with the bug class it stands for (a dropped second subtraction,
 a sum one bit too narrow, an off-by-one comparison or counter, a swapped
-operand select, a wrong initial value). A run:
+operand select, a wrong initial value). A run is a series of **legs**, each
+one `WIDTH` of one copy in one vector mode:
 
-1. copies the **unmodified** design to a temp dir and runs it through the
-   same path as every mutant. It must be clean, or nothing else runs: a
-   wrong result under a mutant could not be attributed to the mutant's edit;
+1. copies the **unmodified** design to a temp dir and runs every leg on it,
+   through the same path as every mutant. It must be clean on all of them,
+   or nothing else runs: a wrong result under a mutant could not be
+   attributed to the mutant's edit;
 2. for each mutant, writes the edited copy to its own temp dir and calls
-   `cross_check.run_width()` on it at `WIDTH` = 4 and 6. `rtl_source` is the
-   seam: a keyword argument of `run_width()` / `build_request()`, with no
+   `cross_check.run_width()` on it: once per **randomized leg** — `WIDTH` =
+   4 and 6 under the gate's own testbench, `cross_check_tb.py` — then once
+   per **exhaustive leg**: `WIDTH` = 4 under
+   `cross_check_exhaustive_tb.py`, on every one of the 1,904 in-domain
+   vectors, which is the exhaustive sweep above. `rtl_source` is the seam: a
+   keyword argument of `run_width()` / `build_request()`, with no
    command-line flag, so the gate and every record are always of
-   `rtl/modexp.v`;
+   `rtl/modexp.v`. Each mode builds in its own directory under the copy,
+   since the driver names its run dir and transcript by `WIDTH` alone;
 3. re-hashes `rtl/modexp.v` and fails if it changed.
+
+Every mutant runs every leg, so each one reports an exhaustive result whether
+or not a randomized leg had already killed it: all ten killed mutants are also
+killed by the exhaustive `WIDTH` = 4 leg. The table takes 83 to 88 s on an idle host
+and has measured 122 s on a loaded shared one.
+`--skip-exhaustive-after-kill` is the quicker local run (48 to 64 s): a mutant
+that a leg already killed runs no later exhaustive leg, and the skipped leg is
+reported as such. The unmodified copy always runs every leg.
 
 Nothing is ever written into `rtl/`. A run is refused before it creates a
 file when a place it would write resolves to a path inside the design's
@@ -375,22 +392,25 @@ checked on every run, with `--work-dir` as well: Icarus puts its scratch
 files in the directory they name, and Python's `tempfile` probes it by
 creating a file there.
 
-The vectors are those of the gate's randomized legs (the exhaustive
-`WIDTH` = 4 leg is not run here): the pinned base seed, the per-`WIDTH` seed
-derivation, and all 500 cases. A smaller `--cases` runs a prefix of the same
-stream, and it must be at least 1: a run that drew no vector would report
-every mutant a survivor on no evidence, so it is a usage error. Either way a
-kill here is a kill by `npm run test`. A different
-`--seed`, more than 500 cases, or a `WIDTH` the gate does not run is
-labelled exploratory in the output.
+The randomized legs draw the gate's own vectors: the pinned base seed, the
+per-`WIDTH` seed derivation, and all 500 cases. A smaller `--cases` runs a
+prefix of the same stream, and it must be at least 1: a run that drew no
+vector would report every mutant a survivor on no evidence, so it is a usage
+error. Either way a kill on a randomized leg is a kill by `npm run test`. A
+different `--seed`, more than 500 cases, or a `WIDTH` the gate does not run
+labels the randomized legs exploratory in the output. The exhaustive leg
+takes no seed and no count: its vectors are the exhaustive CI sweep's own,
+so a kill there is a kill by `cross_check.py --exhaustive`.
+`--exhaustive-widths` names its `WIDTH`s: the default `4`; the flag alone
+runs none; `4 5` runs the `WIDTH` = 5 domain too (15,840 vectors).
 
 | Verdict | Meaning | Passes |
 |---|---|---|
-| `KILLED` | some `WIDTH`'s transcript records a result that differs from `pow` | yes |
-| `EQUIVALENT` | clean at every `WIDTH`, and the mutant carries a recorded equivalence argument | yes |
-| `SURVIVED` | clean at every `WIDTH`, no argument: the randomized sample run here did not see the fault | no |
+| `KILLED` | some leg's transcript records a result that differs from `pow` | yes |
+| `EQUIVALENT` | clean on every leg, and the mutant carries a recorded equivalence argument | yes |
+| `SURVIVED` | clean on every leg, no argument: no vector the legs ran exposes the fault | no |
 | `REFUTED` | carries an equivalence argument, yet a wrong result was recorded: the argument is false | no |
-| `NO EVIDENCE` | no recorded wrong result and not a clean pass either: the copy did not compile, klt printed no verdict, or the testbench stopped early. Also any run whose transcript does not show the requested `WIDTH`, matching or not | no |
+| `NO EVIDENCE` | no recorded wrong result and not a clean pass either: the copy did not compile, klt printed no verdict, or the testbench stopped early. Also any leg whose transcript does not show the requested `WIDTH`, matching or not | no |
 
 The script exits 0 only when every mutant is `KILLED` or `EQUIVALENT`. Only a
 recorded wrong result counts as a kill. A tool or compilation failure says
@@ -400,24 +420,29 @@ their copy, transcripts and klt run dirs, and the paths are printed.
 **Resolving a survivor.** Either add a vector to the gate that kills it, or
 record why the edit cannot change any result as the mutant's `equivalent`
 argument. `--ignore-equivalence-arguments` shows the second kind going red:
-the table's one equivalent edit (`narrow-mm-red`) survives, and the run exits
-1. A new vector cannot go into `cross_check_tb.py`, `test_modexp.py` or
-`_dut.py`: live records pin those files' hashes (see "Provenance staleness"),
-so it needs its own testbench module.
+the table's one equivalent edit (`narrow-mm-red`) survives every leg, and the
+run exits 1. A new vector cannot go into `cross_check_tb.py`,
+`test_modexp.py` or `_dut.py`: live records pin those files' hashes (see
+"Provenance staleness"), so it needs its own testbench module. The exhaustive
+sweep is such a module: adding its `WIDTH` = 4 leg here is what resolved
+`gt-for-ge-2m`, below.
 
 **After an RTL rewrite.** Each mutant's `old` text must occur exactly once
 in `rtl/modexp.v`. A rewrite of a line a mutant sits on fails the check
 (and `test_mutation_check.py`, in CI) until the mutant is re-seated on the
 new line, or replaced if the fault no longer has a counterpart.
 
-**Open survivor.** `gt-for-ge-2m` (`>=` changed to `>` in the `mm_m2`
-comparison of `mm_red`) survives the gate's randomized sample -- every vector
-drawn at random at `WIDTH` = 4, 6, 8 and 16 -- so the script exits 1 on `main`
-and is not a CI step yet. It is not equivalent: `modexp(6, 2, 9)` returns 9
-instead of 0 under it. The exhaustive `WIDTH` = 4 leg
-(`cross_check.py --exhaustive`, #670) does reach it, but this script does not
-run that leg. Issue #671 tracks integrating it. The run mints no record
-(minting is held, #224).
+**Result.** 10 of the 11 mutants are `KILLED`, 1 is `EQUIVALENT`, none
+`SURVIVED`, and `npm run test:mutation` exits 0. Nine die on the randomized
+legs alone. The tenth, `gt-for-ge-2m` (`>=` changed to `>` in the `mm_m2`
+comparison of `mm_red`), matches `pow` on every vector the gate draws at
+random at `WIDTH` = 4, 6, 8 and 16, and is killed by the exhaustive
+`WIDTH` = 4 leg alone: 2 of its 1,904 vectors, `modexp(6, 2, 9)` and
+`modexp(6, 3, 9)`, return 9 instead of 0. `narrow-mm-red`'s equivalence
+argument held on that leg too (1,904 of 1,904 match). So the randomized
+cross-check alone lets a real boundary fault through, and only the
+exhaustive sweep stops it. CI re-measures this on every run; the run mints
+no record (minting is held, #224).
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -806,7 +831,14 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   transcripts compared byte for byte; then the interface-contract regression
   (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
   16) and its mutant check (`npm run test:interface:mutants`), both through
-  `klt functional-verification` on the same install.
+  `klt functional-verification` on the same install; then the seeded-mutant check
+  (`npm run test:mutation`, "Seeded-mutant check" above): 10 of its 11
+  mutants must be killed and the 11th documented equivalent, so an edit the
+  gate cannot see fails the build. It measured 83 to 88 s with every leg run
+  for every mutant (locally, on the pinned klt/cocotb and Icarus 13.0; 122 s
+  on a loaded shared host),
+  about the two-minute budget the proposal set for making it a CI step; a
+  survivor fails the step with its copy and transcripts kept.
 - **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
   `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
   committed block manifest and byte-compares it against the committed
@@ -826,9 +858,10 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
   directly.
 
-The seeded-mutant check (`npm run test:mutation`) needs no PDK either, but
-it is **not** a CI step yet: it exits 1 while its table has an open survivor
-(see "Seeded-mutant check"). Its self-test runs in `records` with the others.
+The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
+after the lint, test and interface-contract legs, as CI's `cross-check` job
+does. Its
+self-test runs in `records` with the others.
 
 CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
 `klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
