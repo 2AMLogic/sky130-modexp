@@ -43,6 +43,9 @@ from _repo_utils import (
 SCRIPT_DIR = Path(__file__).resolve().parent
 RTL_SOURCE = REPO_ROOT / "rtl" / "modexp.v"
 TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+# The reset / start-done helper the testbench imports from its own directory.
+# Every vector's inputs are driven, and its result read back, through it.
+DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
 # The enumerating testbench `--exhaustive` requests instead (issue #670). A
 # separate module because live records pin TESTBENCH_SOURCE's content hash;
 # `mint_record()` keeps citing TESTBENCH_SOURCE, which is why `--exhaustive`
@@ -393,11 +396,18 @@ def mint_record(
     no default, so the store can never fall back to whichever `klt` `$PATH`
     happens to offer and mint a record whose provenance names an
     installation that never stored its bytes.
+
+    The record id, the metadata's `git_revision` and the **Design
+    provenance** bullet all cite one revision, read once before the id is
+    claimed: HEAD may advance while the transcripts are staged and stored,
+    and a record whose parts name different revisions cannot say which
+    design it describes (issue #728).
     """
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
     now = _utc_now()
-    short_sha = _git_revision()[:7]
+    revision = _git_revision()
+    short_sha = revision[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
     out_dir = records_dir()
@@ -424,11 +434,19 @@ def mint_record(
         shutil.rmtree(staging, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Every source the recorded observations depend on, so the record linter
+    # reports the record stale when any of them changes. The DUT driver is
+    # one of them (issue #696): it is the code that applies each vector to
+    # the pins and reads the result the transcript records.
     input_hashes = [
         {"path": "rtl/modexp.v", "content_hash": sha256_of(RTL_SOURCE)},
         {
             "path": "verification/cross_check_tb.py",
             "content_hash": sha256_of(TESTBENCH_SOURCE),
+        },
+        {
+            "path": "verification/_dut.py",
+            "content_hash": sha256_of(DUT_DRIVER_SOURCE),
         },
     ]
 
@@ -440,7 +458,7 @@ def mint_record(
         "record_id": record_id,
         "experiment": EXPERIMENT_SLUG,
         "supersedes": supersedes,
-        "git_revision": _git_revision(),
+        "git_revision": revision,
         "provenance": {
             "klt_version": tool_versions["klt"],
             "pdk": {"name": "n/a", "version": "n/a"},
@@ -469,7 +487,7 @@ def mint_record(
 - **Claim**: `docs/baseline.md#the-measurement` -- `modexp.v` is bit-exact
   against Python `pow(base, exp, mod)` across WIDTH = {", ".join(str(w) for w in widths)}
   at {run_summaries[0]["cases"]} random cases each, 0 mismatches.
-- **Design provenance**: rtl (`rtl/modexp.v` @ `{_git_revision()}`)
+- **Design provenance**: rtl (`rtl/modexp.v` @ `{revision}`)
 - **Run configuration**: `verification/cross_check.py`, which drives one
   `klt functional-verification` request per WIDTH (klt {tool_versions["klt"]},
   `request.parameters: {{"WIDTH": <n>}}`) over cocotb {tool_versions["cocotb"]}
@@ -489,6 +507,7 @@ def mint_record(
 - **Links**:
   - Driver: `verification/cross_check.py`
   - Testbench: `verification/cross_check_tb.py`
+  - DUT reset / handshake helper the testbench imports: `verification/_dut.py`
   - Design under test: `rtl/modexp.v`
   - Artifact manifest: `{manifest_rel}` (bytes in the artifact store,
     verify with `klt artifact verify`)

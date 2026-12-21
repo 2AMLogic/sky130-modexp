@@ -57,15 +57,15 @@ the mutated copy, never at the original.
     run at that WIDTH. The stub is asked for the exhaustive module with that
     count, and for the gate's module with `--cases`. A mutant the randomized
     legs leave clean is KILLED by a wrong result there; one they already
-    killed skips the leg. The unmodified copy that is wrong, at another WIDTH
+    killed runs the leg too and its kill count is reported. The unmodified copy that is wrong, at another WIDTH
     or incomplete on that leg alone is not clean, and no mutant runs. A
     mutant whose exhaustive leg is at another WIDTH or incomplete, matching
     or not, with an argument or without, is NO EVIDENCE. An argument that
     leg refutes is REFUTED. `--exhaustive-widths` names the WIDTHs (none: no
     exhaustive leg, and a survivor's hint says so); a WIDTH without an
     exhaustive testbench, or the same leg twice, is a usage error.
-    `--exhaustive-every-mutant` turns the skip off: a killed mutant runs the
-    exhaustive leg too and its kill count is reported.
+    `--skip-exhaustive-after-kill` opts in to leaving the exhaustive legs out
+    for a killed mutant, and the output says they did not run.
 
 Usage: python3 verification/test_mutation_check.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -376,21 +376,21 @@ def test_all_killed_exits_0() -> None:
         check("the design's directory gained no file",
               sorted(p.name for p in fx.rtl_dir.iterdir()) == ["modexp.v"])
         reqs = fx.requests()
-        check("baseline (3 legs) + 2 mutants (randomized legs only) simulated",
-              len(reqs) == 7, str(len(reqs)))
+        check("baseline and both mutants simulated, 3 legs each",
+              len(reqs) == 9, str(len(reqs)))
         check("every simulated source is outside the design's directory",
               all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))
         check("the first source simulated is the unmodified copy",
               "/baseline/" in reqs[0]["source"], reqs[0]["source"])
         check("the unmodified copy runs the gate's legs, then the exhaustive WIDTH=4 leg",
               fx.legs_of("baseline") == DEFAULT_LEGS, str(fx.legs_of("baseline")))
-        check("a mutant a randomized leg killed runs no exhaustive leg",
-              fx.legs_of("kill-both") == RANDOMIZED_LEGS
-              and fx.legs_of("kill-six") == RANDOMIZED_LEGS,
+        check("a mutant a randomized leg killed runs the exhaustive leg too",
+              fx.legs_of("kill-both") == DEFAULT_LEGS
+              and fx.legs_of("kill-six") == DEFAULT_LEGS,
               str(fx.legs_of("kill-both") + fx.legs_of("kill-six")))
-        skipped = "WIDTH=4 exhaustive: not run: an earlier leg already recorded a wrong result"
-        check("a skipped exhaustive leg is reported as such, once per mutant",
-              out.count(skipped) == 2, out[-1500:])
+        check("its exhaustive kill count is reported, no leg skipped",
+              f"WIDTH=4 exhaustive: {DOMAIN_4 - 2}/{DOMAIN_4} wrong" in out
+              and "not run" not in out, out[-1500:])
         check("green run removes its work dir", fx.work_roots() == [], str(fx.work_roots()))
         check("pinned seed, gate widths, <= 500 cases: randomized legs are the gate's own vectors",
               "a kill here is a kill by `npm run test`" in out and "EXPLORATORY" not in out,
@@ -634,25 +634,33 @@ def test_exhaustive_legs() -> None:
               "1 mutants -- 0 killed, 0 documented equivalent, 0 survived, 0 without evidence, "
               "1 with a refuted equivalence argument" in out, out[-300:])
 
-    # An exhaustive leg is skipped after a kill on an earlier exhaustive leg,
-    # not only after a randomized one.
+    # By default a kill on one exhaustive leg does not stop the next.
     with fixture() as fx:
         rc, out = fx.run([*ARGS, "--exhaustive-widths", "4", "5"], (XKILL,))
-        check("a kill on an exhaustive leg skips the next exhaustive leg",
+        check("a kill on an exhaustive leg still runs the next exhaustive leg",
+              rc == 0 and len(fx.legs_of("xkill")) == len(DEFAULT_LEGS) + 1
+              and "not run" not in out, out[-900:])
+
+    # --skip-exhaustive-after-kill opts in to the skip, after a kill on a
+    # randomized or an earlier exhaustive leg, and says so.
+    with fixture() as fx:
+        rc, out = fx.run([*ARGS, "--skip-exhaustive-after-kill"], (KILL_BOTH, KILL_SIX))
+        check("--skip-exhaustive-after-kill: a killed mutant runs no exhaustive leg",
+              rc == 0 and fx.legs_of("kill-both") == RANDOMIZED_LEGS
+              and fx.legs_of("kill-six") == RANDOMIZED_LEGS
+              and fx.legs_of("baseline") == DEFAULT_LEGS,
+              str(fx.requests()))
+        check("--skip-exhaustive-after-kill: each skipped leg is reported, once per mutant",
+              out.count("WIDTH=4 exhaustive: not run: an earlier leg already recorded "
+                        "a wrong result") == 2, out[-1500:])
+    with fixture() as fx:
+        rc, out = fx.run(
+            [*ARGS, "--exhaustive-widths", "4", "5", "--skip-exhaustive-after-kill"], (XKILL,))
+        check("--skip-exhaustive-after-kill: an exhaustive kill skips the next exhaustive leg",
               rc == 0 and fx.legs_of("xkill") == DEFAULT_LEGS
               and "WIDTH=5 exhaustive: not run: an earlier leg already recorded "
               "a wrong result" in out,
               out[-900:])
-
-    # --exhaustive-every-mutant opts out of the skip: every mutant runs the
-    # exhaustive leg, and its kill count is reported.
-    with fixture() as fx:
-        rc, out = fx.run([*ARGS, "--exhaustive-every-mutant"], (KILL_BOTH,))
-        check("--exhaustive-every-mutant: a killed mutant runs the exhaustive leg too",
-              rc == 0 and fx.legs_of("kill-both") == DEFAULT_LEGS, str(fx.legs_of("kill-both")))
-        check("--exhaustive-every-mutant: its exhaustive kill count is reported, no leg skipped",
-              f"WIDTH=4 exhaustive: {DOMAIN_4 - 2}/{DOMAIN_4} wrong" in out
-              and "not run" not in out, out[-900:])
 
     # --exhaustive-widths selects the exhaustive legs; none means none.
     with fixture() as fx:
@@ -730,8 +738,8 @@ def test_only_list_and_work_dir() -> None:
         rc, out = fx.run([*ARGS, "--only", "kill-six"], (KILL_BOTH, SURVIVOR, KILL_SIX))
         check("--only: runs the named subset (the survivor is skipped) -> exit 0",
               rc == 0 and "kill-six: KILLED" in out and "survivor" not in out, out[-600:])
-        check("--only: baseline (3 legs) + 1 mutant (randomized legs only) simulated",
-              len(fx.requests()) == 5, str(len(fx.requests())))
+        check("--only: baseline (3 legs) + 1 mutant, 3 legs each",
+              len(fx.requests()) == 6, str(len(fx.requests())))
         rc, out = fx.run([*ARGS, "--only", "nope"], (KILL_BOTH,))
         check("--only: an unknown name is refused", rc != 0 and "nope" in out, out[-300:])
         check("--only: an unknown name simulates nothing", fx.requests() == [])
@@ -808,7 +816,7 @@ def test_write_locations_inside_the_design_are_refused() -> None:
               rc == 0 and "kill-both: KILLED" in out, out[-600:])
         reqs = fx.requests()
         check("$TMPDIR contains the design: the work dir is made under $TMPDIR",
-              len(reqs) == 5 and all(fx.tmp in Path(r["source"]).parents for r in reqs),
+              len(reqs) == 6 and all(fx.tmp in Path(r["source"]).parents for r in reqs),
               str(reqs))
         check("$TMPDIR contains the design: no simulated source is inside the design's directory",
               all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))

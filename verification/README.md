@@ -43,6 +43,17 @@ need a concrete schema to be checkable rather than aspirational:
   `test_modexp.py` against `modexp.v` (default `WIDTH=16`) via Icarus.
 - `cross_check.py` / `cross_check_tb.py` — the deterministic multi-`WIDTH`
   cross-check (see "Why a separate cross-check driver" below).
+- `test_modexp_interface.py` / `request-modexp-interface.json` /
+  `interface_check.py` — the interface-contract regression: a cocotb module
+  that samples the ports every cycle, its `klt functional-verification`
+  request (default `WIDTH=16`), and the driver that runs that request and
+  then `WIDTH` = 4, 6, 8, 16 (see "Interface-contract regression" below).
+- `interface-mutants.json` — one-line mutations of `rtl/modexp.v`, each
+  paired with the one interface test that must fail on it;
+  `interface_check.py --mutants` applies them to a temporary copy of the RTL.
+- `test_interface_check.py` — `interface_check.py`'s self-test (width and
+  mutant verdicts against a stub `klt`, no simulation), plus the checks that
+  keep `interface-mutants.json` anchored to the RTL and the test module.
 - `cross_check_exhaustive_tb.py` — the enumerating testbench
   `cross_check.py --exhaustive` runs instead of `cross_check_tb.py` (see
   "Exhaustive in-domain sweep" below).
@@ -52,6 +63,12 @@ need a concrete schema to be checkable rather than aspirational:
   request's `testbench.search_path`) against it, and the converter
   that produces the netlist. See "Gate-level simulation (`gate-level-sim`)"
   below and `verification/gate-level/README.md`.
+- `equiv/` — the **formal-equivalence** leg: two committed `klt equiv`
+  requests (engine `yosys-sequential`) that pair the synthesized netlist
+  place-and-route consumed with the as-built `layout/modexp.v` and with the
+  extraction-derived `gate-level/modexp_post_route.v`, and `run_equiv.py`,
+  which stages the PDK liberty, gates on the verdict and runs the one-cell
+  negative control. See "Formal equivalence (`formal-equivalence`)" below.
 - `check_records.py` / `test_check_records.py` — the evidence-record linter
   and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
@@ -78,6 +95,11 @@ need a concrete schema to be checkable rather than aspirational:
   whether the gate can fail (see "Seeded-mutant check" below).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
+- `test_run_equiv.py` — `equiv/run_equiv.py`'s self-test, against a stub
+  `klt`: one negative case per way the runner could report a pass it has not
+  earned (a mutant reported `equivalent`, a control that only timed out, a
+  run with no verdict, an envelope that fails `--check`, an off-pin
+  toolchain under `--require-pins`).
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
   self-tests below share (issue #615): a recording stand-in for each named
   tool, first on the test process's `$PATH` for the run, with `$PATH`
@@ -90,6 +112,22 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
+- `synth_order_sensitivity.py` — measures how far a declaration-order
+  shuffle of one RTL file (the same multiset of lines, only the module's
+  own single-line `reg` declarations permuted, each variant checked and
+  elaborated in Icarus first) moves `klt synthesize`'s `instance_count` and
+  `area_um2`: the noise floor a cell-count comparison is read against
+  (issue #698; the band and the rule that two RTL versions are compared
+  band against band, same seeds and variant count, are in
+  `docs/baseline.md` beside the reproducibility note). Variants are staged
+  under a git-ignored work dir inside the repository, never under `rtl/`,
+  and synthesized one at a time; the record for `rtl/modexp.v` is under
+  `records/synthesis-baseline/`.
+- `test_synth_order_sensitivity.py` — that script's self-test: the movable
+  set on a fixture holding one excluded kind per line and on the real RTL,
+  every refusal of the variant check, the work-dir refusals against real
+  `git check-ignore`, and the CLI end to end against stub `git`, `iverilog`
+  and `klt` including same-seed reproducibility.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
@@ -126,6 +164,14 @@ python3 verification/cross_check.py          # report only (what `npm run test` 
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/a
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/b
 cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
+```
+
+Run the interface-contract regression (default `WIDTH`, then `WIDTH` = 4, 6,
+8, 16) and its mutant check with:
+
+```bash
+python3 verification/interface_check.py            # what `npm run test:interface` runs
+python3 verification/interface_check.py --mutants  # what `npm run test:interface:mutants` runs
 ```
 
 Run every in-domain vector at `WIDTH` = 4 and 5 instead of a sample (see
@@ -212,6 +258,52 @@ separate knobs: the recorded vectors are drawn from
 global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
 value so nothing in a run draws from OS entropy.
 
+## Interface-contract regression
+
+`test_modexp.py` and `cross_check_tb.py` read `result` once per vector, on the
+first cycle `done` is seen high. They establish what the core computes and
+say nothing about the ports around that cycle. `test_modexp_interface.py`
+covers that side: it samples `done` and `result` on every cycle and checks
+the interface contract of decision record 0001 (Decision 3) as corrected by
+decision record 0023. Its module docstring maps each contract clause to the
+test that checks it, and states the sampling and cycle-counting convention
+every number in it uses. In short:
+
+- inputs are driven and outputs sampled at the falling `clk` edge, in the
+  read-only phase, so a sample is what the next rising edge captures;
+- latency is counted from the cycle `start` is high to the cycle `done` is
+  high. That is the count the record 0001 formula gives. Reading `done`
+  straight after the edge that launches it gives one less.
+
+The bench uses the port list only. It asserts nothing about `result` while
+the core is busy, because record 0023 leaves the port unspecified there: it
+may move, hold, read zero or carry `X`/`Z` bits.
+
+`interface_check.py` runs it through `klt functional-verification`: first
+`request-modexp-interface.json` as committed, then the same request with
+`"parameters": {"WIDTH": <n>}` for each of 4, 6, 8, 16. A run with no tests, a
+skipped test, or a different set of tests than the first run fails.
+
+**The mutants.** A regression that cannot fail proves nothing, so each
+asserting test is paired with at least one one-line mutation of `rtl/modexp.v` in
+`interface-mutants.json` (`done` held for two cycles, `start` honoured while
+busy, a reset that is synchronous or leaves `result` alone, a schedule one
+cycle short or long, a missing final reduction, and so on).
+`interface_check.py --mutants` copies the RTL to a temporary directory and
+hands each mutation to `klt functional-verification --mutations` with the
+request narrowed to the named test (`testbench.testcase`), at `WIDTH=8`. A
+mutant counts only if it is killed by the test it names: a survivor, a kill
+credited to another test or to klt's run timeout, and an anchor klt rejects
+all fail the run. The tracked RTL is never edited. Editing `rtl/modexp.v`
+moves the anchors, and `test_interface_check.py` (in `npm run lint`) then
+names each mutant whose `original_code` no longer sits on its `line`.
+
+`test_result_while_busy_is_reported` has no mutant: it logs the busy window
+for record 0023 and asserts nothing about it.
+
+No evidence record is minted for this regression. It is a gate that CI runs
+on every commit, not a measurement taken once.
+
 ## Exhaustive in-domain sweep (`--exhaustive`)
 
 The cross-check above samples: 500 random vectors per `WIDTH`. At the two
@@ -259,7 +351,7 @@ that second thing (issue #671):
 npm run test:mutation                                   # the whole table
 python3 verification/mutation_check.py --list           # the table and each edit; simulates nothing
 python3 verification/mutation_check.py --only gt-for-ge-m --work-dir /tmp/m   # one mutant, artifacts kept
-python3 verification/mutation_check.py --exhaustive-every-mutant   # exhaustive leg for every mutant
+python3 verification/mutation_check.py --skip-exhaustive-after-kill   # quicker: no exhaustive leg after a kill
 ```
 
 `MUTANTS` in that script is a short, hand-written table of single-edit
@@ -284,13 +376,13 @@ one `WIDTH` of one copy in one vector mode:
    since the driver names its run dir and transcript by `WIDTH` alone;
 3. re-hashes `rtl/modexp.v` and fails if it changed.
 
-A mutant that a leg already killed runs no later exhaustive leg: a kill is
-a kill, and an exhaustive leg is the expensive one, there to decide a mutant
-the randomized legs leave undecided. The skipped leg is reported as such.
-The unmodified copy always runs every leg. `--exhaustive-every-mutant` turns
-the skip off, to see each mutant's exhaustive kill count: with it every one
-of the ten killed mutants is also killed by the exhaustive `WIDTH` = 4 leg,
-at 83 to 88 s for the table instead of 48 to 64 s.
+Every mutant runs every leg, so each one reports an exhaustive result whether
+or not a randomized leg had already killed it: all ten killed mutants are also
+killed by the exhaustive `WIDTH` = 4 leg. The table takes 83 to 88 s on an idle host
+and has measured 122 s on a loaded shared one.
+`--skip-exhaustive-after-kill` is the quicker local run (48 to 64 s): a mutant
+that a leg already killed runs no later exhaustive leg, and the skipped leg is
+reported as such. The unmodified copy always runs every leg.
 
 Nothing is ever written into `rtl/`. A run is refused before it creates a
 file when a place it would write resolves to a path inside the design's
@@ -375,6 +467,80 @@ does not model (no parasitics, no timing, no corner dependence, no modelled
 power network, cell-instance granularity), and the upstream gaps filed along
 the way.
 
+## Formal equivalence (`formal-equivalence`)
+
+The `formal-equivalence` experiment is the one leg here that is a proof and
+not a sample. `klt equiv` with the `yosys-sequential` engine takes two
+netlists whose flip-flops correspond 1:1 by name and proves, with Yosys's
+`equiv_simple` and `equiv_induct` passes, that the logic between those
+flip-flops is the same. Place-and-route keeps that correspondence, so the
+leg covers the step from the synthesized netlist to the layout:
+
+| Request (`verification/equiv/`) | `gold` | `gate` |
+|---|---|---|
+| `request-synth-vs-as-built.json` | the post-tie synthesized netlist place-and-route consumed, `records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v` | the as-built netlist place-and-route wrote, `layout/modexp.v` |
+| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v` |
+
+Run both, with the negative control, from the provisioned environment:
+
+```bash
+python3 verification/equiv/run_equiv.py --negative-control --require-pins
+```
+
+**What a passing run proves.** The gate netlist computes the same function
+as the synthesized netlist, under register correspondence, at induction
+depth 4, with every standard cell modelled by the `function` strings of one
+liberty corner (`tt_025C_1v80`, the corner the synthesis and place-and-route
+requests name).
+
+**What it does not prove.**
+
+- **RTL to netlist.** Synthesis re-encodes the FSM: `rtl/modexp.v` declares
+  a 3-bit `state`, and the synthesized netlist carries a 6-bit `state` and
+  130 flip-flops against the RTL's 127 register bits. That pair has no 1:1
+  register correspondence, so it is outside this engine
+  ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)),
+  and the pinned klt reports it as a Yosys parse error instead of a verdict
+  ([klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
+  The RTL-to-netlist step still rests on the simulation legs above, and the
+  formal-equivalence stretch of the Correctness row in `spec/modexp.md` is
+  **not** claimed as met.
+- **That the two netlists start out in agreement.** `equiv_induct` proves,
+  in Yosys's own words, "that the two circuits will not diverge after they
+  produce equal outputs (observable points via $equiv) for at least <N>
+  cycles". Every obligation it closes carries that weaker definition; only
+  the obligations `equiv_simple` closes are plain combinational proofs.
+  Each record says how many obligations each pass closed.
+- **Timing.** The liberty contributes logic functions only.
+
+**The negative control.** `--negative-control` re-runs each request against
+a scratch copy of its gate netlist in which the first
+`sky130_fd_sc_hd__nand2_1` instance has become a `sky130_fd_sc_hd__nor2_1`.
+The run fails if that mutant is reported `equivalent`, and also if the
+mutant run only timed out. On the committed netlists both mutants end
+`inconclusive`: induction cannot prove them, and the engine's bounded search
+(4 cycles from an all-zero register state) finds no counterexample trace.
+That shows the check does not pass a one-cell mutant. It is not a refutation
+of the mutant, and the records do not call it one.
+
+**Why a wrapper and not a bare `klt equiv`.** A `klt equiv` request names
+its liberty by path only; it has no PDK block
+([klayout-tools#10194](https://github.com/2AMLogic/klayout-tools/issues/10194)).
+So that the committed requests carry no host path, each names its liberty as
+a bare `pdk-<name>.lib`, and `run_equiv.py` copies that file from the
+resolved PDK to beside the request (gitignored). It is a copy because the
+pinned WASI Yosys cannot open a link with an absolute target
+([klayout-tools#10195](https://github.com/2AMLogic/klayout-tools/issues/10195)).
+The pinned klt's envelope hashes the two netlists and not the liberty, so
+the runner's `run-summary.json` records the sha256 of the liberty bytes
+Yosys read, next to both netlist hashes, the proof tally and whether klt,
+Yosys and the PDK are the pinned builds.
+
+The records are under `verification/records/formal-equivalence/`. Each pins
+both requests and all three netlists in `provenance.inputs`, so a change to
+`layout/modexp.v` or to either request fails `check_records.py` until the
+proof is re-run and a new record is minted.
+
 ## Directory / naming convention
 
 Each distinct claim being verified gets its own experiment directory under
@@ -398,11 +564,12 @@ verification/records/
   `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable), `power-estimate`, and `antenna` (the per-gate
+  interchangeable), `power-estimate`, `antenna` (the per-gate
   antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
   sky130`; its full report is in the artifact store and git holds the derived
-  summary — see `antenna/README.md`). One directory per distinct claim,
-  not per run.
+  summary — see `antenna/README.md`), and `formal-equivalence` (`klt equiv`
+  proofs between netlists; see "Formal equivalence" above). One directory
+  per distinct claim, not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
   identical grammar to the analog canaries' convention. Re-runs mint a new
@@ -466,9 +633,10 @@ private and manifests are public, so a manifest is safe to commit.
     several as a JSON list and a comma-separated bullet). That is what exempts the retired record
     from `check_records.py`'s hash-freshness check, so it is the only way to
     replace a live record once a hashed input (`rtl/modexp.v`,
-    `verification/cross_check_tb.py`) has changed. An id with no matching
-    record exits nonzero *before* the simulation runs and before anything is
-    stored -- `klt artifact put` is permanent, so a typo must not get that far.
+    `verification/cross_check_tb.py`, `verification/_dut.py`) has changed.
+    An id with no matching record exits nonzero *before* the simulation
+    runs and before anything is stored -- `klt artifact put` is permanent,
+    so a typo must not get that far.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest
@@ -482,7 +650,8 @@ private and manifests are public, so a manifest is safe to commit.
     `$KLT` first, then the executable beside the interpreter, then `$PATH`
     (see `docs/environment.md`). A `$KLT` pin covers the upload too (issue #673).
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
-  `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
+  `verification/equiv/run_equiv.py`, `klt drc` / `klt lvs`): do not copy raw
+  outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
   1. keep the outputs in an ignored scratch directory
      (`.artifact-staging/<record-id>/`);
@@ -657,15 +826,19 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
   two runs' vector transcripts are byte-identical — the pinned seed is
-  verified, not just asserted; then the exhaustive in-domain sweep at
+  verified, not just asserted. Then the exhaustive in-domain sweep at
   `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
-  transcripts compared byte for byte; then the seeded-mutant check
+  transcripts compared byte for byte; then the interface-contract regression
+  (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
+  16) and its mutant check (`npm run test:interface:mutants`), both through
+  `klt functional-verification` on the same install; then the seeded-mutant check
   (`npm run test:mutation`, "Seeded-mutant check" above): 10 of its 11
-  mutants must be killed on those two legs and the 11th documented
-  equivalent, so an edit the gate cannot see fails the build. It measured
-  48 to 64 s per run locally (four runs on the pinned klt/cocotb, Icarus
-  13.0), inside the two-minute budget the proposal set for making it a CI
-  step; a survivor fails the step with its copy and transcripts kept.
+  mutants must be killed and the 11th documented equivalent, so an edit the
+  gate cannot see fails the build. It measured 83 to 88 s with every leg run
+  for every mutant (locally, on the pinned klt/cocotb and Icarus 13.0; 122 s
+  on a loaded shared host),
+  about the two-minute budget the proposal set for making it a CI step; a
+  survivor fails the step with its copy and transcripts kept.
 - **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
   `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
   committed block manifest and byte-compares it against the committed
@@ -686,19 +859,23 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   directly.
 
 The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
-with `npm run lint` and `npm run test`, as CI's `cross-check` job does. Its
+after the lint, test and interface-contract legs, as CI's `cross-check` job
+does. Its
 self-test runs in `records` with the others.
 
 CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
-`klt drc` / `klt lvs` / `klt erc`, or the gate-level simulation legs under
-`verification/gate-level/` (those need the PDK's own Verilog cell models) —
+`klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
+`verification/gate-level/` (those need the PDK's own Verilog cell models),
+or the `klt equiv` leg under `verification/equiv/` (it needs the PDK's
+liberty and the pinned Yosys) —
 those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
 pinned environment runs the `klt` entry point (`flow/run-par.sh`,
-`flow/run-sta-corner-sweep.sh` and
-`verification/gate-level/run-gate-level-sim.sh` wrap the multi-step ones),
+`flow/run-sta-corner-sweep.sh`,
+`verification/gate-level/run-gate-level-sim.sh` and
+`verification/equiv/run_equiv.py` wrap the multi-step ones),
 verifies the result, and mints a record with `--mint-record` (or by hand,
 following the format above), exactly as the records under
 `verification/records/` were produced. This split is a stated, deliberate
@@ -800,10 +977,14 @@ minted when this convention was introduced are the `rtl` form:
   reproduces the `WIDTH` = 4/6/8/16 x 500-case bit-exact cross-check,
   driven by `cross_check.py`; `provenance.inputs` covers both
   `rtl/modexp.v` and `cross_check_tb.py`, since the testbench's own content
-  is part of what makes the recorded vectors reproducible.
+  is part of what makes the recorded vectors reproducible. A record minted
+  from issue #696 on also pins `_dut.py`, the helper the testbench drives
+  the inputs and reads the result through; the two records committed before
+  that list only the first two files and are frozen as minted.
 
 The later experiment directories (`place-and-route`, `drc-lvs`,
-`gate-level-sim`, `sta-corner-sweep`, `power-estimate`) carry the same
-format at the `netlist` / `layout` forms. The earliest `width-cross-check`
+`gate-level-sim`, `sta-corner-sweep`, `power-estimate`,
+`formal-equivalence`) carry the same format at the `netlist` / `layout`
+forms. The earliest `width-cross-check`
 records predate the closed klt parameter-override gap (see above) and are
 frozen as minted.

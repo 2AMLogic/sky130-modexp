@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #729**: fix: cite one git revision throughout a minted cross-check record
+- **PR #679**: fix: store cross-check mint artifacts through the selected klt
+- **Issue #728** (closed): Reuse one Git revision lookup when minting width-cross-check records
+- **Issue #673** (closed): Use the selected klt executable for width-cross-check artifact uploads
 - **PR #686**: feat: add seeded-mutant check measuring the gate's detection power
 - **PR #717**: docs: replace run-corner-sweep.sh's stale rationale with a pointer
 - **PR #719**: feat: add the antenna-ratio record and its report summarizer

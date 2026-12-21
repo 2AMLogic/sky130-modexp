@@ -5,10 +5,10 @@ rtl/modexp.v (issue #671).
 `MUTANTS` is a short, hand-written table of single-edit faults. Each one is
 applied to a temporary copy of the design -- never to `rtl/` -- and that copy
 is run through the cross-check driver (`cross_check.run_width()`) on the
-gate's own pinned randomized vector streams (`npm run test`), then, when no
-randomized leg recorded a wrong result, on every in-domain vector at
-`WIDTH=4` (the exhaustive sweep of `cross_check.py --exhaustive`;
-`--exhaustive-every-mutant` runs it for every mutant). A mutant is KILLED
+gate's own pinned randomized vector streams (`npm run test`), then on every
+in-domain vector at `WIDTH=4` (the exhaustive sweep of
+`cross_check.py --exhaustive`; `--skip-exhaustive-after-kill` leaves it out
+for a mutant an earlier leg already killed). A mutant is KILLED
 when a leg records at least one wrong result. Exit 0 only when every mutant
 is killed or survives with a recorded equivalence argument. See
 verification/README.md -> "Seeded-mutant check" for the procedure and how to
@@ -316,9 +316,8 @@ def _run_copy(
       arithmetic check.
     - `skipped`: an exhaustive leg that did not run. With
       `skip_exhaustive_once_killed` an exhaustive leg is skipped once an
-      earlier leg recorded a wrong result: a kill is a kill, and the
-      exhaustive legs are the expensive ones, there to decide a copy the
-      randomized legs leave undecided. The randomized legs always run. Never
+      earlier leg recorded a wrong result (off by default: every copy
+      reports a result on every leg). The randomized legs always run. Never
       set for the unmodified copy, which must be clean on every leg.
     """
     copy_dir = work_root / name
@@ -465,12 +464,11 @@ def main(
         ),
     )
     parser.add_argument(
-        "--exhaustive-every-mutant",
+        "--skip-exhaustive-after-kill",
         action="store_true",
         help=(
-            "run the exhaustive legs for every mutant, even one a randomized leg "
-            "already killed (skipped by default: a kill is a kill), to report "
-            "each mutant's exhaustive kill count"
+            "do not run the exhaustive legs for a mutant an earlier leg already "
+            "killed (a quicker local run; by default every mutant runs every leg)"
         ),
     )
     parser.add_argument(
@@ -678,7 +676,7 @@ def main(
                 results = _run_copy(
                     mutant.name,
                     source.replace(mutant.old, mutant.new, 1).encode("utf-8"),
-                    skip_exhaustive_once_killed=not args.exhaustive_every_mutant,
+                    skip_exhaustive_once_killed=args.skip_exhaustive_after_kill,
                     **run,
                 )
                 state = _states(results)
