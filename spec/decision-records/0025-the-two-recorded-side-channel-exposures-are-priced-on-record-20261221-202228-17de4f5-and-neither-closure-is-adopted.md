@@ -146,8 +146,8 @@ the committed layout:
 2. **The fixed-latency edit carries the cost.** `c3` tracks `c1` to within
    0.07 ns at every corner, so the two edits' costs do not add. The held-result
    edit costs less and keeps `ss_n40C_1v76`, the one 100 MHz corner the
-   committed layout holds on the `ss` side; it still misses the seven revised
-   slow-corner periods.
+   committed layout holds on the `ss` side; it still misses the eight `ss`
+   corners whose period is a measured one.
 3. **The cause is not attributed.** One run per candidate at seed 42. Each
    candidate is a re-mapped netlist (ABC re-optimises the whole design, +23 to
    +71 cells in a different cell mix) placed into a larger die. Whether the
