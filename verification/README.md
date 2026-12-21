@@ -115,6 +115,21 @@ cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
 
 To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
 
+A `WIDTH` passes only on an observed vector stream: its transcript must hold
+exactly `--cases` rows, and at least one. A run that observed no vectors
+compared nothing, so it is not a pass even though klt's own verdict is
+`pass` and the transcript is "complete" at 0 of 0 (issue #693). Both
+cross-check drivers take that verdict from the one shared judge
+(`_repo_utils.transcript_completeness_error`), so for `--cases 0` (or a
+negative `--cases`) `cross_check.py` prints
+`WIDTH=<n>: FAIL -- 0/0 match, 0 mismatches (... INCOMPLETE: no vectors observed ...)`
+and `RESULT: FAIL`, and **exits 1 with or without `--mint-record`** -- the
+exit code `npm test` and CI read as the gate. Nothing is minted, uploaded or
+staged. `gate-level/gate_level_cross_check.py` behaves the same way
+(`INCOMPLETE:` on stderr, `RESULT: FAIL`, exit 1). A zero-case invocation
+still works as a plumbing smoke test -- the request is written, klt runs,
+the toolchain answers -- it just never reports a pass.
+
 `cross_check.py` re-executes itself under `.venv/bin/python3` when the
 invoking interpreter cannot import cocotb but the venv provisioned by
 `scripts/setup-env.sh` can — so `npm run test` works from a clean checkout
@@ -272,6 +287,11 @@ private and manifests are public, so a manifest is safe to commit.
     the record's **Run configuration** names that seed, so any other value
     exits nonzero before the simulation runs and before anything is stored.
     A custom `--seed` is for exploratory runs without `--mint-record`.
+  - A `WIDTH` whose transcript holds no vectors is never a pass and never
+    mints (issue #693): `--cases 0` with `--mint-record` runs, reports
+    `RESULT: FAIL`, exits nonzero, uploads nothing and writes no record or
+    manifest, because an empty transcript proves nothing about the `WIDTH`
+    (see the run section above for the exact output).
   - `--supersedes RECORD_ID` retires an existing record of the same
     experiment, writing that id into both the `record-meta` `supersedes` key
     and the **Supersedes** bullet. Repeat the flag to retire several live
