@@ -62,5 +62,7 @@ Ratified specification and decision records.
     — issue #520, status `ratified`.
   - [`0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md`](decision-records/0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md)
     — issue #657, status `proposed`.
+  - [`0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md`](decision-records/0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md)
+    — issue #669, status `proposed`.
   - [`0026-data-inputs-and-the-rst_n-release-need-a-hold-window-after-the-clk-edge-a-number-record-0001-does-not-carry.md`](decision-records/0026-data-inputs-and-the-rst_n-release-need-a-hold-window-after-the-clk-edge-a-number-record-0001-does-not-carry.md)
     — issue #710, status `proposed`.
