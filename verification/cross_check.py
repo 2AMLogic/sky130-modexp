@@ -253,6 +253,7 @@ def mint_record(
     tool_versions: dict,
     *,
     author: str,
+    klt: str,
     supersedes: str | list[str] | None = None,
 ) -> Path:
     """Store this run's transcripts in the artifact store, write a
@@ -266,6 +267,13 @@ def mint_record(
     a record that retires nothing), or a list of ids when it retires several
     live ancestors at once (a one-element list is emitted as the legacy
     scalar); `main()` validates it before calling here.
+
+    `klt` is the executable this run already resolved and drove its
+    simulations through, and it is the one that stores the transcripts too
+    (issue #673, extending the #376 selection to the upload): required with
+    no default, so the store can never fall back to whichever `klt` `$PATH`
+    happens to offer and mint a record whose provenance names an
+    installation that never stored its bytes.
     """
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
@@ -288,7 +296,7 @@ def mint_record(
             dest = staging / summary["transcript_path"].name
             shutil.copyfile(summary["transcript_path"], dest)
             staged.append((dest, f"{EXPERIMENT_SLUG}/{record_id}/{dest.name}"))
-        entries = store_files(staged, REPO_ROOT / manifest_rel)
+        entries = store_files(staged, REPO_ROOT / manifest_rel, klt=klt)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -581,6 +589,7 @@ def main() -> int:
                     summaries,
                     tool_versions,
                     author=args.author,
+                    klt=klt,
                     supersedes=args.supersedes,
                 )
             except ArtifactStoreError as exc:

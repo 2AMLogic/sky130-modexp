@@ -312,6 +312,10 @@ private and manifests are public, so a manifest is safe to commit.
     `verification/cross_check_tb.py`) has changed. An id with no matching
     record exits nonzero *before* the simulation runs and before anything is
     stored -- `klt artifact put` is permanent, so a typo must not get that far.
+  - The store goes through the same `klt` the WIDTHs ran under -- the one
+    `resolve_klt()` selected (`$KLT`, then beside-interpreter, then `$PATH`;
+    see `docs/environment.md`) -- so a `$KLT` pin covers the upload too
+    (issue #673); whichever `klt` `$PATH` offers is never the one that stores.
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
   `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
