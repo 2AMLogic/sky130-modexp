@@ -7,6 +7,11 @@
    `supersedes` reaches both the `record-meta` JSON and the **Supersedes**
    prose bullet, that `--author` text replaces the previously hardcoded
    author line, and that omitting `supersedes` still yields `null` / `none`.
+   The same fixture's record is also checked for its **Statistical
+   convention** bullet (issue #678): it must give the case count and
+   describe the vectors as draws with replacement from the fixed-seed
+   generator -- the testbench draws each case anew, so a triple can recur
+   within one run -- and must not claim "no repetition".
 
 2. The real CLI, invoked as a subprocess, rejecting bad record arguments
    *before* it runs anything: an unknown `--supersedes` id, a repeated
@@ -38,7 +43,13 @@
    later a mint gets its own id and can supersede the first. The real CLI
    must report the collision as a FATAL, not a traceback.
 
-6. That same CLI run stores through the *selected* `klt` (issue #673):
+6. A zero-case run never mints (issue #693). `--cases 0` with
+   `--mint-record` passes in klt's own verdict and leaves a transcript that
+   is "complete" at 0 of 0, yet the CLI must exit nonzero, print no `PASS`,
+   leave no record and no manifest, and upload nothing. `--cases 1` still
+   mints one record and one manifest: the floor is one observed vector.
+
+7. That same CLI run stores through the *selected* `klt` (issue #673):
    `$KLT` names one stub while a second, equally store-capable stub sits
    first on `$PATH`, and each keeps its own call log. The capability check
    and the upload must land in the selected stub's log and the `$PATH`
@@ -56,6 +67,7 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -126,6 +138,10 @@ LOGGING_IVERILOG_STUB = (
 LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
+
+# Cases per WIDTH the offline mint fixture reports; the minted record's
+# **Statistical convention** bullet must state this count.
+FIXTURE_CASES = 500
 
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
@@ -198,7 +214,7 @@ def _summaries(root: Path) -> list[dict]:
         t = transcripts / f"width-{width}.jsonl"
         t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
         summaries.append(
-            {"width": width, "cases": 500, "seed": 1, "mismatches": 0,
+            {"width": width, "cases": FIXTURE_CASES, "seed": 1, "mismatches": 0,
              "observed": 500, "transcript_error": None,
              "klt_pass": True, "klt_status": "pass", "transcript_path": t,
              "klt_run_dir": t.parent / f"klt-width{width}",
@@ -281,6 +297,42 @@ def _meta(record: Path) -> dict:
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
     return json.loads(block)
+
+
+def _bullet(text: str, name: str) -> str:
+    """Body of the prose bullet `- **<name>**: ...`, through its last
+    indented continuation line; '' when the bullet is absent."""
+    match = re.search(
+        rf"^- \*\*{re.escape(name)}\*\*:(.*?)(?=^- \*\*|\Z)", text, re.S | re.M
+    )
+    return match.group(1).strip() if match else ""
+
+
+def test_mint_statistical_convention() -> None:
+    """The **Statistical convention** bullet describes the sampling the
+    testbench actually uses (issue #678): every case is drawn anew from the
+    WIDTH's fixed-seed `random.Random`, so the N cases are N draws with
+    replacement -- reproducible across runs, but a triple can recur within
+    one run. The bullet must give the case count and must not claim the
+    draws have "no repetition"."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+
+        record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
+        text = record.read_text(encoding="utf-8")
+        convention = _bullet(text, "Statistical convention")
+        check("statistical convention bullet is present", bool(convention))
+        check("statistical convention gives the case count",
+              f"N = {FIXTURE_CASES} random cases per WIDTH" in convention,
+              convention)
+        check("statistical convention describes draws with replacement",
+              "draws with replacement" in convention, convention)
+        check("statistical convention no longer claims no repetition",
+              "no repetition" not in convention, convention)
 
 
 def test_mint_with_supersedes() -> None:
@@ -720,11 +772,12 @@ SEED_RULE_WIDTH = 4
 
 
 def _seed_rule_cli(
-    tmp: Path, name: str, args: list[str]
+    tmp: Path, name: str, args: list[str], *, cases: int = 2
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
-    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
-    the completed process, the repo root and the tools' call log.
+    """Run the real CLI (one `WIDTH`, `cases` cases -- 2 unless given) against
+    a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process, the repo root and the
+    tools' call log.
 
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
@@ -751,7 +804,7 @@ def _seed_rule_cli(
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(SEED_RULE_WIDTH), "--cases", "2", *args,
+            "--widths", str(SEED_RULE_WIDTH), "--cases", str(cases), *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
@@ -838,6 +891,56 @@ def test_cli_seed_rule() -> None:
                 )
 
 
+def test_cli_zero_cases_never_mint() -> None:
+    """A record is evidence that the simulator compared the DUT against the
+    reference at a `WIDTH` (issue #693). `--cases 0` compares nothing: klt
+    still reports a passing test and the transcript still holds exactly the
+    requested 0 rows, so only the shared transcript judge can refuse. With
+    `--mint-record` the run must exit nonzero having printed no `PASS`,
+    written no record or manifest, and uploaded nothing; `--cases 1` mints
+    as usual."""
+    mint = ["--mint-record", "--author", "cli-test (issue #693)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _seed_rule_cli(tmp_p, "zero-mint", mint, cases=0)
+        calls = _calls(log)
+        records, manifests = _minted(root)
+        check("--cases 0 with --mint-record: the cross-check itself ran",
+              any(c.startswith("functional-verification") for c in calls), calls)
+        check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
+              f"rc={proc.returncode}")
+        check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
+              f"WIDTH={SEED_RULE_WIDTH}: PASS" not in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record prints no 'RESULT: PASS'",
+              "RESULT: PASS" not in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record reports RESULT: FAIL",
+              "RESULT: FAIL" in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record names the cause",
+              "INCOMPLETE: no vectors observed" in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record: no traceback",
+              "Traceback" not in proc.stderr, proc.stderr[-300:])
+        check("--cases 0 with --mint-record writes no record", not records,
+              ", ".join(p.name for p in records))
+        check("--cases 0 with --mint-record writes no manifest", not manifests,
+              ", ".join(p.name for p in manifests))
+        check("--cases 0 with --mint-record: zero uploads",
+              not _uploads(calls), repr(_uploads(calls)))
+        check("--cases 0 with --mint-record: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+        proc, root, _ = _seed_rule_cli(tmp_p, "one-mint", mint, cases=1)
+        records, manifests = _minted(root)
+        check("--cases 1 with --mint-record passes", proc.returncode == 0,
+              (proc.stdout + proc.stderr)[-400:])
+        check("--cases 1 with --mint-record mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+        check("--cases 1 with --mint-record reports 1/1",
+              f"WIDTH={SEED_RULE_WIDTH}: PASS -- 1/1 match, 0 mismatches" in proc.stdout,
+              proc.stdout[-400:])
+
+
 def test_cli_reports_taken_record_id() -> None:
     """The real CLI on a taken record id (issue #677): a FATAL naming the
     collision and a nonzero exit, not a traceback; nothing uploaded; the
@@ -905,11 +1008,13 @@ def test_cli_reports_taken_record_id() -> None:
 
 def main() -> int:
     test_mint_with_supersedes()
+    test_mint_statistical_convention()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
+    test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
     return 1 if failures else 0
 

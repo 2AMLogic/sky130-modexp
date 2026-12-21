@@ -60,7 +60,9 @@ testing anything checker-specific. So the contracts live here, once:
     transcript verdict, treats klt's exit 3 (a *failing* verdict, envelope
     on stdout) as a result rather than an error, and raises
     `KltInvocationError` -- carrying the exit code and the unwrapped stderr
-    -- when stdout is not the envelope.
+    -- when stdout is not the envelope. Its transcript verdict is never
+    clean for a transcript with no rows, even at 0 of 0 (issue #693): a
+    run that observed nothing compared nothing, however klt voted.
     12. The fleet stager also resolves `klt` through `resolve_klt()`
     (issue #574), checked statically like 6, so its private candidate
     loop -- which passed over a missing `$KLT` to the checkout venv --
@@ -627,7 +629,8 @@ def case_klt_error_message_unwrap_and_tail() -> None:
 def case_read_transcript_counts_and_completeness() -> None:
     """`read_transcript()` / `transcript_completeness_error()` (issue #418):
     a missing file is None (never zero mismatches); rows are counted once;
-    only an exact expected count is complete."""
+    only an exact expected count is complete -- and a transcript with no
+    rows is never complete, not even at 0 of 0 (issue #693)."""
     sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import read_transcript, transcript_completeness_error
 
@@ -646,6 +649,33 @@ def case_read_transcript_counts_and_completeness() -> None:
         record("exact count is complete", transcript_completeness_error(got, 3) is None)
         record("short is incomplete", transcript_completeness_error(got, 4) is not None)
         record("overlong is incomplete", transcript_completeness_error(got, 2) is not None)
+
+        # A run that drew no vectors compared nothing, so `0 == 0` must not
+        # read as complete (issue #693): the finding names the cause rather
+        # than counting a short transcript.
+        zero_rows = {"total": 0, "mismatches": 0, "examples": []}
+        zero_finding = (
+            "no vectors observed (expected 0); a run that compared nothing proves nothing"
+        )
+        record("zero rows at expected 0 is incomplete, naming the cause",
+               transcript_completeness_error(zero_rows, 0) == zero_finding,
+               repr(transcript_completeness_error(zero_rows, 0)))
+        record("zero rows against a nonzero count names the cause too",
+               transcript_completeness_error(zero_rows, 5)
+               == "no vectors observed (expected 5); a run that compared nothing proves nothing",
+               repr(transcript_completeness_error(zero_rows, 5)))
+        record("zero rows against a negative count names the cause too",
+               transcript_completeness_error(zero_rows, -1)
+               == "no vectors observed (expected -1); a run that compared nothing proves nothing",
+               repr(transcript_completeness_error(zero_rows, -1)))
+        for label, content in (("an empty file", ""), ("a blank-lines-only file", "\n\n   \n")):
+            t.write_text(content)
+            empty = read_transcript(t)
+            record(f"{label} reads as zero rows, not None",
+                   empty == zero_rows, repr(empty))
+            record(f"{label} is judged like a zero-row transcript",
+                   transcript_completeness_error(empty, 0) == zero_finding,
+                   repr(transcript_completeness_error(empty, 0)))
 
 
 def case_pinned_constants_and_width_seed() -> None:
@@ -712,8 +742,10 @@ def case_pinned_constants_and_width_seed() -> None:
 # the shared runner must pass, reads the request it wrote, and -- per
 # $STUB_MODE -- writes the transcript the real testbench would (one row per
 # case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
-# response envelope on stdout. `no-verdict` / `crash` leave stdout empty,
-# the way klt does for a request that never produced a verdict.
+# response envelope on stdout. Like the real testbench it opens the
+# transcript before its loop, so a zero-case run leaves an empty file rather
+# than none. `no-verdict` / `crash` leave stdout empty, the way klt does for
+# a request that never produced a verdict.
 RUN_STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -737,7 +769,7 @@ if mode == "crash":
     sys.exit(1)
 
 rows = {"pass": cases, "fail": cases, "short": cases - 1, "no-transcript": 0}[mode]
-if rows:
+if mode != "no-transcript":
     with open(transcript, "w") as f:
         for i in range(rows):
             got = "mismatch" if (mode == "fail" and i == 2) else "ok"
@@ -758,7 +790,9 @@ def case_run_klt_cross_check() -> None:
     write, stale-transcript removal, `CROSS_CHECK_*` forwarding over an
     inherited value, envelope / raw stderr / transcript verdict returned,
     exit 3 (a *failing* verdict) as a result, and `KltInvocationError` with
-    the exit code and unwrapped stderr when stdout is not the envelope."""
+    the exit code and unwrapped stderr when stdout is not the envelope. A
+    zero-case run (issue #693) passes in klt's own verdict and leaves an
+    empty transcript, yet comes back incomplete."""
     sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltInvocationError, run_klt_cross_check, tail
 
@@ -772,11 +806,11 @@ def case_run_klt_cross_check() -> None:
         }
         seed, cases = 20260807016, 7
 
-        def run(mode: str, *, stale: bool = False):
+        def run(mode: str, *, stale: bool = False, cases: int = cases):
             """One runner call into a fresh run dir. Returns `(outcome,
             run_dir, transcript)`, where `outcome` is the runner's result
             tuple or the `KltInvocationError` it raised."""
-            run_dir = tmp / f"{mode}-{'stale' if stale else 'fresh'}" / "klt-run"
+            run_dir = tmp / f"{mode}-{cases}-{'stale' if stale else 'fresh'}" / "klt-run"
             transcript = run_dir.parent / "width-16.jsonl"
             if stale:
                 run_dir.parent.mkdir(parents=True)
@@ -880,6 +914,28 @@ def case_run_klt_cross_check() -> None:
                and outcome.detail == tail(traceback, 600)
                and outcome.detail.endswith("the-actual-failure"),
                repr(getattr(outcome, "detail", outcome)))
+
+        # A zero-case run is the one shape klt's own verdict cannot catch:
+        # the testbench's loop never runs, so it passes and the transcript
+        # it opened is empty. Both drivers take `incomplete` from here, so
+        # the refusal belongs in the shared judge (issue #693).
+        outcome, _, transcript = run("pass", cases=0)
+        record("[zero] klt's own verdict is a pass",
+               isinstance(outcome, tuple) and outcome[0].get("status") == "pass",
+               repr(outcome))
+        record("[zero] the stub left an empty transcript, as the real testbench does",
+               transcript.is_file() and transcript.read_text() == "")
+        record("[zero] an empty transcript is counted, not None",
+               isinstance(outcome, tuple)
+               and outcome[2] == {"total": 0, "mismatches": 0, "examples": []},
+               repr(outcome))
+        record("[zero] 0 of 0 is incomplete, naming the cause",
+               isinstance(outcome, tuple)
+               and outcome[3] == (
+                   "no vectors observed (expected 0); "
+                   "a run that compared nothing proves nothing"
+               ),
+               repr(outcome))
 
 
 def main() -> int:
