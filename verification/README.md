@@ -52,6 +52,12 @@ need a concrete schema to be checkable rather than aspirational:
   request's `testbench.search_path`) against it, and the converter
   that produces the netlist. See "Gate-level simulation (`gate-level-sim`)"
   below and `verification/gate-level/README.md`.
+- `equiv/` — the **formal-equivalence** leg: two committed `klt equiv`
+  requests (engine `yosys-sequential`) that pair the synthesized netlist
+  place-and-route consumed with the as-built `layout/modexp.v` and with the
+  extraction-derived `gate-level/modexp_post_route.v`, and `run_equiv.py`,
+  which stages the PDK liberty, gates on the verdict and runs the one-cell
+  negative control. See "Formal equivalence (`formal-equivalence`)" below.
 - `check_records.py` / `test_check_records.py` — the evidence-record linter
   and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
@@ -77,6 +83,11 @@ need a concrete schema to be checkable rather than aspirational:
   measure whether the gate can fail (see "Seeded-mutant check" below).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
+- `test_run_equiv.py` — `equiv/run_equiv.py`'s self-test, against a stub
+  `klt`: one negative case per way the runner could report a pass it has not
+  earned (a mutant reported `equivalent`, a control that only timed out, a
+  run with no verdict, an envelope that fails `--check`, an off-pin
+  toolchain under `--require-pins`).
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
   self-tests below share (issue #615): a recording stand-in for each named
   tool, first on the test process's `$PATH` for the run, with `$PATH`
@@ -366,6 +377,80 @@ does not model (no parasitics, no timing, no corner dependence, no modelled
 power network, cell-instance granularity), and the upstream gaps filed along
 the way.
 
+## Formal equivalence (`formal-equivalence`)
+
+The `formal-equivalence` experiment is the one leg here that is a proof and
+not a sample. `klt equiv` with the `yosys-sequential` engine takes two
+netlists whose flip-flops correspond 1:1 by name and proves, with Yosys's
+`equiv_simple` and `equiv_induct` passes, that the logic between those
+flip-flops is the same. Place-and-route keeps that correspondence, so the
+leg covers the step from the synthesized netlist to the layout:
+
+| Request (`verification/equiv/`) | `gold` | `gate` |
+|---|---|---|
+| `request-synth-vs-as-built.json` | the post-tie synthesized netlist place-and-route consumed, `records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v` | the as-built netlist place-and-route wrote, `layout/modexp.v` |
+| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v` |
+
+Run both, with the negative control, from the provisioned environment:
+
+```bash
+python3 verification/equiv/run_equiv.py --negative-control --require-pins
+```
+
+**What a passing run proves.** The gate netlist computes the same function
+as the synthesized netlist, under register correspondence, at induction
+depth 4, with every standard cell modelled by the `function` strings of one
+liberty corner (`tt_025C_1v80`, the corner the synthesis and place-and-route
+requests name).
+
+**What it does not prove.**
+
+- **RTL to netlist.** Synthesis re-encodes the FSM: `rtl/modexp.v` declares
+  a 3-bit `state`, and the synthesized netlist carries a 6-bit `state` and
+  130 flip-flops against the RTL's 127 register bits. That pair has no 1:1
+  register correspondence, so it is outside this engine
+  ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)),
+  and the pinned klt reports it as a Yosys parse error instead of a verdict
+  ([klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
+  The RTL-to-netlist step still rests on the simulation legs above, and the
+  formal-equivalence stretch of the Correctness row in `spec/modexp.md` is
+  **not** claimed as met.
+- **That the two netlists start out in agreement.** `equiv_induct` proves,
+  in Yosys's own words, "that the two circuits will not diverge after they
+  produce equal outputs (observable points via $equiv) for at least <N>
+  cycles". Every obligation it closes carries that weaker definition; only
+  the obligations `equiv_simple` closes are plain combinational proofs.
+  Each record says how many obligations each pass closed.
+- **Timing.** The liberty contributes logic functions only.
+
+**The negative control.** `--negative-control` re-runs each request against
+a scratch copy of its gate netlist in which the first
+`sky130_fd_sc_hd__nand2_1` instance has become a `sky130_fd_sc_hd__nor2_1`.
+The run fails if that mutant is reported `equivalent`, and also if the
+mutant run only timed out. On the committed netlists both mutants end
+`inconclusive`: induction cannot prove them, and the engine's bounded search
+(4 cycles from an all-zero register state) finds no counterexample trace.
+That shows the check does not pass a one-cell mutant. It is not a refutation
+of the mutant, and the records do not call it one.
+
+**Why a wrapper and not a bare `klt equiv`.** A `klt equiv` request names
+its liberty by path only; it has no PDK block
+([klayout-tools#10194](https://github.com/2AMLogic/klayout-tools/issues/10194)).
+So that the committed requests carry no host path, each names its liberty as
+a bare `pdk-<name>.lib`, and `run_equiv.py` copies that file from the
+resolved PDK to beside the request (gitignored). It is a copy because the
+pinned WASI Yosys cannot open a link with an absolute target
+([klayout-tools#10195](https://github.com/2AMLogic/klayout-tools/issues/10195)).
+The pinned klt's envelope hashes the two netlists and not the liberty, so
+the runner's `run-summary.json` records the sha256 of the liberty bytes
+Yosys read, next to both netlist hashes, the proof tally and whether klt,
+Yosys and the PDK are the pinned builds.
+
+The records are under `verification/records/formal-equivalence/`. Each pins
+both requests and all three netlists in `provenance.inputs`, so a change to
+`layout/modexp.v` or to either request fails `check_records.py` until the
+proof is re-run and a new record is minted.
+
 ## Directory / naming convention
 
 Each distinct claim being verified gets its own experiment directory under
@@ -389,11 +474,12 @@ verification/records/
   `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable), `power-estimate`, and `antenna` (the per-gate
+  interchangeable), `power-estimate`, `antenna` (the per-gate
   antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
   sky130`; its full report is in the artifact store and git holds the derived
-  summary — see `antenna/README.md`). One directory per distinct claim,
-  not per run.
+  summary — see `antenna/README.md`), and `formal-equivalence` (`klt equiv`
+  proofs between netlists; see "Formal equivalence" above). One directory
+  per distinct claim, not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
   identical grammar to the analog canaries' convention. Re-runs mint a new
@@ -473,7 +559,8 @@ private and manifests are public, so a manifest is safe to commit.
     `$KLT` first, then the executable beside the interpreter, then `$PATH`
     (see `docs/environment.md`). A `$KLT` pin covers the upload too (issue #673).
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
-  `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
+  `verification/equiv/run_equiv.py`, `klt drc` / `klt lvs`): do not copy raw
+  outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
   1. keep the outputs in an ignored scratch directory
      (`.artifact-staging/<record-id>/`);
@@ -675,15 +762,18 @@ it is **not** a CI step yet: it exits 1 while its table has an open survivor
 (see "Seeded-mutant check"). Its self-test runs in `records` with the others.
 
 CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
-`klt drc` / `klt lvs` / `klt erc`, or the gate-level simulation legs under
-`verification/gate-level/` (those need the PDK's own Verilog cell models) —
+`klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
+`verification/gate-level/` (those need the PDK's own Verilog cell models),
+or the `klt equiv` leg under `verification/equiv/` (it needs the PDK's
+liberty and the pinned Yosys) —
 those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
 pinned environment runs the `klt` entry point (`flow/run-par.sh`,
-`flow/run-sta-corner-sweep.sh` and
-`verification/gate-level/run-gate-level-sim.sh` wrap the multi-step ones),
+`flow/run-sta-corner-sweep.sh`,
+`verification/gate-level/run-gate-level-sim.sh` and
+`verification/equiv/run_equiv.py` wrap the multi-step ones),
 verifies the result, and mints a record with `--mint-record` (or by hand,
 following the format above), exactly as the records under
 `verification/records/` were produced. This split is a stated, deliberate
@@ -788,7 +878,8 @@ minted when this convention was introduced are the `rtl` form:
   is part of what makes the recorded vectors reproducible.
 
 The later experiment directories (`place-and-route`, `drc-lvs`,
-`gate-level-sim`, `sta-corner-sweep`, `power-estimate`) carry the same
-format at the `netlist` / `layout` forms. The earliest `width-cross-check`
+`gate-level-sim`, `sta-corner-sweep`, `power-estimate`,
+`formal-equivalence`) carry the same format at the `netlist` / `layout`
+forms. The earliest `width-cross-check`
 records predate the closed klt parameter-override gap (see above) and are
 frozen as minted.

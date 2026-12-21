@@ -37,6 +37,12 @@ results_icarus.xml
 # paths (klt.functional_verification.request/1 has no PDK block). The links
 # point outside the repo and are recreated on every run -- never committed.
 verification/gate-level/pdk-*.v
+# verification/equiv/run_equiv.py copies the resolved sky130A liberty beside
+# the committed `klt equiv` requests under a fixed name, for the same reason
+# (the request has no PDK block, klayout-tools#10194). A copy, not a link:
+# the pinned WASI Yosys cannot open a link with an absolute target
+# (klayout-tools#10195). Recreated on demand.
+verification/equiv/pdk-*.lib
 # verification/cross_check.py --mint-record stages evidence bytes here for
 # `klt artifact put`; the bytes live in the artifact store, never in git.
 .artifact-staging/
