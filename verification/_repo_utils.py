@@ -386,10 +386,20 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
 def transcript_completeness_error(observed: dict | None, expected: int) -> str | None:
     """Why a transcript does not prove a complete run, or `None` if it does.
 
-    Complete means the file exists and holds exactly `expected` vectors.
+    Complete means the file exists, holds at least one vector, and holds
+    exactly `expected` vectors. A transcript with no rows is never complete,
+    not even at 0 of 0: a run that observed nothing compared nothing, so a
+    zero-case run must not read as a vacuous pass in either cross-check
+    driver (issue #693). The finding names the cause so it cannot be taken
+    for a short transcript.
     """
     if observed is None:
         return f"no transcript written (expected {expected} vectors)"
+    if observed["total"] == 0:
+        return (
+            f"no vectors observed (expected {expected}); "
+            "a run that compared nothing proves nothing"
+        )
     if observed["total"] != expected:
         return (
             f"transcript has {observed['total']} vectors, "
