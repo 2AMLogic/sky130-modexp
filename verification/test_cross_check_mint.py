@@ -89,16 +89,8 @@ if a[:1] == ["functional-verification"]:
             f.write(json.dumps({"width": 0, "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
-# Appends the invocation's argv to $KLT_CALL_LOG when that is set, so a test
-# can count what a mint asked `klt` to do -- above all, how many uploads.
-CALL_LOG = """if os.environ.get("KLT_CALL_LOG"):
-    with open(os.environ["KLT_CALL_LOG"], "a") as f:
-        f.write(" ".join(sys.argv[1:]) + "\\n")"""
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
-LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{CALL_LOG}\n{_ARTIFACT_PUT}"
-SIM_KLT_STUB = (
-    f"{_SHEBANG}\n{_IMPORTS}\n{CALL_LOG}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
-)
+SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 
 # Minimal `iverilog` stub for the offline CLI test: `cross_check.py` checks
 # `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
@@ -107,10 +99,12 @@ IVERILOG_STUB = """#!/usr/bin/env python3
 print("Icarus Verilog version 0.0-stub")
 """
 
-# Call-logging variants of the two tool stubs for the seed-rule test (issue
-# #674): each appends its argv and the `$CROSS_CHECK_SEED` it was handed to
-# $KLT_CALL_LOG before doing anything else. One log then answers both "did a
-# rejected run invoke any tool at all?" and "which seed reached the simulator?".
+# Call-logging variants of the tool stubs: each appends its argv and the
+# `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
+# else. For the seed-rule test (issue #674) one log answers both "did a
+# rejected run invoke any tool at all?" and "which seed reached the
+# simulator?"; for the record-id collision tests (issue #677) it counts the
+# uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
 _LOG_CALL = (
     'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
     ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
@@ -122,6 +116,7 @@ LOGGING_IVERILOG_STUB = (
     f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
     'print("Icarus Verilog version 0.0-stub")\n'
 )
+LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
@@ -680,8 +675,8 @@ def _seed_rule_cli(
     the completed process, the repo root and the tools' call log.
 
     A fresh repo per call: a record id is second-resolution, so two mints
-    into one repo inside the same second would land on the same file and
-    read as a single record.
+    into one repo inside the same second derive the same id and the second
+    is refused (issue #677).
     """
     root = tmp / name
     root.mkdir()
@@ -815,7 +810,7 @@ def test_cli_reports_taken_record_id() -> None:
 
         klt_dir = root / "stub-bin"
         klt_dir.mkdir()
-        klt = _write_exec(klt_dir / "klt", SIM_KLT_STUB)
+        klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
         _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
         log = klt_dir / "calls.log"
         env = {
