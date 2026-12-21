@@ -34,6 +34,14 @@ uncertainty, no derate. Its control run reproduces the item 5 envelope at
 every corner, and the characterization run's setup slack and Fmax equal the
 control's, so the register-to-register picture is unchanged.
 
+**Electrical conditions of every number below**: zero external capacitance on
+the outputs, zero transition time on the inputs and on `clk`, and no wire
+capacitance or resistance (library pin capacitance only). External load adds to
+clock-to-output delay (`result[14]` is driven directly by a `dfrtp_1` `Q`
+pin), and input or `clk` transition time moves the windows. None of these
+numbers bounds a loaded or slowly driven boundary; an integrator needs a timing
+run at its own loads and transitions.
+
 Measured, per corner, at the `clk` port (full 18-row tables in the record):
 
 - **Every one of the 49 data inputs needs a hold window after the edge.**
@@ -48,7 +56,8 @@ Measured, per corner, at the `clk` port (full 18-row tables in the record):
 
 The window is the capture register's clock-network insertion delay (the
 0.219769 to 1.797556 ns the item 5 envelope reports) plus its library hold
-or removal time, minus a port-to-pin delay of 0.05 to 1.02 ns. It is the
+or removal time, minus, for the data inputs, a port-to-pin path delay of 0.05
+to 1.02 ns (`rst_n` drives its pins directly and has none in this model). It is the
 propagated-clock consequence of the block's own clock tree, measured on the
 committed layout, and it does not depend on the zero-delay assumption: a
 different assumed input delay moves the slack, not the required time.
@@ -64,14 +73,19 @@ conditions an integrator must meet:
    (up to 1.25836 ns at `ss_n40C_1v28`, 0.14672 ns at `ff_100C_1v95`).
    "Need not remain stable afterward" is not met as written by the committed
    layout under a propagated clock.
-2. An `rst_n` release synchronized to `clk` must reach the port no earlier
-   than the record's per-corner removal time (up to 4.23473 ns at
-   `ss_n40C_1v28`) after the edge it is launched on. A release at or before a
-   `clk` edge meets recovery at every corner. The `rst_n` port drives all
-   130 asynchronous pins directly (0.471948 pF at `tt_025C_1v80`).
-3. `done` and `result` are valid at most 4.12036 ns after the edge at the
-   slowest corner and 0.46579 ns at the fastest, and hold their previous
-   value for at least 3.66223 ns and 0.40576 ns respectively.
+2. An `rst_n` release synchronized to `clk`, launched at one edge and captured
+   at the next, must reach the port within two bounds measured from the launch
+   edge: no earlier than the record's per-corner removal time and no later than
+   its recovery deadline (the recovery slack at the DR-0021 period). That is
+   0.64269 to 10.47084 ns at `tt_025C_1v80` and 4.23473 to 42.96795 ns at
+   `ss_n40C_1v28`. Meeting removal implies meeting recovery only up to that
+   deadline (every arrival within one modeled period qualifies). The `rst_n`
+   port drives all 130 asynchronous pins directly (0.471948 pF of pin
+   capacitance at `tt_025C_1v80`).
+3. Under the conditions above (zero external load), `done` and `result` are
+   valid at most 4.12036 ns after the edge at the slowest corner
+   (`ss_n40C_1v28`) and 0.46579 ns at the fastest (`ff_n40C_1v95`), and hold
+   their previous value for at least 3.66223 ns and 0.40576 ns respectively.
 
 Whether record `0001`'s clauses are reworded to carry these windows, whether
 the block is instead changed to remove them (hold buffers or input registers
@@ -99,10 +113,11 @@ the integration contract are the operator's to decide.
   prices neither.
 - A reset release launched by a register on `clk` clears the removal window
   only if its clock-to-Q, with the skew between the two clock trees, exceeds
-  the per-corner removal time; each integration must check that against its
+  the per-corner removal time, and it must still arrive by the recovery
+  deadline for the next edge; each integration must check both against its
   own reset path.
 - No grade changes. T1 item 5 stays on record `20261214-060400-cf4ab83`; the
   characterization envelope is not cited by `block-manifest.json`.
-- The numbers carry the cited record's limits: no SPEF (wire parasitics are
-  the engine's estimate), no clock uncertainty, no derate. Issue #683's SPEF
-  leg will move them as it moves the periods.
+- The numbers carry the cited record's limits: no SPEF (no wire parasitics
+  are modeled), no external load or input transition, no clock uncertainty, no
+  derate. Issue #683's SPEF leg will move them as it moves the periods.

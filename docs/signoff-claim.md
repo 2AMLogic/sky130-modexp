@@ -278,11 +278,16 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   allowance for wire parasitics. Record
   `verification/records/sta-corner-sweep/records/20261221-214306-d83d6ba.md`
   times those 17 endpoints and the `rst_n` release at zero external delay
-  (same DEF, corners, periods and propagated clock, no SPEF): every data
+  (same DEF, corners, periods and propagated clock, no SPEF or wire
+  parasitics, **zero external output load and zero input/`clk` transition
+  time**, so a real load or slew needs its own timing run): every data
   input and a post-edge `rst_n` release need a hold window after the `clk`
   edge (operands **0.14 to 1.21 ns**, `rst_n` **0.41 to 4.23 ns** over the
   18 corners), the outputs are valid **0.47 to 4.12 ns** after the edge, and
-  no grade above changes.
+  no grade above changes. The `rst_n` figure is the earliest arrival; a
+  release launched at one edge must also arrive by the recovery deadline for
+  the next (from the launch edge, **10.47 ns** at `tt_025C_1v80`, **42.97 ns**
+  at `ss_n40C_1v28`, per corner in the record).
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
