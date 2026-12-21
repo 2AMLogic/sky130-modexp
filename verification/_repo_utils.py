@@ -12,8 +12,8 @@ Every `verification/` entry point that needs the repo root or a content hash
 imports it from here (issue #329): `check_records.py`, `cross_check.py`,
 `check_pins.py`, `check_artifact_manifests.py`,
 `repro_out_of_domain_mismatch.py`, `gate-level/gate_level_cross_check.py`,
-`signoff/check_netlist_freshness.py` and
-`signoff/gen_characterization_envelope.py`. Scripts in a subdirectory of
+`signoff/check_netlist_freshness.py`, `signoff/gen_characterization_envelope.py`
+and `antenna/summarize_erc_antenna.py`. Scripts in a subdirectory of
 `verification/` reach this module with the two-line `sys.path.insert` +
 `# noqa: E402` preamble `gate-level/gate_level_cross_check.py` uses. That
 preamble locates the *sibling module* by relative path, which is
