@@ -120,4 +120,6 @@ the integration contract are the operator's to decide.
   characterization envelope is not cited by `block-manifest.json`.
 - The numbers carry the cited record's limits: no SPEF (no wire parasitics
   are modeled), no external load or input transition, no clock uncertainty, no
-  derate. Issue #683's SPEF leg will move them as it moves the periods.
+  derate. Issue #683's SPEF record (`20261221-170000-977d117`, landed after
+  this measurement) does not carry these port constraints; extracted wire
+  parasitics can be expected to move the numbers, and by how much is unmeasured.
