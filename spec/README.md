@@ -62,3 +62,5 @@ Ratified specification and decision records.
     — issue #520, status `ratified`.
   - [`0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md`](decision-records/0022-the-18-corner-rebuild-sweep-is-requalified-under-open-pdks-f6eeac7-all-18-corners-moved-and-the-cause-is-not-attributed.md)
     — issue #657, status `proposed`.
+  - [`0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md`](decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md)
+    — issue #683, status `proposed`.

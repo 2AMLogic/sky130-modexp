@@ -271,7 +271,10 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   (`spef_path: null`, `parasitics_source: "none"`) and **no clock
   uncertainty** (nor timing derate or I/O delays; 17 endpoints are
   unconstrained). They are not SPEF-annotated signoff numbers and leave no
-  allowance for wire parasitics.
+  allowance for wire parasitics. Record `20261221-170000-977d117` times the
+  same layout with its extracted SPEF: eight of the 18 corners then show
+  negative setup slack, and the choice is routed to the operator in the
+  `proposed` decision record `0024`; this verdict is unchanged.
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
