@@ -29,7 +29,9 @@ the mutated copy, never at the original.
    exit 1 (the argument is refuted, the table is wrong).
 7. A run with no recorded wrong result that is not a clean pass either (klt
    printed no envelope, or the testbench stopped early) is NO EVIDENCE ->
-   exit 1, and is never counted as killed.
+   exit 1, and is never counted as killed. So is a run whose transcript
+   reports another `WIDTH`, for the baseline and for matching and
+   mismatching mutants alike.
 8. A stale table (an anchor found zero or two times, a no-op edit, a
    duplicate name) -> exit 1 before anything simulates.
 9. A copy of the unmodified design that is not clean -> exit 1 and no mutant
@@ -89,6 +91,8 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 #              `done` timeout): failing envelope, exit 3, no wrong result
 #   noverdict  nothing on stdout, klt's error envelope on stderr, exit 2 (a
 #              design that does not compile)
+#   width      as (none), but every row reports WIDTH=16
+#   widthkill  as `kill`, but every row reports WIDTH=16
 #   (none)     complete clean transcript, passing envelope, exit 0
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, re, sys
@@ -119,10 +123,11 @@ if behaviour == "noverdict":
 
 cases = int(os.environ["CROSS_CHECK_CASES"])
 rows = 1 if behaviour == "stop" else cases
+reported = 16 if behaviour in ("width", "widthkill") else width
 with open(os.environ["CROSS_CHECK_TRANSCRIPT"], "w") as f:
     for i in range(rows):
-        wrong = behaviour == "kill" and i >= 2
-        f.write(json.dumps({"width": width, "case": i, "base": 3, "exp": 5,
+        wrong = behaviour in ("kill", "widthkill") and i >= 2
+        f.write(json.dumps({"width": reported, "case": i, "base": 3, "exp": 5,
                             "mod": 7, "got": 0 if wrong else 5, "want": 5}) + "\n")
 
 envelope = {
@@ -130,7 +135,7 @@ envelope = {
     "testbench": "cross_check_tb", "coverage": None, "trace": None,
     "environment": {}, "test_count": 1, "skipped_count": 0,
 }
-if behaviour == "pass":
+if behaviour in ("pass", "width"):
     envelope.update({"status": "pass", "passed_count": 1, "failed_count": 0,
                      "tests": [{"name": "cross_check_tb.test_cross_check",
                                 "status": "passed"}]})
@@ -399,6 +404,33 @@ def test_no_evidence_is_not_a_kill() -> None:
               and (roots[0] / "stopped").is_dir(), str(roots))
 
 
+def test_wrong_width_is_no_evidence() -> None:
+    args = ["--widths", "4", "--cases", "5"]
+    for behaviour in ("width", "widthkill"):
+        with fixture(FIXTURE_RTL + f"// STUB:{behaviour}:4\n") as fx:
+            rc, out = fx.run(args, (EQUIVALENT,))
+            check(f"baseline {behaviour}: not clean, exit 1",
+                  rc == 1 and "baseline (unmodified copy): NOT CLEAN" in out, out[-900:])
+            check(f"baseline {behaviour}: width diagnostic printed",
+                  "WRONG WIDTH" in out and "reports width 16, expected width 4" in out,
+                  out[-900:])
+            check(f"baseline {behaviour}: no mutant run", len(fx.requests()) == 1,
+                  str(fx.requests()))
+        for equivalent in (None, "fixture argument"):
+            mutant = Mutant("off-width", "fixture: elaborated at another width",
+                            "ANCHOR-A", f"STUB:{behaviour}:4", equivalent=equivalent)
+            label = f"mutant {behaviour}, equivalent={equivalent is not None}"
+            with fixture() as fx:
+                rc, out = fx.run(args, (mutant,))
+                check(f"{label}: NO EVIDENCE, exit 1",
+                      rc == 1 and "off-width: NO EVIDENCE" in out, out[-900:])
+                check(f"{label}: counted as neither killed nor equivalent",
+                      "0 killed, 0 documented equivalent, 0 survived, 1 without evidence" in out,
+                      out[-900:])
+                check(f"{label}: width diagnostic printed",
+                      "reports width 16, expected width 4" in out, out[-900:])
+
+
 def test_stale_table_fails_before_simulating() -> None:
     cases = (
         ("anchor absent", Mutant("gone", "fixture", "NO-SUCH-TEXT", "x"), "found 0 times"),
@@ -595,6 +627,7 @@ def main() -> int:
     test_documented_equivalent_exits_0()
     test_refuted_equivalence_exits_1()
     test_no_evidence_is_not_a_kill()
+    test_wrong_width_is_no_evidence()
     test_stale_table_fails_before_simulating()
     test_dirty_baseline_runs_no_mutant()
     test_only_list_and_work_dir()

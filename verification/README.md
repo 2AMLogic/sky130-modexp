@@ -277,7 +277,8 @@ checked on every run, with `--work-dir` as well: Icarus puts its scratch
 files in the directory they name, and Python's `tempfile` probes it by
 creating a file there.
 
-The vectors are the gate's own: the pinned base seed, the per-`WIDTH` seed
+The vectors are those of the gate's randomized legs (the exhaustive
+`WIDTH` = 4 leg is not run here): the pinned base seed, the per-`WIDTH` seed
 derivation, and all 500 cases. A smaller `--cases` runs a prefix of the same
 stream, and it must be at least 1: a run that drew no vector would report
 every mutant a survivor on no evidence, so it is a usage error. Either way a
@@ -289,9 +290,9 @@ labelled exploratory in the output.
 |---|---|---|
 | `KILLED` | some `WIDTH`'s transcript records a result that differs from `pow` | yes |
 | `EQUIVALENT` | clean at every `WIDTH`, and the mutant carries a recorded equivalence argument | yes |
-| `SURVIVED` | clean at every `WIDTH`, no argument: the gate did not see the fault | no |
+| `SURVIVED` | clean at every `WIDTH`, no argument: the randomized sample run here did not see the fault | no |
 | `REFUTED` | carries an equivalence argument, yet a wrong result was recorded: the argument is false | no |
-| `NO EVIDENCE` | no recorded wrong result and not a clean pass either: the copy did not compile, klt printed no verdict, or the testbench stopped early | no |
+| `NO EVIDENCE` | no recorded wrong result and not a clean pass either: the copy did not compile, klt printed no verdict, or the testbench stopped early. Also any run whose transcript does not show the requested `WIDTH`, matching or not | no |
 
 The script exits 0 only when every mutant is `KILLED` or `EQUIVALENT`. Only a
 recorded wrong result counts as a kill. A tool or compilation failure says
@@ -312,11 +313,13 @@ in `rtl/modexp.v`. A rewrite of a line a mutant sits on fails the check
 new line, or replaced if the fault no longer has a counterpart.
 
 **Open survivor.** `gt-for-ge-2m` (`>=` changed to `>` in the `mm_m2`
-comparison of `mm_red`) survives every vector the gate draws, at `WIDTH` =
-4, 6, 8 and 16 alike, so the script exits 1 on `main` and is not a CI step
-yet. It is not equivalent: `modexp(6, 2, 9)` returns 9 instead of 0 under it. Issue #671 tracks the
-resolution, and #670's exhaustive small-`WIDTH` leg is the vector source
-that reaches it. The run mints no record (minting is held, #224).
+comparison of `mm_red`) survives the gate's randomized sample -- every vector
+drawn at random at `WIDTH` = 4, 6, 8 and 16 -- so the script exits 1 on `main`
+and is not a CI step yet. It is not equivalent: `modexp(6, 2, 9)` returns 9
+instead of 0 under it. The exhaustive `WIDTH` = 4 leg
+(`cross_check.py --exhaustive`, #670) does reach it, but this script does not
+run that leg. Issue #671 tracks integrating it. The run mints no record
+(minting is held, #224).
 
 ## Gate-level simulation (`gate-level-sim`)
 

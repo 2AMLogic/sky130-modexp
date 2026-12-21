@@ -5,7 +5,7 @@ rtl/modexp.v (issue #671).
 `MUTANTS` is a short, hand-written table of single-edit faults. Each one is
 applied to a temporary copy of the design -- never to `rtl/` -- and that copy
 is run through the cross-check driver (`cross_check.run_width()`) on the
-gate's own pinned vector streams. A mutant is KILLED when a run records at
+gate's own pinned randomized vector streams (not the exhaustive leg). A mutant is KILLED when a run records at
 least one wrong result. Exit 0 only when every mutant is killed or survives
 with a recorded equivalence argument. See verification/README.md ->
 "Seeded-mutant check" for the procedure and how to resolve a survivor.
@@ -87,7 +87,7 @@ MUTANTS: tuple[Mutant, ...] = (
         new="wire [WIDTH:0]   mm_sum = mm_p2 + mm_add;",
     ),
     # Open survivor (issue #671): not equivalent -- modexp(6, 2, 9) returns 9
-    # instead of 0 under it -- but no vector the gate draws exposes it, so it
+    # instead of 0 under it -- but no vector the gate draws at random exposes it, so it
     # carries no argument and the check exits 1 until a gate leg kills it.
     # verification/README.md -> "Seeded-mutant check" has the detail.
     Mutant(
@@ -276,8 +276,9 @@ def _run_copy(
       Python's `pow` -- the only state that counts as a kill.
     - `clean`: klt passed, the transcript is complete, no result differs.
     - `inconclusive`: anything else -- klt printed no verdict (the copy does
-      not compile, a tool is missing), or the testbench stopped without
-      recording a wrong result. Not evidence about the arithmetic check.
+      not compile, a tool is missing), the testbench stopped without
+      recording a wrong result, or the transcript does not show the requested
+      `WIDTH` (whether or not its results match). Not evidence about the arithmetic check.
     """
     copy_dir = work_root / name
     # Exclusive: an existing directory may hold links into the design.
@@ -293,7 +294,12 @@ def _run_copy(
         except cross_check.CrossCheckError as exc:
             results.append({"width": width, "state": INCONCLUSIVE, "detail": [str(exc)]})
             continue
-        if summary["mismatches"] > 0:
+        # Checked first: a run elaborated at another width says nothing about
+        # this one, whether its results match or differ (issue #676).
+        if summary["width_error"] is not None:
+            detail = [f"WRONG WIDTH: {summary['width_error']}"]
+            results.append({"width": width, "state": INCONCLUSIVE, "detail": detail})
+        elif summary["mismatches"] > 0:
             first = read_transcript(summary["transcript_path"], example_limit=1)["examples"][0]
             results.append(
                 {
@@ -576,16 +582,17 @@ def main(
                     )
                 elif verdict == "SURVIVED":
                     print(
-                        "    no wrong result at any WIDTH: the gate did not see this "
-                        "fault. Add a directed vector that kills it, or record why the "
-                        "edit is equivalent (verification/README.md -> 'Seeded-mutant "
-                        "check')",
+                        "    no wrong result at any WIDTH on the randomized vector "
+                        "sample run here (not an exhaustive sweep). Add a directed "
+                        "vector that kills it, or record why the edit is equivalent "
+                        "(verification/README.md -> 'Seeded-mutant check')",
                         flush=True,
                     )
                 elif verdict == "NO EVIDENCE":
                     print(
-                        "    neither a recorded wrong result nor a clean pass: a tool or "
-                        "compilation failure says nothing about the arithmetic check",
+                        "    neither a recorded wrong result nor a clean pass: a run at "
+                        "another WIDTH, or a tool or compilation failure, says nothing "
+                        "about the arithmetic check",
                         flush=True,
                     )
                 if not good:
