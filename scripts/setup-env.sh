@@ -181,8 +181,11 @@ if ! "${VENV_PIP}" install --quiet "${PIP_REQUIREMENTS[@]}"; then
   echo "  -> re-run with the venv's own pip for a full traceback:"
   # %q shell-escapes each word, so the line can be pasted as printed even when
   # the checkout path contains a space. No --quiet: pip's output is the point.
+  # Printed with printf, not echo: an echo that expands backslash escapes
+  # (bash's `xpg_echo`) would undo part of that escaping, and the line would
+  # name a pip that is not this venv's.
   printf -v retry_cmd '%q ' "${VENV_PIP}" install "${PIP_REQUIREMENTS[@]}"
-  echo "       ${retry_cmd% }"
+  printf '       %s\n' "${retry_cmd% }"
   exit 1
 fi
 INSTALLED_KLT_VERSION="$("${VENV_PY}" -m klayout_tools.cli --version 2>/dev/null || true)"
