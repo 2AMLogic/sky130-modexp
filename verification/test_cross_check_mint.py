@@ -7,6 +7,11 @@
    `supersedes` reaches both the `record-meta` JSON and the **Supersedes**
    prose bullet, that `--author` text replaces the previously hardcoded
    author line, and that omitting `supersedes` still yields `null` / `none`.
+   The same fixture's record is also checked for its **Statistical
+   convention** bullet (issue #678): it must give the case count and
+   describe the vectors as draws with replacement from the fixed-seed
+   generator -- the testbench draws each case anew, so a triple can recur
+   within one run -- and must not claim "no repetition".
 
 2. The real CLI, invoked as a subprocess, rejecting bad record arguments
    *before* it runs anything: an unknown `--supersedes` id, a repeated
@@ -57,6 +62,7 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -128,6 +134,10 @@ LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
+# Cases per WIDTH the offline mint fixture reports; the minted record's
+# **Statistical convention** bullet must state this count.
+FIXTURE_CASES = 500
+
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
 # (`_tick(n)`) rather than taking whatever the wall clock says: two mints
@@ -188,7 +198,7 @@ def _summaries(root: Path) -> list[dict]:
         t = transcripts / f"width-{width}.jsonl"
         t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
         summaries.append(
-            {"width": width, "cases": 500, "seed": 1, "mismatches": 0,
+            {"width": width, "cases": FIXTURE_CASES, "seed": 1, "mismatches": 0,
              "observed": 500, "transcript_error": None,
              "klt_pass": True, "klt_status": "pass", "transcript_path": t,
              "klt_run_dir": t.parent / f"klt-width{width}",
@@ -274,6 +284,42 @@ def _meta(record: Path) -> dict:
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
     return json.loads(block)
+
+
+def _bullet(text: str, name: str) -> str:
+    """Body of the prose bullet `- **<name>**: ...`, through its last
+    indented continuation line; '' when the bullet is absent."""
+    match = re.search(
+        rf"^- \*\*{re.escape(name)}\*\*:(.*?)(?=^- \*\*|\Z)", text, re.S | re.M
+    )
+    return match.group(1).strip() if match else ""
+
+
+def test_mint_statistical_convention() -> None:
+    """The **Statistical convention** bullet describes the sampling the
+    testbench actually uses (issue #678): every case is drawn anew from the
+    WIDTH's fixed-seed `random.Random`, so the N cases are N draws with
+    replacement -- reproducible across runs, but a triple can recur within
+    one run. The bullet must give the case count and must not claim the
+    draws have "no repetition"."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+
+        record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
+        text = record.read_text(encoding="utf-8")
+        convention = _bullet(text, "Statistical convention")
+        check("statistical convention bullet is present", bool(convention))
+        check("statistical convention gives the case count",
+              f"N = {FIXTURE_CASES} random cases per WIDTH" in convention,
+              convention)
+        check("statistical convention describes draws with replacement",
+              "draws with replacement" in convention, convention)
+        check("statistical convention no longer claims no repetition",
+              "no repetition" not in convention, convention)
 
 
 def test_mint_with_supersedes() -> None:
@@ -934,6 +980,7 @@ def test_cli_rejects_repeated_widths() -> None:
 
 def main() -> int:
     test_mint_with_supersedes()
+    test_mint_statistical_convention()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
     test_cli_rejects_bad_record_args()

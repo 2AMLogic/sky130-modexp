@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:97b54e7823da6ce0eeae966247fc2ac2eb012786f2601a578fa6a6f1a716a553"
+        "content_hash": "sha256:74e47e1544e1eba4232f704a4b01fdab589fdc6812dfb91b6b99a059d7aa042e"
       },
       {
         "check": "present",
@@ -91,9 +91,7 @@
           "--widths",
           "4",
           "--cases",
-          "5",
-          "--transcript-dir",
-          "/tmp/signoff-item9-cold-start"
+          "5"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -131,7 +129,7 @@
         "path": "verification/signoff/inventory-item9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:34284cc9846113193f60a0e333f99f243abc358d25412198f58cb417c698afe3"
+      "content_hash": "sha256:d752b941c522e17c5364c3d7d36cf9da4e422ad2b4bc3bd8d2259cd203323d5a"
     }
   }
 }
