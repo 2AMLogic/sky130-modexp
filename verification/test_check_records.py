@@ -214,12 +214,18 @@ def record_path(repo: Path, experiment: str, record_id: str) -> Path:
     )
 
 
-def stale_diagnostic(record_id: str, recorded: str, current: str) -> str:
+def stale_diagnostic(
+    record_id: str, recorded: str, current: str, experiment: str | None = None
+) -> str:
     """The freshness diagnostic for `record_id` citing `rtl/dut.v`, as the
     linter prints it. Record paths are printed absolute (the fixture's temp
-    dir), so the match starts at the file name."""
+    dir), so the match starts at the file name -- or, with `experiment`, at
+    the experiment directory, which tells same-id records apart."""
+    where = f"{record_id}.md"
+    if experiment is not None:
+        where = f"records/{experiment}/records/{where}"
     return (
-        f"{record_id}.md: provenance hash for `rtl/dut.v` is stale -- "
+        f"{where}: provenance hash for `rtl/dut.v` is stale -- "
         f"recorded {_sha256_text(recorded)}, current {_sha256_text(current)}"
     )
 
@@ -361,15 +367,19 @@ def _add_record(
     msg: str,
     rtl: str = DUMMY_RTL,
     corrupt=None,
+    experiment: str = "demo",
     **kwargs,
 ) -> None:
-    """Commit a fresh record; `corrupt` optionally rewrites its text first,
-    to commit malformed metadata on purpose."""
+    """Commit a fresh record under `experiment` (its records directory is
+    created if needed); `corrupt` optionally rewrites its text first, to
+    commit malformed metadata on purpose."""
     text = make_record(
-        rid, "demo", inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
+        rid, experiment, inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
         **kwargs,
     )
-    record_path(repo, "demo", rid).write_text(
+    path = record_path(repo, experiment, rid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
         corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
     _git(repo, "add", "-A")
@@ -439,6 +449,36 @@ def case_list_supersedes_exempts_freshness(repo: Path) -> None:
     _add_record(
         repo, "20260114-000000-abc1234", ["20260101-000000-abc1234"],
         "fixture: list supersedes with changed source", rtl=new_rtl,
+    )
+
+
+def case_same_id_superseded_only_in_another_experiment(repo: Path) -> None:
+    """Record ids are unique per experiment, not repo-wide (`drc-lvs` and
+    `gate-level-sim` both hold a `20260816-174310-5e656e5`). `demo`'s copy of
+    the fixture id gains a valid successor while `other`'s copy of the same
+    id is live and cites a source that has since changed. A successor in one
+    experiment must not freeze the other experiment's record: it goes stale
+    under its own experiment's path, and only `demo`'s copy is exempt."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _add_record(
+        repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
+        "fixture: supersede demo's copy of the id", rtl=V2_RTL,
+    )
+    _add_record(
+        repo, "20260101-000000-abc1234", None,
+        "fixture: live same-id record in another experiment",
+        experiment="other",
+    )
+
+
+def case_same_id_superseded_in_each_experiment(repo: Path) -> None:
+    """The collision fixture once `other`'s copy has a successor of its own:
+    both same-id records are frozen history and the run passes."""
+    case_same_id_superseded_only_in_another_experiment(repo)
+    _add_record(
+        repo, "20260104-000000-abc1234", "20260101-000000-abc1234",
+        "fixture: supersede other's copy of the id too", rtl=V2_RTL,
+        experiment="other",
     )
 
 
@@ -734,6 +774,23 @@ CASES = [
     (
         "record named only inside a list is exempt from freshness",
         case_list_supersedes_exempts_freshness,
+        0,
+        "PASS: all records valid",
+    ),
+    (
+        "a successor in another experiment does not exempt a same-id record",
+        case_same_id_superseded_only_in_another_experiment,
+        1,
+        (
+            stale_diagnostic(
+                "20260101-000000-abc1234", DUMMY_RTL, V2_RTL, experiment="other"
+            ),
+            "OK:   verification/records/demo/records/20260101-000000-abc1234.md",
+        ),
+    ),
+    (
+        "a same-id record is exempt once its own experiment supersedes it",
+        case_same_id_superseded_in_each_experiment,
         0,
         "PASS: all records valid",
     ),
