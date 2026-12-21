@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #730**: feat(verification): gate CI on the seeded-mutant check with an exhaustive leg
+- **Issue #671** (closed): Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
 - **PR #703**: fix: pin the shared DUT driver in minted width-cross-check records
 - **PR #690**: test: add modexp interface-contract regression and propose record 0023
 - **PR #708**: feat: add a klt equiv leg proving P&R preserved the netlist
