@@ -41,6 +41,7 @@ EXPERIMENT_SLUG = "width-cross-check"
 
 DEFAULT_WIDTHS = (4, 6, 8, 16)
 # Git-ignored scratch dir where --mint-record stages bytes for `klt artifact put`.
+# A mint's `<record-id>/` directory in it is also its exclusive claim on that id.
 ARTIFACT_STAGING_DIR = ".artifact-staging"
 
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -57,6 +58,17 @@ class CrossCheckError(RuntimeError):
     -- klt missing, the request rejected, or stdout that is not the
     documented JSON envelope. Raised by `run_width()` as the `WIDTH`-named
     wrapper around the shared runner's `KltInvocationError`.
+    """
+
+
+class RecordIdCollisionError(RuntimeError):
+    """The record id a mint derived is already taken in this checkout.
+
+    The id is `<UTC second>-<short sha>`, so two mints at one revision in
+    one second derive the same one. Raised by `mint_record()` before it
+    stages or uploads anything: the record, manifest or in-flight mint that
+    holds the id is left exactly as it was. A re-run in a later second
+    derives its own id.
     """
 
 
@@ -248,6 +260,44 @@ def run_width(
     }
 
 
+def _utc_now() -> datetime.datetime:
+    """The clock `mint_record()` derives its record id from. A function so
+    the offline mint self-test can freeze it."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _claim_record_id(record_id: str, record_path: Path, manifest_path: Path) -> Path:
+    """Claim `record_id` for this mint, or raise `RecordIdCollisionError`.
+
+    The claim is the id's staging directory: `mkdir` either creates it or
+    fails, atomically, so of any number of overlapping writers exactly one
+    gets it. Holding it, that writer still refuses an id whose record or
+    manifest already exists -- checked under the claim, so no other writer
+    can add either in between. Returns the staging directory; removing it
+    releases the claim.
+    """
+    staging = REPO_ROOT / ARTIFACT_STAGING_DIR / record_id
+    staging.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        staging.mkdir()
+    except FileExistsError:
+        raise RecordIdCollisionError(
+            f"record id {record_id} is already claimed by another mint in "
+            f"this checkout ({staging.relative_to(REPO_ROOT)} exists); nothing "
+            "was staged or uploaded. Re-run to mint under a later second's id."
+        ) from None
+    taken = [q for q in (record_path, manifest_path) if os.path.lexists(q)]
+    if taken:
+        staging.rmdir()
+        raise RecordIdCollisionError(
+            f"record id {record_id} is already in use by "
+            f"{' and '.join(str(q.relative_to(REPO_ROOT)) for q in taken)}; "
+            "nothing was staged or uploaded and the existing evidence is "
+            "untouched. Re-run to mint under a later second's id."
+        )
+    return staging
+
+
 def mint_record(
     run_summaries: list[dict],
     tool_versions: dict,
@@ -258,8 +308,9 @@ def mint_record(
     """Store this run's transcripts in the artifact store, write a
     manifest under manifests/artifacts/, and write a new append-only .md
     record linking it. Raises `ArtifactStoreError` (writing nothing) if the
-    store is unavailable -- raw bytes are never committed. Returns the
-    record's path.
+    store is unavailable -- raw bytes are never committed. Raises
+    `RecordIdCollisionError` (staging and uploading nothing) if this
+    second's record id is already taken. Returns the record's path.
 
     `author` is written verbatim into the record's **Timestamp / author**
     bullet. `supersedes` is the `record_id` this record retires (`None` for
@@ -269,19 +320,23 @@ def mint_record(
     """
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = _utc_now()
     short_sha = _git_revision()[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
     out_dir = records_dir()
+    record_path = out_dir / f"{record_id}.md"
     manifest_rel = (
         f"manifests/artifacts/{EXPERIMENT_SLUG}-{record_id}.manifest.json"
     )
 
-    # Stage in the git-ignored scratch dir, store, and only then write
+    # Claim the id before staging or storing anything (issue #677), then
+    # stage in the git-ignored scratch dir, store, and only then write
     # anything tracked: a store failure leaves no manifest and no record.
-    staging = REPO_ROOT / ARTIFACT_STAGING_DIR / record_id
-    staging.mkdir(parents=True, exist_ok=True)
+    # The claim is released as soon as the store returns: from then on the
+    # manifest it wrote is what marks the id as taken, and a store that
+    # failed wrote nothing tracked, so the id is free again.
+    staging = _claim_record_id(record_id, record_path, REPO_ROOT / manifest_rel)
     try:
         staged = []
         for summary in run_summaries:
@@ -366,8 +421,9 @@ def mint_record(
 - **Supersedes**: {", ".join(supersedes) if isinstance(supersedes, list) else (supersedes or "none")}
 """
 
-    record_path = out_dir / f"{record_id}.md"
-    record_path.write_text(body, encoding="utf-8")
+    # Exclusive create: a record is append-only evidence, never replaced.
+    with open(record_path, "x", encoding="utf-8") as record:
+        record.write(body)
     return record_path
 
 
@@ -583,7 +639,7 @@ def main() -> int:
                     author=args.author,
                     supersedes=args.supersedes,
                 )
-            except ArtifactStoreError as exc:
+            except (ArtifactStoreError, RecordIdCollisionError) as exc:
                 print(f"\nFATAL: no record minted -- {exc}", file=sys.stderr)
                 return 1
             print(f"\nMinted record: {record_path.relative_to(REPO_ROOT)}")
