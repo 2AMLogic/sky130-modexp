@@ -1,101 +1,32 @@
-"""Shared repo-root git/hash helpers for `verification/` scripts.
+"""Shared repo-root, `git`, content-hash, venv re-exec and `klt` helpers for
+the `verification/` scripts.
 
-`run_git()` and `sha256_of()` are the subprocess-wrapper and content-hashing
-logic shared, near-identically, by `check_records.py` and `cross_check.py`.
-Both scripts resolve the same `REPO_ROOT` (the parent of `verification/`) and
-shell out to `git` against it; centralizing that here means a future change
-(e.g. how a git failure is surfaced, or the hash algorithm) only needs to
-happen once instead of being replayed -- and silently drifting -- across
-multiple files.
-
-Every `verification/` entry point that needs the repo root or a content hash
-imports it from here (issue #329): `check_records.py`, `cross_check.py`,
-`check_pins.py`, `check_artifact_manifests.py`,
-`repro_out_of_domain_mismatch.py`, `gate-level/gate_level_cross_check.py`,
-`signoff/check_netlist_freshness.py` and
-`signoff/gen_characterization_envelope.py`. Scripts in a subdirectory of
-`verification/` reach this module with the two-line `sys.path.insert` +
-`# noqa: E402` preamble `gate-level/gate_level_cross_check.py` uses. That
-preamble locates the *sibling module* by relative path, which is
-unavoidable; the *repo root* still comes from `find_repo_root()` below, so
-`$REPO_ROOT` is honoured no matter how deep the importing script sits.
-
-The deliberate exception, named so the next duplication pass does not
-re-file it (issue #349): `gate-level/spice_to_verilog.py` keeps its own
-`find_repo_root()` because it is built to be vendored *outside* the repo as
-a single file -- it is self-contained (standard library only, zero local
-imports; issue #487 inlined its SPICE/LEF parser for exactly this), and
-importing this module would reintroduce the `../` sibling dependency that
-vendoring breaks.
-(`layout/lvs/build_reference_netlist.py`, outside `verification/`, used to
-carry the same vendorable-single-file rationale; #310 removed it.) That
-exception is the complete `def find_repo_root` census beyond this file;
-every other consumer imports from here.
-
-`sha256_of()` is the one content hash the fleet stager uses, too:
-`flow/stage-par-corners-fleet.py` imports it from here (issue #587) through
-the `verification/` directory it already puts on `sys.path` for
-`check_pins` (issue #585) -- bare hex for the netlist pin it checks, the
-`sha256:`-prefixed form for the archive digest it logs. Its companion
-`flow/run-par-corners-fleet.py` keeps a private chunked loop and is the
-second deliberate exception, named for the same reason: it is archived into
-the fleet payload as a single file, beside no `_repo_utils.py` to import.
-`verification/test_repo_utils.py` reads the stager statically (AST) to hold
-it to the shared function.
-
-`VENV_PYTHON` and `reexec_into_venv_if_needed()` are the analogous shared
-home for the "re-exec under `.venv/bin/python3` when the ambient interpreter
-can't import cocotb" handshake used by both `cross_check.py` and
-`verification/gate-level/gate_level_cross_check.py` -- see issue #25 for the
-real bug this handshake had (a `.resolve()`-based interpreter comparison that
-made "already in the venv" always true) and issue #39 for why the two
-near-identical copies were consolidated here. The guard env-var name is a
-required parameter so each caller keeps its own distinct opt-out
-(`CROSS_CHECK_NO_REEXEC` / `GATE_LEVEL_NO_REEXEC`).
-
-`resolve_klt()`, `klt_error_message()` and `tail()` are the same
-consolidation for the two cross-check drivers' `klt` plumbing (issue #382):
-the binary-resolution precedence (`$KLT` -> beside-interpreter -> `$PATH`,
-revised once per driver already, issues #350/#376, and until now kept in
-sync across the two files by prose) and the stderr error-envelope unwrap
-both drivers report a no-verdict failure through. Each caller keeps its
-own "nothing resolved" FATAL wording -- the resolver returns `None`
-instead of owning the message -- and `cross_check.py` imports `tail()`
-for its red-gate diagnostics, which bound exactly like
-`klt_error_message()`. The precedence and unwrap contracts are tested in
-`verification/test_repo_utils.py`; the callers' own self-tests pin their
-script-specific legs.
-
-The fleet stager resolves through `resolve_klt()` too (issue #574). Its
-private loop tried `$KLT`, the checkout `.venv` and `$PATH` and passed over
-a missing `$KLT`, so a mistyped pin staged with whatever else was installed
--- the silent fallback #376 took out of the drivers. `preferred=` lets a
-caller name that second candidate itself: the stager's is its checkout's
-`.venv/bin/klt`, where the drivers keep the `klt` beside their running
-interpreter (the default). The `$KLT`-first contract is unchanged, so it is
-the stager, not the resolver, that refuses a `$KLT` which cannot be
-executed -- in its own words, before any probe or tarball.
-
-`PINNED_BASE_SEED`, `DEFAULT_CASES`, `width_seed()` and `run_klt_cross_check()`
-extend the same consolidation to the last duplicated block (issue #491): the
-pinned cross-check constants each driver kept a private copy of -- held equal
-only by a prose comment -- and the `klt functional-verification` invocation
-itself (request write, stale-transcript removal, `CROSS_CHECK_*` env
-plumbing, envelope decode, transcript completeness check) that both drivers
-replayed line for line inside `run_width()` / `main()`. One `width_seed()` is
-what makes `gate_level_cross_check.py --compare-rtl` draw the exact stream
-`cross_check.py` recorded at the same `WIDTH`, so its byte-identical
-transcript check rests on a shared definition instead of a comment; one
-`run_klt_cross_check()` is what puts the gate-level driver's copy of the
-invocation under a self-test at all. The helper raises `KltInvocationError`
-carrying klt's exit code and unwrapped stderr rather than owning a message,
-so each driver still renders its own (`cross_check.py` wraps it in
-`CrossCheckError` naming the `WIDTH`; the gate-level driver prefixes its
-`FATAL:`), and hands back the envelope, raw stderr and transcript verdict for
-the caller's own red-gate diagnostics.
+Each helper is the one home for logic that would otherwise be replayed --
+and silently drifting -- across several files, so a future change (e.g. how
+a git failure is surfaced, the hash algorithm, or how `klt` is resolved)
+only needs to happen once. The operative contracts live in the individual
+function docstrings; `verification/test_repo_utils.py` is the self-test.
 
 This module is a plain sibling import (`from _repo_utils import REPO_ROOT,
 run_git, sha256_of`), not a cocotb test module or a standalone entry point.
+Scripts in a subdirectory of `verification/` reach this module with the
+two-line `sys.path.insert` + `# noqa: E402` preamble
+`gate-level/gate_level_cross_check.py` uses. That preamble locates the
+*sibling module* by relative path, which is unavoidable; the *repo root*
+still comes from `find_repo_root()` below, so `$REPO_ROOT` is honoured no
+matter how deep the importing script sits.
+
+Two scripts deliberately keep their own copy of a helper this module
+provides, named so the next duplication pass does not re-file them. Both
+must stand alone as a single file, beside no `_repo_utils.py` to import:
+
+- `gate-level/spice_to_verilog.py` keeps its own `find_repo_root()`: it is
+  built to be vendored *outside* the repo -- self-contained (standard
+  library only, zero local imports) -- and importing this module would
+  reintroduce the `../` sibling dependency that vendoring breaks
+  (issue #349).
+- `flow/run-par-corners-fleet.py` keeps a private chunked hash loop: it is
+  archived into the fleet payload (issue #587).
 
 `verification/test_check_records.py` has its own `_git`/`_sha256_text` and is
 deliberately NOT migrated to this module: those operate against an arbitrary
@@ -363,13 +294,22 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
     when `path` is not a file -- the caller must treat that as an incomplete
     run, never as zero mismatches. Otherwise returns `{"total": rows,
     "mismatches": rows whose got != want, "examples": the first
-    `example_limit` mismatching rows}`.
+    `example_limit` mismatching rows, "widths": the rows grouped by the
+    `width` each reports}`.
+
+    `widths` is what the transcript says about the elaborated DUT (issue
+    #676): one entry per distinct reported value, in first-seen order, as
+    `{"row": the first row reporting it (1-based), "count": how many rows
+    report it, "vector": that first row}`. Rows with no `width` key form an
+    entry of their own. `transcript_width_error()` judges it against the
+    width a run was asked for.
     """
     if not path.is_file():
         return None
     total = 0
     mismatches = 0
     examples: list[dict] = []
+    widths: dict[str, dict] = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
@@ -380,7 +320,17 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
                 mismatches += 1
                 if len(examples) < example_limit:
                     examples.append(vec)
-    return {"total": total, "mismatches": mismatches, "examples": examples}
+            # Grouped on the value's JSON spelling, so 4, "4", 4.0 and true
+            # stay apart; "" is no value's spelling and marks a missing key.
+            spelling = json.dumps(vec["width"], sort_keys=True) if "width" in vec else ""
+            seen = widths.setdefault(spelling, {"row": total, "count": 0, "vector": vec})
+            seen["count"] += 1
+    return {
+        "total": total,
+        "mismatches": mismatches,
+        "examples": examples,
+        "widths": list(widths.values()),
+    }
 
 
 def transcript_completeness_error(observed: dict | None, expected: int) -> str | None:
@@ -404,6 +354,44 @@ def transcript_completeness_error(observed: dict | None, expected: int) -> str |
         return (
             f"transcript has {observed['total']} vectors, "
             f"expected {expected}"
+        )
+    return None
+
+
+def transcript_width_error(observed: dict | None, expected: int) -> str | None:
+    """Why a transcript does not show a DUT elaborated at `WIDTH=expected`,
+    or `None` if every row shows exactly that.
+
+    The cross-check testbench writes `len(dut.result)` -- the width the
+    simulator actually elaborated -- into every row. A `WIDTH` override that
+    stops reaching the simulator therefore leaves rows reporting the default
+    width, bit-exact and complete, under the requested width's name (issue
+    #676). Each row must carry the integer `expected`: a missing key, another
+    number, or the right digits in another JSON type (`"4"`, `4.0`, `true`)
+    is not that evidence.
+
+    The message names the first offending row, what it reports, the
+    expectation and how many rows report the same, then shows the row; the
+    reported value and the row are each tail-bounded like the drivers' other
+    red-gate diagnostics. A missing transcript (`observed is None`) has no
+    offending row and returns `None`: `transcript_completeness_error()`
+    already refuses it.
+    """
+    if observed is None:
+        return None
+    for seen in observed["widths"]:
+        vec = seen["vector"]
+        if "width" in vec and type(vec["width"]) is int and vec["width"] == expected:
+            continue
+        reported = (
+            f"width {tail(json.dumps(vec['width'], sort_keys=True), 80)}"
+            if "width" in vec
+            else "no width"
+        )
+        return (
+            f"transcript row {seen['row']} reports {reported}, expected width "
+            f"{expected} ({seen['count']} of {observed['total']} rows report "
+            f"{reported}): {tail(json.dumps(vec, sort_keys=True), 300)}"
         )
     return None
 

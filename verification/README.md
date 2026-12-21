@@ -89,6 +89,12 @@ need a concrete schema to be checkable rather than aspirational:
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
   formula (issue #280). Not RTL; run with `verification/cycle-price/run.sh`.
+- `antenna/` — the antenna-ratio evidence's derivation and its self-test:
+  `summarize_erc_antenna.py` reduces a stored full `klt erc --pdk` report to
+  the per-level summary the `antenna` record commits (`--check`
+  byte-compares), and `test_summarize_erc_antenna.py` holds it to its
+  contract. See `antenna/README.md`, which also carries the record's
+  negative-control recipe.
 - `records/` — the append-only evidence records this convention produces.
 - `signoff/` — the `klt signoff --manifest` block manifest, the committed
   tier-verdict report, and the runner that checks it in CI against the T1
@@ -192,6 +198,7 @@ for, which is why "retire the driver entirely" was never the exit condition:
 | per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
 | case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
 | `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
+| confirming the `WIDTH` override reached the simulator: every transcript row carries the elaborated width (`len(dut.result)`), and a `WIDTH` whose rows report anything else fails and mints nothing | `cross_check.py` |
 | failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
 
 `options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
@@ -282,7 +289,10 @@ verification/records/
   `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable), and `power-estimate`. One directory per distinct claim,
+  interchangeable), `power-estimate`, and `antenna` (the per-gate
+  antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
+  sky130`; its full report is in the artifact store and git holds the derived
+  summary — see `antenna/README.md`). One directory per distinct claim,
   not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
@@ -520,7 +530,11 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
 - **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
   artifact-manifest checkers, the design-env suite, and every self-test
-  under "Contents"; then the record linter once, as `npm run lint:records
+  under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
+  runs every tracked `test_*.py` under `verification/` carrying a module-level
+  `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
+  on one with neither, so a new self-test is gated without an edit to
+  `package.json`; then the record linter once, as `npm run lint:records
   -- --require-append-only --base-ref <base>`, where `<base>` is the merge
   queue group's own `base_sha` for `merge_group` runs (an empty or
   unresolvable one fails) and `origin/main` for every other event — one
