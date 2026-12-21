@@ -13,6 +13,16 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #730**: feat(verification): gate CI on the seeded-mutant check with an exhaustive leg
+- **Issue #671** (closed): Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
+- **PR #703**: fix: pin the shared DUT driver in minted width-cross-check records
+- **PR #690**: test: add modexp interface-contract regression and propose record 0023
+- **PR #708**: feat: add a klt equiv leg proving P&R preserved the netlist
+- **PR #724**: feat: record the synthesis cell count's declaration-order noise band
+- **Issue #696** (closed): Include the shared DUT driver in width-cross-check provenance
+- **Issue #669** (closed): Pin the DR-0001 interface contract with a regression and correct its false `result`-holds-during-computation claim
+- **Issue #691** (closed): Prove the as-built netlist equivalent to the synthesized netlist with klt equiv and record it as the first formal-equivalence evidence
+- **Issue #698** (closed): Measure the cell-count baseline's noise floor: a no-op declaration reorder moves it between 696 and 746 cells
 - **PR #729**: fix: cite one git revision throughout a minted cross-check record
 - **PR #679**: fix: store cross-check mint artifacts through the selected klt
 - **Issue #728** (closed): Reuse one Git revision lookup when minting width-cross-check records

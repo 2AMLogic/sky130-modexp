@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "b01909627e13d0e9cc9a4d6362569a240f1e34a80dae6c1f44670c6134316166",
+      "size": 1021464,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "977d1172afd0b58ffe09177299091c339e3227d8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/b0/b01909627e13d0e9cc9a4d6362569a240f1e34a80dae6c1f44670c6134316166",
+      "name": "sta-corner-sweep/20261221-170000-977d117/modexp_route.spef",
+      "media_type": "text/plain"
+    },
+    {
+      "sha256": "779a9f526ebdf60938050f0b8cfdc825ddc086f87ff891611fdae838c11aa6e0",
+      "size": 67451,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "977d1172afd0b58ffe09177299091c339e3227d8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/77/779a9f526ebdf60938050f0b8cfdc825ddc086f87ff891611fdae838c11aa6e0",
+      "name": "sta-corner-sweep/20261221-170000-977d117/par-modexp-spef-output.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "3fc85717138d950d16b74acba19b96b64ee822485760271d44bc5fbffa02464e",
+      "size": 113228,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "977d1172afd0b58ffe09177299091c339e3227d8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/3f/3fc85717138d950d16b74acba19b96b64ee822485760271d44bc5fbffa02464e",
+      "name": "sta-corner-sweep/20261221-170000-977d117/sta-dr0021-control-results.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "cf6965ac12c6db78941c9185978a5bc8c31f034f9af1ffa286d62b70e15af729",
+      "size": 133869,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "977d1172afd0b58ffe09177299091c339e3227d8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/cf/cf6965ac12c6db78941c9185978a5bc8c31f034f9af1ffa286d62b70e15af729",
+      "name": "sta-corner-sweep/20261221-170000-977d117/sta-dr0021-spef-results.json",
+      "media_type": "application/json"
+    }
+  ]
+}

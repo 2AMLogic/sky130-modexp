@@ -64,6 +64,7 @@ Ratified specification and decision records.
     — issue #657, status `proposed`.
   - [`0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md`](decision-records/0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md)
     — issue #669, status `proposed`.
+  - [`0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md`](decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md)
+    — issue #683, status `proposed`.
   - [`0025-the-two-recorded-side-channel-exposures-are-priced-on-record-20261221-202228-17de4f5-and-neither-closure-is-adopted.md`](decision-records/0025-the-two-recorded-side-channel-exposures-are-priced-on-record-20261221-202228-17de4f5-and-neither-closure-is-adopted.md)
-    — issue #709, status `proposed`. (`0024` is proposed by the open
-    PR #699 and is not on `main` yet.)
+    — issue #709, status `proposed`.
