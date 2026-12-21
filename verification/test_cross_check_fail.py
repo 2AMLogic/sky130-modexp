@@ -19,6 +19,12 @@ a stubbed `klt` (+ stub `iverilog`, so nothing simulates) and asserts:
    tail-truncated to the same limit `klt_error_message` (in
    `_repo_utils`, issue #382) uses, keeping the end where the actual
    failure text is.
+4. `--cases 0` is not a pass (issue #693). klt passes vacuously and the
+   transcript is "complete" at 0 of 0, yet the WIDTH must not be reported
+   `PASS`; the run prints `RESULT: FAIL`, exits 1 -- the gate `npm test`
+   and CI read -- and names the cause (`no vectors observed`) so it cannot
+   be mistaken for a short transcript. A negative `--cases` fails the same
+   way.
 
 `--mint-record` is intentionally not exercised here: it runs only on an
 all-pass gate (`overall_ok`), so the keep-failing-artifacts cleanup path can
@@ -283,6 +289,54 @@ def test_incomplete_transcripts_fail() -> None:
               "no transcript written" in proc.stdout, proc.stdout[-300:])
 
 
+def test_zero_cases_is_not_a_pass() -> None:
+    """A zero-case run observed nothing, so it is not evidence (issue #693):
+    the real CLI must not print `WIDTH=4: PASS` or `RESULT: PASS` for it,
+    must exit 1 with or without a failing klt verdict, and must name the
+    cause. `--cases 1` is the smallest real run and still passes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        stub_bin = Path(tmp) / "stub-bin"
+        stub_bin.mkdir()
+        _write_exec(stub_bin / "klt", STUB_KLT)
+        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+
+        scratch = Path(tmp) / "scratch-zero"
+        scratch.mkdir()
+        proc = _cli(["--widths", "4", "--cases", "0"], stub_bin, scratch)
+        out = proc.stdout
+        check("--cases 0 exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("--cases 0 prints no 'WIDTH=4: PASS'", "WIDTH=4: PASS" not in out, out[-400:])
+        check("--cases 0 prints no 'RESULT: PASS'", "RESULT: PASS" not in out, out[-200:])
+        check("--cases 0 reports the WIDTH as FAIL on 0/0",
+              "WIDTH=4: FAIL -- 0/0 match, 0 mismatches" in out, out[-400:])
+        check("--cases 0 reports RESULT: FAIL", "RESULT: FAIL" in out, out[-200:])
+        check("--cases 0 names the cause",
+              "INCOMPLETE: no vectors observed (expected 0)" in out, out[-400:])
+        check("--cases 0 is not described as a short transcript",
+              "transcript has 0 vectors" not in out, out[-400:])
+        check("--cases 0 keeps the run's evidence for diagnosis",
+              _build_root(scratch) is not None
+              and (_build_root(scratch) / "width-4.jsonl").is_file())
+        check("--cases 0: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
+
+        scratch = Path(tmp) / "scratch-negative"
+        scratch.mkdir()
+        proc = _cli(["--widths", "4", "--cases", "-1"], stub_bin, scratch)
+        check("--cases -1 still exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("--cases -1 prints no 'RESULT: PASS'", "RESULT: PASS" not in proc.stdout,
+              proc.stdout[-200:])
+        check("--cases -1 names the cause",
+              "INCOMPLETE: no vectors observed (expected -1)" in proc.stdout, proc.stdout[-400:])
+
+        scratch = Path(tmp) / "scratch-one"
+        scratch.mkdir()
+        proc = _cli(["--widths", "4", "--cases", "1"], stub_bin, scratch)
+        check("--cases 1 exits 0", proc.returncode == 0, f"rc={proc.returncode}")
+        check("--cases 1 reports WIDTH=4: PASS on 1/1",
+              "WIDTH=4: PASS -- 1/1 match, 0 mismatches" in proc.stdout, proc.stdout[-400:])
+        check("--cases 1 reports RESULT: PASS", "RESULT: PASS" in proc.stdout, proc.stdout[-200:])
+
+
 def test_failing_tests_block_is_bounded() -> None:
     """`_failing_tests_block` tail-truncates to `klt_error_message`'s limit."""
     huge = "x" * 5000 + "the-actual-failure"
@@ -306,6 +360,7 @@ def main() -> int:
     test_failing_width_keeps_evidence_and_prints_detail()
     test_all_pass_cleans_up_unchanged()
     test_incomplete_transcripts_fail()
+    test_zero_cases_is_not_a_pass()
     test_failing_tests_block_is_bounded()
     return 1 if failures else 0
 
