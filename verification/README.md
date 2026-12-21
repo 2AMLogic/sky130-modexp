@@ -608,9 +608,10 @@ private and manifests are public, so a manifest is safe to commit.
     several as a JSON list and a comma-separated bullet). That is what exempts the retired record
     from `check_records.py`'s hash-freshness check, so it is the only way to
     replace a live record once a hashed input (`rtl/modexp.v`,
-    `verification/cross_check_tb.py`) has changed. An id with no matching
-    record exits nonzero *before* the simulation runs and before anything is
-    stored -- `klt artifact put` is permanent, so a typo must not get that far.
+    `verification/cross_check_tb.py`, `verification/_dut.py`) has changed.
+    An id with no matching record exits nonzero *before* the simulation
+    runs and before anything is stored -- `klt artifact put` is permanent,
+    so a typo must not get that far.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest
@@ -943,7 +944,10 @@ minted when this convention was introduced are the `rtl` form:
   reproduces the `WIDTH` = 4/6/8/16 x 500-case bit-exact cross-check,
   driven by `cross_check.py`; `provenance.inputs` covers both
   `rtl/modexp.v` and `cross_check_tb.py`, since the testbench's own content
-  is part of what makes the recorded vectors reproducible.
+  is part of what makes the recorded vectors reproducible. A record minted
+  from issue #696 on also pins `_dut.py`, the helper the testbench drives
+  the inputs and reads the result through; the two records committed before
+  that list only the first two files and are frozen as minted.
 
 The later experiment directories (`place-and-route`, `drc-lvs`,
 `gate-level-sim`, `sta-corner-sweep`, `power-estimate`,
