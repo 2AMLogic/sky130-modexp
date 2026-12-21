@@ -23,19 +23,27 @@
    argparse append wiring end to end -- the minted metadata is a two-id
    list and the bullet names both.
 
-4. That same run stores through the *selected* `klt` (issue #673): `$KLT`
-   names one stub while a second, equally store-capable stub sits first on
-   `$PATH`, and each keeps its own call log. The capability check and the
-   upload must land in the selected stub's log and the `$PATH` stub's log
-   must stay empty. Before the fix the writer ran the bare `klt` name, so
-   the mint reached whichever installation `$PATH` happened to offer.
-
-5. The same CLI's seed rule (issue #674): `--mint-record` with a `--seed`
+4. The same CLI's seed rule (issue #674): `--mint-record` with a `--seed`
    other than the pinned base seed exits nonzero having invoked no tool and
    written no record or manifest, because the record would name a base seed
    its vectors were not drawn from. The same seed still runs (and reaches
    the simulator) without `--mint-record`, and the pinned seed mints whether
    defaulted or passed explicitly.
+
+5. Record-id collisions (issue #677). The id is `<UTC second>-<short sha>`,
+   so two mints at one revision in one second derive the same id. With the
+   fixture's clock frozen: a second mint on a taken id must fail having
+   uploaded nothing and leave the first record and manifest byte-identical;
+   overlapping writers must resolve to exactly one winner; and one second
+   later a mint gets its own id and can supersede the first. The real CLI
+   must report the collision as a FATAL, not a traceback.
+
+6. That same CLI run stores through the *selected* `klt` (issue #673):
+   `$KLT` names one stub while a second, equally store-capable stub sits
+   first on `$PATH`, and each keeps its own call log. The capability check
+   and the upload must land in the selected stub's log and the `$PATH`
+   stub's log must stay empty. Before the fix the writer ran the bare `klt`
+   name, so the mint reached whichever installation `$PATH` offered.
 
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -44,12 +52,15 @@ Exit codes: 0 all pass, 1 otherwise.
 from __future__ import annotations
 
 import ast
+import contextlib
+import datetime
 import json
 import os
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -95,10 +106,12 @@ IVERILOG_STUB = """#!/usr/bin/env python3
 print("Icarus Verilog version 0.0-stub")
 """
 
-# Call-logging variants of the two tool stubs for the seed-rule test (issue
-# #674): each appends its argv and the `$CROSS_CHECK_SEED` it was handed to
-# $KLT_CALL_LOG before doing anything else. One log then answers both "did a
-# rejected run invoke any tool at all?" and "which seed reached the simulator?".
+# Call-logging variants of the tool stubs: each appends its argv and the
+# `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
+# else. For the seed-rule test (issue #674) one log answers both "did a
+# rejected run invoke any tool at all?" and "which seed reached the
+# simulator?"; for the record-id collision tests (issue #677) it counts the
+# uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
 _LOG_CALL = (
     'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
     ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
@@ -110,8 +123,19 @@ LOGGING_IVERILOG_STUB = (
     f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
     'print("Icarus Verilog version 0.0-stub")\n'
 )
+LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
+
+# The offline mint fixture's frozen clock. `mint_record()` derives the record
+# id from the UTC second, so every fixture mint names the second it runs in
+# (`_tick(n)`) rather than taking whatever the wall clock says: two mints
+# share an id exactly when the test gives them the same tick.
+CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
+
+
+def _tick(seconds: int) -> datetime.datetime:
+    return CLOCK + datetime.timedelta(seconds=seconds)
 
 failures: list[str] = []
 
@@ -131,17 +155,12 @@ def _write_exec(path: Path, text: str) -> Path:
 def _with_call_log(stub: str, log: Path) -> str:
     """A STUB-derived script with a call log spliced in behind its imports:
     every invocation appends its argv to `log`. The log path is baked into
-    the text rather than read from the environment (as `RECORDING_STUB`
-    does) so two stubs in one run -- the selected `klt` and a decoy on
-    `$PATH` -- each keep their own record (issue #673)."""
+    the text rather than read from the environment (as `LOGGING_STUB` does)
+    so two stubs in one run -- the selected `klt` and a decoy on `$PATH` --
+    each keep their own record (issue #673)."""
     shebang, imports, rest = stub.split("\n", 2)
     line = f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
     return f"{shebang}\n{imports}\n{line}\n{rest}"
-
-
-def _calls(log: Path) -> list[str]:
-    """The argv lines a call-logging stub recorded, empty if it never ran."""
-    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 def _init_repo(root: Path) -> None:
@@ -170,17 +189,8 @@ def _run_width_keys() -> set[str]:
     return keys
 
 
-def _mint(root: Path, klt: Path, **kwargs) -> Path:
-    """Run `mint_record` with the module's repo-root globals pointed at
-    `root` and `klt` as the executable that stores, then restore the real
-    ones."""
-    saved_globals = (
-        cross_check.REPO_ROOT,
-        cross_check.RTL_SOURCE,
-        cross_check.TESTBENCH_SOURCE,
-        _repo_utils.REPO_ROOT,
-    )
-    saved_env = {k: os.environ.get(k) for k in ("KLT_ARTIFACT_BROKER",)}
+def _summaries(root: Path) -> list[dict]:
+    """Two passing `run_width()` summaries with transcripts under `root`."""
     transcripts = root / "transcripts"
     transcripts.mkdir(exist_ok=True)
     summaries = []
@@ -197,18 +207,39 @@ def _mint(root: Path, klt: Path, **kwargs) -> Path:
     missing = _run_width_keys() - set(summaries[0])
     check("mint fixture keys cover run_width() keys", not missing,
           f"fixture is missing {sorted(missing)}")
+    return summaries
+
+
+@contextlib.contextmanager
+def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
+    """Point the module's repo-root globals at `root`, log `klt`'s calls to
+    `calls.log` beside it and freeze the mint clock at `now`; restore the
+    real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
+    saved_globals = (
+        cross_check.REPO_ROOT,
+        cross_check.RTL_SOURCE,
+        cross_check.TESTBENCH_SOURCE,
+        cross_check._utc_now,
+        _repo_utils.REPO_ROOT,
+    )
+    saved_env = {
+        k: os.environ.get(k) for k in ("KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
+    }
     try:
         cross_check.REPO_ROOT = root
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
         cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+        cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
-        return cross_check.mint_record(summaries, TOOL_VERSIONS, klt=str(klt), **kwargs)
+        os.environ["KLT_CALL_LOG"] = str(klt.parent / "calls.log")
+        yield
     finally:
         (
             cross_check.REPO_ROOT,
             cross_check.RTL_SOURCE,
             cross_check.TESTBENCH_SOURCE,
+            cross_check._utc_now,
             _repo_utils.REPO_ROOT,
         ) = saved_globals
         for k, v in saved_env.items():
@@ -216,6 +247,34 @@ def _mint(root: Path, klt: Path, **kwargs) -> Path:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def _mint(root: Path, klt: Path, *, now: datetime.datetime, **kwargs) -> Path:
+    """Run `mint_record` against the throwaway checkout at `root`, with the
+    clock frozen at `now`."""
+    summaries = _summaries(root)
+    with _offline_checkout(root, klt, now):
+        return cross_check.mint_record(
+            summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
+        )
+
+
+def _calls(log: Path) -> list[str]:
+    """Every `klt` invocation a logging stub recorded, one argv per entry."""
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def _uploads(calls: list[str]) -> list[str]:
+    """The `klt artifact put` calls that store a file (`store_files()`'s
+    `artifact put --help` capability probe uploads nothing)."""
+    return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
+
+
+def _short_sha(root: Path) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()[:7]
 
 
 def _meta(record: Path) -> dict:
@@ -232,7 +291,7 @@ def test_mint_with_supersedes() -> None:
         bin_dir.mkdir()
         klt = _write_exec(bin_dir / "klt", STUB)
 
-        record = _mint(root, klt, author="test-author (issue #315)")
+        record = _mint(root, klt, now=_tick(0), author="test-author (issue #315)")
         meta = _meta(record)
         text = record.read_text(encoding="utf-8")
         check("plain mint: supersedes is null in metadata", meta["supersedes"] is None,
@@ -247,7 +306,10 @@ def test_mint_with_supersedes() -> None:
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
-        superseding = _mint(root, klt, author="other (issue #315)", supersedes=prior_id)
+        prior_bytes = record.read_bytes()
+        superseding = _mint(
+            root, klt, now=_tick(1), author="other (issue #315)", supersedes=prior_id
+        )
         meta2 = _meta(superseding)
         text2 = superseding.read_text(encoding="utf-8")
         check("superseding mint: metadata carries the id",
@@ -256,18 +318,24 @@ def test_mint_with_supersedes() -> None:
               f"- **Supersedes**: {prior_id}" in text2)
         check("superseding mint: author line carries --author",
               "other (issue #315)" in text2)
-        check("superseding mint: prior record untouched", record.exists())
+        check("superseding mint: prior record untouched",
+              superseding != record and record.read_bytes() == prior_bytes)
 
         # Several live ancestors at once -> list form; one id stays scalar.
         id2 = meta2["record_id"]
-        multi = _mint(root, klt, author="third (issue #336)", supersedes=[prior_id, id2])
+        multi = _mint(
+            root, klt, now=_tick(2), author="third (issue #336)",
+            supersedes=[prior_id, id2],
+        )
         meta3 = _meta(multi)
         text3 = multi.read_text(encoding="utf-8")
         check("multi-supersede mint: metadata carries a list",
               meta3["supersedes"] == [prior_id, id2], repr(meta3["supersedes"]))
         check("multi-supersede mint: bullet lists both ids",
               f"- **Supersedes**: {prior_id}, {id2}" in text3)
-        single = _meta(_mint(root, klt, author="fourth (issue #336)", supersedes=[prior_id]))
+        single = _meta(_mint(
+            root, klt, now=_tick(3), author="fourth (issue #336)", supersedes=[prior_id]
+        ))
         check("one-element list mints the legacy scalar",
               single["supersedes"] == prior_id, repr(single["supersedes"]))
 
@@ -286,6 +354,191 @@ def test_mint_with_supersedes() -> None:
                 check("resolve_supersedes rejects an unknown id", False)
         finally:
             cross_check.REPO_ROOT, _repo_utils.REPO_ROOT = saved
+
+
+def _refused(label: str, root: Path, klt: Path, **mint_kwargs) -> None:
+    """A mint on a taken id must raise `RecordIdCollisionError` naming the
+    id, having asked `klt` for nothing -- no upload, not even the probe."""
+    log = klt.parent / "calls.log"
+    calls_before = _calls(log)
+    rid = f"{mint_kwargs['now']:%Y%m%d-%H%M%S}-{_short_sha(root)}"
+    try:
+        _mint(root, klt, **mint_kwargs)
+    except cross_check.RecordIdCollisionError as exc:
+        check(f"{label}: refused as a record-id collision", True)
+        check(f"{label}: the error names the id", rid in str(exc), str(exc))
+    else:
+        check(f"{label}: refused as a record-id collision", False,
+              "the mint went ahead")
+    check(f"{label}: zero uploads, no klt call at all", _calls(log) == calls_before,
+          repr(_calls(log)[len(calls_before):]))
+
+
+def test_mint_refuses_taken_record_id() -> None:
+    """Two mints at one revision in one UTC second derive the same record id
+    (issue #677). The second must fail before staging or uploading anything
+    and leave the first's record and manifest exactly as they were; a mint
+    one second later gets its own id."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
+        log = bin_dir / "calls.log"
+        sha = _short_sha(root)
+        records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+        manifests = root / "manifests" / "artifacts"
+        staging = root / cross_check.ARTIFACT_STAGING_DIR
+
+        first = _mint(root, klt, now=_tick(0), author="first (issue #677)")
+        first_id = first.stem
+        check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
+              first_id == f"20260102-030405-{sha}", first_id)
+        manifest = manifests / f"{cross_check.EXPERIMENT_SLUG}-{first_id}.manifest.json"
+        check("first mint: one upload per transcript", len(_uploads(_calls(log))) == 2,
+              repr(_calls(log)))
+        record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
+
+        # Same second, same revision: the id is taken by a record + manifest.
+        _refused("same-second mint", root, klt, now=_tick(0),
+                 author="second (issue #677)", supersedes=first_id)
+        check("same-second mint: first record is byte-identical",
+              first.read_bytes() == record_bytes)
+        check("same-second mint: first manifest is byte-identical",
+              manifest.read_bytes() == manifest_bytes)
+        check("same-second mint: still one record and one manifest",
+              len(list(records.glob("*.md"))) == 1
+              and len(list(manifests.glob("*.manifest.json"))) == 1)
+        check("same-second mint: no staging left behind",
+              not (staging / first_id).exists())
+
+        # A manifest alone takes the id too (a mint that stored its
+        # transcripts and died before the record, or a hand-run `artifact put`).
+        lone_id = f"{_tick(5):%Y%m%d-%H%M%S}-{sha}"
+        lone = manifests / f"{cross_check.EXPERIMENT_SLUG}-{lone_id}.manifest.json"
+        lone.write_text('{"schema_version": 1, "entries": []}\n')
+        _refused("manifest-only id", root, klt, now=_tick(5), author="x (issue #677)")
+        check("manifest-only id: manifest is byte-identical",
+              lone.read_text() == '{"schema_version": 1, "entries": []}\n')
+        check("manifest-only id: no record written",
+              not (records / f"{lone_id}.md").exists())
+
+        # Another writer holds the id: its staging directory is the claim, and
+        # the refused mint must not sweep the holder's staged bytes away.
+        held_id = f"{_tick(6):%Y%m%d-%H%M%S}-{sha}"
+        held = staging / held_id
+        held.mkdir(parents=True)
+        (held / "width-4.jsonl").write_text("the holder's staged transcript\n")
+        _refused("id held by another writer", root, klt, now=_tick(6),
+                 author="x (issue #677)")
+        check("id held by another writer: its staged bytes survive",
+              (held / "width-4.jsonl").is_file()
+              and (held / "width-4.jsonl").read_text() == "the holder's staged transcript\n")
+        check("id held by another writer: no record or manifest written",
+              not (records / f"{held_id}.md").exists()
+              and not (manifests / f"{cross_check.EXPERIMENT_SLUG}-{held_id}.manifest.json").exists())
+
+        # One second later the retry derives its own id, so both records
+        # exist and the second can supersede the first.
+        retry = _mint(root, klt, now=_tick(1), author="second (issue #677)",
+                      supersedes=first_id)
+        check("later-second retry: mints its own record",
+              retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
+        check("later-second retry: supersedes the first",
+              _meta(retry)["supersedes"] == first_id, repr(_meta(retry)["supersedes"]))
+        check("later-second retry: both records exist, the first byte-identical",
+              retry.is_file() and first.read_bytes() == record_bytes)
+        check("later-second retry: first manifest is byte-identical",
+              manifest.read_bytes() == manifest_bytes)
+
+
+def test_overlapping_mints_claim_one_id() -> None:
+    """Writers that overlap on one id (issue #677): exactly one claims it,
+    the rest are refused having uploaded nothing.
+
+    The overlap is by construction, not by timing: whichever writer reaches
+    the artifact store is held there until every other writer has finished
+    its attempt, so the losers all run while the winner still holds the id.
+    """
+    writers = 4
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
+        records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+        manifests = root / "manifests" / "artifacts"
+        summaries = _summaries(root)
+
+        start = threading.Barrier(writers)
+        others_done = threading.Event()
+        lock = threading.Lock()
+        outcomes: dict[int, Path | Exception] = {}
+        real_store = cross_check.store_files
+
+        def held_store(*args, **kwargs):
+            # Bounded: if no writer is ever refused the wait times out and
+            # the checks below report it, rather than the test hanging.
+            others_done.wait(timeout=10)
+            return real_store(*args, **kwargs)
+
+        def writer(n: int) -> None:
+            start.wait()
+            try:
+                outcome = cross_check.mint_record(
+                    summaries, TOOL_VERSIONS, klt=str(klt),
+                    author=f"writer-{n} (issue #677)",
+                )
+            except Exception as exc:  # any failure is an outcome, checked below
+                outcome = exc
+            with lock:
+                outcomes[n] = outcome
+                if len(outcomes) >= writers - 1:
+                    others_done.set()
+
+        with _offline_checkout(root, klt, _tick(0)):
+            cross_check.store_files = held_store
+            try:
+                threads = [threading.Thread(target=writer, args=(n,)) for n in range(writers)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=60)
+            finally:
+                cross_check.store_files = real_store
+
+        won = {n: o for n, o in outcomes.items() if isinstance(o, Path)}
+        lost = [o for o in outcomes.values() if isinstance(o, Exception)]
+        check("overlapping mints: every writer finished", len(outcomes) == writers,
+              f"{len(outcomes)}/{writers}")
+        check("overlapping mints: exactly one writer mints", len(won) == 1,
+              f"{len(won)} writers returned a record")
+        check(
+            "overlapping mints: every other writer is refused as a collision",
+            len(lost) == writers - 1
+            and all(isinstance(e, cross_check.RecordIdCollisionError) for e in lost),
+            repr(lost),
+        )
+        calls = _calls(bin_dir / "calls.log")
+        check("overlapping mints: only the winner uploads (one per transcript)",
+              len(_uploads(calls)) == len(summaries), repr(calls))
+        minted = list(records.glob("*.md"))
+        stored = list(manifests.glob("*.manifest.json"))
+        check("overlapping mints: one record and one manifest",
+              len(minted) == 1 and len(stored) == 1,
+              f"{len(minted)} record(s), {len(stored)} manifest(s)")
+        if len(won) == 1 and len(minted) == 1 and len(stored) == 1:
+            (winner, path), = won.items()
+            check("overlapping mints: the record is the winner's",
+                  path == minted[0]
+                  and f"writer-{winner} (issue #677)" in path.read_text(encoding="utf-8"))
+            entries = json.loads(stored[0].read_text())["entries"]
+            check("overlapping mints: the manifest holds only the winner's uploads",
+                  len(entries) == len(summaries), f"{len(entries)} entries")
+        check("overlapping mints: the claim is released",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
 def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
@@ -474,8 +727,8 @@ def _seed_rule_cli(
     the completed process, the repo root and the tools' call log.
 
     A fresh repo per call: a record id is second-resolution, so two mints
-    into one repo inside the same second would land on the same file and
-    read as a single record.
+    into one repo inside the same second derive the same id and the second
+    is refused (issue #677).
     """
     root = tmp / name
     root.mkdir()
@@ -585,11 +838,79 @@ def test_cli_seed_rule() -> None:
                 )
 
 
+def test_cli_reports_taken_record_id() -> None:
+    """The real CLI on a taken record id (issue #677): a FATAL naming the
+    collision and a nonzero exit, not a traceback; nothing uploaded; the
+    holder's records untouched.
+
+    The subprocess reads the wall clock, which this test cannot freeze, so
+    it instead takes every id this revision can derive for the next few
+    minutes: whichever second the mint lands in, its id is already in use.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "repo"
+        root.mkdir()
+        _init_repo(root)
+        sha = _short_sha(root)
+        recs = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+        recs.mkdir(parents=True)
+        t0 = datetime.datetime.now(datetime.timezone.utc)
+        for offset in range(-5, 300):
+            when = t0 + datetime.timedelta(seconds=offset)
+            (recs / f"{when:%Y%m%d-%H%M%S}-{sha}.md").write_text(f"held {offset}\n")
+        before = {p.name: p.read_bytes() for p in recs.iterdir()}
+
+        klt_dir = root / "stub-bin"
+        klt_dir.mkdir()
+        klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+        _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
+        log = klt_dir / "calls.log"
+        env = {
+            **os.environ,
+            "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
+            "KLT": str(klt),
+            "KLT_CALL_LOG": str(log),
+            "REPO_ROOT": str(root),
+            "KLT_ARTIFACT_BROKER": "stub-broker",
+            "STUB_MODE": "ok",
+            "CROSS_CHECK_NO_REEXEC": "1",
+        }
+        proc = subprocess.run(
+            [
+                sys.executable, str(SCRIPT_DIR / "cross_check.py"),
+                "--widths", "4", "--cases", "2",
+                "--mint-record", "--author", "cli-test (issue #677)",
+            ],
+            capture_output=True, text=True, env=env,
+        )
+        calls = _calls(log)
+        check("taken-id CLI run: the cross-check itself ran and passed",
+              "RESULT: PASS" in proc.stdout
+              and any(c.startswith("functional-verification") for c in calls),
+              proc.stdout[-300:])
+        check("taken-id CLI run exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("taken-id CLI run: FATAL names the collision",
+              "FATAL: no record minted -- record id " in proc.stderr
+              and "already" in proc.stderr, proc.stderr[-400:])
+        check("taken-id CLI run: no traceback", "Traceback" not in proc.stderr,
+              proc.stderr[-400:])
+        check("taken-id CLI run: zero uploads", not _uploads(calls), repr(_uploads(calls)))
+        check("taken-id CLI run: every held record is byte-identical",
+              {p.name: p.read_bytes() for p in recs.iterdir()} == before)
+        check("taken-id CLI run: no manifest written",
+              not any((root / "manifests").rglob("*.manifest.json")))
+        check("taken-id CLI run: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+
 def main() -> int:
     test_mint_with_supersedes()
+    test_mint_refuses_taken_record_id()
+    test_overlapping_mints_claim_one_id()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
+    test_cli_reports_taken_record_id()
     return 1 if failures else 0
 
 
