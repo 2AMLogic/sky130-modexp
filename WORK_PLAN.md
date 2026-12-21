@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-19T22:43:29Z (snapshot; compare against live labels)_
+_Generated: 2026-12-21T16:14:00Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,13 +18,13 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-_None._
+- **#674**: Reject exploratory seeds when minting width-cross-check evidence
 
 ## Important
 
 `loom:important`; taken before unlabelled work.
 
-_None._
+- **#673**: Use the selected klt executable for width-cross-check artifact uploads
 
 ## Ready
 
@@ -42,7 +42,11 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#668**: Shrink the two fleet self-test bullets in verification/README.md to pointers: they replay the module docstrings and have drifted behind them
+- **#669**: Pin the DR-0001 interface contract with a regression and correct its false `result`-holds-during-computation claim
+- **#671**: Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
+- **#673**: Use the selected klt executable for width-cross-check artifact uploads
+- **#674**: Reject exploratory seeds when minting width-cross-check evidence
 
 ## PRs Awaiting Review
 
@@ -54,17 +58,18 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#672**: docs: replace fleet self-test README bullets with docstring pointers — closes #668
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
+- **#670**: Add an exhaustive in-domain sweep at WIDTH=4 and 5 to the bit-exact gate *(curated)*
 
 ## Proposed (Architect / Hermit)
 
-_None._
+- **#670**: Add an exhaustive in-domain sweep at WIDTH=4 and 5 to the bit-exact gate *(architect)*
 
 ## Epics
 
@@ -75,14 +80,14 @@ _None._
 | Bucket | Count |
 |------|-------|
 | Operator merge-risk holds | 0 |
-| Very important | 0 |
-| Important | 0 |
+| Very important | 1 |
+| Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 5 |
 | Held, no other bucket | 3 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 1 |
-| Architect / Hermit proposals | 0 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 2 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
