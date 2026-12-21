@@ -11,6 +11,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-21
+
+- **PR #326**: docs: roadmap as of 2026-12-21
+
 ### 2026-12-19
 
 - **PR #664**: docs(spec): DR-0022 re-qualifies the 18-corner rebuild sweep
@@ -434,15 +438,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #222**: build: pin signoff-report klt to the SHA with the item 6 not_applicable grader
 - **PR #221**: build: bump evidence-leg klt pin to klayout-tools#3605 merge commit
 - **PR #219**: feat(verification): keep new run evidence bytes in the artifact store, commit manifests
-
-### 2026-10-21
-
-- **Issue #214** (closed): CI red on main: test-guard-installed-file-writes.sh classifies checkout as 'consumer' after v0.19.1201 resync
-- **PR #215**: ci: skip layout-bound guard installed-file-writes suite in consumer CI
-- **PR #213**: Bump Repo Skills 0.24.3 -> 0.24.7
-- **PR #181**: fix(ci): repair Loom guard-hook regression suites (#180)
-
-### 2026-10-20
-
-- **Issue #193** (closed): setup-env.sh enables only sky130_fd_pr, so a fresh provision cannot run klt synthesize (no sky130_fd_sc_hd)
-- **PR #197**: fix(setup-env): fetch sky130_fd_sc_hd and fail when it is missing
