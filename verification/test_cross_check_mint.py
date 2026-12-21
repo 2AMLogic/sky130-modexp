@@ -43,6 +43,12 @@
    later a mint gets its own id and can supersede the first. The real CLI
    must report the collision as a FATAL, not a traceback.
 
+6. A zero-case run never mints (issue #693). `--cases 0` with
+   `--mint-record` passes in klt's own verdict and leaves a transcript that
+   is "complete" at 0 of 0, yet the CLI must exit nonzero, print no `PASS`,
+   leave no record and no manifest, and upload nothing. `--cases 1` still
+   mints one record and one manifest: the floor is one observed vector.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -714,11 +720,12 @@ SEED_RULE_WIDTH = 4
 
 
 def _seed_rule_cli(
-    tmp: Path, name: str, args: list[str]
+    tmp: Path, name: str, args: list[str], *, cases: int = 2
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
-    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
-    the completed process, the repo root and the tools' call log.
+    """Run the real CLI (one `WIDTH`, `cases` cases -- 2 unless given) against
+    a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process, the repo root and the
+    tools' call log.
 
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
@@ -745,7 +752,7 @@ def _seed_rule_cli(
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(SEED_RULE_WIDTH), "--cases", "2", *args,
+            "--widths", str(SEED_RULE_WIDTH), "--cases", str(cases), *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
@@ -832,6 +839,56 @@ def test_cli_seed_rule() -> None:
                 )
 
 
+def test_cli_zero_cases_never_mint() -> None:
+    """A record is evidence that the simulator compared the DUT against the
+    reference at a `WIDTH` (issue #693). `--cases 0` compares nothing: klt
+    still reports a passing test and the transcript still holds exactly the
+    requested 0 rows, so only the shared transcript judge can refuse. With
+    `--mint-record` the run must exit nonzero having printed no `PASS`,
+    written no record or manifest, and uploaded nothing; `--cases 1` mints
+    as usual."""
+    mint = ["--mint-record", "--author", "cli-test (issue #693)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _seed_rule_cli(tmp_p, "zero-mint", mint, cases=0)
+        calls = _calls(log)
+        records, manifests = _minted(root)
+        check("--cases 0 with --mint-record: the cross-check itself ran",
+              any(c.startswith("functional-verification") for c in calls), calls)
+        check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
+              f"rc={proc.returncode}")
+        check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
+              f"WIDTH={SEED_RULE_WIDTH}: PASS" not in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record prints no 'RESULT: PASS'",
+              "RESULT: PASS" not in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record reports RESULT: FAIL",
+              "RESULT: FAIL" in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record names the cause",
+              "INCOMPLETE: no vectors observed" in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record: no traceback",
+              "Traceback" not in proc.stderr, proc.stderr[-300:])
+        check("--cases 0 with --mint-record writes no record", not records,
+              ", ".join(p.name for p in records))
+        check("--cases 0 with --mint-record writes no manifest", not manifests,
+              ", ".join(p.name for p in manifests))
+        check("--cases 0 with --mint-record: zero uploads",
+              not _uploads(calls), repr(_uploads(calls)))
+        check("--cases 0 with --mint-record: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+        proc, root, _ = _seed_rule_cli(tmp_p, "one-mint", mint, cases=1)
+        records, manifests = _minted(root)
+        check("--cases 1 with --mint-record passes", proc.returncode == 0,
+              (proc.stdout + proc.stderr)[-400:])
+        check("--cases 1 with --mint-record mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+        check("--cases 1 with --mint-record reports 1/1",
+              f"WIDTH={SEED_RULE_WIDTH}: PASS -- 1/1 match, 0 mismatches" in proc.stdout,
+              proc.stdout[-400:])
+
+
 def test_cli_reports_taken_record_id() -> None:
     """The real CLI on a taken record id (issue #677): a FATAL naming the
     collision and a nonzero exit, not a traceback; nothing uploaded; the
@@ -905,6 +962,7 @@ def main() -> int:
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
+    test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
     return 1 if failures else 0
 
