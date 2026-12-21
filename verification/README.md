@@ -580,7 +580,13 @@ since a checker that silently stops catching a violation is worse than none:
   sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
   before any tool runs when that pin file is missing, declares no version,
   or declares an empty one, and holds each CI job (`cross-check`,
-  `signoff`) to invoking each installer exactly once.
+  `signoff`) to invoking each installer exactly once. It also executes the
+  retry command `scripts/setup-env.sh` prints when its package install
+  fails, from a checkout path containing a space and a backslash -- once
+  more with the script's `echo` expanding backslash escapes (`xpg_echo`) --
+  and holds it to the same venv `pip` and the same exact requirements, each
+  an argument of its own, as the failed install, minus `--quiet` (issue
+  #692).
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a
