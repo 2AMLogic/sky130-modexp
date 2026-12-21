@@ -2,6 +2,17 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-21
+
+- **Issue #214** (closed): CI red on main: test-guard-installed-file-writes.sh classifies checkout as 'consumer' after v0.19.1201 resync
+- **PR #215**: ci: skip layout-bound guard installed-file-writes suite in consumer CI
+- **PR #213**: Bump Repo Skills 0.24.3 -> 0.24.7
+- **PR #181**: fix(ci): repair Loom guard-hook regression suites (#180)
+
+### 2026-10-20
+
+- **Issue #193** (closed): setup-env.sh enables only sky130_fd_pr, so a fresh provision cannot run klt synthesize (no sky130_fd_sc_hd)
+- **PR #197**: fix(setup-env): fetch sky130_fd_sc_hd and fail when it is missing
 ### 2026-10-17
 
 - **Issue #206** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools#3443 and #3550 to unblock #199 (T1 item 7) and #201
