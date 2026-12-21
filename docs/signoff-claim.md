@@ -275,7 +275,14 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   (`spef_path: null`, `parasitics_source: "none"`) and **no clock
   uncertainty** (nor timing derate or I/O delays; 17 endpoints are
   unconstrained). They are not SPEF-annotated signoff numbers and leave no
-  allowance for wire parasitics.
+  allowance for wire parasitics. Record
+  `verification/records/sta-corner-sweep/records/20261221-214306-d83d6ba.md`
+  times those 17 endpoints and the `rst_n` release at zero external delay
+  (same DEF, corners, periods and propagated clock, no SPEF): every data
+  input and a post-edge `rst_n` release need a hold window after the `clk`
+  edge (operands **0.14 to 1.21 ns**, `rst_n` **0.41 to 4.23 ns** over the
+  18 corners), the outputs are valid **0.47 to 4.12 ns** after the edge, and
+  no grade above changes.
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
