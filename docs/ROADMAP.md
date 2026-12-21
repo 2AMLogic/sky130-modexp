@@ -60,10 +60,14 @@ Nothing in the agent queue is unblocked. CI on `main` is no longer red: #311
 is closed and PR #313 merged. The open work is all waiting on an operator or
 on infrastructure.
 
-1. **Ratify or decline the three `proposed` records** (DR-0018, DR-0019,
-   DR-0022). Done when each carries a final status through the two-key step.
-   Operator decision, not agent work.
-2. **Merge-risk hold digest** (#75). Operator review of held PRs.
+1. **Ratify or decline DR-0018, DR-0019 and DR-0022.** 13 records are
+   `proposed` on `6e0f980` (DR-0007 to DR-0016, DR-0018, DR-0019, DR-0022;
+   index in `spec/README.md`). These three are the subset this page's
+   open questions depend on: DR-0018 and DR-0019 gate the entry-constant and
+   pipelined-halves work under Later, and DR-0022 is the live evidence for
+   the 18-corner sweep. DR-0007 to DR-0016 are earlier proposed records this
+   page does not triage. Done when each of the three carries a final status
+   through the two-key step. Operator decision, not agent work.
 
 ## Next
 
@@ -90,8 +94,9 @@ on infrastructure.
 
 ## Blocked and waiting
 
-- **Operator decisions:** ratification of DR-0018, DR-0019 and DR-0022; #224
-  (when the first mint campaign runs); #75 (merge-risk hold digest).
+- **Operator decisions:** ratification of DR-0018, DR-0019 and DR-0022 (the
+  priority subset of the 13 `proposed` records, see Now); #224 (when the
+  first mint campaign runs).
 - **Infrastructure:** #184 (audit host lacks Python and Icarus).
 - **Held:** #374 (`loom:blocked`).
 
