@@ -43,6 +43,9 @@ need a concrete schema to be checkable rather than aspirational:
   `test_modexp.py` against `modexp.v` (default `WIDTH=16`) via Icarus.
 - `cross_check.py` / `cross_check_tb.py` — the deterministic multi-`WIDTH`
   cross-check (see "Why a separate cross-check driver" below).
+- `cross_check_exhaustive_tb.py` — the enumerating testbench
+  `cross_check.py --exhaustive` runs instead of `cross_check_tb.py` (see
+  "Exhaustive in-domain sweep" below).
 - `gate-level/` — post-route **gate-level** simulation: the derived netlist
   of the routed layout, the `klt functional-verification` request that runs
   `test_modexp.py` (unmodified — this very file, reached through the
@@ -65,8 +68,9 @@ need a concrete schema to be checkable rather than aspirational:
   record 0001's out-of-domain mismatch; violates `base_in < mod_in` on
   purpose, so it is never part of the correctness gate.
 - `test_cross_check_mint.py` / `test_cross_check_fail.py` /
-  `test_cross_check_klt_resolution.py` — `cross_check.py`'s self-tests
-  (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
+  `test_cross_check_exhaustive.py` / `test_cross_check_klt_resolution.py` —
+  `cross_check.py`'s self-tests (record minting, failing-`WIDTH`
+  diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
@@ -111,6 +115,14 @@ python3 verification/cross_check.py          # report only (what `npm run test` 
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/a
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/b
 cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
+```
+
+Run every in-domain vector at `WIDTH` = 4 and 5 instead of a sample (see
+"Exhaustive in-domain sweep" below) with:
+
+```bash
+python3 verification/cross_check.py --exhaustive               # WIDTH 4 and 5
+python3 verification/cross_check.py --exhaustive --widths 4    # 1,904 vectors
 ```
 
 To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
@@ -172,6 +184,42 @@ separate knobs: the recorded vectors are drawn from
 `random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
 global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
 value so nothing in a run draws from OS entropy.
+
+## Exhaustive in-domain sweep (`--exhaustive`)
+
+The cross-check above samples: 500 random vectors per `WIDTH`. At the two
+smallest widths the whole DR-0001 input domain (`base < mod`, `mod > 1`,
+every `exp`) is small enough to run in full, and `cross_check.py
+--exhaustive` does that:
+
+| `WIDTH` | in-domain vectors | what the 500-case sample reaches |
+|---|---|---|
+| 4 | 1,904 | at most 26.3% of them |
+| 5 | 15,840 | none: the randomized run does not include this `WIDTH` |
+
+`WIDTH` = 6 is already 128,960 vectors, so `--exhaustive` accepts only 4
+and 5, and runs both when `--widths` is not given.
+
+- **A separate testbench.** The vectors come from
+  `cross_check_exhaustive_tb.py`, not from a mode of `cross_check_tb.py`:
+  live `width-cross-check` records pin `cross_check_tb.py`'s content hash,
+  so that file stays as recorded. The exhaustive module enumerates `mod`
+  ascending, then `base`, then `exp`, and writes the same seven-key
+  transcript line. It takes its bounds from the elaborated `WIDTH` alone and
+  refuses any `WIDTH` other than 4 or 5 itself.
+- **The count is derived twice.** The testbench enumerates; the driver
+  computes the domain size in closed form (`2^W × (2^W(2^W − 1)/2 − 1)`) and
+  fails the run unless the transcript holds exactly that many lines.
+- **Deterministic by construction.** No seed selects the vectors, so two
+  runs write byte-identical transcripts; CI runs the leg twice and `cmp`s
+  them.
+- **A gate, not recorded evidence.** `--exhaustive` is a usage error
+  together with `--mint-record` (a minted record cites `cross_check_tb.py`,
+  which did not produce these transcripts), `--cases` or `--seed`. No
+  record rests on this leg.
+- **`WIDTH` = 5 is not a verified `WIDTH`.** `spec/modexp.md` ratifies 16 as
+  primary and 4/6/8 as verified bit-exact. Running 5 here adds a check; it
+  does not change that row.
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -444,7 +492,9 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
   two runs' vector transcripts are byte-identical — the pinned seed is
-  verified, not just asserted.
+  verified, not just asserted; then the exhaustive in-domain sweep at
+  `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
+  transcripts compared byte for byte.
 - **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
   `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
   committed block manifest and byte-compares it against the committed
