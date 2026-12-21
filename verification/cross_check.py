@@ -448,8 +448,8 @@ def main() -> int:
         default=PINNED_BASE_SEED,
         help=(
             "base seed (default: pinned constant "
-            f"{PINNED_BASE_SEED}; do not override when producing recorded "
-            "evidence -- only for exploratory runs)"
+            f"{PINNED_BASE_SEED}; any other value is for exploratory runs "
+            "only and is rejected with --mint-record)"
         ),
     )
     parser.add_argument(
@@ -496,6 +496,15 @@ def main() -> int:
         parser.error("--mint-record requires --author (the record's author line)")
     if not args.mint_record and (args.author or args.supersedes is not None):
         parser.error("--author/--supersedes are only meaningful with --mint-record")
+    # The record's Run configuration names PINNED_BASE_SEED as the base seed,
+    # so a record minted from any other seed would describe a vector stream
+    # its own text cannot reproduce (issue #674).
+    if args.mint_record and args.seed != PINNED_BASE_SEED:
+        parser.error(
+            f"--mint-record requires the pinned base seed {PINNED_BASE_SEED} "
+            f"(got --seed {args.seed}): a custom seed is for exploratory runs "
+            "only. Drop --seed to mint, or drop --mint-record to explore"
+        )
     if args.supersedes is not None:
         if len(set(args.supersedes)) != len(args.supersedes):
             print("FATAL: --supersedes given the same record id twice", file=sys.stderr)
