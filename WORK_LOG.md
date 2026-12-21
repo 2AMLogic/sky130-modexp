@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #733**: docs: record the port and reset timing of the committed layout at 18 corners and propose DR-0026
+- **PR #699**: docs: record SPEF-annotated timing at 18 corners and propose 0024
+- **Issue #710** (closed): Time the port and reset paths: the 18-corner sweep constrains only the clock, so no input, output or reset-release timing is on record
+- **Issue #683** (closed): Time the 18 ratified clock periods with extracted parasitics (SPEF) and record the result
 - **PR #730**: feat(verification): gate CI on the seeded-mutant check with an exhaustive leg
 - **Issue #671** (closed): Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
 - **PR #703**: fix: pin the shared DUT driver in minted width-cross-check records
