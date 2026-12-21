@@ -413,8 +413,9 @@ def mint_record(
   + Icarus ({tool_versions["iverilog"]}); one `random.Random` instance per
   WIDTH seeded from `--seed` (base {PINNED_BASE_SEED}).
 - **Statistical convention**: N = {run_summaries[0]["cases"]} random cases per WIDTH,
-  drawn deterministically (fixed seed, no repetition), 0-mismatch pass/fail
-  (not a distribution claim)
+  N draws with replacement from that WIDTH's fixed-seed `random.Random` (the
+  seed fixes the sequence across runs; an input triple may recur within one
+  run), 0-mismatch pass/fail (not a distribution claim)
 - **Result**:
 {result_lines}
   - **Overall: PASS** ({total_cases - total_mismatches}/{total_cases} across all WIDTHs)

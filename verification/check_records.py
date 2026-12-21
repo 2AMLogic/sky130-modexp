@@ -39,7 +39,10 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    path and shared by every record citing it, and must match. A live
    record whose cited source has since changed is a stale record -- exactly
    the case this check exists to catch. Superseded records are exempt (they
-   are frozen history, not a claim about current sources).
+   are frozen history, not a claim about current sources). Superseded
+   means named in the `supersedes` of a record in the *same* experiment
+   directory: record ids are unique per experiment, not repo-wide, so a
+   successor in another experiment exempts nothing here.
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -345,9 +348,19 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
 
 
 def check_hash_freshness(
-    record: _LoadedRecord, superseded_ids: set, current_hashes: dict[Path, str]
+    record: _LoadedRecord,
+    superseded_ids_by_experiment: dict[str, set[str]],
+    current_hashes: dict[Path, str],
 ) -> list[str]:
     """Freshness of one record's cited inputs against the working tree.
+
+    `superseded_ids_by_experiment` maps an experiment directory name to the
+    ids records *in that experiment* supersede; the directory is identified
+    exactly as the supersedes reference check in `lint_record` identifies
+    it. Record ids are unique only within an experiment (`drc-lvs` and
+    `gate-level-sim` both hold a `20260816-174310-5e656e5`), so only a
+    successor in the record's own experiment freezes it -- one elsewhere
+    exempts nothing.
 
     `current_hashes` is the digest lookup the invocation owns, keyed by
     working-tree path (issue #591). Live records routinely cite the same
@@ -364,8 +377,9 @@ def check_hash_freshness(
         return errors  # already reported by lint_record
     meta = record.meta
 
+    experiment = path.parent.parent.name  # .../<experiment>/records/<id>.md
     record_id = meta.get("record_id")
-    if record_id in superseded_ids:
+    if record_id in superseded_ids_by_experiment.get(experiment, set()):
         return errors  # frozen history, exempt from freshness
 
     for item in meta.get("provenance", {}).get("inputs", []) or []:
@@ -472,21 +486,29 @@ def main() -> int:
         experiment = record.path.parent.parent.name
         all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
 
-    superseded_ids: set[str] = set()
+    superseded_ids_by_experiment: dict[str, set[str]] = {}
     for record in records:
         if record.meta_error is not None:
             continue  # reported by lint_record
         try:
-            superseded_ids.update(normalize_supersedes(record.meta.get("supersedes")))
+            superseded = normalize_supersedes(record.meta.get("supersedes"))
         except ValueError:
-            pass  # reported by lint_record
+            continue  # reported by lint_record
+        # Keyed by the successor's own experiment directory (the same
+        # identity `lint_record` resolves its targets against): an id a
+        # record supersedes freezes that record there, not a same-id record
+        # in another experiment.
+        experiment = record.path.parent.parent.name
+        superseded_ids_by_experiment.setdefault(experiment, set()).update(superseded)
 
     # Created inside main() so every invocation -- including a second call
     # in one process -- hashes the tree it actually sees (issue #591).
     current_hashes: dict[Path, str] = {}
     for record in records:
         errors = lint_record(record, all_ids_by_experiment)
-        errors += check_hash_freshness(record, superseded_ids, current_hashes)
+        errors += check_hash_freshness(
+            record, superseded_ids_by_experiment, current_hashes
+        )
         if errors:
             print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
             for e in errors:

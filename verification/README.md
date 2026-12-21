@@ -482,6 +482,12 @@ RTL changed since the record was minted, so the record's claim can no longer
 be trusted at `HEAD` and a fresh record is required. Superseded records are
 exempt from this re-check: they are frozen history describing what was true
 at the commit they cite, not a live claim about the current tree.
+Supersession is scoped the way `supersedes` itself is — to the same
+experiment directory. Record ids are unique per experiment, not repo-wide
+(`drc-lvs` and `gate-level-sim` both hold a `20260816-174310-5e656e5`, each
+with its own successor), so only a successor in a record's own experiment
+freezes it; a live record that merely shares an id with a superseded record
+elsewhere stays live and goes stale on its own.
 
 **Semantic-merge races and list-valued `supersedes`.** Two PRs that edit
 the *same* source file in non-overlapping regions can merge cleanly (no
