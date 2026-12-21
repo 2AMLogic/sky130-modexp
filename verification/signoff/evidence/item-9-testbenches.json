@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:9363441fabd8beaa25ccf0f6bd059c8da4946581627e3600e3e51d0d8bb05242"
+        "content_hash": "sha256:05d05ee1a87112ded8199d77a783d53f9252cf950d94ac43ddbfa9184c5ac94c"
       },
       {
         "check": "present",
