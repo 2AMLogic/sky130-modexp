@@ -282,6 +282,15 @@ private and manifests are public, so a manifest is safe to commit.
     `verification/cross_check_tb.py`) has changed. An id with no matching
     record exits nonzero *before* the simulation runs and before anything is
     stored -- `klt artifact put` is permanent, so a typo must not get that far.
+  - The record id is claimed exclusively before anything is staged or
+    stored. The id is `<UTC second>-<short sha>`, so two mints at one
+    revision in one second derive the same one. If a record or manifest
+    already uses the id, or another mint in this checkout is still writing
+    under it (its `.artifact-staging/<record-id>/` exists), the mint exits
+    nonzero with `FATAL: no record minted`, uploads nothing, and leaves the
+    existing record and manifest byte-for-byte unchanged. Re-run: a mint in a
+    later second derives its own id, and can `--supersedes` the earlier one.
+    The claim is per checkout; it does not coordinate separate clones.
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
   `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
