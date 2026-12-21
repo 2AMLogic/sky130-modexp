@@ -268,6 +268,10 @@ private and manifests are public, so a manifest is safe to commit.
   invocation that succeeds creates a new record.
   - `--author` is required with `--mint-record`: the record's
     **Timestamp / author** line is evidence provenance, not a constant.
+  - `--seed` must be the pinned base seed (the default) with `--mint-record`:
+    the record's **Run configuration** names that seed, so any other value
+    exits nonzero before the simulation runs and before anything is stored.
+    A custom `--seed` is for exploratory runs without `--mint-record`.
   - `--supersedes RECORD_ID` retires an existing record of the same
     experiment, writing that id into both the `record-meta` `supersedes` key
     and the **Supersedes** bullet. Repeat the flag to retire several live
