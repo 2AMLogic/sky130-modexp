@@ -81,6 +81,22 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
+- `synth_order_sensitivity.py` — measures how far a declaration-order
+  shuffle of one RTL file (the same multiset of lines, only the module's
+  own single-line `reg` declarations permuted, each variant checked and
+  elaborated in Icarus first) moves `klt synthesize`'s `instance_count` and
+  `area_um2`: the noise floor a cell-count comparison is read against
+  (issue #698; the band and the rule that two RTL versions are compared
+  band against band, same seeds and variant count, are in
+  `docs/baseline.md` beside the reproducibility note). Variants are staged
+  under a git-ignored work dir inside the repository, never under `rtl/`,
+  and synthesized one at a time; the record for `rtl/modexp.v` is under
+  `records/synthesis-baseline/`.
+- `test_synth_order_sensitivity.py` — that script's self-test: the movable
+  set on a fixture holding one excluded kind per line and on the real RTL,
+  every refusal of the variant check, the work-dir refusals against real
+  `git check-ignore`, and the CLI end to end against stub `git`, `iverilog`
+  and `klt` including same-seed reproducibility.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
