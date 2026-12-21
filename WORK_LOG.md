@@ -13,6 +13,43 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #729**: fix: cite one git revision throughout a minted cross-check record
+- **PR #679**: fix: store cross-check mint artifacts through the selected klt
+- **Issue #728** (closed): Reuse one Git revision lookup when minting width-cross-check records
+- **Issue #673** (closed): Use the selected klt executable for width-cross-check artifact uploads
+- **PR #686**: feat: add seeded-mutant check measuring the gate's detection power
+- **PR #717**: docs: replace run-corner-sweep.sh's stale rationale with a pointer
+- **PR #719**: feat: add the antenna-ratio record and its report summarizer
+- **PR #714**: fix: reject repeated --widths values before the cross-check runs
+- **PR #716**: chore: replace lint:checks' hand-kept self-test list with discovery
+- **PR #723**: docs: condense _repo_utils.py overview, drop its consumer census
+- **PR #687**: fix: fail a cross-check WIDTH whose rows report another width
+- **PR #718**: docs: link the roadmap's "Now" queue status to the work plan
+- **PR #682**: feat: add exhaustive in-domain sweep at WIDTH 4 and 5 to cross-check
+- **PR #721**: docs(baseline): condense superseded mapping-only sweep to a pointer
+- **PR #695**: fix(setup-env): reuse the pinned requirements in the pip retry hint
+- **PR #722**: fix: fail a cross-check run whose transcript holds no vectors
+- **PR #713**: fix(signoff): build the item 9 cold start in a per-run temp dir
+- **PR #685**: fix: describe cross-check record sampling as draws with replacement
+- **PR #706**: fix: scope the record freshness exemption to its own experiment
+- **Issue #704** (closed): Replace the stale rationale in flow/run-corner-sweep.sh's header with a pointer to flow/README.md
+- **Issue #707** (closed): Record an antenna verdict for the committed GDS and correct the signoff claim that says none exists
+- **Issue #705** (closed): Reject repeated widths before the cross-check counts the same transcript twice
+- **Issue #712** (closed): Replace the hand-kept self-test list in package.json's lint:checks with discovery: all four open PRs that add a self-test conflict on that one line
+- **Issue #720** (closed): Condense the shared verification helper overview and retire its hand-maintained consumer census
+- **Issue #676** (closed): Check the observed DUT width before accepting a multi-width run
+- **Issue #711** (closed): Link the roadmap’s “Now” section to the work plan for queue status
+- **Issue #670** (closed): Add an exhaustive in-domain sweep at WIDTH=4 and 5 to the bit-exact gate
+- **Issue #701** (closed): Condense the superseded mapping-only sweep section of docs/baseline.md: an exact copy of its record's table, with a floorplan claim that is now false
+- **Issue #692** (closed): Reuse the pinned package list in setup-env’s pip retry command
+- **Issue #693** (closed): A zero-case cross-check run mints a record it proved nothing with
+- **Issue #689** (closed): T1 item 9's cold start builds in the fixed /tmp/signoff-item9-cold-start, so two attestations on one host can collide
+- **Issue #678** (closed): Describe randomized evidence as sampling with replacement
+- **Issue #694** (closed): Scope evidence freshness checks to the experiment that superseded a record
+- **PR #688**: fix: refuse a cross-check mint whose record id is already taken
+- **PR #680**: fix: reject custom seeds when minting cross-check evidence
+- **Issue #677** (closed): Preserve append-only evidence when two mints select the same record ID
+- **Issue #674** (closed): Reject exploratory seeds when minting width-cross-check evidence
 - **PR #672**: docs: replace fleet self-test README bullets with docstring pointers
 - **Issue #668** (closed): Shrink the two fleet self-test bullets in verification/README.md to pointers: they replay the module docstrings and have drifted behind them
 - **PR #326**: docs: roadmap as of 2026-12-21

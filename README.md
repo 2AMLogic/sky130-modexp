@@ -97,6 +97,7 @@ bundled inside the pinned `klayout-tools==0.8.0` wheel that grades
                          # by content hash) + pinned sky130A, and a report of
                          # any missing iverilog/openroad
 npm run test             # WIDTH = 4/6/8/16 bit-exact cross-check under Icarus
+npm run test:interface   # interface contract (done, start, reset, latency, result)
 npm run lint             # evidence-record lint and verification checks
 ```
 

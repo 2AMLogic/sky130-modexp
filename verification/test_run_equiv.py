@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Self-test for `verification/equiv/run_equiv.py`, the `klt equiv` runner.
+
+The runner decides whether a formal-equivalence run counts as evidence, so
+each way it could report a pass it has not earned gets an executable
+negative case here. Nothing is proven in this file: a stub `klt`, reached
+through `$KLT` (the documented pin-check recipe, `docs/environment.md`'s
+`KLT` row), answers `--version`, `pdk find`, `equiv <request>` and
+`equiv <request> --check <envelope>` with the status each case asks for,
+and hard-errors on any other argv. No real `klt` or Yosys is invoked.
+
+The stub also refuses a request whose liberty is a symbolic link. That pins
+the staging rule: the pinned Yosys is a WASI build that cannot open a link
+with an absolute target, so the runner copies the PDK liberty beside the
+request instead of linking it.
+
+Cases:
+
+1.  a request the stub proves `equivalent` -> exit 0, `RESULT: PASS`, the
+    envelope, its proof log and a summary carrying the hashes of both
+    netlists and the staged liberty, and a `--check` of that envelope;
+2.  the request ends `inconclusive` -> exit 1;
+3.  the envelope's `--check` reports `drifted` -> exit 1;
+4.  `klt equiv` exits without a verdict -> exit 1, klt's message on stderr;
+5.  `--negative-control`, mutant ends `inconclusive` -> exit 0; the mutant
+    differs from the gate netlist in exactly one cell type and the gate
+    netlist itself is untouched;
+6.  `--negative-control`, mutant ends `counterexample` -> exit 0;
+7.  `--negative-control`, mutant is reported `equivalent` -> exit 1;
+8.  `--negative-control`, mutant ends `inconclusive` on a timeout -> exit 1
+    (a timeout says nothing about the mutant);
+9.  `--negative-control`, mutant run exits without a verdict -> exit 1;
+10. `--negative-control` on a gate netlist with no cell to mutate -> exit 1;
+11. a request whose liberty is not a bare `pdk-<name>.lib` -> exit 1 before
+    any `klt equiv` call;
+12. the PDK has no such liberty -> exit 1 before any `klt equiv` call;
+13. `--require-pins` against the off-pin stub -> exit 1; without the flag
+    the same run passes and the summary says it was off-pin;
+14. `$KLT` names no executable -> exit 1 with a `FATAL:` line, no traceback.
+
+Usage: python3 verification/test_run_equiv.py
+Exit codes: 0 all pass, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
+
+import run_equiv  # noqa: E402
+
+failures: list[str] = []
+
+
+def check(label: str, ok: bool, detail: str = "") -> None:
+    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
+    if not ok:
+        failures.append(label)
+
+
+STUB_KLT = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+argv = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(argv) + "\n")
+
+if argv == ["--version"]:
+    print("klt 9.9-stub")
+    sys.exit(0)
+
+if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
+                      "version": "stub-pdk 1"}))
+    sys.exit(0)
+
+if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
+        and argv[4:] == ["--format", "json"]):
+    status = os.environ.get("STUB_CHECK", "match")
+    print(json.dumps({"schema_version": 1, "mode": "check", "status": status, "checks": []}))
+    sys.exit(0 if status == "match" else 3)
+
+if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
+    request_path = Path(argv[1])
+    request = json.loads(request_path.read_text(encoding="utf-8"))
+    mutant = "negative-control" in request_path.parts
+    status = os.environ.get("STUB_MUTANT_STATUS" if mutant else "STUB_STATUS", "equivalent")
+    if status == "error":
+        print(json.dumps({"schema_version": 1,
+                          "error": {"command": "equiv", "message": "stub: yosys exploded"}}),
+              file=sys.stderr)
+        sys.exit(1)
+    for side in ("gold", "gate"):
+        liberty = request_path.parent / request[side]["liberty"]
+        if liberty.is_symlink() or not liberty.is_file():
+            sys.exit(f"stub klt: liberty {liberty} is not a regular file")
+    out = request_path.parent / ".klt" / "equiv"
+    out.mkdir(parents=True, exist_ok=True)
+    unproven = 0 if status == "equivalent" else 2
+    log_path = out / "equiv_seq_stage1.log"
+    log_path.write_text(
+        "Found 7 $equiv cells in equiv:\n"
+        f"  Of those cells {7 - unproven} are proven and {unproven} are unproven.\n",
+        encoding="utf-8",
+    )
+    (out / "stage1.commit.json").write_text(
+        json.dumps({"blacklist": ["w"] * unproven, "refinements": unproven, "stage": 1}),
+        encoding="utf-8",
+    )
+    codes = os.environ.get("STUB_MUTANT_DIAGNOSTICS" if mutant else "STUB_DIAGNOSTICS", "")
+    print(json.dumps({
+        "schema_version": 1, "engine": request.get("engine"), "engine_version": "0.0-stub",
+        "yosys_binary": None, "status": status,
+        "induction_depth": request.get("induction_depth"), "elapsed_s": 0.1,
+        "diagnostics": [{"severity": "warning", "code": c, "message": c}
+                        for c in codes.split(",") if c],
+        "artifacts": {"log_path": str(log_path)},
+        "provenance": {"klt_version": "9.9-stub",
+                       "input": {"content_hash": "sha256:stub", "role": "source"}},
+    }))
+    sys.exit({"equivalent": 0, "counterexample": 3, "inconclusive": 4}[status])
+
+sys.exit(f"stub klt: unexpected argv {argv}")
+'''
+
+GOLD = """module t (a, b, y);
+ input a;
+ input b;
+ output y;
+ wire n1;
+ sky130_fd_sc_hd__nand2_1 _1_ (.A(a),
+    .B(b),
+    .Y(n1));
+ sky130_fd_sc_hd__nand2_1 _2_ (.A(n1),
+    .B(b),
+    .Y(y));
+endmodule
+"""
+GATE = GOLD.replace("wire n1;", "wire n1;\n wire unused;")
+GATE_NO_NAND = GATE.replace("sky130_fd_sc_hd__nand2_1", "sky130_fd_sc_hd__and2_1")
+LIBERTY_BYTES = b"library (fakelib__tt) { }\n"
+
+
+def _sha(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Fixture:
+    """One throwaway request directory, fake PDK and stub `klt`."""
+
+    def __init__(self, root: Path, *, liberty: str = "pdk-fakelib__tt.lib",
+                 gate_text: str = GATE, pdk_has_liberty: bool = True) -> None:
+        self.root = root
+        self.libs_ref = root / "pdk" / "libs.ref"
+        lib_dir = self.libs_ref / "fakelib" / "lib"
+        lib_dir.mkdir(parents=True)
+        if pdk_has_liberty:
+            (lib_dir / "fakelib__tt.lib").write_bytes(LIBERTY_BYTES)
+        self.req_dir = root / "equiv"
+        self.req_dir.mkdir()
+        self.gold = self.req_dir / "gold.v"
+        self.gate = self.req_dir / "gate.v"
+        self.gold.write_text(GOLD, encoding="utf-8")
+        self.gate.write_text(gate_text, encoding="utf-8")
+        self.request = self.req_dir / "request-fixture.json"
+        self.request.write_text(
+            json.dumps(
+                {
+                    "engine": "yosys-sequential",
+                    "induction_depth": 4,
+                    "timeout_s": 5,
+                    "gold": {"top": "t", "sources": ["gold.v"], "liberty": liberty},
+                    "gate": {"top": "t", "sources": ["gate.v"], "liberty": liberty},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.out = root / "out"
+        self.log = root / "stub.log"
+        self.log.write_text("", encoding="utf-8")
+        self.stub = root / "bin" / "klt"
+        self.stub.parent.mkdir()
+        self.stub.write_text(STUB_KLT, encoding="utf-8")
+        self.stub.chmod(0o755)
+
+    def run(self, *flags: str, klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
+        """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr)."""
+        saved_env = dict(os.environ)
+        out, err = io.StringIO(), io.StringIO()
+        os.environ.update(
+            {
+                "KLT": klt or str(self.stub),
+                "STUB_LOG": str(self.log),
+                "STUB_LIBS_REF": str(self.libs_ref),
+                **stub_env,
+            }
+        )
+        argv = ["--request", str(self.request), "--out", str(self.out), *flags]
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = run_equiv.main(argv)
+        except SystemExit as exc:
+            rc = exc.code if isinstance(exc.code, int) else 1
+            if exc.code is not None and not isinstance(exc.code, int):
+                err.write(str(exc.code) + "\n")
+        except Exception:
+            rc = 1
+            traceback.print_exc(file=err)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved_env)
+        return rc, out.getvalue(), err.getvalue()
+
+    def calls(self) -> list[list[str]]:
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def equiv_runs(self) -> list[list[str]]:
+        return [c for c in self.calls() if c[:1] == ["equiv"] and "--check" not in c]
+
+    def summary(self) -> dict:
+        return json.loads((self.out / "run-summary.json").read_text(encoding="utf-8"))
+
+
+def case(name: str, body, **fixture_kwargs) -> None:
+    with tempfile.TemporaryDirectory(prefix="run-equiv-test-") as tmp:
+        try:
+            body(Fixture(Path(tmp), **fixture_kwargs))
+        except Exception:
+            check(f"{name}: no exception", False, traceback.format_exc(limit=3))
+
+
+def case_equivalent(fx: Fixture) -> None:
+    rc, out, err = fx.run()
+    check("1 equivalent: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    check("1 equivalent: RESULT: PASS", "RESULT: PASS" in out, out)
+    staged = fx.req_dir / "pdk-fakelib__tt.lib"
+    check("1 equivalent: liberty staged as a regular file with the PDK's bytes",
+          staged.is_file() and not staged.is_symlink() and staged.read_bytes() == LIBERTY_BYTES)
+    runs = fx.equiv_runs()
+    check("1 equivalent: one `klt equiv <request> --format json` call",
+          runs == [["equiv", str(fx.request), "--format", "json"]], repr(runs))
+    envelope = fx.out / "fixture-envelope.json"
+    check("1 equivalent: envelope written", envelope.is_file())
+    check("1 equivalent: envelope re-checked against the request",
+          ["equiv", str(fx.request), "--check", str(envelope), "--format", "json"] in fx.calls(),
+          repr(fx.calls()))
+    run = fx.summary()["runs"][0]
+    check("1 equivalent: summary status and engine",
+          (run["status"], run["engine"], run["exit_code"]) == ("equivalent", "yosys-sequential", 0),
+          repr(run))
+    check("1 equivalent: summary carries both netlist hashes",
+          [g["sha256"] for g in run["gold"]] == [_sha(fx.gold)]
+          and [g["sha256"] for g in run["gate"]] == [_sha(fx.gate)], repr(run))
+    check("1 equivalent: summary carries the liberty hash",
+          [lib["sha256"] for lib in run["liberty"]] == [_sha(staged)], repr(run["liberty"]))
+    check("1 equivalent: summary carries the proof tally",
+          run["equiv_cells"] == {"total": 7, "proven": 7, "unproven": 0}, repr(run))
+    check("1 equivalent: the proof log is kept beside the envelope",
+          run["logs"] == ["fixture-equiv_seq_stage1.log"]
+          and "Of those cells 7 are proven" in
+          (fx.out / "fixture-equiv_seq_stage1.log").read_text(encoding="utf-8"), repr(run))
+    check("1 equivalent: summary carries the envelope's input hash and check",
+          (run["input_content_hash"], run["check"]) == ("sha256:stub", "match"), repr(run))
+
+
+def case_inconclusive(fx: Fixture) -> None:
+    rc, out, _ = fx.run(STUB_STATUS="inconclusive", STUB_DIAGNOSTICS="unproven_by_induction")
+    check("2 inconclusive request: exit 1", rc == 1, f"rc={rc}")
+    check("2 inconclusive request: RESULT: FAIL", "RESULT: FAIL" in out, out)
+    check("2 inconclusive request: status recorded",
+          fx.summary()["runs"][0]["status"] == "inconclusive")
+
+
+def case_check_drifted(fx: Fixture) -> None:
+    rc, out, err = fx.run(STUB_CHECK="drifted")
+    check("3 drifted --check: exit 1", rc == 1, f"rc={rc}")
+    check("3 drifted --check: says so", "drifted" in err and "RESULT: FAIL" in out, err)
+
+
+def case_klt_error(fx: Fixture) -> None:
+    rc, out, err = fx.run(STUB_STATUS="error")
+    check("4 no verdict: exit 1", rc == 1, f"rc={rc}")
+    check("4 no verdict: klt's message surfaces", "stub: yosys exploded" in err, err)
+    check("4 no verdict: RESULT: FAIL", "RESULT: FAIL" in out, out)
+
+
+def case_control_inconclusive(fx: Fixture) -> None:
+    gate_before = fx.gate.read_bytes()
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
+                        STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
+    check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
+    runs = fx.equiv_runs()
+    check("5 control inconclusive: two equiv runs, the second on a mutant request",
+          len(runs) == 2 and "negative-control" in Path(runs[1][1]).parts, repr(runs))
+    control = fx.summary()["runs"][0]["negative_control"]
+    check("5 control inconclusive: status, exit code and diagnostics recorded",
+          (control["status"], control["exit_code"], control["diagnostics"])
+          == ("inconclusive", 4, ["unproven_by_induction"]), repr(control))
+    mutant_request = json.loads(Path(runs[1][1]).read_text(encoding="utf-8"))
+    mutant = Path(mutant_request["gate"]["sources"][0])
+    check("5 control inconclusive: mutant staged under the request dir's .klt/",
+          fx.req_dir / ".klt" in mutant.parents, str(mutant))
+    want = GATE.replace("sky130_fd_sc_hd__nand2_1 _1_", "sky130_fd_sc_hd__nor2_1 _1_")
+    check("5 control inconclusive: mutant is the gate netlist with one cell type changed",
+          mutant.read_text(encoding="utf-8") == want)
+    check("5 control inconclusive: mutation and mutant hash recorded",
+          control["mutation"] == {"instance": "_1_", "line": 7,
+                                  "from": "sky130_fd_sc_hd__nand2_1",
+                                  "to": "sky130_fd_sc_hd__nor2_1"}
+          and control["mutant_sha256"] == _sha(mutant), repr(control))
+    check("5 control inconclusive: mutant request keeps gold, engine and depth",
+          Path(mutant_request["gold"]["sources"][0]) == fx.gold
+          and mutant_request["engine"] == "yosys-sequential"
+          and mutant_request["induction_depth"] == 4, repr(mutant_request))
+    check("5 control inconclusive: control envelope and its own proof log written",
+          (fx.out / "fixture-negative-control-envelope.json").is_file()
+          and control["logs"] == ["fixture-negative-control-equiv_seq_stage1.log"]
+          and "are proven and 2 are unproven" in
+          (fx.out / "fixture-negative-control-equiv_seq_stage1.log").read_text(encoding="utf-8"),
+          repr(control))
+
+
+def case_control_counterexample(fx: Fixture) -> None:
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="counterexample")
+    check("6 control counterexample: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    check("6 control counterexample: status recorded",
+          fx.summary()["runs"][0]["negative_control"]["status"] == "counterexample")
+
+
+def case_control_missed(fx: Fixture) -> None:
+    rc, out, err = fx.run("--negative-control", STUB_MUTANT_STATUS="equivalent")
+    check("7 control missed: exit 1", rc == 1, f"rc={rc}")
+    check("7 control missed: says the mutant was reported equivalent",
+          "negative control" in err and "equivalent" in err and "RESULT: FAIL" in out, err)
+
+
+def case_control_timeout(fx: Fixture) -> None:
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
+                        STUB_MUTANT_DIAGNOSTICS="process_timeout")
+    check("8 control timeout: exit 1", rc == 1, f"rc={rc}")
+    check("8 control timeout: names the timeout", "timeout" in err, err)
+
+
+def case_control_no_verdict(fx: Fixture) -> None:
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="error")
+    check("9 control no verdict: exit 1", rc == 1, f"rc={rc}")
+    check("9 control no verdict: klt's message surfaces", "stub: yosys exploded" in err, err)
+
+
+def case_control_nothing_to_mutate(fx: Fixture) -> None:
+    rc, _, err = fx.run("--negative-control")
+    check("10 nothing to mutate: exit 1", rc == 1, f"rc={rc}")
+    check("10 nothing to mutate: names the missing cell",
+          "sky130_fd_sc_hd__nand2_1" in err, err)
+    check("10 nothing to mutate: no mutant run", len(fx.equiv_runs()) == 1, repr(fx.equiv_runs()))
+
+
+def case_bad_liberty_name(fx: Fixture) -> None:
+    rc, _, err = fx.run()
+    check("11 liberty not a bare pdk-<name>.lib: exit 1", rc == 1, f"rc={rc}")
+    check("11 liberty not a bare pdk-<name>.lib: FATAL names the field",
+          "FATAL" in err and "liberty" in err, err)
+    check("11 liberty not a bare pdk-<name>.lib: no klt equiv call",
+          fx.equiv_runs() == [], repr(fx.equiv_runs()))
+
+
+def case_missing_pdk_liberty(fx: Fixture) -> None:
+    rc, _, err = fx.run()
+    check("12 PDK lacks the liberty: exit 1", rc == 1, f"rc={rc}")
+    check("12 PDK lacks the liberty: FATAL names the file",
+          "FATAL" in err and "fakelib__tt.lib" in err, err)
+    check("12 PDK lacks the liberty: no klt equiv call",
+          fx.equiv_runs() == [], repr(fx.equiv_runs()))
+
+
+def case_require_pins(fx: Fixture) -> None:
+    rc, out, err = fx.run("--require-pins")
+    check("13 --require-pins off-pin: exit 1", rc == 1, f"rc={rc}")
+    check("13 --require-pins off-pin: names the klt pin",
+          "9.9-stub" in err and "RESULT: FAIL" in out, err)
+    rc, _, err = fx.run()
+    summary = fx.summary()
+    check("13 without --require-pins: passes and records off-pin",
+          rc == 0 and summary["on_pins"] is False
+          and summary["pins"]["klt"]["observed"] == "9.9-stub", f"rc={rc} {summary.get('pins')}")
+
+
+def case_klt_not_executable(fx: Fixture) -> None:
+    rc, _, err = fx.run(klt=str(fx.root / "no-such-klt"))
+    check("14 $KLT not executable: exit 1", rc == 1, f"rc={rc}")
+    check("14 $KLT not executable: FATAL, no traceback",
+          "FATAL" in err and "Traceback" not in err, err)
+
+
+def main() -> int:
+    case("1 equivalent", case_equivalent)
+    case("2 inconclusive request", case_inconclusive)
+    case("3 drifted --check", case_check_drifted)
+    case("4 no verdict", case_klt_error)
+    case("5 control inconclusive", case_control_inconclusive)
+    case("6 control counterexample", case_control_counterexample)
+    case("7 control missed", case_control_missed)
+    case("8 control timeout", case_control_timeout)
+    case("9 control no verdict", case_control_no_verdict)
+    case("10 nothing to mutate", case_control_nothing_to_mutate, gate_text=GATE_NO_NAND)
+    case("11 bad liberty name", case_bad_liberty_name, liberty="../pdk/fakelib__tt.lib")
+    case("12 missing PDK liberty", case_missing_pdk_liberty, pdk_has_liberty=False)
+    case("13 --require-pins", case_require_pins)
+    case("14 $KLT not executable", case_klt_not_executable)
+
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) FAILED:")
+        for label in failures:
+            print(f"  - {label}")
+        return 1
+    print("all run_equiv self-test checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

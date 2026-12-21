@@ -155,6 +155,21 @@ jobs:
             echo "WIDTH=$w: transcripts byte-identical across runs"
           done
 
+      # The interface contract of decision records 0001 (Decision 3) and 0023:
+      # `done` pulse width, `start` while busy, reset mid-computation, the
+      # latency formula, and what `result` carries when. The committed
+      # request as it stands (default WIDTH), then WIDTH = 4, 6, 8, 16 through
+      # the same `request.parameters` override the cross-check uses.
+      - name: Interface-contract regression, default WIDTH and WIDTH = 4, 6, 8, 16 (npm run test:interface)
+        run: npm run test:interface
+
+      # Each asserting interface test must fail on the one-line RTL mutant for
+      # it (verification/interface-mutants.json), applied by `klt
+      # functional-verification --mutations` to a temporary copy of
+      # rtl/modexp.v. A test weakened until its mutant survives fails here.
+      - name: Interface-contract mutants, each killed by its own test (npm run test:interface:mutants)
+        run: npm run test:interface:mutants
+
       # Every vector of the input domain (base < mod, mod > 1, every exp)
       # instead of a sample (issue #670): 1,904 at WIDTH=4 and 15,840 at
       # WIDTH=5, where the 500-case run above reaches at most 26% of the

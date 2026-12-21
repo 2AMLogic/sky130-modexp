@@ -1,0 +1,15 @@
+{
+  "engine": "yosys-sequential",
+  "induction_depth": 4,
+  "timeout_s": 600,
+  "gold": {
+    "top": "modexp",
+    "sources": ["../records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v"],
+    "liberty": "pdk-sky130_fd_sc_hd__tt_025C_1v80.lib"
+  },
+  "gate": {
+    "top": "modexp",
+    "sources": ["../../layout/modexp.v"],
+    "liberty": "pdk-sky130_fd_sc_hd__tt_025C_1v80.lib"
+  }
+}

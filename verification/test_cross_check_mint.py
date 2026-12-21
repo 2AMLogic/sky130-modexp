@@ -49,6 +49,47 @@
    leave no record and no manifest, and upload nothing. `--cases 1` still
    mints one record and one manifest: the floor is one observed vector.
 
+7. The same CLI's observed-width rule (issue #676): the testbench writes the
+   width the simulator elaborated into every transcript row, so a `WIDTH=4`
+   run whose rows report 4 and 16 -- or 16 throughout, what a parameter
+   override that never reached the simulator leaves behind -- must exit
+   nonzero naming the expected width, the reported value and the offending
+   row, and mint no record or manifest, although the tool verdict is a pass
+   and the row count matches. Two rows reporting 4 still pass and mint.
+
+8. The same CLI's `--widths` uniqueness rule (issue #705). A WIDTH's seed and
+   transcript path both derive from the width alone, so a repeated `--widths`
+   value is the same run twice: counted twice in the TOTAL and listed twice
+   under one name by a mint. With widths `4 4`, both a report-only and a mint
+   run exit nonzero naming the WIDTH, having invoked no tool and written no
+   record or manifest. With widths `4 6` both run once per WIDTH and report
+   four matches from two separately named two-row transcripts.
+
+9. The repeated-`--supersedes` CLI run of item 3 stores through the
+   *selected* `klt` (issue #673):
+   `$KLT` names one stub while a second, equally store-capable stub sits
+   first on `$PATH`, and each keeps its own call log. The capability check
+   and the upload must land in the selected stub's log and the `$PATH`
+   stub's log must stay empty. Before the fix the writer ran the bare `klt`
+   name, so the mint reached whichever installation `$PATH` offered.
+
+10. One revision per record (issue #728). The mint claims its id, then
+    stages and uploads the transcripts, then writes the metadata and the
+    **Design provenance** bullet, so a HEAD that advanced during the store
+    left a record whose parts named different revisions. With HEAD advancing
+    by one empty commit as soon as the stub upload returns, the id, the
+    metadata and the bullet must all cite the pre-store revision, from one
+    lookup.
+
+11. The shared DUT driver in the record's provenance (issue #696). The
+    testbench drives every vector's inputs and reads its result through
+    `verification/_dut.py`, so a minted record must pin that file beside the
+    RTL and the testbench. In a throwaway checkout holding its own copy of
+    all three: the recorded digest must be the helper's on disk, the real
+    `check_records.py` must pass straight after the mint, and after only the
+    helper's bytes change it must fail naming the helper -- and nothing
+    else -- as stale.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -58,6 +99,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -89,16 +131,20 @@ sys.exit(0)
 # completion -- and to `--mint-record` -- against a throwaway repo without a
 # simulator (issue #421). The simulated commands are spliced into the plain
 # STUB ahead of its `artifact put` handling: one fake store command for both
-# mint paths.
+# mint paths. Each row reports the WIDTH the request asked for, as an honest
+# elaboration does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes
+# the rows report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
     sys.exit(0)
 if a[:1] == ["functional-verification"]:
     cases = int(os.environ["CROSS_CHECK_CASES"])
+    requested = json.load(open(a[1]))["parameters"]["WIDTH"]
+    widths = json.loads(os.environ.get("STUB_ROW_WIDTHS", "null")) or [requested] * cases
     with open(os.environ["CROSS_CHECK_TRANSCRIPT"], "w") as f:
         for i in range(cases):
-            f.write(json.dumps({"width": 0, "got": i, "want": i}) + "\\n")
+            f.write(json.dumps({"width": widths[i], "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
@@ -161,6 +207,17 @@ def _write_exec(path: Path, text: str) -> Path:
     return path
 
 
+def _with_call_log(stub: str, log: Path) -> str:
+    """A STUB-derived script with a call log spliced in behind its imports:
+    every invocation appends its argv to `log`. The log path is baked into
+    the text rather than read from the environment (as `LOGGING_STUB` does)
+    so two stubs in one run -- the selected `klt` and a decoy on `$PATH` --
+    each keep their own record (issue #673)."""
+    shebang, imports, rest = stub.split("\n", 2)
+    line = f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
+    return f"{shebang}\n{imports}\n{line}\n{rest}"
+
+
 def _init_repo(root: Path) -> None:
     git = ["git", "-C", str(root)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
@@ -197,7 +254,7 @@ def _summaries(root: Path) -> list[dict]:
         t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
         summaries.append(
             {"width": width, "cases": FIXTURE_CASES, "seed": 1, "mismatches": 0,
-             "observed": 500, "transcript_error": None,
+             "observed": 500, "transcript_error": None, "width_error": None,
              "klt_pass": True, "klt_status": "pass", "transcript_path": t,
              "klt_run_dir": t.parent / f"klt-width{width}",
              "klt_failing_tests": [], "klt_stderr_tail": ""}
@@ -210,30 +267,27 @@ def _summaries(root: Path) -> list[dict]:
 
 @contextlib.contextmanager
 def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
-    """Point the module's repo-root globals at `root`, put `klt` first on
-    `$PATH` (its calls logged to `calls.log` beside it) and freeze the mint
-    clock at `now`; restore the real ones on exit."""
+    """Point the module's repo-root globals at `root`, log `klt`'s calls to
+    `calls.log` beside it and freeze the mint clock at `now`; restore the
+    real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
     saved_globals = (
         cross_check.REPO_ROOT,
         cross_check.RTL_SOURCE,
         cross_check.TESTBENCH_SOURCE,
+        cross_check.DUT_DRIVER_SOURCE,
         cross_check._utc_now,
         _repo_utils.REPO_ROOT,
     )
     saved_env = {
-        k: os.environ.get(k) for k in ("PATH", "KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
+        k: os.environ.get(k) for k in ("KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
     }
     try:
         cross_check.REPO_ROOT = root
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
         cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+        cross_check.DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
         cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
-        # `$PATH` alone is enough here: `mint_record()` -> `store_files()` runs
-        # the literal `klt` name through `subprocess`, never `resolve_klt()`,
-        # so the interpreter-adjacent leg cannot shadow the stub (unlike the
-        # `_cli` legs below; issue #580).
-        os.environ["PATH"] = f"{klt.parent}{os.pathsep}{saved_env['PATH']}"
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
         os.environ["KLT_CALL_LOG"] = str(klt.parent / "calls.log")
         yield
@@ -242,6 +296,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
             cross_check.REPO_ROOT,
             cross_check.RTL_SOURCE,
             cross_check.TESTBENCH_SOURCE,
+            cross_check.DUT_DRIVER_SOURCE,
             cross_check._utc_now,
             _repo_utils.REPO_ROOT,
         ) = saved_globals
@@ -257,7 +312,9 @@ def _mint(root: Path, klt: Path, *, now: datetime.datetime, **kwargs) -> Path:
     clock frozen at `now`."""
     summaries = _summaries(root)
     with _offline_checkout(root, klt, now):
-        return cross_check.mint_record(summaries, TOOL_VERSIONS, **kwargs)
+        return cross_check.mint_record(
+            summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
+        )
 
 
 def _calls(log: Path) -> list[str]:
@@ -271,11 +328,15 @@ def _uploads(calls: list[str]) -> list[str]:
     return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
 
 
-def _short_sha(root: Path) -> str:
+def _head_revision(root: Path) -> str:
     return subprocess.run(
         ["git", "-C", str(root), "rev-parse", "HEAD"],
         capture_output=True, text=True, check=True,
-    ).stdout.strip()[:7]
+    ).stdout.strip()
+
+
+def _short_sha(root: Path) -> str:
+    return _head_revision(root)[:7]
 
 
 def _meta(record: Path) -> dict:
@@ -525,7 +586,8 @@ def test_overlapping_mints_claim_one_id() -> None:
             start.wait()
             try:
                 outcome = cross_check.mint_record(
-                    summaries, TOOL_VERSIONS, author=f"writer-{n} (issue #677)"
+                    summaries, TOOL_VERSIONS, klt=str(klt),
+                    author=f"writer-{n} (issue #677)",
                 )
             except Exception as exc:  # any failure is an outcome, checked below
                 outcome = exc
@@ -575,6 +637,222 @@ def test_overlapping_mints_claim_one_id() -> None:
                   len(entries) == len(summaries), f"{len(entries)} entries")
         check("overlapping mints: the claim is released",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+
+def test_mint_cites_one_revision() -> None:
+    """The record id, the metadata and the **Design provenance** bullet
+    cite one revision (issue #728). `mint_record()` claims the id, stages
+    and uploads the transcripts between deriving the id and writing the
+    other two, so a HEAD that advanced during the store left a record whose
+    parts named different revisions. Here HEAD advances by one empty commit
+    as soon as the stub upload returns: all three must still cite the
+    pre-store revision, from one lookup."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+
+        before = _head_revision(root)
+        real_store, real_revision = cross_check.store_files, cross_check._git_revision
+        lookups = []
+
+        def advancing_store(*args, **kwargs):
+            entries = real_store(*args, **kwargs)
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "--allow-empty", "-qm",
+                 "advance HEAD during the store"],
+                check=True,
+            )
+            return entries
+
+        def counting_revision() -> str:
+            lookups.append(1)
+            return real_revision()
+
+        with _offline_checkout(root, klt, _tick(0)):
+            cross_check.store_files = advancing_store
+            cross_check._git_revision = counting_revision
+            try:
+                record = cross_check.mint_record(
+                    _summaries(root), TOOL_VERSIONS, klt=str(klt),
+                    author="one-revision (issue #728)",
+                )
+            finally:
+                cross_check.store_files, cross_check._git_revision = (
+                    real_store, real_revision,
+                )
+
+        meta = _meta(record)
+        text = record.read_text(encoding="utf-8")
+        cited = re.search(r"@ `([0-9a-f]+)`", _bullet(text, "Design provenance"))
+        provenance = cited.group(1) if cited else ""
+        check("one revision: HEAD advanced during the store",
+              _head_revision(root) != before)
+        check("one revision: the record id cites the pre-store revision",
+              record.stem == f"{_tick(0):%Y%m%d-%H%M%S}-{before[:7]}", record.stem)
+        check("one revision: the metadata cites the pre-store revision",
+              meta["git_revision"] == before, repr(meta["git_revision"]))
+        check("one revision: the Design provenance bullet cites the pre-store revision",
+              provenance == before, provenance)
+        check("one revision: the mint looked the revision up once",
+              len(lookups) == 1, f"{len(lookups)} lookups")
+
+
+RECORD_LINTER = SCRIPT_DIR / "check_records.py"
+RTL_REL = "rtl/modexp.v"
+TESTBENCH_REL = "verification/cross_check_tb.py"
+DUT_DRIVER_REL = "verification/_dut.py"
+
+
+def _sha256_bytes(data: bytes) -> str:
+    """A content hash in the record's own spelling, computed here rather than
+    through `sha256_of()` so the digest checks do not rest on the function
+    the mint itself uses."""
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _lint_records(root: Path, base: str) -> subprocess.CompletedProcess:
+    """The real record linter over the checkout at `root`, with the flags CI
+    passes. `$REPO_ROOT` is what points the shipped script at the fixture."""
+    return subprocess.run(
+        [
+            sys.executable, str(RECORD_LINTER),
+            "--base-ref", base, "--require-append-only",
+        ],
+        capture_output=True, text=True, cwd=root,
+        env={**os.environ, "REPO_ROOT": str(root)},
+    )
+
+
+def _stale_inputs(lint_output: str) -> list[str]:
+    """The input paths a linter run reported as stale, in output order."""
+    marker = "provenance hash for `"
+    return [
+        line.split(marker, 1)[1].split("`", 1)[0]
+        for line in lint_output.splitlines()
+        if marker in line and " is stale" in line
+    ]
+
+
+def test_mint_pins_shared_dut_driver() -> None:
+    """A minted record pins the shared DUT driver beside the RTL and the
+    testbench (issue #696): `cross_check_tb.py` drives every vector's inputs
+    and reads its result through `_dut.py`, so a record that leaves the
+    helper out stays "valid" after the code that produced its observations
+    has changed.
+
+    The checkout under test carries its own copy of all three inputs, with
+    stand-in bytes distinct from each other and from the real files (a mint
+    hashes its inputs, it does not run them), so each recorded digest can
+    only have come from that checkout's file at that path.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        git = ["git", "-C", str(root)]
+        (root / "verification").mkdir()
+        (root / TESTBENCH_REL).write_text("# stand-in testbench\n")
+        helper = root / DUT_DRIVER_REL
+        helper.write_text("# stand-in DUT driver\n")
+        subprocess.run(git + ["add", "verification"], check=True)
+        subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
+        base = subprocess.run(
+            git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+        summaries = _summaries(root)
+        with _offline_checkout(root, klt, _tick(0)):
+            # This checkout's own testbench and driver, not the real ones.
+            cross_check.TESTBENCH_SOURCE = root / TESTBENCH_REL
+            cross_check.DUT_DRIVER_SOURCE = helper
+            record = cross_check.mint_record(
+                summaries, TOOL_VERSIONS, klt=str(klt),
+                author="driver (issue #696)",
+            )
+
+        inputs = _meta(record)["provenance"]["inputs"]
+        recorded = {item["path"]: item["content_hash"] for item in inputs}
+        check("DUT driver mint: the record's inputs name the shared DUT driver",
+              DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
+        check("DUT driver mint: the recorded digest is the helper's on disk",
+              recorded.get(DUT_DRIVER_REL) == _sha256_bytes(helper.read_bytes()),
+              repr(recorded.get(DUT_DRIVER_REL)))
+        check(
+            "DUT driver mint: the RTL and the testbench are still pinned, each to its own file",
+            all(
+                recorded.get(rel) == _sha256_bytes((root / rel).read_bytes())
+                for rel in (RTL_REL, TESTBENCH_REL)
+            ),
+            repr(recorded),
+        )
+        check("DUT driver mint: no input is listed twice",
+              len(recorded) == len(inputs),
+              repr([item["path"] for item in inputs]))
+        check("DUT driver mint: the record's Links name the helper",
+              f"`{DUT_DRIVER_REL}`" in record.read_text(encoding="utf-8"))
+
+        # Commit the evidence the way a mint PR does (record + manifest), then
+        # lint against the pre-mint commit: the record is a pure addition.
+        subprocess.run(git + ["add", "verification", "manifests"], check=True)
+        subprocess.run(git + ["commit", "-qm", "mint a record"], check=True)
+        fresh = _lint_records(root, base)
+        fresh_out = fresh.stdout + fresh.stderr
+        check("DUT driver mint: the record linter passes straight after the mint",
+              fresh.returncode == 0 and "PASS: all records valid" in fresh.stdout,
+              fresh_out[-600:])
+        check("DUT driver mint: nothing is stale straight after the mint",
+              not _stale_inputs(fresh_out), repr(_stale_inputs(fresh_out)))
+
+        # Only the helper's bytes change; the RTL, the testbench and the
+        # record are untouched.
+        before = {
+            rel: (root / rel).read_bytes() for rel in (RTL_REL, TESTBENCH_REL)
+        }
+        record_bytes = record.read_bytes()
+        helper.write_text("# stand-in DUT driver, edited after the mint\n")
+        stale = _lint_records(root, base)
+        stale_out = stale.stdout + stale.stderr
+        check("DUT driver edit: the record linter fails", stale.returncode == 1,
+              f"rc={stale.returncode}: {stale_out[-600:]}")
+        check("DUT driver edit: the helper, and only the helper, is reported stale",
+              _stale_inputs(stale_out) == [DUT_DRIVER_REL],
+              repr(_stale_inputs(stale_out)) + " -- " + stale_out[-600:])
+        check(
+            "DUT driver edit: the diagnostic names the recorded and the current digest",
+            f"recorded {recorded.get(DUT_DRIVER_REL)}, "
+            f"current {_sha256_bytes(helper.read_bytes())}" in stale_out,
+            stale_out[-600:],
+        )
+        check("DUT driver edit: the RTL, the testbench and the record are byte-identical",
+              all((root / rel).read_bytes() == data for rel, data in before.items())
+              and record.read_bytes() == record_bytes)
+
+    # The real CLI with nothing patched: the helper it pins is the real one,
+    # the file beside the testbench it hands to the simulator.
+    with tempfile.TemporaryDirectory() as tmp:
+        proc, cli_root, _ = _fresh_repo_cli(
+            Path(tmp), "driver", ["--mint-record", "--author", "cli-test (issue #696)"]
+        )
+        records, _ = _minted(cli_root)
+        check("DUT driver CLI mint: passes and mints one record",
+              proc.returncode == 0 and len(records) == 1,
+              (proc.stdout + proc.stderr)[-400:])
+        if len(records) == 1:
+            cli_recorded = {
+                item["path"]: item["content_hash"]
+                for item in _meta(records[0])["provenance"]["inputs"]
+            }
+            check(
+                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
+                cli_recorded.get(DUT_DRIVER_REL)
+                == _sha256_bytes((SCRIPT_DIR / "_dut.py").read_bytes()),
+                repr(cli_recorded),
+            )
 
 
 def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
@@ -655,7 +933,11 @@ def test_cli_mints_repeated_supersedes() -> None:
     """`--supersedes` twice, end to end through the real CLI (issue #421):
     the argparse `append` wiring must reach `mint_record` as a two-element
     list, landing in the metadata as a list and naming both ids in the
-    **Supersedes** bullet."""
+    **Supersedes** bullet.
+
+    The same run is the two-stub check of issue #673: the `klt` `$KLT`
+    selects must be the one the mint stores through, not whichever `klt`
+    `$PATH` offers first."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
         root.mkdir()
@@ -667,14 +949,25 @@ def test_cli_mints_repeated_supersedes() -> None:
         for rid in (prior_a, prior_b):
             (recs / f"{rid}.md").write_text(f"<!-- record-meta -->\n# {rid}\n")
 
-        klt_dir = root / "stub-bin"
-        klt_dir.mkdir()
-        klt = _write_exec(klt_dir / "klt", SIM_KLT_STUB)
-        _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
+        selected_dir = root / "selected-bin"
+        selected_dir.mkdir()
+        selected_log = selected_dir / "calls.log"
+        selected = _write_exec(
+            selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
+        )
+        # The decoy: store-capable but with no simulation behind it, first
+        # on `$PATH` beside the `iverilog` the CLI needs. Capable on purpose
+        # -- a mint that reached it would still "succeed", leaving a record
+        # whose provenance names a klt that never stored its bytes.
+        path_dir = root / "path-bin"
+        path_dir.mkdir()
+        path_log = path_dir / "calls.log"
+        _write_exec(path_dir / "klt", _with_call_log(STUB, path_log))
+        _write_exec(path_dir / "iverilog", IVERILOG_STUB)
         env = {
             **os.environ,
-            "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(klt),
+            "PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}",
+            "KLT": str(selected),
             "REPO_ROOT": str(root),
             "KLT_ARTIFACT_BROKER": "stub-broker",
             # The store half is now the shared STUB, which reads $STUB_MODE:
@@ -715,17 +1008,44 @@ def test_cli_mints_repeated_supersedes() -> None:
             len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1,
         )
 
+        # Issue #673: every klt call the CLI made went to the selected stub
+        # -- the version probe, the WIDTH, the store's capability check and
+        # the upload -- and none reached the decoy on `$PATH`.
+        selected_calls = _calls(selected_log)
+        path_calls = _calls(path_log)
+        check("selected klt answers --version", "--version" in selected_calls,
+              repr(selected_calls))
+        check(
+            "selected klt runs the functional-verification WIDTH",
+            any(c.startswith("functional-verification ") for c in selected_calls),
+            repr(selected_calls),
+        )
+        check("selected klt answers artifact put --help",
+              "artifact put --help" in selected_calls, repr(selected_calls))
+        check(
+            "selected klt uploads the transcript",
+            any(c.startswith("artifact put --manifest ") for c in selected_calls),
+            repr(selected_calls),
+        )
+        check("$PATH klt is never invoked", not path_calls, repr(path_calls))
 
-SEED_RULE_WIDTH = 4
+
+FRESH_REPO_WIDTH = 4
 
 
-def _seed_rule_cli(
-    tmp: Path, name: str, args: list[str], *, cases: int = 2
+def _fresh_repo_cli(
+    tmp: Path,
+    name: str,
+    args: list[str],
+    extra_env: dict[str, str] | None = None,
+    *,
+    cases: int = 2,
+    widths: list[int] | None = None,
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, `cases` cases -- 2 unless given) against
+    """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
     call-logging stubs. Returns the completed process, the repo root and the
-    tools' call log.
+    tools' call log. `extra_env` is laid over the child's environment.
 
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
@@ -748,11 +1068,13 @@ def _seed_rule_cli(
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
+        **(extra_env or {}),
     }
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(SEED_RULE_WIDTH), "--cases", str(cases), *args,
+            "--widths", *map(str, widths or [FRESH_REPO_WIDTH]),
+            "--cases", str(cases), *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
@@ -777,13 +1099,13 @@ def test_cli_seed_rule() -> None:
     spelled out."""
     pinned = _repo_utils.PINNED_BASE_SEED
     custom = 7
-    pinned_row = _repo_utils.width_seed(pinned, SEED_RULE_WIDTH)
-    custom_row = _repo_utils.width_seed(custom, SEED_RULE_WIDTH)
+    pinned_row = _repo_utils.width_seed(pinned, FRESH_REPO_WIDTH)
+    custom_row = _repo_utils.width_seed(custom, FRESH_REPO_WIDTH)
     mint = ["--mint-record", "--author", "cli-test (issue #674)"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
 
-        proc, root, log = _seed_rule_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
+        proc, root, log = _fresh_repo_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
         calls = log.read_text() if log.exists() else ""
         records, manifests = _minted(root)
         check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
@@ -799,7 +1121,7 @@ def test_cli_seed_rule() -> None:
         check("custom --seed with --mint-record writes no manifest", not manifests,
               ", ".join(p.name for p in manifests))
 
-        proc, root, log = _seed_rule_cli(tmp_p, "exploratory", ["--seed", str(custom)])
+        proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
         calls = log.read_text() if log.exists() else ""
         records, manifests = _minted(root)
         check("custom --seed exploratory run passes", proc.returncode == 0,
@@ -823,7 +1145,7 @@ def test_cli_seed_rule() -> None:
             ("default seed", "mint-default", []),
             ("explicit pinned --seed", "mint-pinned", ["--seed", str(pinned)]),
         ):
-            proc, root, _ = _seed_rule_cli(tmp_p, name, [*seed_args, *mint])
+            proc, root, _ = _fresh_repo_cli(tmp_p, name, [*seed_args, *mint])
             records, manifests = _minted(root)
             check(f"{label} with --mint-record passes", proc.returncode == 0,
                   (proc.stdout + proc.stderr)[-400:])
@@ -839,6 +1161,73 @@ def test_cli_seed_rule() -> None:
                 )
 
 
+def test_cli_requires_the_observed_width() -> None:
+    """A `WIDTH` is credited only when every transcript row reports it (issue
+    #676). The testbench writes `len(dut.result)` -- the width the simulator
+    actually elaborated -- into each row, so rows reporting another width
+    mean the requested `WIDTH` was not what ran: a parameter override that
+    stops reaching the simulator leaves the default width's rows under the
+    requested width's name. Such a run must fail and mint nothing even
+    though the tool verdict is a pass, every `got` equals its `want` and the
+    row count is the requested one -- the stub varies nothing but the width
+    its two rows report."""
+    width, other = FRESH_REPO_WIDTH, 16
+    mint = ["--mint-record", "--author", "cli-test (issue #676)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        def run(name: str, row_widths: list[int]):
+            # A red run keeps its build root for diagnosis: land it where the
+            # test can inspect it and where it is deleted with the fixture.
+            scratch = tmp_p / f"{name}-scratch"
+            scratch.mkdir()
+            proc, root, _ = _fresh_repo_cli(
+                tmp_p, name, mint,
+                extra_env={"STUB_ROW_WIDTHS": json.dumps(row_widths), "TMPDIR": str(scratch)},
+            )
+            return proc, proc.stdout + proc.stderr, _minted(root), scratch
+
+        for label, name, row_widths, row, rows_at_other in (
+            (f"rows reporting {width} and {other}", "mixed", [width, other], 2, 1),
+            (f"rows all reporting {other}", "default-width", [other, other], 1, 2),
+        ):
+            proc, out, (records, manifests), scratch = run(name, row_widths)
+            check(f"{label}: exits nonzero", proc.returncode != 0, f"rc={proc.returncode}")
+            check(f"{label}: WIDTH={width} is reported FAIL",
+                  f"WIDTH={width}: FAIL" in proc.stdout, out[-500:])
+            check(f"{label}: nothing is reported as a pass",
+                  f"WIDTH={width}: PASS" not in out and "RESULT: PASS" not in out
+                  and "RESULT: FAIL" in proc.stdout, out[-500:])
+            check(
+                f"{label}: names the expected width, the reported value and the row",
+                f"transcript row {row} reports width {other}, expected width {width} "
+                f"({rows_at_other} of 2 rows report width {other})" in proc.stdout,
+                out[-500:],
+            )
+            check(f"{label}: prints the offending row itself",
+                  json.dumps({"got": row - 1, "want": row - 1, "width": other}, sort_keys=True)
+                  in proc.stdout, out[-500:])
+            check(f"{label}: mints no record",
+                  not records and "Minted record:" not in out,
+                  ", ".join(p.name for p in records))
+            check(f"{label}: writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+            check(f"{label}: keeps the offending transcript for diagnosis",
+                  len(list(scratch.glob(f"modexp-cross-check-*/width-{width}.jsonl"))) == 1,
+                  out[-300:])
+
+        # Control: the same stub, verdict and row count with matching rows.
+        label = f"rows all reporting {width}"
+        proc, out, (records, manifests), _ = run("matching", [width, width])
+        check(f"{label}: exits 0", proc.returncode == 0, out[-500:])
+        check(f"{label}: WIDTH={width} is reported PASS",
+              f"WIDTH={width}: PASS -- 2/2 match, 0 mismatches" in proc.stdout
+              and "RESULT: PASS" in proc.stdout, out[-500:])
+        check(f"{label}: mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+
 def test_cli_zero_cases_never_mint() -> None:
     """A record is evidence that the simulator compared the DUT against the
     reference at a `WIDTH` (issue #693). `--cases 0` compares nothing: klt
@@ -851,7 +1240,7 @@ def test_cli_zero_cases_never_mint() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
 
-        proc, root, log = _seed_rule_cli(tmp_p, "zero-mint", mint, cases=0)
+        proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
         calls = _calls(log)
         records, manifests = _minted(root)
         check("--cases 0 with --mint-record: the cross-check itself ran",
@@ -859,7 +1248,7 @@ def test_cli_zero_cases_never_mint() -> None:
         check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
               f"rc={proc.returncode}")
         check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
-              f"WIDTH={SEED_RULE_WIDTH}: PASS" not in proc.stdout, proc.stdout[-400:])
+              f"WIDTH={FRESH_REPO_WIDTH}: PASS" not in proc.stdout, proc.stdout[-400:])
         check("--cases 0 with --mint-record prints no 'RESULT: PASS'",
               "RESULT: PASS" not in proc.stdout, proc.stdout[-200:])
         check("--cases 0 with --mint-record reports RESULT: FAIL",
@@ -877,7 +1266,7 @@ def test_cli_zero_cases_never_mint() -> None:
         check("--cases 0 with --mint-record: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
-        proc, root, _ = _seed_rule_cli(tmp_p, "one-mint", mint, cases=1)
+        proc, root, _ = _fresh_repo_cli(tmp_p, "one-mint", mint, cases=1)
         records, manifests = _minted(root)
         check("--cases 1 with --mint-record passes", proc.returncode == 0,
               (proc.stdout + proc.stderr)[-400:])
@@ -885,7 +1274,7 @@ def test_cli_zero_cases_never_mint() -> None:
               len(records) == 1 and len(manifests) == 1,
               f"{len(records)} record(s), {len(manifests)} manifest(s)")
         check("--cases 1 with --mint-record reports 1/1",
-              f"WIDTH={SEED_RULE_WIDTH}: PASS -- 1/1 match, 0 mismatches" in proc.stdout,
+              f"WIDTH={FRESH_REPO_WIDTH}: PASS -- 1/1 match, 0 mismatches" in proc.stdout,
               proc.stdout[-400:])
 
 
@@ -954,16 +1343,88 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
+def test_cli_rejects_repeated_widths() -> None:
+    """A WIDTH's seed and transcript path both derive from the width alone,
+    so a repeated `--widths` value is the same run twice: the TOTAL counts
+    one transcript twice and a mint lists it under one name twice (issue
+    #705). Both modes must refuse the repeat before any tool runs; distinct
+    widths still run once each, each under its own two-row transcript."""
+    dup, distinct = 4, 6
+    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    modes = (
+        ("report-only", []),
+        ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        for label, extra in modes:
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"repeated-{label}", extra, widths=[dup, dup]
+            )
+            calls = log.read_text() if log.exists() else ""
+            records, manifests = _minted(root)
+            check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"repeated --widths ({label}) names the WIDTH",
+                  f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
+            check(f"repeated --widths ({label}) writes no record", not records,
+                  ", ".join(p.name for p in records))
+            check(f"repeated --widths ({label}) writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+
+        for label, extra in modes:
+            build = tmp_p / f"distinct-{label}-build"
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"distinct-{label}",
+                ["--transcript-dir", str(build), *extra],
+                widths=[dup, distinct],
+            )
+            out = proc.stdout + proc.stderr
+            calls = _calls(log)
+            transcripts = sorted(build.glob("width-*.jsonl")) if build.exists() else []
+            rows = {t.name: len(t.read_text().splitlines()) for t in transcripts}
+            check(f"distinct --widths ({label}) passes", proc.returncode == 0, out[-400:])
+            check(f"distinct --widths ({label}) reports four matches",
+                  "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
+            check(f"distinct --widths ({label}) runs each WIDTH once",
+                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  repr(calls))
+            check(f"distinct --widths ({label}) writes two separately named transcripts",
+                  [t.name for t in transcripts] == expected, repr(rows))
+            check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
+                  len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
+            if extra:
+                records, manifests = _minted(root)
+                check(f"distinct --widths ({label}) mints one record and one manifest",
+                      len(records) == 1 and len(manifests) == 1,
+                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
+        names = (
+            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
+            if len(stored) == 1 else []
+        )
+        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
+              names == expected, f"{len(stored)} manifest(s), names {names}")
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_mint_statistical_convention()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
+    test_mint_cites_one_revision()
+    test_mint_pins_shared_dut_driver()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
+    test_cli_requires_the_observed_width()
     test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
+    test_cli_rejects_repeated_widths()
     return 1 if failures else 0
 
 

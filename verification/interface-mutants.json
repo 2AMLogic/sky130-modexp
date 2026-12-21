@@ -1,0 +1,133 @@
+{
+  "schema": "sky130-modexp.interface_mutants/1",
+  "description": "One-line mutations of rtl/modexp.v, each paired with the one test of verification/test_modexp_interface.py that must fail on it. Applied by `python3 verification/interface_check.py --mutants` to a temporary copy of the RTL; never applied to the tracked file. `line` is 1-based and `original_code` must occur exactly once on it.",
+  "source": "rtl/modexp.v",
+  "mutants": [
+    {
+      "id": "done-held-two-cycles",
+      "clause": "a",
+      "killed_by": "test_done_is_a_single_cycle_pulse",
+      "line": 160,
+      "original_code": "state <= S_IDLE;",
+      "mutated_code": "state <= done ? S_IDLE : S_FINISH;",
+      "why": "S_FINISH lasts two cycles, so `done` is high for two; the latency to the first `done` cycle and the result are unchanged."
+    },
+    {
+      "id": "start-accepted-in-any-busy-state",
+      "clause": "b",
+      "killed_by": "test_start_while_busy_is_dropped",
+      "line": 95,
+      "original_code": "case (state)",
+      "mutated_code": "case (start ? S_IDLE : state)",
+      "why": "Every state takes the idle branch while `start` is high, so a `start` in a busy cycle relaunches on the operands then on the ports."
+    },
+    {
+      "id": "start-accepted-in-mm-run",
+      "clause": "b",
+      "killed_by": "test_start_while_busy_is_dropped",
+      "line": 95,
+      "original_code": "case (state)",
+      "mutated_code": "case ((start && state == S_MM_RUN) ? S_IDLE : state)",
+      "why": "Only the multiply-iteration state honours a busy `start`: a pulse elsewhere is still dropped, so only a sweep that reaches that state sees it."
+    },
+    {
+      "id": "start-accepted-in-finish",
+      "clause": "b",
+      "killed_by": "test_start_while_busy_is_dropped",
+      "line": 95,
+      "original_code": "case (state)",
+      "mutated_code": "case ((start && state == S_FINISH) ? S_IDLE : state)",
+      "why": "Only the last busy cycle honours `start`: the first computation's `done` never pulses and the second one runs instead."
+    },
+    {
+      "id": "reset-does-not-clear-result",
+      "clause": "c",
+      "killed_by": "test_reset_mid_computation_clears_outputs_and_recovers",
+      "line": 83,
+      "original_code": "result   <= {WIDTH{1'b0}};",
+      "mutated_code": "result   <= result;",
+      "why": "Reset returns the core to idle but never writes `result`, so the port is undefined after a power-up reset and keeps a stale value after a later one."
+    },
+    {
+      "id": "reset-is-synchronous",
+      "clause": "c",
+      "killed_by": "test_reset_mid_computation_clears_outputs_and_recovers",
+      "line": 79,
+      "original_code": "always @(posedge clk or negedge rst_n) begin",
+      "mutated_code": "always @(posedge clk) begin",
+      "why": "Reset takes effect only at the next rising edge, so the outputs are unchanged 1 ns after `rst_n` falls between edges."
+    },
+    {
+      "id": "reset-leaves-the-fsm-in-finish",
+      "clause": "c",
+      "killed_by": "test_reset_mid_computation_clears_outputs_and_recovers",
+      "line": 81,
+      "original_code": "state    <= S_IDLE;",
+      "mutated_code": "state    <= S_FINISH;",
+      "why": "Reset clears every register but parks the state machine in S_FINISH, so `done` pulses once after each reset is released."
+    },
+    {
+      "id": "extra-cycle-per-clear-exponent-bit",
+      "clause": "d",
+      "killed_by": "test_latency_matches_the_dr0001_formula",
+      "line": 139,
+      "original_code": "state <= S_STEP;",
+      "mutated_code": "mm_phase <= MM_MUL; state <= S_AFTER;",
+      "why": "A clear exponent bit spends a second cycle in S_AFTER. Every result is still correct; only the latency grows, by WIDTH - popcount(exp_in)."
+    },
+    {
+      "id": "done-one-cycle-early",
+      "clause": "d",
+      "killed_by": "test_latency_matches_the_dr0001_formula",
+      "line": 150,
+      "original_code": "state <= S_FINISH;",
+      "mutated_code": "done <= 1'b1; state <= S_IDLE;",
+      "why": "The last S_STEP raises `done` itself and skips S_FINISH. Every result is still correct; the latency is one cycle under the formula, the gap between the two counting conventions."
+    },
+    {
+      "id": "no-reduction-at-exactly-the-modulus",
+      "clause": "e",
+      "killed_by": "test_result_is_valid_and_below_the_modulus_on_the_done_cycle",
+      "line": 76,
+      "original_code": "(mm_sum >= mm_m1)",
+      "mutated_code": "(mm_sum > mm_m1)",
+      "why": "A partial product equal to the modulus is left unreduced, so an answer that should be 0 comes out equal to `mod_in`."
+    },
+    {
+      "id": "no-reduction-at-exactly-twice-the-modulus",
+      "clause": "e",
+      "killed_by": "test_result_is_valid_and_below_the_modulus_on_the_done_cycle",
+      "line": 75,
+      "original_code": "(mm_sum >= mm_m2)",
+      "mutated_code": "(mm_sum > mm_m2)",
+      "why": "A pre-reduction sum equal to twice the modulus loses only one subtraction, leaving a partial product equal to the modulus."
+    },
+    {
+      "id": "result-cleared-after-done",
+      "clause": "idle-hold",
+      "killed_by": "test_result_holds_while_idle_after_done",
+      "line": 96,
+      "original_code": "S_IDLE: begin",
+      "mutated_code": "S_IDLE: begin if (done) result <= {WIDTH{1'b0}};",
+      "why": "`result` is right on the `done` cycle and cleared on the next edge, so it does not hold while idle."
+    },
+    {
+      "id": "multiplicand-read-from-the-port",
+      "clause": "capture",
+      "killed_by": "test_operands_are_captured_on_the_start_cycle",
+      "line": 115,
+      "original_code": "base_r;",
+      "mutated_code": "base_in;",
+      "why": "The multiply phase reads `base_in` live instead of the captured copy, so the answer depends on the port after the `start` cycle."
+    },
+    {
+      "id": "start-ignored-in-the-done-cycle",
+      "clause": "held-start",
+      "killed_by": "test_start_held_through_done_restarts_from_the_ports",
+      "line": 97,
+      "original_code": "if (start) begin",
+      "mutated_code": "if (start && !done) begin",
+      "why": "The core is idle in the `done` cycle but refuses `start` there, so a held `start` relaunches one cycle later than record 0001 states."
+    }
+  ]
+}

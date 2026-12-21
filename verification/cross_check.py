@@ -3,7 +3,8 @@
 
 At every requested WIDTH, klt must report a pass and the transcript must
 show a bit-exact match with Python's pow(base, exp, mod) for every requested
-case. See verification/README.md for the procedure and evidence record format.
+case, each row reporting that WIDTH as the width the simulator elaborated.
+See verification/README.md for the procedure and evidence record format.
 
 With --exhaustive the cases are not drawn at random: every vector of the
 input domain (base < mod, mod > 1, every exp) is run, at WIDTH 4 and 5 only.
@@ -35,12 +36,16 @@ from _repo_utils import (
     run_klt_cross_check,
     sha256_of,
     tail,
+    transcript_width_error,
     width_seed,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 RTL_SOURCE = REPO_ROOT / "rtl" / "modexp.v"
 TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+# The reset / start-done helper the testbench imports from its own directory.
+# Every vector's inputs are driven, and its result read back, through it.
+DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
 # The enumerating testbench `--exhaustive` requests instead (issue #670). A
 # separate module because live records pin TESTBENCH_SOURCE's content hash;
 # `mint_record()` keeps citing TESTBENCH_SOURCE, which is why `--exhaustive`
@@ -202,8 +207,20 @@ def exhaustive_case_count(width: int) -> int:
     return n * (n * (n - 1) // 2 - 1)
 
 
-def build_request(width: int, seed: int, testbench_module: str | None = None) -> dict:
+def build_request(
+    width: int,
+    seed: int,
+    testbench_module: str | None = None,
+    *,
+    rtl_source: Path | None = None,
+) -> dict:
     """The `klt functional-verification` request for one `WIDTH`.
+
+    `rtl_source` names another copy of the design to elaborate instead of
+    `rtl/modexp.v` (issue #671): `verification/mutation_check.py` passes a
+    seeded-mutant copy in a temp dir. It is a keyword argument only --
+    `main()` has no flag for it, so the gate and every record
+    `mint_record()` writes are always of `rtl/modexp.v`.
 
     `parameters` is what retired this script's old direct-`Runner` bypass:
     klt forwards the mapping verbatim to `Runner.build(parameters=...)` and
@@ -228,7 +245,7 @@ def build_request(width: int, seed: int, testbench_module: str | None = None) ->
     return {
         "schema": "klt.functional_verification.request/1",
         "engine": "icarus",
-        "sources": [str(RTL_SOURCE)],
+        "sources": [str(RTL_SOURCE if rtl_source is None else rtl_source)],
         "hdl_toplevel": "modexp",
         "parameters": {"WIDTH": width},
         "testbench": {
@@ -251,6 +268,8 @@ def run_width(
     build_root: Path,
     klt: str,
     testbench_module: str | None = None,
+    *,
+    rtl_source: Path | None = None,
 ) -> dict:
     """Elaborate `rtl/modexp.v` at `WIDTH=width` through `klt
     functional-verification` and run the cross-check testbench against it.
@@ -261,14 +280,15 @@ def run_width(
 
     Returns a summary dict. Raises `CrossCheckError` when the run produced
     no verdict at all; a run that produced a *failing* verdict comes back in
-    the summary with `klt_pass` false.
+    the summary with `klt_pass` false. `rtl_source` is `build_request()`'s:
+    the copy of the design to elaborate in place of `rtl/modexp.v`.
     """
     run_dir = build_root / f"klt-width{width}"
     transcript_path = build_root / f"width-{width}.jsonl"
     try:
         envelope, stderr, observed, incomplete = run_klt_cross_check(
             klt,
-            build_request(width, seed, testbench_module),
+            build_request(width, seed, testbench_module, rtl_source=rtl_source),
             run_dir=run_dir,
             transcript_path=transcript_path,
             seed=seed,
@@ -296,6 +316,11 @@ def run_width(
         "mismatches": mismatches,
         "observed": observed["total"] if observed else 0,
         "transcript_error": incomplete,
+        # Measured, not requested (issue #676): the testbench writes the
+        # width the simulator elaborated into every row, so this is what
+        # says the `parameters` override reached the DUT -- not `width`
+        # above, which is only what the request asked for.
+        "width_error": transcript_width_error(observed, width),
         "klt_pass": envelope.get("status") == "pass"
         and envelope.get("test_count", 0) > 0,
         "klt_status": envelope.get("status"),
@@ -349,6 +374,7 @@ def mint_record(
     tool_versions: dict,
     *,
     author: str,
+    klt: str,
     supersedes: str | list[str] | None = None,
 ) -> Path:
     """Store this run's transcripts in the artifact store, write a
@@ -363,11 +389,25 @@ def mint_record(
     a record that retires nothing), or a list of ids when it retires several
     live ancestors at once (a one-element list is emitted as the legacy
     scalar); `main()` validates it before calling here.
+
+    `klt` is the executable this run already resolved and drove its
+    simulations through, and it is the one that stores the transcripts too
+    (issue #673, extending the #376 selection to the upload): required with
+    no default, so the store can never fall back to whichever `klt` `$PATH`
+    happens to offer and mint a record whose provenance names an
+    installation that never stored its bytes.
+
+    The record id, the metadata's `git_revision` and the **Design
+    provenance** bullet all cite one revision, read once before the id is
+    claimed: HEAD may advance while the transcripts are staged and stored,
+    and a record whose parts name different revisions cannot say which
+    design it describes (issue #728).
     """
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
     now = _utc_now()
-    short_sha = _git_revision()[:7]
+    revision = _git_revision()
+    short_sha = revision[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
     out_dir = records_dir()
@@ -389,16 +429,24 @@ def mint_record(
             dest = staging / summary["transcript_path"].name
             shutil.copyfile(summary["transcript_path"], dest)
             staged.append((dest, f"{EXPERIMENT_SLUG}/{record_id}/{dest.name}"))
-        entries = store_files(staged, REPO_ROOT / manifest_rel)
+        entries = store_files(staged, REPO_ROOT / manifest_rel, klt=klt)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    # Every source the recorded observations depend on, so the record linter
+    # reports the record stale when any of them changes. The DUT driver is
+    # one of them (issue #696): it is the code that applies each vector to
+    # the pins and reads the result the transcript records.
     input_hashes = [
         {"path": "rtl/modexp.v", "content_hash": sha256_of(RTL_SOURCE)},
         {
             "path": "verification/cross_check_tb.py",
             "content_hash": sha256_of(TESTBENCH_SOURCE),
+        },
+        {
+            "path": "verification/_dut.py",
+            "content_hash": sha256_of(DUT_DRIVER_SOURCE),
         },
     ]
 
@@ -410,7 +458,7 @@ def mint_record(
         "record_id": record_id,
         "experiment": EXPERIMENT_SLUG,
         "supersedes": supersedes,
-        "git_revision": _git_revision(),
+        "git_revision": revision,
         "provenance": {
             "klt_version": tool_versions["klt"],
             "pdk": {"name": "n/a", "version": "n/a"},
@@ -439,7 +487,7 @@ def mint_record(
 - **Claim**: `docs/baseline.md#the-measurement` -- `modexp.v` is bit-exact
   against Python `pow(base, exp, mod)` across WIDTH = {", ".join(str(w) for w in widths)}
   at {run_summaries[0]["cases"]} random cases each, 0 mismatches.
-- **Design provenance**: rtl (`rtl/modexp.v` @ `{_git_revision()}`)
+- **Design provenance**: rtl (`rtl/modexp.v` @ `{revision}`)
 - **Run configuration**: `verification/cross_check.py`, which drives one
   `klt functional-verification` request per WIDTH (klt {tool_versions["klt"]},
   `request.parameters: {{"WIDTH": <n>}}`) over cocotb {tool_versions["cocotb"]}
@@ -459,6 +507,7 @@ def mint_record(
 - **Links**:
   - Driver: `verification/cross_check.py`
   - Testbench: `verification/cross_check_tb.py`
+  - DUT reset / handshake helper the testbench imports: `verification/_dut.py`
   - Design under test: `rtl/modexp.v`
   - Artifact manifest: `{manifest_rel}` (bytes in the artifact store,
     verify with `klt artifact verify`)
@@ -588,6 +637,20 @@ def main() -> int:
     if args.seed is None:
         args.seed = PINNED_BASE_SEED
 
+    # One WIDTH, one run: `run_width()` derives both the per-WIDTH seed and
+    # the transcript path from the width alone, so a repeated --widths value
+    # is the same run twice -- counted twice in the TOTAL, and listed twice
+    # under one name by a mint (issue #705). Refuse it before any tool runs.
+    repeated = sorted({w for w in args.widths if args.widths.count(w) > 1})
+    if repeated:
+        parser.error(
+            "--widths given the same WIDTH twice: "
+            + ", ".join(str(w) for w in repeated)
+            + " -- each WIDTH is one run whose seed and transcript path "
+            "derive from the width alone, so a repeat would count that "
+            "transcript twice"
+        )
+
     # Validate the record arguments before anything runs: `klt artifact put`
     # stores objects permanently, so a typo'd --supersedes must fail here,
     # not after a 2000-case simulation has already published transcripts.
@@ -709,6 +772,7 @@ def main() -> int:
                 if summary["mismatches"] == 0
                 and summary["klt_pass"]
                 and summary["transcript_error"] is None
+                and summary["width_error"] is None
                 else "FAIL"
             )
             if status == "FAIL":
@@ -736,6 +800,10 @@ def main() -> int:
             )
             if summary["transcript_error"] is not None:
                 verdict += f", INCOMPLETE: {summary['transcript_error']}"
+            # Likewise bit-exact, complete and still not this WIDTH's pass:
+            # the rows report a DUT elaborated at another width (issue #676).
+            if summary["width_error"] is not None:
+                verdict += f", WRONG WIDTH: {summary['width_error']}"
             print(
                 f"WIDTH={width}: {status} -- "
                 f"{summary['observed'] - summary['mismatches']}/{summary['cases']} "
@@ -765,6 +833,7 @@ def main() -> int:
                     summaries,
                     tool_versions,
                     author=args.author,
+                    klt=klt,
                     supersedes=args.supersedes,
                 )
             except (ArtifactStoreError, RecordIdCollisionError) as exc:
