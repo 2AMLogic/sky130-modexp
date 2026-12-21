@@ -171,6 +171,9 @@ def leg_ok(gate_summaries: list[dict], measures: list[dict]) -> bool:
         s = m["summary"]
         ok = ok and m["klt_pass"] and s is not None and s["result_mismatches"] == 0
         ok = ok and s["cycle_mismatches"] == 0 and s["hold_failures"] == 0
+        # The testbench sizes itself from the elaborated DUT, so check that the
+        # width it measured is the width this leg asked for.
+        ok = ok and s.get("width") == m["width"]
     return ok
 
 
@@ -199,7 +202,9 @@ def main() -> int:
     overall = True
     for variant in args.variants:
         rel, expect, require_hold = VARIANTS[variant]
-        source = (args.candidates_dir / rel).resolve()
+        # The control is the committed design, never a staged copy of it.
+        base = REPO_ROOT if variant == "control" else args.candidates_dir
+        source = (base / rel).resolve()
         if not source.is_file():
             print(f"FATAL: {source} not found", file=sys.stderr)
             return 1

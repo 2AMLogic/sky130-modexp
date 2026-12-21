@@ -1,4 +1,4 @@
-# 0025: The two recorded side-channel exposures are priced on record `20261221-202228-17de4f5`: a fixed latency costs 23 cells and one cycle count but misses 9 of the 18 ratified periods as routed, a held result costs 16 flops and 29 cells, and neither closure is adopted
+# 0025: The two recorded side-channel exposures are priced on record `20261221-202228-17de4f5`: a fixed latency gives one cycle count per width but misses 9 of the 18 ratified periods as routed, a held result costs 16 flops, and neither closure is adopted
 
 - **Status**: proposed
 - **Date**: 2026-12-21
@@ -85,12 +85,8 @@ is not claimed beyond that.
 These are this repository's own sky130 numbers and are comparable to nothing
 outside it (`docs/baseline.md`, the overclaim rule).
 
-**No measured noise band is stated against the cell deltas.** Issue #698
-reports that a no-op declaration reorder moves this flow between 696 and 746
-cells; it is still open and has not landed, so the instruction to state each
-delta against that band cannot be met here. Until it lands the +16 flops and
-the areas are the firmer synthesis numbers and the cell deltas are reported as
-measured.
+**The cell deltas are single runs.** Issue #698 has since landed (record `20261221-185133-989f722`, `docs/baseline.md`): reordering declarations alone moves the **control** between 702 and 743 cells (the as-written file plus 32 seeded shuffles; a span of 41). The single-run increases of +23 (`c1`) and +29 (`c2`) are smaller than that span and +71 (`c3`) exceeds it. In absolute counts `c1`'s 740 lies within the sampled control range, while `c2`'s 746 and `c3`'s 788 exceed its upper end by 3 and 45. The baseline's rule is that two RTL versions are compared band against band, with the same seed and variant count; no band was measured for any candidate, so no conclusion about a cell-count difference between these versions is drawn. The +16 flops follow from the edit's
+16-bit register.
 
 ### 2. What each candidate closes, and what it does not
 
@@ -113,7 +109,7 @@ measured.
   equals its pre-`start` value on every busy cycle: 0 of 897,838 busy cycles at
   `WIDTH` 16 and 0 of 3,335,032 at `WIDTH` 32, where the committed design
   differs on 897,539 and on all 3,335,032. This is the correction record `0023`
-  (proposed, PR #690) documents for the committed design, here obtained by
+  (status `proposed`) documents for the committed design, here obtained by
   construction rather than by a spec correction.
 - **It leaves the latency observable untouched.** On every measurement leg
   `c2`'s cycle counts equal the control's: the same minimum, maximum, mean and
@@ -224,7 +220,8 @@ adopted; it does not select an option. Selecting one is its own decision.
 - **The `WIDTH` 32 legs are not the roadmap's `WIDTH=32` verification**
   (`docs/ROADMAP.md`, #224). They are part of the latency protocol and mint
   nothing for it.
-- **The cell-count noise band stays open** until #698 lands; until then no
-  delta in 1 is stated against a measured band.
+- **The cell deltas are not yet a comparison.** Stating one needs a band for each
+  candidate, measured with the seed and variant count of record
+  `20261221-185133-989f722` (1).
 - This record reads `proposed` until it is ratified, and until then the price
   it records is a proposal's evidence.

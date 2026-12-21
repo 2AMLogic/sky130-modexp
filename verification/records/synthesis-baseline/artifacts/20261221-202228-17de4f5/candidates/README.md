@@ -22,7 +22,8 @@ price is proposed, not ratified: `spec/decision-records/0025-...md`.
   - `c3-fixed-latency-held-result.v` -- both edits.
 - `tools/` -- the harness, frozen as run from `flow/build/candidates/tools/`
   (copy this directory's `rtl/` and `tools/` there to re-run; that tree is
-  gitignored):
+  gitignored). The control is the committed `rtl/modexp.v`, read from the
+  repository, so nothing else needs staging:
   - `synthesize-all.sh <candidates-dir> <out-dir>` -- the control through
     the committed request, each candidate through a copy of it with only
     `sources` swapped; `klt synthesize` at the pinned klt.
@@ -57,10 +58,9 @@ committed.
 
 ## Read the cell deltas with care
 
-No measured noise band is stated against the cell deltas: #698, which
-reports that a no-op declaration reorder moves this flow between 696 and
-746 cells, is still open and has not landed. The +16 flops of the
-held-result edit and the areas are the firmer synthesis numbers. The timing rows are the firmer
-difference: as routed with the committed recipe, the fixed-latency
-candidates meet 9 of the 18 DR-0021 periods and the held-result candidate
-10, where the committed layout meets 18.
+Issue #698 has since landed (record `20261221-185133-989f722`, `docs/baseline.md`): reordering declarations alone moves the **control** between 702 and 743 cells (the as-written file plus 32 seeded shuffles; a span of 41). The single-run increases of +23 (`c1`) and +29 (`c2`) are smaller than that span and +71 (`c3`) exceeds it. In absolute counts `c1`'s 740 lies within the sampled control range, while `c2`'s 746 and `c3`'s 788 exceed its upper end by 3 and 45. The baseline's rule is that two RTL versions are compared band against band, with the same seed and variant count; no band was measured for any candidate, so no conclusion about a cell-count difference between these versions is drawn.
+
+The +16 flops of the held-result edit follow from its 16-bit register. The
+timing rows are the firmer difference: as routed with the committed recipe, the
+fixed-latency candidates meet 9 of the 18 DR-0021 periods and the held-result
+candidate 10, where the committed layout meets 18.

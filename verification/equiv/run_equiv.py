@@ -1,0 +1,583 @@
+#!/usr/bin/env python3
+"""Run the committed `klt equiv` requests in this directory and decide
+whether the result counts as formal-equivalence evidence.
+
+What the leg proves
+-------------------
+Each `request-*.json` beside this script names a `gold` and a `gate`
+gate-level netlist and asks `klt equiv` for the `yosys-sequential` engine:
+register-correspondence equivalence, proven by temporal induction over
+flip-flops matched 1:1 by name. `request-synth-vs-as-built.json` pairs the
+synthesized netlist place-and-route consumed with the as-built netlist
+place-and-route wrote (`layout/modexp.v`);
+`request-synth-vs-extracted.json` pairs the same synthesized netlist with
+the netlist derived from the layout extraction
+(`verification/gate-level/modexp_post_route.v`).
+
+A passing run says: place-and-route preserved the function of its input
+netlist, under register correspondence, at the request's induction depth,
+with every standard cell modelled by the `function` strings of one liberty
+corner. It says nothing about RTL-to-netlist equivalence (synthesis
+re-encodes the FSM, so there is no 1:1 register correspondence for this
+engine to use) and nothing about timing. `verification/README.md`,
+"Formal equivalence", has the full statement and the upstream links.
+
+What this wrapper adds to a bare `klt equiv`
+--------------------------------------------
+1. **The liberty.** `klt equiv` takes a liberty by path only: its request
+   has no PDK block, so it cannot resolve one the way `klt sta` resolves
+   `pdk.cell_library` (klayout-tools#10194). A committed request must not
+   carry a host path, so each request names its liberty as a bare
+   `pdk-<name>.lib` and this script stages that file beside the request from
+   the PDK `klt pdk find` resolves (gitignored, re-checked on every run). It
+   is copied, not linked: the pinned Yosys is a WASI build whose sandbox
+   cannot open a symbolic link with an absolute target, and reports the file
+   as missing (klayout-tools#10195).
+2. **The verdict gate.** Exit 0 needs `status: "equivalent"` from every
+   request, and `klt equiv <request> --check <envelope>` agreeing that the
+   envelope's input hash is the request's two netlists.
+3. **The negative control** (`--negative-control`). The same request is
+   re-run against a scratch copy of the gate netlist with one cell type
+   changed. A check that still answers `equivalent` fails the run, and so
+   does one that only timed out: a timeout says nothing about the mutant.
+   An `inconclusive` control is reported as `inconclusive`. It shows the
+   mutant did not earn an equivalence verdict; it is not a refutation.
+4. **The record's inputs.** `run-summary.json` carries the sha256 of both
+   netlists and of the liberty bytes Yosys read (the pinned klt's envelope
+   hashes the netlists only), the `$equiv` proof tally from the Yosys log,
+   and whether the toolchain is the pinned one (`--require-pins` makes an
+   off-pin toolchain a failure, for a run that will be minted as a record).
+   Each run's Yosys logs are copied beside its envelope, since klt keeps
+   only the latest run's per request directory.
+
+The mutant, the staged liberty and klt's own scratch all live under this
+directory's gitignored `.klt/` or `pdk-*.lib`, never under the host temp
+directory, which the WASI Yosys cannot read (`docs/environment.md`, "one
+sharp edge").
+
+Usage:
+    run_equiv.py [--request FILE ...] [--negative-control] [--require-pins]
+                 [--out DIR]
+
+`klt` is `$KLT`, else `<repo root>/.venv/bin/klt`, else the one on `$PATH`.
+The directory holding it is put first on the `klt` subprocess's `$PATH`, so
+the `yosys` provisioned beside the pinned klt is the one that runs.
+
+Exit codes: 0 every request (and control, if asked for) passed; 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from _repo_utils import REPO_ROOT, klt_error_message, resolve_klt, sha256_of  # noqa: E402
+from check_pins import (  # noqa: E402
+    KLT_PIN_REL,
+    SCRIPT_REL,
+    ParseError,
+    parse_pin_block,
+    parse_pin_file,
+)
+
+PDK = "sky130A"
+LIBERTY_NAME = re.compile(r"^pdk-(?P<name>[A-Za-z0-9_.+-]+)\.lib$")
+
+# The one-cell mutation the negative control applies: the first instance of
+# MUTATE_FROM in the gate netlist becomes MUTATE_TO. Both cells have the pins
+# A, B and Y, so the mutant still elaborates and differs in function only.
+MUTATE_FROM = "sky130_fd_sc_hd__nand2_1"
+MUTATE_TO = "sky130_fd_sc_hd__nor2_1"
+MUTATE_SITE = re.compile(r"\b" + re.escape(MUTATE_FROM) + r"\s+([^\s(]+)")
+
+# `inconclusive` for one of these reasons means the proof was cut short, not
+# that the engine examined the mutant and declined to call it equivalent.
+TIMEOUT_CODES = frozenset({"process_timeout", "solver_timeout"})
+
+TALLY = re.compile(
+    r"Found (\d+) \$equiv cells in [^\n]*\n\s*Of those cells (\d+) are proven and (\d+) are unproven"
+)
+
+
+class EquivRunError(Exception):
+    """A condition that stops the run before a verdict; printed as `FATAL:`."""
+
+
+def display(path: Path) -> str:
+    """`path` relative to the repo root when inside it, for host-free output."""
+    try:
+        return path.resolve().relative_to(Path(REPO_ROOT).resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def run_klt(klt: str, args: list[str], env: dict) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            [klt, *args], capture_output=True, text=True, env=env, check=False
+        )
+    except OSError as exc:
+        raise EquivRunError(f"cannot run klt ({klt}): {exc}") from None
+
+
+def load_request(path: Path) -> dict:
+    try:
+        request = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EquivRunError(f"cannot read request {display(path)}: {exc}") from None
+    for side in ("gold", "gate"):
+        sources = request.get(side, {}).get("sources") if isinstance(request, dict) else None
+        if not isinstance(sources, list) or not sources:
+            raise EquivRunError(f"{display(path)}: {side}.sources must be a non-empty list")
+    return request
+
+
+def side_sources(request: dict, request_dir: Path, side: str) -> list[Path]:
+    return [(request_dir / entry).resolve() for entry in request[side]["sources"]]
+
+
+def resolve_pdk(klt: str, env: dict) -> tuple[Path, str]:
+    """(`libs.ref`, version) of the installed PDK, via `klt pdk find`."""
+    found = run_klt(klt, ["pdk", "find", "--pdk", PDK, "--format", "json"], env)
+    try:
+        doc = json.loads(found.stdout)
+        return Path(doc["assets"]["libs_ref"]), str(doc["version"])
+    except (json.JSONDecodeError, KeyError, TypeError):
+        raise EquivRunError(
+            f"`klt pdk find --pdk {PDK}` did not resolve a PDK "
+            f"({klt_error_message(found.stderr) or 'no output'}) -- run ./scripts/setup-env.sh"
+        ) from None
+
+
+def stage_liberties(request: dict, request_path: Path, libs_ref: Path) -> list[Path]:
+    """Copy each liberty the request names from the PDK to beside the request.
+
+    A request names a liberty as a bare `pdk-<name>.lib`; `<name>.lib` is
+    looked up in the cell library its name starts with. The copy is replaced
+    whenever its bytes differ from the PDK's, so a stale one is never read.
+    """
+    staged: list[Path] = []
+    for side in ("gold", "gate"):
+        liberty = request[side].get("liberty")
+        if liberty is None:
+            continue
+        match = LIBERTY_NAME.match(liberty) if isinstance(liberty, str) else None
+        if match is None:
+            raise EquivRunError(
+                f"{display(request_path)}: {side}.liberty is {liberty!r}; this runner stages "
+                "liberties from the PDK, so it must be a bare `pdk-<name>.lib` file name"
+            )
+        target = request_path.parent / liberty
+        if target in staged:
+            continue
+        name = match.group("name")
+        source = libs_ref / name.split("__", 1)[0] / "lib" / f"{name}.lib"
+        if not source.is_file():
+            raise EquivRunError(f"the {PDK} PDK has no liberty {source}")
+        if target.is_symlink() or not target.is_file() or sha256_of(target) != sha256_of(source):
+            target.unlink(missing_ok=True)
+            shutil.copyfile(source, target)
+        staged.append(target)
+    return staged
+
+
+def klt_equiv(klt: str, request_path: Path, env: dict) -> tuple[dict | None, int, str]:
+    """(envelope or None, exit code, klt's error text) for one `klt equiv` run."""
+    done = run_klt(klt, ["equiv", str(request_path), "--format", "json"], env)
+    try:
+        envelope = json.loads(done.stdout)
+    except json.JSONDecodeError:
+        envelope = None
+    if not isinstance(envelope, dict) or "status" not in envelope:
+        return None, done.returncode, klt_error_message(done.stderr) or "no output"
+    return envelope, done.returncode, ""
+
+
+def proof_tally(envelope: dict) -> tuple[dict | None, dict | None]:
+    """The final `$equiv` tally of the stage-1 log, and its stage record."""
+    log_path = (envelope.get("artifacts") or {}).get("log_path")
+    if not log_path or not Path(log_path).is_file():
+        return None, None
+    tallies = TALLY.findall(Path(log_path).read_text(encoding="utf-8", errors="replace"))
+    cells = None
+    if tallies:
+        total, proven, unproven = (int(n) for n in tallies[-1])
+        cells = {"total": total, "proven": proven, "unproven": unproven}
+    stage = None
+    commit = Path(log_path).with_name("stage1.commit.json")
+    if commit.is_file():
+        try:
+            doc = json.loads(commit.read_text(encoding="utf-8"))
+            stage = {
+                "refinements": doc.get("refinements"),
+                "blacklisted_wires": len(doc.get("blacklist") or []),
+            }
+        except json.JSONDecodeError:
+            stage = None
+    return cells, stage
+
+
+def describe(envelope: dict) -> dict:
+    """The verdict-bearing fields of an envelope, for the summary."""
+    cells, stage = proof_tally(envelope)
+    return {
+        "status": envelope.get("status"),
+        "engine": envelope.get("engine"),
+        "engine_version": envelope.get("engine_version"),
+        "induction_depth": envelope.get("induction_depth"),
+        "elapsed_s": envelope.get("elapsed_s"),
+        "diagnostics": [d.get("code") for d in envelope.get("diagnostics") or []],
+        "input_content_hash": ((envelope.get("provenance") or {}).get("input") or {}).get(
+            "content_hash"
+        ),
+        "equiv_cells": cells,
+        "stage1": stage,
+    }
+
+
+def keep_logs(envelope: dict, out_dir: Path, prefix: str) -> list[str]:
+    """Copy the run's Yosys logs and cut-point blacklist beside its envelope.
+
+    klt writes them to one `.klt/equiv/` per request directory, so the next
+    request run from the same directory overwrites them. The proof tally in
+    the summary is read from the stage-1 log; keeping the log is what lets a
+    reader check it.
+    """
+    kept: list[str] = []
+    artifacts = envelope.get("artifacts") or {}
+    for key in ("log_path", "stage2_log_path", "stage1_blacklist_path"):
+        source = artifacts.get(key)
+        if source and Path(source).is_file():
+            target = out_dir / f"{prefix}-{Path(source).name}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            kept.append(target.name)
+    return kept
+
+
+def write_json(path: Path, doc: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+
+def build_mutant(request: dict, request_path: Path) -> tuple[Path, dict]:
+    """Stage the negative control: a one-cell mutant of the gate netlist and
+    the request that names it. Returns (mutant request path, summary block).
+
+    The request is the committed one with `gate.sources` pointed at the
+    mutant and every other path made absolute, since it runs from a scratch
+    directory. The gate netlist itself is only read.
+    """
+    request_dir = request_path.parent
+    gate_sources = side_sources(request, request_dir, "gate")
+    for index, source in enumerate(gate_sources):
+        text = source.read_text(encoding="utf-8")
+        site = MUTATE_SITE.search(text)
+        if site:
+            break
+    else:
+        raise EquivRunError(
+            f"{display(request_path)}: no {MUTATE_FROM} instance in the gate netlist "
+            "to mutate, so no negative control can be built"
+        )
+    stage_dir = request_dir / ".klt" / "negative-control" / request_path.stem
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    mutant = stage_dir / source.name
+    mutant.write_text(
+        text[: site.start()] + MUTATE_TO + text[site.start() + len(MUTATE_FROM) :],
+        encoding="utf-8",
+    )
+    gate_sources[index] = mutant
+
+    mutant_request = copy.deepcopy(request)
+    mutant_request["gold"]["sources"] = [
+        str(p) for p in side_sources(request, request_dir, "gold")
+    ]
+    mutant_request["gate"]["sources"] = [str(p) for p in gate_sources]
+    for side in ("gold", "gate"):
+        if mutant_request[side].get("liberty") is not None:
+            mutant_request[side]["liberty"] = str(request_dir / mutant_request[side]["liberty"])
+    mutant_request_path = stage_dir / "request.json"
+    write_json(mutant_request_path, mutant_request)
+    return mutant_request_path, {
+        "mutation": {
+            "instance": site.group(1),
+            "line": text.count("\n", 0, site.start()) + 1,
+            "from": MUTATE_FROM,
+            "to": MUTATE_TO,
+        },
+        "mutated_source": display(source),
+        "mutant_sha256": sha256_of(mutant),
+    }
+
+
+def run_negative_control(
+    klt: str, request: dict, request_path: Path, env: dict, out_dir: Path, label: str
+) -> tuple[dict, str | None]:
+    """Run the one-cell mutant. Returns (summary block, failure or None)."""
+    mutant_request_path, block = build_mutant(request, request_path)
+    envelope, exit_code, error = klt_equiv(klt, mutant_request_path, env)
+    block["exit_code"] = exit_code
+    if envelope is None:
+        block["status"] = None
+        return block, f"negative control: `klt equiv` gave no verdict (exit {exit_code}): {error}"
+    envelope_path = out_dir / f"{label}-negative-control-envelope.json"
+    write_json(envelope_path, envelope)
+    block.update(describe(envelope))
+    block["envelope"] = envelope_path.name
+    block["logs"] = keep_logs(envelope, out_dir, f"{label}-negative-control")
+    if envelope["status"] == "equivalent":
+        return block, "negative control: the one-cell mutant was reported equivalent"
+    timeouts = sorted(TIMEOUT_CODES.intersection(block["diagnostics"]))
+    if timeouts:
+        return block, (
+            f"negative control: ended {envelope['status']} on a timeout "
+            f"({', '.join(timeouts)}), which says nothing about the mutant -- raise `timeout_s`"
+        )
+    return block, None
+
+
+def run_request(
+    klt: str, request_path: Path, env: dict, out_dir: Path, liberties: list[Path], control: bool
+) -> tuple[dict, list[str]]:
+    """Run one committed request (and its control). Returns (summary, failures)."""
+    request = load_request(request_path)
+    request_dir = request_path.parent
+    label = request_path.stem.removeprefix("request-")
+    run: dict = {
+        "request": display(request_path),
+        "request_sha256": sha256_of(request_path),
+        "gold": [
+            {"path": display(p), "sha256": sha256_of(p)}
+            for p in side_sources(request, request_dir, "gold")
+        ],
+        "gate": [
+            {"path": display(p), "sha256": sha256_of(p)}
+            for p in side_sources(request, request_dir, "gate")
+        ],
+        "liberty": [{"path": display(p), "sha256": sha256_of(p)} for p in liberties],
+    }
+    failures: list[str] = []
+
+    envelope, exit_code, error = klt_equiv(klt, request_path, env)
+    run["exit_code"] = exit_code
+    if envelope is None:
+        run["status"] = None
+        return run, [f"`klt equiv` gave no verdict (exit {exit_code}): {error}"]
+    envelope_path = out_dir / f"{label}-envelope.json"
+    write_json(envelope_path, envelope)
+    run.update(describe(envelope))
+    run["envelope"] = envelope_path.name
+    run["logs"] = keep_logs(envelope, out_dir, label)
+    run["yosys_binary"] = envelope.get("yosys_binary")
+    if envelope["status"] != "equivalent":
+        failures.append(
+            f"status is {envelope['status']!r}, not 'equivalent' "
+            f"(diagnostics: {', '.join(run['diagnostics']) or 'none'})"
+        )
+
+    checked = run_klt(
+        klt, ["equiv", str(request_path), "--check", str(envelope_path), "--format", "json"], env
+    )
+    try:
+        run["check"] = json.loads(checked.stdout).get("status")
+    except (json.JSONDecodeError, AttributeError):
+        run["check"] = None
+    if checked.returncode != 0 or run["check"] != "match":
+        failures.append(
+            f"`klt equiv --check` of the envelope reported {run['check'] or 'no result'} "
+            f"(exit {checked.returncode}): the envelope does not bind the request's netlists"
+        )
+
+    if control:
+        try:
+            run["negative_control"], failure = run_negative_control(
+                klt, request, request_path, env, out_dir, label
+            )
+        except EquivRunError as exc:
+            run["negative_control"], failure = None, f"negative control: {exc}"
+        if failure:
+            failures.append(failure)
+    return run, failures
+
+
+def yosys_identity(yosys_binary: str | None) -> dict:
+    """`yosys -V` and, for the YoWASP wheel, the sha256 of its wasm module.
+
+    The digest is the pinned build identity (`docs/environment.md`, "Yosys
+    and the embedded ABC build"): `yosys -V` does not tell two builds apart.
+    It is reported only when the binary that ran is the wheel's own launcher.
+    """
+    identity: dict = {"binary": yosys_binary, "version": None, "wasm_sha256": None}
+    if not yosys_binary:
+        return identity
+    try:
+        shown = subprocess.run(
+            [yosys_binary, "-V"], capture_output=True, text=True, timeout=120, check=False
+        )
+        identity["version"] = shown.stdout.strip() or None
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    binary = Path(yosys_binary)
+    if binary.resolve().name == "yowasp-yosys":
+        modules = sorted(
+            binary.parent.parent.glob("lib/python*/site-packages/yowasp_yosys/yosys.wasm")
+        )
+        if len(modules) == 1:
+            identity["wasm_sha256"] = sha256_of(modules[0], prefix=False)
+    return identity
+
+
+def read_pins() -> dict:
+    """The klt, Yosys and PDK pins, read with the pin lint's own parsers."""
+    pins: dict = {"klt": None, "yowasp_yosys_wasm_sha256": None, "pdk": None}
+    try:
+        pins["klt"] = parse_pin_file(
+            (REPO_ROOT / KLT_PIN_REL).read_text(encoding="utf-8"), KLT_PIN_REL, "KLT_VERSION"
+        )
+        block = parse_pin_block((REPO_ROOT / SCRIPT_REL).read_text(encoding="utf-8"))
+        pins["yowasp_yosys_wasm_sha256"] = block.get("YOWASP_YOSYS_WASM_SHA256") or None
+        pins["pdk"] = block.get("CIEL_SKY130_VERSION") or None
+    except (OSError, ParseError):
+        pass
+    return pins
+
+
+def compare_pins(klt_version: str, yosys: dict, pdk_version: str) -> dict:
+    pinned = read_pins()
+    observed = {
+        "klt": klt_version,
+        "yowasp_yosys_wasm_sha256": yosys["wasm_sha256"],
+        "pdk": pdk_version,
+    }
+    result = {}
+    for name, pin in pinned.items():
+        seen = observed[name]
+        if name == "pdk":
+            match = bool(pin) and pin in (seen or "")
+        else:
+            match = bool(pin) and seen == pin
+        result[name] = {"pinned": pin, "observed": seen, "match": match}
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run the committed `klt equiv` requests and gate on their verdicts."
+    )
+    parser.add_argument(
+        "--request", action="append", type=Path, metavar="FILE",
+        help="request to run (repeatable); default: every request-*.json beside this script",
+    )
+    parser.add_argument(
+        "--negative-control", action="store_true",
+        help="also run each request against a one-cell mutant of its gate netlist "
+        "and require a verdict other than `equivalent`",
+    )
+    parser.add_argument(
+        "--require-pins", action="store_true",
+        help="fail unless klt, Yosys and the PDK are the pinned builds (docs/environment.md)",
+    )
+    parser.add_argument(
+        "--out", type=Path, default=HERE / ".klt" / "run", metavar="DIR",
+        help="where the envelopes and run-summary.json are written (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        requests = [p.resolve() for p in args.request or sorted(HERE.glob("request-*.json"))]
+        if not requests:
+            raise EquivRunError(f"no request-*.json found in {display(HERE)}")
+        klt = resolve_klt(preferred=Path(REPO_ROOT) / ".venv" / "bin" / "klt")
+        if klt is None:
+            raise EquivRunError("no 'klt' found -- set $KLT, or run ./scripts/setup-env.sh first")
+        env = dict(os.environ)
+        if os.sep in klt:
+            env["PATH"] = os.pathsep.join([str(Path(klt).parent), env.get("PATH", "")])
+        version = run_klt(klt, ["--version"], env)
+        klt_version = version.stdout.strip().removeprefix("klt ").strip()
+        libs_ref, pdk_version = resolve_pdk(klt, env)
+        liberties = {
+            path: stage_liberties(load_request(path), path, libs_ref) for path in requests
+        }
+    except EquivRunError as exc:
+        print(f"FATAL: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"klt:  {klt} ({klt_version})")
+    print(f"pdk:  {PDK} ({pdk_version})")
+
+    out_dir = args.out.resolve()
+    runs: list[dict] = []
+    failed = False
+    for request_path in requests:
+        try:
+            run, failures = run_request(
+                klt, request_path, env, out_dir, liberties[request_path], args.negative_control
+            )
+        except EquivRunError as exc:
+            print(f"FATAL: {exc}", file=sys.stderr)
+            return 1
+        runs.append(run)
+        cells = run.get("equiv_cells")
+        tally = f", {cells['proven']}/{cells['total']} $equiv cells proven" if cells else ""
+        print(f"{'FAIL' if failures else 'PASS'} {run['request']}: {run['status']}{tally}")
+        control = run.get("negative_control")
+        if control:
+            site = control["mutation"]
+            print(
+                f"     negative control ({site['instance']}: {site['from']} -> {site['to']}): "
+                f"{control['status']} [{', '.join(control.get('diagnostics') or []) or 'no diagnostics'}]"
+            )
+        for failure in failures:
+            print(f"  {run['request']}: {failure}", file=sys.stderr)
+        failed = failed or bool(failures)
+
+    yosys = yosys_identity(next((r["yosys_binary"] for r in runs if r.get("yosys_binary")), None))
+    pins = compare_pins(klt_version, yosys, pdk_version)
+    on_pins = all(entry["match"] for entry in pins.values())
+    print(f"yosys: {yosys['binary']} ({yosys['version']})")
+    if not on_pins:
+        off = ", ".join(
+            f"{name} is {entry['observed']!r}, pinned {entry['pinned']!r}"
+            for name, entry in pins.items()
+            if not entry["match"]
+        )
+        print(
+            f"{'  off-pin toolchain' if args.require_pins else 'note: off-pin toolchain'}: {off}",
+            file=sys.stderr,
+        )
+        failed = failed or args.require_pins
+
+    summary = {
+        "schema_version": 1,
+        "toolchain": {
+            "klt_version": klt_version,
+            "yosys_version": yosys["version"],
+            "yosys_wasm_sha256": yosys["wasm_sha256"],
+            "pdk": {"name": PDK, "version": pdk_version},
+        },
+        "pins": pins,
+        "on_pins": on_pins,
+        "negative_control_requested": args.negative_control,
+        "runs": [{k: v for k, v in run.items() if k != "yosys_binary"} for run in runs],
+        "result": "FAIL" if failed else "PASS",
+    }
+    write_json(out_dir / "run-summary.json", summary)
+    print(f"wrote {display(out_dir)}")
+    print(f"RESULT: {'FAIL' if failed else 'PASS'}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

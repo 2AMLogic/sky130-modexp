@@ -371,6 +371,7 @@ def mint_record(
     tool_versions: dict,
     *,
     author: str,
+    klt: str,
     supersedes: str | list[str] | None = None,
 ) -> Path:
     """Store this run's transcripts in the artifact store, write a
@@ -385,11 +386,25 @@ def mint_record(
     a record that retires nothing), or a list of ids when it retires several
     live ancestors at once (a one-element list is emitted as the legacy
     scalar); `main()` validates it before calling here.
+
+    `klt` is the executable this run already resolved and drove its
+    simulations through, and it is the one that stores the transcripts too
+    (issue #673, extending the #376 selection to the upload): required with
+    no default, so the store can never fall back to whichever `klt` `$PATH`
+    happens to offer and mint a record whose provenance names an
+    installation that never stored its bytes.
+
+    The record id, the metadata's `git_revision` and the **Design
+    provenance** bullet all cite one revision, read once before the id is
+    claimed: HEAD may advance while the transcripts are staged and stored,
+    and a record whose parts name different revisions cannot say which
+    design it describes (issue #728).
     """
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
     now = _utc_now()
-    short_sha = _git_revision()[:7]
+    revision = _git_revision()
+    short_sha = revision[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
     out_dir = records_dir()
@@ -411,7 +426,7 @@ def mint_record(
             dest = staging / summary["transcript_path"].name
             shutil.copyfile(summary["transcript_path"], dest)
             staged.append((dest, f"{EXPERIMENT_SLUG}/{record_id}/{dest.name}"))
-        entries = store_files(staged, REPO_ROOT / manifest_rel)
+        entries = store_files(staged, REPO_ROOT / manifest_rel, klt=klt)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -432,7 +447,7 @@ def mint_record(
         "record_id": record_id,
         "experiment": EXPERIMENT_SLUG,
         "supersedes": supersedes,
-        "git_revision": _git_revision(),
+        "git_revision": revision,
         "provenance": {
             "klt_version": tool_versions["klt"],
             "pdk": {"name": "n/a", "version": "n/a"},
@@ -461,7 +476,7 @@ def mint_record(
 - **Claim**: `docs/baseline.md#the-measurement` -- `modexp.v` is bit-exact
   against Python `pow(base, exp, mod)` across WIDTH = {", ".join(str(w) for w in widths)}
   at {run_summaries[0]["cases"]} random cases each, 0 mismatches.
-- **Design provenance**: rtl (`rtl/modexp.v` @ `{_git_revision()}`)
+- **Design provenance**: rtl (`rtl/modexp.v` @ `{revision}`)
 - **Run configuration**: `verification/cross_check.py`, which drives one
   `klt functional-verification` request per WIDTH (klt {tool_versions["klt"]},
   `request.parameters: {{"WIDTH": <n>}}`) over cocotb {tool_versions["cocotb"]}
@@ -806,6 +821,7 @@ def main() -> int:
                     summaries,
                     tool_versions,
                     author=args.author,
+                    klt=klt,
                     supersedes=args.supersedes,
                 )
             except (ArtifactStoreError, RecordIdCollisionError) as exc:

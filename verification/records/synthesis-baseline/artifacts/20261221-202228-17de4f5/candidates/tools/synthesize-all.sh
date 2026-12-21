@@ -11,7 +11,8 @@
 # resolves to the pinned yowasp build):
 #   flow/build/candidates/tools/synthesize-all.sh <candidates-dir> <out-dir>
 #
-# <candidates-dir> holds rtl/<variant>.v; <out-dir> receives, per variant,
+# <candidates-dir> holds rtl/<variant>.v for the three candidates (the control
+# is the committed rtl/modexp.v); <out-dir> receives, per variant,
 # the scratch request (candidates only), the raw `klt synthesize` envelope,
 # the mapped netlist and the generated Yosys script, plus a one-line-per-
 # variant summary table on stdout. Exits nonzero if any leg is not `ok`.
@@ -26,7 +27,7 @@ OUT="$2"
 mkdir -p "${OUT}/requests" "${OUT}/results"
 
 VARIANTS=(
-  "control:${CANDS}/rtl/modexp.v"
+  "control:rtl/modexp.v"
   "c1-fixed-latency:${CANDS}/rtl/c1-fixed-latency.v"
   "c2-held-result:${CANDS}/rtl/c2-held-result.v"
   "c3-fixed-latency-held-result:${CANDS}/rtl/c3-fixed-latency-held-result.v"
