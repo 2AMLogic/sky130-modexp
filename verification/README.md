@@ -203,12 +203,21 @@ operand select, a wrong initial value). A run:
    seam: a keyword argument of `run_width()` / `build_request()`, with no
    command-line flag, so the gate and every record are always of
    `rtl/modexp.v`;
-3. re-hashes `rtl/modexp.v` and fails if it changed. Nothing is ever written
-   into `rtl/` (a `--work-dir` inside it is refused).
+3. re-hashes `rtl/modexp.v` and fails if it changed.
+
+Nothing is ever written into `rtl/`. A run is refused before it creates a
+file when a place it would write resolves to a path inside the design's
+directory: `--work-dir`, one of the per-copy entries under it, or the temp
+dir a run without `--work-dir` would use. `$TMPDIR`, `$TEMP` and `$TMP` are
+checked on every run, with `--work-dir` as well: Icarus puts its scratch
+files in the directory they name, and Python's `tempfile` probes it by
+creating a file there.
 
 The vectors are the gate's own: the pinned base seed, the per-`WIDTH` seed
 derivation, and all 500 cases. A smaller `--cases` runs a prefix of the same
-stream. Either way a kill here is a kill by `npm run test`. A different
+stream, and it must be at least 1: a run that drew no vector would report
+every mutant a survivor on no evidence, so it is a usage error. Either way a
+kill here is a kill by `npm run test`. A different
 `--seed`, more than 500 cases, or a `WIDTH` the gate does not run is
 labelled exploratory in the output.
 

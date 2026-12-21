@@ -39,6 +39,14 @@ the mutated copy, never at the original.
 11. A run on the gate's own vectors says so; another seed, more cases than
     the gate draws, or a `WIDTH` the gate does not run is labelled
     exploratory.
+12. A temp dir inside the design's directory is refused before anything is
+    created there: `$TMPDIR`, `$TEMP` or `$TMP` naming it (directly, through
+    a symlink, or with `--work-dir` given too), and a `tempfile` default
+    that resolves to it. A temp dir that merely *contains* the design is
+    accepted. So is such a `--work-dir`, unless one of the entries the run
+    would write under it is the design's directory, by name or by symlink.
+13. `--cases` below 1 is a usage error and simulates nothing: a mutant that
+    ran no vector is neither killed nor shown to survive.
 
 Usage: python3 verification/test_mutation_check.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -171,6 +179,7 @@ class Fixture:
     `mutation_check.main()` in-process against it and captures stdout."""
 
     def __init__(self, tmp: Path, rtl_text: str = FIXTURE_RTL) -> None:
+        self.tmp = tmp
         self.rtl_dir = tmp / "design" / "rtl"
         self.rtl_dir.mkdir(parents=True)
         self.rtl = self.rtl_dir / "modexp.v"
@@ -185,8 +194,25 @@ class Fixture:
             path.write_text(text)
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
         self.log = tmp / "requests.jsonl"
+        self.tempfile_asked = False
 
-    def run(self, argv: list[str], mutants: tuple[Mutant, ...]) -> tuple[int, str]:
+    def run(
+        self,
+        argv: list[str],
+        mutants: tuple[Mutant, ...],
+        *,
+        tempdir: Path | None = None,
+        temp_env: dict[str, str] | None = None,
+    ) -> tuple[int, str]:
+        """Call `mutation_check.main()` and return its exit code and output.
+
+        The default work dir lands in `self.scratch`: `tempfile.tempdir` is
+        pointed there, or at `tempdir` when given. `temp_env` instead leaves
+        `tempfile` unresolved, as it is in a fresh process, with exactly the
+        given `$TMPDIR` / `$TEMP` / `$TMP` in the environment;
+        `self.tempfile_asked` then says whether the run made `tempfile`
+        pick a directory (which it does by creating a file in a candidate).
+        """
         self.log.write_text("")
         saved_env = dict(os.environ)
         saved_tempdir = tempfile.tempdir
@@ -197,7 +223,13 @@ class Fixture:
             "PATH": f"{self.stub_bin}{os.pathsep}{saved_env.get('PATH', '')}",
             "STUB_REQUEST_LOG": str(self.log),
         })
-        tempfile.tempdir = str(self.scratch)  # the default work dir lands here
+        if temp_env is None:
+            tempfile.tempdir = str(self.scratch if tempdir is None else tempdir)
+        else:
+            for var in mutation_check.TEMP_DIR_VARS:
+                os.environ.pop(var, None)
+            os.environ.update(temp_env)
+            tempfile.tempdir = None
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -206,6 +238,7 @@ class Fixture:
                 except SystemExit as exc:  # argparse / FATAL exits
                     rc = exc.code if isinstance(exc.code, int) else 1
         finally:
+            self.tempfile_asked = temp_env is not None and tempfile.tempdir is not None
             tempfile.tempdir = saved_tempdir
             os.environ.clear()
             os.environ.update(saved_env)
@@ -437,6 +470,109 @@ def test_only_list_and_work_dir() -> None:
               sorted(p.name for p in fx.rtl_dir.iterdir()) == ["modexp.v"])
 
 
+def test_write_locations_inside_the_design_are_refused() -> None:
+    # The table holds a survivor, so a run that went ahead would keep its
+    # work dir, and the listing of the design's directory would show it.
+    table = (KILL_BOTH, SURVIVOR)
+
+    def refused(label: str, fx: Fixture, rc: int, out: str, named: str) -> None:
+        check(f"{label}: exit 1, FATAL names {named}",
+              rc == 1 and "FATAL" in out and named in out, out[-400:])
+        check(f"{label}: nothing simulated", fx.requests() == [], str(fx.requests()))
+        listing = sorted(p.name for p in fx.rtl_dir.iterdir())
+        check(f"{label}: the design's directory gained no file",
+              listing == ["modexp.v"], str(listing))
+        check(f"{label}: the design is byte-unchanged", fx.rtl.read_bytes() == fx.rtl_bytes)
+
+    # Python's tempfile and Icarus each read all three variables, in
+    # different orders, so each is refused on its own.
+    for var in mutation_check.TEMP_DIR_VARS:
+        with fixture() as fx:
+            rc, out = fx.run(ARGS, table, temp_env={var: str(fx.rtl_dir)})
+            refused(f"${var} is the design's directory", fx, rc, out, f"${var} (")
+            check(f"${var} is the design's directory: refused before tempfile probes it",
+                  not fx.tempfile_asked)
+    with fixture() as fx:
+        link = fx.scratch / "tmp-link"
+        link.symlink_to(fx.rtl_dir, target_is_directory=True)
+        rc, out = fx.run(ARGS, table, temp_env={"TMPDIR": str(link)})
+        refused("$TMPDIR is a symlink to the design's directory", fx, rc, out, "$TMPDIR (")
+    with fixture() as fx:
+        # The simulator's scratch files follow the environment, not --work-dir.
+        kept = fx.scratch / "kept"
+        rc, out = fx.run([*ARGS, "--work-dir", str(kept)], table,
+                         temp_env={"TMP": str(fx.rtl_dir / "sub")})
+        refused("--work-dir outside, $TMP below the design's directory", fx, rc, out, "$TMP (")
+        check("--work-dir outside, $TMP below the design's directory: work dir not created",
+              not kept.exists())
+    with fixture() as fx:
+        # No variable names it: tempfile itself resolves to the directory.
+        rc, out = fx.run(ARGS, table, tempdir=fx.rtl_dir)
+        refused("tempfile's default is the design's directory", fx, rc, out, "temp dir")
+
+    with fixture() as fx:
+        # Only *inside* is refused. The fixture's root holds design/rtl.
+        rc, out = fx.run(ARGS, (KILL_BOTH,), temp_env={"TMPDIR": str(fx.tmp)})
+        check("$TMPDIR is a directory that contains the design: accepted, exit 0",
+              rc == 0 and "kill-both: KILLED" in out, out[-600:])
+        reqs = fx.requests()
+        check("$TMPDIR contains the design: the work dir is made under $TMPDIR",
+              len(reqs) == 4 and all(fx.tmp in Path(r["source"]).parents for r in reqs),
+              str(reqs))
+        check("$TMPDIR contains the design: no simulated source is inside the design's directory",
+              all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))
+        check("$TMPDIR contains the design: the design's directory gained no file",
+              sorted(p.name for p in fx.rtl_dir.iterdir()) == ["modexp.v"])
+
+    # Each copy is written to `<work dir>/<name>/modexp.v`. A work dir that
+    # contains the design is fine until one of those entries *is* the
+    # design's directory: the mutant would then replace the design itself.
+    with fixture() as fx:
+        design = fx.rtl_dir.parent
+        named = Mutant(fx.rtl_dir.name, "fixture: named like the design's directory",
+                       "ANCHOR-A", "STUB:kill:4,6")
+        rc, out = fx.run([*ARGS, "--work-dir", str(design)], (KILL_BOTH, named))
+        refused("--work-dir entry named like the design's directory", fx, rc, out,
+                repr(fx.rtl_dir.name))
+        check("--work-dir entry named like the design's directory: no other entry written",
+              sorted(p.name for p in design.iterdir()) == [fx.rtl_dir.name],
+              str(sorted(p.name for p in design.iterdir())))
+        rc, out = fx.run([*ARGS, "--work-dir", str(design), "--only", "kill-both"],
+                         (KILL_BOTH, named))
+        check("--work-dir contains the design, no entry collides: accepted, exit 0",
+              rc == 0 and (design / "kill-both" / "modexp.v").is_file(), out[-600:])
+        check("--work-dir contains the design: the design's directory gained no file",
+              sorted(p.name for p in fx.rtl_dir.iterdir()) == ["modexp.v"]
+              and fx.rtl.read_bytes() == fx.rtl_bytes)
+    with fixture() as fx:
+        reused = fx.scratch / "reused"
+        reused.mkdir()
+        (reused / "kill-both").symlink_to(fx.rtl_dir, target_is_directory=True)
+        rc, out = fx.run([*ARGS, "--work-dir", str(reused)], (KILL_BOTH,))
+        refused("--work-dir entry that is a symlink to the design's directory", fx, rc, out,
+                "'kill-both'")
+
+
+def test_nonpositive_case_count_is_refused() -> None:
+    # On an empty vector stream the unmodified copy reads "clean" and every
+    # mutant "survives": a documented-equivalent mutant would then pass.
+    with fixture() as fx:
+        for count in ("0", "-1"):
+            rc, out = fx.run(["--widths", "4", "6", "--cases", count], (EQUIVALENT,))
+            check(f"--cases {count}: a usage error naming --cases",
+                  rc == 2 and "--cases" in out and "at least 1" in out, out[-400:])
+            check(f"--cases {count}: nothing simulated", fx.requests() == [],
+                  str(fx.requests()))
+            check(f"--cases {count}: no verdict printed",
+                  "RESULT" not in out and "EQUIVALENT" not in out and "CLEAN" not in out,
+                  out[-400:])
+            check(f"--cases {count}: no work dir created", fx.work_roots() == [],
+                  str(fx.work_roots()))
+        rc, out = fx.run(["--widths", "4", "6", "--cases", "1"], (EQUIVALENT,))
+        check("--cases 1: the smallest count runs and reports what it observed",
+              rc == 0 and "WIDTH=4: 1/1 match" in out and len(fx.requests()) == 4, out[-600:])
+
+
 def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
     test_committed_table_applies_to_committed_rtl()
@@ -448,6 +584,8 @@ def main() -> int:
     test_stale_table_fails_before_simulating()
     test_dirty_baseline_runs_no_mutant()
     test_only_list_and_work_dir()
+    test_write_locations_inside_the_design_are_refused()
+    test_nonpositive_case_count_is_refused()
     if failures:
         print(f"\n{len(failures)} check(s) failed")
     return 1 if failures else 0

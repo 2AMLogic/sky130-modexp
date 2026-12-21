@@ -14,6 +14,7 @@ with a recorded equivalence argument. See verification/README.md ->
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import sys
@@ -46,6 +47,11 @@ DEFAULT_WIDTHS = (4, 6)
 
 # Name of the work-dir entry holding the copy of the unmodified design.
 BASELINE = "baseline"
+
+# The variables that name a temp dir. Python's `tempfile` reads them in this
+# order and Icarus reads the same three in another (`TMP` first), so a run
+# can write under any one of them.
+TEMP_DIR_VARS = ("TMPDIR", "TEMP", "TMP")
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,66 @@ def table_problems(source: str, mutants: tuple[Mutant, ...], where: str = "the d
     return problems
 
 
+def _inside(path: Path, directory: Path) -> bool:
+    """Whether `path` is `directory` or lies below it. Both are resolved."""
+    return path == directory or directory in path.parents
+
+
+def write_location_problem(
+    work_dir: Path | None, rtl_dir: Path, entries: list[str]
+) -> str | None:
+    """What would put this run's files inside `rtl_dir`, or None.
+
+    `entries` are the names the run writes under its work dir, one per copy
+    of the design. Checked before the run creates anything:
+
+    - the directory `$TMPDIR`, `$TEMP` or `$TMP` names. `tempfile` tests a
+      candidate by creating a file in it, and Icarus puts its scratch files
+      there on every compile, whatever `--work-dir` says. The two read the
+      variables in different orders, so one that points into the design's
+      directory is refused whichever tool would have picked it;
+    - an explicit `--work-dir`, and each entry under it. A work dir that
+      contains the design is allowed, but an entry that is the design's
+      directory -- by name, or as a symlink left in a reused work dir --
+      would have its `modexp.v` replaced by a mutant;
+    - without `--work-dir`, the directory `tempfile` resolves to. That need
+      not come from the environment: `tempfile.tempdir` may be set, and the
+      current directory is its last resort. Asking is itself the probe
+      above, which is why the variables are checked first. The work dir
+      made there is new, so its entries cannot already point anywhere.
+    """
+    for var in TEMP_DIR_VARS:
+        named = os.environ.get(var)
+        if named and _inside(Path(named).resolve(), rtl_dir):
+            return f"${var} ({named})"
+    if work_dir is None:
+        temp_parent = Path(tempfile.gettempdir()).resolve()
+        return f"the default temp dir {temp_parent}" if _inside(temp_parent, rtl_dir) else None
+    work_root = work_dir.resolve()
+    if _inside(work_root, rtl_dir):
+        return f"--work-dir {work_root}"
+    for entry in entries:
+        if _inside((work_root / entry).resolve(), rtl_dir):
+            return f"--work-dir {work_root}: its entry {entry!r}"
+    return None
+
+
+def _case_count(text: str) -> int:
+    """`--cases`: at least one vector. With none, every transcript is
+    complete and holds no wrong result, so the unmodified copy would read
+    clean and every mutant a survivor, on no evidence."""
+    try:
+        count = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {text!r}") from None
+    if count < 1:
+        raise argparse.ArgumentTypeError(
+            f"must be at least 1, got {count}: a mutant that ran no vector is "
+            "neither killed nor shown to survive"
+        )
+    return count
+
+
 WRONG, CLEAN, INCONCLUSIVE = "wrong", "clean", "inconclusive"
 
 
@@ -302,11 +368,11 @@ def main(
     )
     parser.add_argument(
         "--cases",
-        type=int,
+        type=_case_count,
         default=DEFAULT_CASES,
         help=(
-            f"vectors per WIDTH (default: {DEFAULT_CASES}, the gate's own count; a "
-            "smaller count runs a prefix of the gate's stream)"
+            f"vectors per WIDTH, at least 1 (default: {DEFAULT_CASES}, the gate's "
+            "own count; a smaller count runs a prefix of the gate's stream)"
         ),
     )
     parser.add_argument(
@@ -398,20 +464,24 @@ def main(
         )
         return 1
 
-    # The copies must never land beside the design: `rtl/` is read, not
-    # written. A temp dir cannot be inside it; an explicit --work-dir can.
+    # Nothing may land beside the design: `rtl/` is read, not written. Every
+    # place this run would write is checked before the first file is made.
     rtl_dir = rtl_source.resolve().parent
+    problem = write_location_problem(
+        args.work_dir, rtl_dir, [BASELINE, *(m.name for m in selected)]
+    )
+    if problem is not None:
+        print(
+            f"FATAL: {problem} is inside {rtl_dir} -- the check never writes "
+            "into the design's directory. Point it somewhere else.",
+            file=sys.stderr,
+        )
+        return 1
     if args.work_dir is not None:
         work_root = args.work_dir.resolve()
-        if work_root == rtl_dir or rtl_dir in work_root.parents:
-            print(
-                f"FATAL: --work-dir {work_root} is inside {rtl_dir} -- mutated "
-                "copies are never written into the design's directory",
-                file=sys.stderr,
-            )
-            return 1
         work_root.mkdir(parents=True, exist_ok=True)
     else:
+        # In the directory `write_location_problem()` just checked.
         work_root = Path(tempfile.mkdtemp(prefix="modexp-mutation-check-"))
 
     gate_vectors = (
