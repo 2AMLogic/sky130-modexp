@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #688**: fix: refuse a cross-check mint whose record id is already taken
+- **PR #680**: fix: reject custom seeds when minting cross-check evidence
+- **Issue #677** (closed): Preserve append-only evidence when two mints select the same record ID
+- **Issue #674** (closed): Reject exploratory seeds when minting width-cross-check evidence
 - **PR #672**: docs: replace fleet self-test README bullets with docstring pointers
 - **Issue #668** (closed): Shrink the two fleet self-test bullets in verification/README.md to pointers: they replay the module docstrings and have drifted behind them
 - **PR #326**: docs: roadmap as of 2026-12-21

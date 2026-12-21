@@ -43,6 +43,9 @@ need a concrete schema to be checkable rather than aspirational:
   `test_modexp.py` against `modexp.v` (default `WIDTH=16`) via Icarus.
 - `cross_check.py` / `cross_check_tb.py` — the deterministic multi-`WIDTH`
   cross-check (see "Why a separate cross-check driver" below).
+- `cross_check_exhaustive_tb.py` — the enumerating testbench
+  `cross_check.py --exhaustive` runs instead of `cross_check_tb.py` (see
+  "Exhaustive in-domain sweep" below).
 - `gate-level/` — post-route **gate-level** simulation: the derived netlist
   of the routed layout, the `klt functional-verification` request that runs
   `test_modexp.py` (unmodified — this very file, reached through the
@@ -65,8 +68,9 @@ need a concrete schema to be checkable rather than aspirational:
   record 0001's out-of-domain mismatch; violates `base_in < mod_in` on
   purpose, so it is never part of the correctness gate.
 - `test_cross_check_mint.py` / `test_cross_check_fail.py` /
-  `test_cross_check_klt_resolution.py` — `cross_check.py`'s self-tests
-  (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
+  `test_cross_check_exhaustive.py` / `test_cross_check_klt_resolution.py` —
+  `cross_check.py`'s self-tests (record minting, failing-`WIDTH`
+  diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
@@ -101,6 +105,12 @@ need a concrete schema to be checkable rather than aspirational:
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
   formula (issue #280). Not RTL; run with `verification/cycle-price/run.sh`.
+- `antenna/` — the antenna-ratio evidence's derivation and its self-test:
+  `summarize_erc_antenna.py` reduces a stored full `klt erc --pdk` report to
+  the per-level summary the `antenna` record commits (`--check`
+  byte-compares), and `test_summarize_erc_antenna.py` holds it to its
+  contract. See `antenna/README.md`, which also carries the record's
+  negative-control recipe.
 - `records/` — the append-only evidence records this convention produces.
 - `signoff/` — the `klt signoff --manifest` block manifest, the committed
   tier-verdict report, and the runner that checks it in CI against the T1
@@ -127,6 +137,14 @@ python3 verification/cross_check.py          # report only (what `npm run test` 
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/a
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/b
 cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
+```
+
+Run every in-domain vector at `WIDTH` = 4 and 5 instead of a sample (see
+"Exhaustive in-domain sweep" below) with:
+
+```bash
+python3 verification/cross_check.py --exhaustive               # WIDTH 4 and 5
+python3 verification/cross_check.py --exhaustive --widths 4    # 1,904 vectors
 ```
 
 To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
@@ -196,6 +214,7 @@ for, which is why "retire the driver entirely" was never the exit condition:
 | per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
 | case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
 | `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
+| confirming the `WIDTH` override reached the simulator: every transcript row carries the elaborated width (`len(dut.result)`), and a `WIDTH` whose rows report anything else fails and mints nothing | `cross_check.py` |
 | failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
 
 `options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
@@ -203,6 +222,42 @@ separate knobs: the recorded vectors are drawn from
 `random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
 global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
 value so nothing in a run draws from OS entropy.
+
+## Exhaustive in-domain sweep (`--exhaustive`)
+
+The cross-check above samples: 500 random vectors per `WIDTH`. At the two
+smallest widths the whole DR-0001 input domain (`base < mod`, `mod > 1`,
+every `exp`) is small enough to run in full, and `cross_check.py
+--exhaustive` does that:
+
+| `WIDTH` | in-domain vectors | what the 500-case sample reaches |
+|---|---|---|
+| 4 | 1,904 | at most 26.3% of them |
+| 5 | 15,840 | none: the randomized run does not include this `WIDTH` |
+
+`WIDTH` = 6 is already 128,960 vectors, so `--exhaustive` accepts only 4
+and 5, and runs both when `--widths` is not given.
+
+- **A separate testbench.** The vectors come from
+  `cross_check_exhaustive_tb.py`, not from a mode of `cross_check_tb.py`:
+  live `width-cross-check` records pin `cross_check_tb.py`'s content hash,
+  so that file stays as recorded. The exhaustive module enumerates `mod`
+  ascending, then `base`, then `exp`, and writes the same seven-key
+  transcript line. It takes its bounds from the elaborated `WIDTH` alone and
+  refuses any `WIDTH` other than 4 or 5 itself.
+- **The count is derived twice.** The testbench enumerates; the driver
+  computes the domain size in closed form (`2^W × (2^W(2^W − 1)/2 − 1)`) and
+  fails the run unless the transcript holds exactly that many lines.
+- **Deterministic by construction.** No seed selects the vectors, so two
+  runs write byte-identical transcripts; CI runs the leg twice and `cmp`s
+  them.
+- **A gate, not recorded evidence.** `--exhaustive` is a usage error
+  together with `--mint-record` (a minted record cites `cross_check_tb.py`,
+  which did not produce these transcripts), `--cases` or `--seed`. No
+  record rests on this leg.
+- **`WIDTH` = 5 is not a verified `WIDTH`.** `spec/modexp.md` ratifies 16 as
+  primary and 4/6/8 as verified bit-exact. Running 5 here adds a check; it
+  does not change that row.
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -250,7 +305,10 @@ verification/records/
   `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable), and `power-estimate`. One directory per distinct claim,
+  interchangeable), `power-estimate`, and `antenna` (the per-gate
+  antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
+  sky130`; its full report is in the artifact store and git holds the derived
+  summary — see `antenna/README.md`). One directory per distinct claim,
   not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
@@ -485,7 +543,11 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
 - **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
   artifact-manifest checkers, the design-env suite, and every self-test
-  under "Contents"; then the record linter once, as `npm run lint:records
+  under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
+  runs every tracked `test_*.py` under `verification/` carrying a module-level
+  `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
+  on one with neither, so a new self-test is gated without an edit to
+  `package.json`; then the record linter once, as `npm run lint:records
   -- --require-append-only --base-ref <base>`, where `<base>` is the merge
   queue group's own `base_sha` for `merge_group` runs (an empty or
   unresolvable one fails) and `origin/main` for every other event — one
@@ -499,7 +561,9 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
   two runs' vector transcripts are byte-identical — the pinned seed is
-  verified, not just asserted.
+  verified, not just asserted; then the exhaustive in-domain sweep at
+  `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
+  transcripts compared byte for byte.
 - **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
   `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
   committed block manifest and byte-compares it against the committed
@@ -596,7 +660,13 @@ since a checker that silently stops catching a violation is worse than none:
   sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
   before any tool runs when that pin file is missing, declares no version,
   or declares an empty one, and holds each CI job (`cross-check`,
-  `signoff`) to invoking each installer exactly once.
+  `signoff`) to invoking each installer exactly once. It also executes the
+  retry command `scripts/setup-env.sh` prints when its package install
+  fails, from a checkout path containing a space and a backslash -- once
+  more with the script's `echo` expanding backslash escapes (`xpg_echo`) --
+  and holds it to the same venv `pip` and the same exact requirements, each
+  an argument of its own, as the failed install, minus `--quiet` (issue
+  #692).
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a
