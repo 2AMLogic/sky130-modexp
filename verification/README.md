@@ -450,7 +450,7 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 - **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
   artifact-manifest checkers, the design-env suite, and every self-test
   under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
-  runs every tracked `test_*.py` under `verification/` carrying an
+  runs every tracked `test_*.py` under `verification/` carrying a module-level
   `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
   on one with neither, so a new self-test is gated without an edit to
   `package.json`; then the record linter once, as `npm run lint:records
