@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "kind": "erc-antenna-summary",
+  "summarizer": "verification/antenna/summarize_erc_antenna.py",
+  "source_report": {
+    "sha256": "sha256:be4fe1f08a001d7fb12d5fa16b2a5e10dbaa885883502481bc7d431bdd6f6b20",
+    "size": 5948112
+  },
+  "run": {
+    "file": {
+      "path": "layout/modexp.gds",
+      "scope": "repo"
+    },
+    "spec": "layout/erc/erc-supply-spec.json",
+    "pdk": "sky130",
+    "findings_only": false
+  },
+  "provenance": {
+    "klt_version": "0.8.0",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130",
+      "source": "built-in",
+      "version": null
+    },
+    "deck": null,
+    "input": {
+      "content_hash": "sha256:cc970173409a1fcb28f6bc8c1c916f90d0f5fedf88fff3690cb91102f2734372",
+      "role": "layout"
+    },
+    "spec": {
+      "content_hash": "sha256:452518ab73da98361a0e267599c3411e17ec9565412b1116c13a117f3c114bbd"
+    },
+    "devices": [],
+    "net_exclusions": [],
+    "label_layers": [
+      {
+        "name": "li1",
+        "label_layer": "67/5",
+        "label_text_count": 4669
+      },
+      {
+        "name": "met1",
+        "label_layer": "68/5",
+        "label_text_count": 6128
+      }
+    ]
+  },
+  "status": "clean_partial",
+  "erc_status": "clean",
+  "erc_finding_count": 0,
+  "gate_role": "poly",
+  "gate_count": 1842,
+  "gate_verdicts": {
+    "pass_partial": 1842
+  },
+  "violating_gates": [],
+  "levels": [
+    {
+      "layer": "poly",
+      "graded": false,
+      "verdicts": {
+        "unchecked": 1842
+      },
+      "antenna_ratio_max": null,
+      "antenna_ratio_source": null,
+      "worst_antenna_ratio": 4.619811,
+      "worst_fraction_of_limit": null,
+      "gates_with_conductor": 1842,
+      "coverage": {
+        "checked": 0,
+        "skipped": 0,
+        "inapplicable": 1842
+      },
+      "coverage_reasons": {
+        "gate_reference_level": 1842
+      },
+      "worst_gate": {
+        "gate_id": "gate679",
+        "net": null,
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 0.73455
+      }
+    },
+    {
+      "layer": "li1",
+      "graded": true,
+      "verdicts": {
+        "pass": 1842
+      },
+      "antenna_ratio_max": 75.0,
+      "antenna_ratio_source": "https://github.com/google/skywater-pdk/blob/main/docs/rules/antenna/table-Ia-antenna-rules-s8d.csv rule '.li.1', 'Max EA/A w/o diode' column",
+      "worst_antenna_ratio": 18.354563,
+      "worst_fraction_of_limit": 0.2447,
+      "gates_with_conductor": 1842,
+      "coverage": {
+        "checked": 1842,
+        "skipped": 0,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {},
+      "worst_gate": {
+        "gate_id": "gate609",
+        "net": "D,Y",
+        "gate_area_um2": 0.126,
+        "cumulative_area_um2": 2.312675
+      }
+    },
+    {
+      "layer": "met1",
+      "graded": true,
+      "verdicts": {
+        "pass": 1842
+      },
+      "antenna_ratio_max": 400.0,
+      "antenna_ratio_source": "https://github.com/google/skywater-pdk/blob/main/docs/rules/antenna/table-Ia-antenna-rules-s8d.csv rule '.met1.1', 'Max EA/A w/o diode' column",
+      "worst_antenna_ratio": 62.518553,
+      "worst_fraction_of_limit": 0.1563,
+      "gates_with_conductor": 1033,
+      "coverage": {
+        "checked": 1842,
+        "skipped": 0,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {},
+      "worst_gate": {
+        "gate_id": "gate1835",
+        "net": "A0",
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 9.94045
+      }
+    },
+    {
+      "layer": "met2",
+      "graded": true,
+      "verdicts": {
+        "pass": 1842
+      },
+      "antenna_ratio_max": 400.0,
+      "antenna_ratio_source": "https://github.com/google/skywater-pdk/blob/main/docs/rules/antenna/table-Ia-antenna-rules-s8d.csv rule '.met2.1', 'Max EA/A w/o diode' column",
+      "worst_antenna_ratio": 81.790252,
+      "worst_fraction_of_limit": 0.2045,
+      "gates_with_conductor": 678,
+      "coverage": {
+        "checked": 1842,
+        "skipped": 0,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {},
+      "worst_gate": {
+        "gate_id": "gate583",
+        "net": "A0",
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 13.00465
+      }
+    },
+    {
+      "layer": "met3",
+      "graded": false,
+      "verdicts": {
+        "unchecked": 1842
+      },
+      "antenna_ratio_max": null,
+      "antenna_ratio_source": null,
+      "worst_antenna_ratio": 92.641824,
+      "worst_fraction_of_limit": null,
+      "gates_with_conductor": 29,
+      "coverage": {
+        "checked": 0,
+        "skipped": 1842,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {
+        "missing_antenna_limit": 1842
+      },
+      "worst_gate": {
+        "gate_id": "gate587",
+        "net": "A0,DIODE",
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 14.73005
+      }
+    },
+    {
+      "layer": "met4",
+      "graded": false,
+      "verdicts": {
+        "unchecked": 1842
+      },
+      "antenna_ratio_max": null,
+      "antenna_ratio_source": null,
+      "worst_antenna_ratio": 111.351258,
+      "worst_fraction_of_limit": null,
+      "gates_with_conductor": 5,
+      "coverage": {
+        "checked": 0,
+        "skipped": 1842,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {
+        "missing_antenna_limit": 1842
+      },
+      "worst_gate": {
+        "gate_id": "gate587",
+        "net": "A0,DIODE",
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 17.70485
+      }
+    },
+    {
+      "layer": "met5",
+      "graded": false,
+      "verdicts": {
+        "unchecked": 1842
+      },
+      "antenna_ratio_max": null,
+      "antenna_ratio_source": null,
+      "worst_antenna_ratio": 111.351258,
+      "worst_fraction_of_limit": null,
+      "gates_with_conductor": 0,
+      "coverage": {
+        "checked": 0,
+        "skipped": 1842,
+        "inapplicable": 0
+      },
+      "coverage_reasons": {
+        "missing_antenna_limit": 1842
+      },
+      "worst_gate": {
+        "gate_id": "gate587",
+        "net": "A0,DIODE",
+        "gate_area_um2": 0.159,
+        "cumulative_area_um2": 17.70485
+      }
+    }
+  ]
+}
