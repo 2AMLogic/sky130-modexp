@@ -38,6 +38,15 @@
    later a mint gets its own id and can supersede the first. The real CLI
    must report the collision as a FATAL, not a traceback.
 
+6. The shared DUT driver in the record's provenance (issue #696). The
+   testbench drives every vector's inputs and reads its result through
+   `verification/_dut.py`, so a minted record must pin that file beside the
+   RTL and the testbench. In a throwaway checkout holding its own copy of
+   all three: the recorded digest must be the helper's on disk, the real
+   `check_records.py` must pass straight after the mint, and after only the
+   helper's bytes change it must fail naming the helper -- and nothing
+   else -- as stale.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -47,6 +56,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import datetime
+import hashlib
 import json
 import os
 import stat
@@ -201,6 +211,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
         cross_check.REPO_ROOT,
         cross_check.RTL_SOURCE,
         cross_check.TESTBENCH_SOURCE,
+        cross_check.DUT_DRIVER_SOURCE,
         cross_check._utc_now,
         _repo_utils.REPO_ROOT,
     )
@@ -211,6 +222,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
         cross_check.REPO_ROOT = root
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
         cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+        cross_check.DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
         cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
         # `$PATH` alone is enough here: `mint_record()` -> `store_files()` runs
@@ -226,6 +238,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
             cross_check.REPO_ROOT,
             cross_check.RTL_SOURCE,
             cross_check.TESTBENCH_SOURCE,
+            cross_check.DUT_DRIVER_SOURCE,
             cross_check._utc_now,
             _repo_utils.REPO_ROOT,
         ) = saved_globals
@@ -523,6 +536,160 @@ def test_overlapping_mints_claim_one_id() -> None:
                   len(entries) == len(summaries), f"{len(entries)} entries")
         check("overlapping mints: the claim is released",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+
+RECORD_LINTER = SCRIPT_DIR / "check_records.py"
+RTL_REL = "rtl/modexp.v"
+TESTBENCH_REL = "verification/cross_check_tb.py"
+DUT_DRIVER_REL = "verification/_dut.py"
+
+
+def _sha256_bytes(data: bytes) -> str:
+    """A content hash in the record's own spelling, computed here rather than
+    through `sha256_of()` so the digest checks do not rest on the function
+    the mint itself uses."""
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _lint_records(root: Path, base: str) -> subprocess.CompletedProcess:
+    """The real record linter over the checkout at `root`, with the flags CI
+    passes. `$REPO_ROOT` is what points the shipped script at the fixture."""
+    return subprocess.run(
+        [
+            sys.executable, str(RECORD_LINTER),
+            "--base-ref", base, "--require-append-only",
+        ],
+        capture_output=True, text=True, cwd=root,
+        env={**os.environ, "REPO_ROOT": str(root)},
+    )
+
+
+def _stale_inputs(lint_output: str) -> list[str]:
+    """The input paths a linter run reported as stale, in output order."""
+    marker = "provenance hash for `"
+    return [
+        line.split(marker, 1)[1].split("`", 1)[0]
+        for line in lint_output.splitlines()
+        if marker in line and " is stale" in line
+    ]
+
+
+def test_mint_pins_shared_dut_driver() -> None:
+    """A minted record pins the shared DUT driver beside the RTL and the
+    testbench (issue #696): `cross_check_tb.py` drives every vector's inputs
+    and reads its result through `_dut.py`, so a record that leaves the
+    helper out stays "valid" after the code that produced its observations
+    has changed.
+
+    The checkout under test carries its own copy of all three inputs, with
+    stand-in bytes distinct from each other and from the real files (a mint
+    hashes its inputs, it does not run them), so each recorded digest can
+    only have come from that checkout's file at that path.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        git = ["git", "-C", str(root)]
+        (root / "verification").mkdir()
+        (root / TESTBENCH_REL).write_text("# stand-in testbench\n")
+        helper = root / DUT_DRIVER_REL
+        helper.write_text("# stand-in DUT driver\n")
+        subprocess.run(git + ["add", "verification"], check=True)
+        subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
+        base = subprocess.run(
+            git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+        summaries = _summaries(root)
+        with _offline_checkout(root, klt, _tick(0)):
+            # This checkout's own testbench and driver, not the real ones.
+            cross_check.TESTBENCH_SOURCE = root / TESTBENCH_REL
+            cross_check.DUT_DRIVER_SOURCE = helper
+            record = cross_check.mint_record(
+                summaries, TOOL_VERSIONS, author="driver (issue #696)"
+            )
+
+        inputs = _meta(record)["provenance"]["inputs"]
+        recorded = {item["path"]: item["content_hash"] for item in inputs}
+        check("DUT driver mint: the record's inputs name the shared DUT driver",
+              DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
+        check("DUT driver mint: the recorded digest is the helper's on disk",
+              recorded.get(DUT_DRIVER_REL) == _sha256_bytes(helper.read_bytes()),
+              repr(recorded.get(DUT_DRIVER_REL)))
+        check(
+            "DUT driver mint: the RTL and the testbench are still pinned, each to its own file",
+            all(
+                recorded.get(rel) == _sha256_bytes((root / rel).read_bytes())
+                for rel in (RTL_REL, TESTBENCH_REL)
+            ),
+            repr(recorded),
+        )
+        check("DUT driver mint: no input is listed twice",
+              len(recorded) == len(inputs),
+              repr([item["path"] for item in inputs]))
+        check("DUT driver mint: the record's Links name the helper",
+              f"`{DUT_DRIVER_REL}`" in record.read_text(encoding="utf-8"))
+
+        # Commit the evidence the way a mint PR does (record + manifest), then
+        # lint against the pre-mint commit: the record is a pure addition.
+        subprocess.run(git + ["add", "verification", "manifests"], check=True)
+        subprocess.run(git + ["commit", "-qm", "mint a record"], check=True)
+        fresh = _lint_records(root, base)
+        fresh_out = fresh.stdout + fresh.stderr
+        check("DUT driver mint: the record linter passes straight after the mint",
+              fresh.returncode == 0 and "PASS: all records valid" in fresh.stdout,
+              fresh_out[-600:])
+        check("DUT driver mint: nothing is stale straight after the mint",
+              not _stale_inputs(fresh_out), repr(_stale_inputs(fresh_out)))
+
+        # Only the helper's bytes change; the RTL, the testbench and the
+        # record are untouched.
+        before = {
+            rel: (root / rel).read_bytes() for rel in (RTL_REL, TESTBENCH_REL)
+        }
+        record_bytes = record.read_bytes()
+        helper.write_text("# stand-in DUT driver, edited after the mint\n")
+        stale = _lint_records(root, base)
+        stale_out = stale.stdout + stale.stderr
+        check("DUT driver edit: the record linter fails", stale.returncode == 1,
+              f"rc={stale.returncode}: {stale_out[-600:]}")
+        check("DUT driver edit: the helper, and only the helper, is reported stale",
+              _stale_inputs(stale_out) == [DUT_DRIVER_REL],
+              repr(_stale_inputs(stale_out)) + " -- " + stale_out[-600:])
+        check(
+            "DUT driver edit: the diagnostic names the recorded and the current digest",
+            f"recorded {recorded.get(DUT_DRIVER_REL)}, "
+            f"current {_sha256_bytes(helper.read_bytes())}" in stale_out,
+            stale_out[-600:],
+        )
+        check("DUT driver edit: the RTL, the testbench and the record are byte-identical",
+              all((root / rel).read_bytes() == data for rel, data in before.items())
+              and record.read_bytes() == record_bytes)
+
+    # The real CLI with nothing patched: the helper it pins is the real one,
+    # the file beside the testbench it hands to the simulator.
+    with tempfile.TemporaryDirectory() as tmp:
+        proc, cli_root, _ = _seed_rule_cli(
+            Path(tmp), "driver", ["--mint-record", "--author", "cli-test (issue #696)"]
+        )
+        records, _ = _minted(cli_root)
+        check("DUT driver CLI mint: passes and mints one record",
+              proc.returncode == 0 and len(records) == 1,
+              (proc.stdout + proc.stderr)[-400:])
+        if len(records) == 1:
+            cli_recorded = {
+                item["path"]: item["content_hash"]
+                for item in _meta(records[0])["provenance"]["inputs"]
+            }
+            check(
+                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
+                cli_recorded.get(DUT_DRIVER_REL)
+                == _sha256_bytes((SCRIPT_DIR / "_dut.py").read_bytes()),
+                repr(cli_recorded),
+            )
 
 
 def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
@@ -855,6 +1022,7 @@ def main() -> int:
     test_mint_with_supersedes()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
+    test_mint_pins_shared_dut_driver()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
