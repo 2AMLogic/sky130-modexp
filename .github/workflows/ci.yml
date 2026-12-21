@@ -1,18 +1,14 @@
 # CI for sky130-modexp.
 #
-# Scope is deliberate and documented, not accidental: this workflow runs the
-# **tool-light** legs only -- the multi-WIDTH Icarus cross-check, the
-# evidence-record linter, and the klt signoff manifest check. None needs a
-# PDK.
-#
-# The PDK-heavy legs (`klt synthesize`, `klt place-and-route`, `klt drc`)
-# are NOT run here: they need a fetched sky130A PDK and, for P&R, `openroad`.
-# Those are run locally against the pinned environment from
+# **Tool-light** legs only, by design. The job inventory is
+# `verification/README.md` -> "What CI runs vs. what stays local", not copied
+# here. The PDK-heavy legs (`klt synthesize`, `klt place-and-route`, `klt drc`)
+# are NOT run here -- they need a fetched sky130A PDK and, for P&R, `openroad`
+# -- and are run locally against the pinned environment from
 # `scripts/setup-env.sh` and committed as append-only records under
-# `verification/records/`. The split is stated in
-# `verification/README.md` -> "What CI runs vs. what stays local" and in
-# `docs/environment.md`. Do not silently drop a leg: if you move one of the
-# heavy legs into CI, update both documents in the same change.
+# `verification/records/`. The split is also stated in `docs/environment.md`.
+# Do not silently drop a leg: if you move a heavy leg into CI, update both
+# documents in the same change.
 
 name: CI
 
@@ -180,16 +176,10 @@ jobs:
   signoff:
     name: T1 tier report (klt signoff manifest check)
     runs-on: ubuntu-latest
-    # The graded gap-to-T1 verdict of record (issue #130): re-renders
-    # `klt signoff --manifest verification/signoff/block-manifest.json`
-    # against the pinned wheel's tier checklist and byte-compares with the committed
-    # tier-report.json. A manifest citing an artifact that has since changed
-    # (its content_hash pin no longer matches the envelope) flips rows to
-    # stale_evidence, the diff goes non-empty, and CI fails instead of
-    # letting the committed verdict rot. Tool-light by construction -- the
-    # report leg only reads committed JSON envelopes, no PDK, no simulator
-    # -- so it installs klt itself, at the same PyPI release as the PDK-heavy
-    # legs (see docs/environment.md -> "Pinned versions").
+    # The graded gap-to-T1 verdict of record (issue #130); no PDK. Which
+    # steps here only re-read committed envelopes and which run item 9's live
+    # cold start (hence the `iverilog` + `cocotb` install) is stated in
+    # `verification/README.md` -> "What CI runs vs. what stays local".
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -280,47 +270,24 @@ jobs:
   merge-pr-suites:
     name: Loom merge-pr.sh regression suites
     runs-on: ubuntu-latest
-    # Regression protection for #126: nothing in CI ran .loom/scripts/tests/
-    # at all, which is how resync commit 9118550 could revert both the #104
-    # `|| true` fix in merge-pr.sh's _check_champion_hold_state_staleness()
-    # AND its own T10 regression test in the same commit and still get a
-    # fully green CI run (#124 / PR #125 restored the fix; this job is the
-    # structural fix that stops it from being silently revertible again).
+    # Regression protection for #126: nothing in CI ran .loom/scripts/tests/,
+    # so resync commit 9118550 reverted the #104 fix in merge-pr.sh AND its
+    # own regression test in one commit and still got a green CI run (#124 /
+    # PR #125 restored it). This job is the structural fix, as `guard-hooks`
+    # above is for #107.
     #
     # Scoped deliberately narrow: only the `test-merge-pr-*.sh` suites, run
-    # directly by globbing the directory -- NOT via run-ci-suites.sh and the
-    # ci-wired.txt manifest, which references suites/paths (defaults/,
-    # tests/install/, tests/hermit/) that don't exist in this consumer repo
-    # and fails its own precondition check here. All test-merge-pr-*.sh
-    # suites are present in this repo and already listed in ci-wired.txt
-    # (see .loom/scripts/tests/ci-wired.txt lines ~143-164); wiring the rest
-    # of that manifest is tracked separately.
-    #
-    # Daemon-backed suites are skipped via ci-excluded.txt (#156). Upstream
-    # has ported many merge-pr.sh internals to `loom-daemon` subcommands, and
-    # those suites source lib/require-daemon-bin.sh, which deliberately FAILS
-    # (never skips) when no binary resolves. This runner has no Rust
-    # toolchain and no loom-daemon, so it cannot run them; upstream runs them
-    # in a separate "Native Port Suites" job that downloads a built binary.
-    # Upstream's own manifest of those suites, with one reason per suite, is
-    # .loom/scripts/tests/ci-excluded.txt -- it is what upstream's
-    # run-ci-suites.sh job uses to leave them out, and each resync keeps it
-    # current. The runner reads that file with the same parsing idiom as
-    # check-ci-suite-manifest.sh, plus this repo's own supplement
-    # .github/ci-suites-consumer-skips.txt for suites upstream's manifest
-    # cannot express (#185, symptom #177), and prints every skipped suite
-    # with its reason, so the gap shows up in the log. Nothing in
-    # require-daemon-bin.sh is changed.
+    # through the repo-owned `scripts/run-loom-suites.sh` (#338) -- NOT via
+    # upstream's `run-ci-suites.sh`: its `ci-wired.txt` manifest references
+    # suite directories absent from this consumer repo, so it fails its own
+    # precondition check here. Which suites run and which are skipped (the
+    # daemon-backed ones need a built `loom-daemon`, which this runner has no
+    # way to obtain) is the runner's two-manifest classification, documented
+    # once in `scripts/run-loom-suites.sh` rather than copied here.
     steps:
       - uses: actions/checkout@v4
 
       - name: Run .loom/scripts/tests/test-merge-pr-*.sh suites
-        # Same repo-owned runner as the guard-hooks job above
-        # (scripts/run-loom-suites.sh, #338) -- one implementation of the
-        # classification algorithm and of this repo's reading of the two skip
-        # manifests, so a change to either contract is applied once rather
-        # than replayed across two YAML heredocs.
-        #
         # No --manifest-prefix here: these suites live in
         # .loom/scripts/tests/ itself, which is the directory upstream's
         # ci-excluded.txt names by bare basename.
