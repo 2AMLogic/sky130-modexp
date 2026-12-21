@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 13/13 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 17/17 attestation checks passed (klt signoff --attest)",
   "source": "verification/signoff/inventory-item9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 13,
-    "passed_count": 13,
+    "check_count": 17,
+    "passed_count": 17,
     "checks": [
       {
         "check": "present",
@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:a358509b01ad2ae4ee4450db3425e16025a4ff37caccbba6a9aa54bc48e88b06"
+        "content_hash": "sha256:af9822cc1cc64aaca3c78455f3e427d626a8503a0a797996701ec47a23f281bd"
       },
       {
         "check": "present",
@@ -39,6 +39,20 @@
         "path": "verification/gate-level/test_spice_to_verilog.py",
         "passed": true,
         "content_hash": "sha256:f51d7f2166312154d00b5af75a248ee7530f3566eccf1a1b4cb2560a7ae8fd49"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/interface-mutants.json",
+        "passed": true,
+        "content_hash": "sha256:3a9c3b8541d34105736e4ca22185596b1780c414886b109b38e3eb7021563d4b"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/interface_check.py",
+        "passed": true,
+        "content_hash": "sha256:90dd8f7c91ba222fe10b0cd84ae0a6e0fde30392dceef0de69d000b0ff7d8922"
       },
       {
         "check": "present",
@@ -66,7 +80,14 @@
         "role": "testbench",
         "path": "verification/test_gate_level_klt_resolution.py",
         "passed": true,
-        "content_hash": "sha256:aef1815b50b9369ed6b32a70b571f9e512d427f16b4fc6be5d1c95ac9fbc5c28"
+        "content_hash": "sha256:4b067980b491f70d56214ed7f3d6f2e5a05933f742b6844c11bd0716c2e41f65"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/test_interface_check.py",
+        "passed": true,
+        "content_hash": "sha256:c8116697a6175413191a6c307a31fd55b2c9cdd627db8b53dddee9246ed36882"
       },
       {
         "check": "present",
@@ -78,9 +99,16 @@
       {
         "check": "present",
         "role": "testbench",
+        "path": "verification/test_modexp_interface.py",
+        "passed": true,
+        "content_hash": "sha256:4c4a42bdf70f65cd4464d3f58cb1de28718ea5f59273d611e9827ea86b308f4f"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
         "path": "verification/test_repo_utils.py",
         "passed": true,
-        "content_hash": "sha256:4912ff6d722cee86d3703b55acca2b6da493a42e7a07c59096f7badc14f40c8f"
+        "content_hash": "sha256:c815aff496bdbc2c08e0e83381637f399ba2ad5daacbd7931c9fe91c0e41f028"
       },
       {
         "check": "command",
@@ -129,7 +157,7 @@
         "path": "verification/signoff/inventory-item9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:d752b941c522e17c5364c3d7d36cf9da4e422ad2b4bc3bd8d2259cd203323d5a"
+      "content_hash": "sha256:4b6df2f732e44276c0bf7e1e567f1e1516a88b1a290fe866a2360b1d25bc83e0"
     }
   }
 }

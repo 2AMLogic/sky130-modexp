@@ -91,10 +91,14 @@ bounds the JSON does not carry are stated here:
 - **A curated subset, not the full sky130 design rule manual.** A `clean`
   verdict means clean against the checked rules above, not "DRC-clean
   against the sky130 DRM".
-- **Density and antenna rules remain outside `klt drc`** (antenna checking
-  is a separate verb, `klt erc`, not part of this deck and not run in this
-  repo's evidence), so this verdict carries no CMP-density or antenna
-  evidence.
+- **Density rules remain outside `klt drc`**, so this verdict carries no
+  CMP-density evidence. **Antenna evidence exists, bounded**, and is a
+  separate claim from the DRC verdict: `klt erc --pdk sky130` at the pinned
+  klt passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
+  against 400; 18.35 against 75 on `li1`), while `met3` to `met5` are not
+  graded by klt and rest on OpenROAD's `antenna_violation_count: 0` from the
+  committed-layout place-and-route records alone. Record
+  `verification/records/antenna/records/20261221-182512-1c952ca.md` (issue #707).
 - **Some transcriptions approximate their source rule** because the
   single/two-layer check primitives cannot express the official form;
   every approximation is documented in its rule's own docstring in

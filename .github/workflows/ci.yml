@@ -2,8 +2,8 @@
 #
 # Scope is deliberate and documented, not accidental: this workflow runs the
 # **tool-light** legs only -- the multi-WIDTH Icarus cross-check, the
-# evidence-record linter, and the klt signoff manifest check. None needs a
-# PDK.
+# interface-contract regression, the evidence-record linter, and the klt
+# signoff manifest check. None needs a PDK.
 #
 # The PDK-heavy legs (`klt synthesize`, `klt place-and-route`, `klt drc`)
 # are NOT run here: they need a fetched sky130A PDK and, for P&R, `openroad`.
@@ -158,6 +158,50 @@ jobs:
             cmp "/tmp/determinism-a/width-$w.jsonl" "/tmp/determinism-b/width-$w.jsonl"
             echo "WIDTH=$w: transcripts byte-identical across runs"
           done
+
+      # The interface contract of decision records 0001 (Decision 3) and 0023:
+      # `done` pulse width, `start` while busy, reset mid-computation, the
+      # latency formula, and what `result` carries when. The committed
+      # request as it stands (default WIDTH), then WIDTH = 4, 6, 8, 16 through
+      # the same `request.parameters` override the cross-check uses.
+      - name: Interface-contract regression, default WIDTH and WIDTH = 4, 6, 8, 16 (npm run test:interface)
+        run: npm run test:interface
+
+      # Each asserting interface test must fail on the one-line RTL mutant for
+      # it (verification/interface-mutants.json), applied by `klt
+      # functional-verification --mutations` to a temporary copy of
+      # rtl/modexp.v. A test weakened until its mutant survives fails here.
+      - name: Interface-contract mutants, each killed by its own test (npm run test:interface:mutants)
+        run: npm run test:interface:mutants
+
+      # Every vector of the input domain (base < mod, mod > 1, every exp)
+      # instead of a sample (issue #670): 1,904 at WIDTH=4 and 15,840 at
+      # WIDTH=5, where the 500-case run above reaches at most 26% of the
+      # WIDTH=4 domain. The enumeration order is fixed, so the second run
+      # must reproduce the first byte for byte. A gate, not recorded
+      # evidence: the driver refuses --exhaustive with --mint-record.
+      - name: Exhaustive in-domain sweep at WIDTH = 4, 5 (twice, byte-identical transcripts)
+        run: |
+          set -euo pipefail
+          python3 verification/cross_check.py --exhaustive --widths 4 5 \
+            --transcript-dir /tmp/exhaustive-a
+          python3 verification/cross_check.py --exhaustive --widths 4 5 \
+            --transcript-dir /tmp/exhaustive-b > /dev/null
+          for w in 4 5; do
+            cmp "/tmp/exhaustive-a/width-$w.jsonl" "/tmp/exhaustive-b/width-$w.jsonl"
+            echo "WIDTH=$w: exhaustive transcripts byte-identical across runs"
+          done
+
+      # Can the gate above fail at all (issue #671)? A green cross-check
+      # says the design matches `pow` on the vectors drawn; this says a
+      # broken design would have been caught. Each single-edit mutant of
+      # rtl/modexp.v, on a temporary copy, must record a wrong result on the
+      # randomized legs or on the exhaustive WIDTH=4 sweep, or carry a
+      # recorded equivalence argument. A survivor -- an edit the gate cannot
+      # see -- fails the step, so an RTL rewrite that blinds the gate does
+      # not land green. It reads rtl/ and writes nothing into it.
+      - name: Seeded-mutant check of rtl/modexp.v (npm run test:mutation)
+        run: npm run test:mutation
 
   signoff:
     name: T1 tier report (klt signoff manifest check)

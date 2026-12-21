@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "be4fe1f08a001d7fb12d5fa16b2a5e10dbaa885883502481bc7d431bdd6f6b20",
+      "size": 5948112,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "1c952cab1745e08f623354810b81dbf0378720b1"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/be/be4fe1f08a001d7fb12d5fa16b2a5e10dbaa885883502481bc7d431bdd6f6b20",
+      "name": "antenna/20261221-182512-1c952ca/erc-antenna-report.json",
+      "media_type": "application/json"
+    }
+  ]
+}

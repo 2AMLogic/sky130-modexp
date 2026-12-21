@@ -56,9 +56,7 @@ have not started (`measurements/` holds only a `README.md`).
 
 ## Now
 
-Nothing in the agent queue is unblocked. CI on `main` is no longer red: #311
-is closed and PR #313 merged. The open work is all waiting on an operator or
-on infrastructure.
+See the [work plan](../WORK_PLAN.md) for the latest queue snapshot.
 
 1. **Ratify or decline DR-0018, DR-0019 and DR-0022.** 13 records are
    `proposed` on `6e0f980` (DR-0007 to DR-0016, DR-0018, DR-0019, DR-0022;

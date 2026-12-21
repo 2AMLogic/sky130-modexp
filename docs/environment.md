@@ -398,10 +398,12 @@ CI (`.github/workflows/ci.yml`) does not fetch `sky130A` or provision
 pinned per the "OpenROAD" section above) in a hosted CI runner on every PR
 is a real, recurring cost this repo has chosen not to pay per-PR. Instead:
 
-- CI runs the tool-light legs only: the multi-`WIDTH` cross-check
-  (Icarus/cocotb, no PDK) and the evidence-record linter. CI installs
+- CI runs the tool-light legs only: the multi-`WIDTH` cross-check and the
+  interface-contract regression (both Icarus/cocotb, no PDK) and the
+  evidence-record linter. CI installs
   `iverilog` from the runner's distro packages, and `cocotb` plus `klt` at
-  the versions pinned above -- `verification/cross_check.py` drives each
+  the versions pinned above -- `verification/cross_check.py` and
+  `verification/interface_check.py` drive each
   `WIDTH` through `klt functional-verification`, so that leg needs `klt` on
   `$PATH` even though it touches no PDK. The `iverilog` version there is
   whatever the runner image ships, not the version in the table above. That is
