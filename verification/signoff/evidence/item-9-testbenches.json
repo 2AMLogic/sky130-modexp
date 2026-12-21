@@ -91,9 +91,7 @@
           "--widths",
           "4",
           "--cases",
-          "5",
-          "--transcript-dir",
-          "/tmp/signoff-item9-cold-start"
+          "5"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -131,7 +129,7 @@
         "path": "verification/signoff/inventory-item9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:34284cc9846113193f60a0e333f99f243abc358d25412198f58cb417c698afe3"
+      "content_hash": "sha256:d752b941c522e17c5364c3d7d36cf9da4e422ad2b4bc3bd8d2259cd203323d5a"
     }
   }
 }
