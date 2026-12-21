@@ -63,12 +63,15 @@ need a concrete schema to be checkable rather than aspirational:
   request's `testbench.search_path`) against it, and the converter
   that produces the netlist. See "Gate-level simulation (`gate-level-sim`)"
   below and `verification/gate-level/README.md`.
-- `equiv/` — the **formal-equivalence** leg: two committed `klt equiv`
+- `equiv/` — the **formal-equivalence** legs: two committed `klt equiv`
   requests (engine `yosys-sequential`) that pair the synthesized netlist
   place-and-route consumed with the as-built `layout/modexp.v` and with the
   extraction-derived `gate-level/modexp_post_route.v`, and `run_equiv.py`,
   which stages the PDK liberty, gates on the verdict and runs the one-cell
-  negative control. See "Formal equivalence (`formal-equivalence`)" below.
+  negative control; and `run_rtl_equiv.py`, which proves the RTL equivalent
+  to both netlists across the FSM re-encoding by driving the pinned Yosys
+  directly, with its reset base case and four scratch controls. See "Formal
+  equivalence (`formal-equivalence`)" below.
 - `check_records.py` / `test_check_records.py` — the evidence-record linter
   and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
@@ -100,6 +103,12 @@ need a concrete schema to be checkable rather than aspirational:
   earned (a mutant reported `equivalent`, a control that only timed out, a
   run with no verdict, an envelope that fails `--check`, an off-pin
   toolchain under `--require-pins`).
+- `test_run_rtl_equiv.py` — `equiv/run_rtl_equiv.py`'s self-test, against
+  stub `yosys` and `klt` executables: one negative case per way the runner
+  could report a pass it has not earned (a missing or malformed map, a
+  proof or reset check with unproven cells or no verdict, a crash, a
+  timeout, a control reported equivalent, a swapped map that passes the
+  reset check, an off-pin toolchain under `--require-pins`).
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
   self-tests below share (issue #615): a recording stand-in for each named
   tool, first on the test process's `$PATH` for the run, with `$PATH`
@@ -470,8 +479,16 @@ the way.
 ## Formal equivalence (`formal-equivalence`)
 
 The `formal-equivalence` experiment is the one leg here that is a proof and
-not a sample. `klt equiv` with the `yosys-sequential` engine takes two
-netlists whose flip-flops correspond 1:1 by name and proves, with Yosys's
+not a sample. It has two legs, each with its own record, entry point and
+limits: the first proves place-and-route kept the function of the netlist it
+was given, the second proves synthesis and place-and-route kept the function
+of the RTL. Neither claims the formal-equivalence stretch of the Correctness
+row in `spec/modexp.md` as met.
+
+### Leg 1: synthesized netlist to layout, through `klt equiv`
+
+`klt equiv` with the `yosys-sequential` engine takes two netlists whose
+flip-flops correspond 1:1 by name and proves, with Yosys's
 `equiv_simple` and `equiv_induct` passes, that the logic between those
 flip-flops is the same. Place-and-route keeps that correspondence, so the
 leg covers the step from the synthesized netlist to the layout:
@@ -502,15 +519,15 @@ requests name).
   ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)),
   and the pinned klt reports it as a Yosys parse error instead of a verdict
   ([klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
-  The RTL-to-netlist step still rests on the simulation legs above, and the
-  formal-equivalence stretch of the Correctness row in `spec/modexp.md` is
-  **not** claimed as met.
+  Leg 2 below covers that step, with its own limits. Before leg 2, the
+  RTL-to-netlist step rested on the simulation legs above alone.
 - **That the two netlists start out in agreement.** `equiv_induct` proves,
   in Yosys's own words, "that the two circuits will not diverge after they
   produce equal outputs (observable points via $equiv) for at least <N>
   cycles". Every obligation it closes carries that weaker definition; only
   the obligations `equiv_simple` closes are plain combinational proofs.
-  Each record says how many obligations each pass closed.
+  Each record says how many obligations each pass closed. This leg has no
+  reset base case.
 - **Timing.** The liberty contributes logic functions only.
 
 **The negative control.** `--negative-control` re-runs each request against
@@ -536,10 +553,117 @@ the runner's `run-summary.json` records the sha256 of the liberty bytes
 Yosys read, next to both netlist hashes, the proof tally and whether klt,
 Yosys and the PDK are the pinned builds.
 
-The records are under `verification/records/formal-equivalence/`. Each pins
-both requests and all three netlists in `provenance.inputs`, so a change to
-`layout/modexp.v` or to either request fails `check_records.py` until the
-proof is re-run and a new record is minted.
+### Leg 2: RTL to netlists across the FSM re-encoding, `run_rtl_equiv.py`
+
+Synthesis re-encodes the three-bit RTL `state` into six one-hot bits, so
+the RTL and its netlists have no 1:1 register correspondence and leg 1
+cannot reach across that step. `verification/equiv/run_rtl_equiv.py` does,
+by driving the pinned Yosys directly with the encoding map synthesis
+exports:
+
+| Pair | `gold` | `gate` |
+|---|---|---|
+| `synth` | `rtl/modexp.v` | `records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v` |
+| `as-built` | `rtl/modexp.v` | `layout/modexp.v` |
+
+```bash
+python3 verification/equiv/run_rtl_equiv.py --negative-control --require-pins
+```
+
+**The recipe.** The runner first regenerates the FSM map from the RTL with
+the front end klt's synthesis uses, `synth -top modexp -encfile`, stopped
+after the stage that runs `fsm`. It fails before proving anything if Yosys
+writes no map or a malformed one. For each pair it then runs two scripts.
+The proof is leg 1's `yosys-sequential` stage-1 script with `-encfile` on
+`equiv_make` and `-undef` on both passes: `equiv_simple -undef`, then
+`equiv_induct -undef -seq 4`. The reset base case is
+`equiv_make -make_assert -encfile`, then `clk2fflogic`, then
+`sat -seq 1 -set rst_n 1'b0 -prove-asserts`. Liberty, environment and PDK
+resolution are leg 1's: klt resolves the PDK, and the runner copies the
+`tt_025C_1v80` liberty beside the scripts, as a file and not a link, and
+hashes the copy.
+
+**What a passing run proves, per pair, at WIDTH = 16.**
+
+1. **Reset base case.** With `rst_n` low, every mapped register pair is
+   equal, from any initial register state. The initial register values are
+   free in the SAT problem, and `clk2fflogic` models the asynchronous reset
+   so that a register holds its reset value in that step whatever it held
+   before.
+2. **Preservation.** If every pair corresponds, with defined values, in one
+   cycle, it corresponds in the next, for any inputs, including inputs
+   outside DR-0001. `equiv_induct` closed every obligation at its first
+   step, so the `-seq 4` bound was not needed.
+
+Together these are an induction over time from reset: for every input
+sequence the mapped registers, `done` and `result` among them, stay equal.
+The FSM pair is carried by the map: `equiv_make -encfile` decodes the
+netlist's one-hot `state` and compares it with the RTL's code.
+
+**Why `-undef` is load-bearing.** Without undef modelling Yosys resolves a
+`state` that matches two codes, or none, to one of them, and a netlist that
+can reach such a two-hot state proves clean. With it that state is
+undefined and the obligation stays unproven. On the pinned build the runner
+shows both halves: the `gate-two-hot` control leaves the three `state` cells
+unproven with `-undef`, and the same mutant is proven, 127 of 127, without
+it. That second run is recorded and not gated, since a build without the
+gap would not reproduce it.
+
+**The negative controls.** `--negative-control` runs the same recipe on
+four scratch copies. Each must run to `equiv_status` and leave cells
+unproven to count as detected; a crash, a parse error or a timeout fails the
+run instead. The committed RTL, netlists and map are only read.
+
+| control | edit | unproven on the committed inputs |
+|---|---|---|
+| `rtl-ge-to-gt` | the RTL's `mm_sum >= mm_m2` becomes `>` | 16 cells |
+| `rtl-exp-bit-inverted` | the RTL's exponent-bit test is inverted | 3 cells |
+| `gate-two-hot` | `layout/modexp.v`: `_0596_` becomes an `or2_1` | 3 cells, the `state` bits |
+| `map-swapped` | the first two codes of the map exchange encodings | 88 cells, and the reset check finds a model |
+
+The first three leave the reset values alone and pass the reset check, as
+they should: the reset base case and the induction are separate
+obligations, and these mutants break the second. The swapped map breaks the
+first, and the runner requires its reset check to fail, which shows the
+reset check can fail.
+
+**What this leg does not prove.**
+
+- **Correctness against `pow`.** It shows the netlists compute what the RTL
+  computes; whether the RTL computes modular exponentiation is the
+  simulation legs' claim.
+- **Other WIDTHs, other corners, timing.** One liberty corner's functional
+  cell models, as in leg 1, and nothing timed.
+- **Register states reset never reaches.** The claim starts at reset, and
+  its induction hypothesis is that the pairs correspond.
+- **A different encoding.** The map is `fsm_recode`'s export for this RTL on
+  this Yosys build; an RTL edit that moves an FSM state needs a fresh run.
+
+**A bounded stopgap, and when it retires.** `CLAUDE.md` directs engines
+through `klt`. This leg departs from that, because the pinned klt has no
+field for the FSM encoding map and reports the RTL pair as a Yosys parse
+error
+([klayout-tools#10176](https://github.com/2AMLogic/klayout-tools/issues/10176),
+open, and [klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
+Two precedents were put to Champion when issue #697 was promoted. "Why a
+separate cross-check driver" above records an earlier bypass of `klt` as a
+stopgap with a filed gap and an explicit exit condition, which was later
+met. Ratified DR-0005 held a timing claim that could only be produced by
+invoking Yosys directly until a committed `klt` request could reproduce it.
+Champion approved this stopgap for a separate evidence leg on those terms:
+it must be reproducible from committed code and pinned inputs, and it must
+record its proof scope and its negative-control results. **Retirement
+condition:** once a pinned klt release supports FSM maps and sound
+equivalence, with an illegal-state negative control, rerun this leg through
+`klt` with a committed request, record the replacement evidence as a new
+record, and retire `run_rtl_equiv.py`. Historical evidence stays. Leg 1's
+entry point, `run_equiv.py`, is unchanged and remains usable throughout.
+
+The records are under `verification/records/formal-equivalence/`. Each
+record pins its inputs in `provenance.inputs`: leg 1 both requests and all
+three netlists, leg 2 the RTL, both netlists and its runner. A change to any
+of them fails `check_records.py` until the proof is re-run and a new record
+is minted.
 
 ## Directory / naming convention
 
@@ -567,8 +691,10 @@ verification/records/
   interchangeable), `power-estimate`, `antenna` (the per-gate
   antenna-ratio verdict on the committed routed GDS from `klt erc --pdk
   sky130`; its full report is in the artifact store and git holds the derived
-  summary — see `antenna/README.md`), and `formal-equivalence` (`klt equiv`
-  proofs between netlists; see "Formal equivalence" above). One directory
+  summary — see `antenna/README.md`), and `formal-equivalence` (equivalence
+  proofs between netlists, through `klt equiv`, and from the RTL to its
+  netlists, through the direct pinned-Yosys runner; see "Formal equivalence"
+  above). One directory
   per distinct claim, not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
@@ -650,7 +776,8 @@ private and manifests are public, so a manifest is safe to commit.
     `$KLT` first, then the executable beside the interpreter, then `$PATH`
     (see `docs/environment.md`). A `$KLT` pin covers the upload too (issue #673).
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
-  `verification/equiv/run_equiv.py`, `klt drc` / `klt lvs`): do not copy raw
+  `verification/equiv/run_equiv.py`, `verification/equiv/run_rtl_equiv.py`,
+  `klt drc` / `klt lvs`): do not copy raw
   outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
   1. keep the outputs in an ignored scratch directory
@@ -866,16 +993,17 @@ self-test runs in `records` with the others.
 CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
 `klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
 `verification/gate-level/` (those need the PDK's own Verilog cell models),
-or the `klt equiv` leg under `verification/equiv/` (it needs the PDK's
-liberty and the pinned Yosys) —
+or the formal-equivalence legs under `verification/equiv/` (they need the
+PDK's liberty and the pinned Yosys) —
 those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
 pinned environment runs the `klt` entry point (`flow/run-par.sh`,
 `flow/run-sta-corner-sweep.sh`,
-`verification/gate-level/run-gate-level-sim.sh` and
-`verification/equiv/run_equiv.py` wrap the multi-step ones),
+`verification/gate-level/run-gate-level-sim.sh`,
+`verification/equiv/run_equiv.py` and
+`verification/equiv/run_rtl_equiv.py` wrap the multi-step ones),
 verifies the result, and mints a record with `--mint-record` (or by hand,
 following the format above), exactly as the records under
 `verification/records/` were produced. This split is a stated, deliberate
