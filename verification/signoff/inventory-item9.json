@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "t1-attestation-inventory",
   "t1_item": 9,
-  "description": "Testbenches behind the claimed measurements; see evidence/testbenches.md. The cold start is a reduced-size run of the CI cross-check (WIDTH=4, 5 cases); the full WIDTH=4,6,8,16 x 500-case run is the CI cross-check job.",
+  "description": "Testbenches behind the claimed measurements; see evidence/testbenches.md. The cold start is a reduced-size run of the CI cross-check (WIDTH=4, 5 cases); the full WIDTH=4,6,8,16 x 500-case run is the CI cross-check job. The cold start names no --transcript-dir on purpose: the script then builds in a fresh per-run temp dir, so attestations that overlap on one host cannot delete each other's transcript or build dir.",
   "testbenches": [
     "verification/test_modexp.py",
     "verification/_dut.py",
@@ -16,7 +16,7 @@
     "verification/test_cross_check_klt_resolution.py"
   ],
   "cold_start": {
-    "argv": ["python3", "verification/cross_check.py", "--widths", "4", "--cases", "5", "--transcript-dir", "/tmp/signoff-item9-cold-start"]
+    "argv": ["python3", "verification/cross_check.py", "--widths", "4", "--cases", "5"]
   },
   "pins": {
     "pdk": {"name": "sky130A", "revision": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"},

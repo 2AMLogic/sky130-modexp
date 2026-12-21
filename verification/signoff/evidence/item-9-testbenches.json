@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:9363441fabd8beaa25ccf0f6bd059c8da4946581627e3600e3e51d0d8bb05242"
+        "content_hash": "sha256:82119564b12a7ae738e923165457630862eca5d30f1cf5d51652bfe03f943bb0"
       },
       {
         "check": "present",
@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "verification/test_check_records.py",
         "passed": true,
-        "content_hash": "sha256:c93a31df0d4e990f3375381aeaf5d952f2b54c1d160385383336ea35f2cc9e04"
+        "content_hash": "sha256:11866cfd93e53518dbd967ad220cd5cd17628be0096845f56ecafdaef45e9355"
       },
       {
         "check": "present",
@@ -66,7 +66,7 @@
         "role": "testbench",
         "path": "verification/test_gate_level_klt_resolution.py",
         "passed": true,
-        "content_hash": "sha256:aef1815b50b9369ed6b32a70b571f9e512d427f16b4fc6be5d1c95ac9fbc5c28"
+        "content_hash": "sha256:4b067980b491f70d56214ed7f3d6f2e5a05933f742b6844c11bd0716c2e41f65"
       },
       {
         "check": "present",
@@ -80,7 +80,7 @@
         "role": "testbench",
         "path": "verification/test_repo_utils.py",
         "passed": true,
-        "content_hash": "sha256:4912ff6d722cee86d3703b55acca2b6da493a42e7a07c59096f7badc14f40c8f"
+        "content_hash": "sha256:c815aff496bdbc2c08e0e83381637f399ba2ad5daacbd7931c9fe91c0e41f028"
       },
       {
         "check": "command",
@@ -91,9 +91,7 @@
           "--widths",
           "4",
           "--cases",
-          "5",
-          "--transcript-dir",
-          "/tmp/signoff-item9-cold-start"
+          "5"
         ],
         "cwd": ".",
         "exit_status": 0,
@@ -131,7 +129,7 @@
         "path": "verification/signoff/inventory-item9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:34284cc9846113193f60a0e333f99f243abc358d25412198f58cb417c698afe3"
+      "content_hash": "sha256:d752b941c522e17c5364c3d7d36cf9da4e422ad2b4bc3bd8d2259cd203323d5a"
     }
   }
 }

@@ -3,7 +3,13 @@
 
 At every requested WIDTH, klt must report a pass and the transcript must
 show a bit-exact match with Python's pow(base, exp, mod) for every requested
-case. See verification/README.md for the procedure and evidence record format.
+case, each row reporting that WIDTH as the width the simulator elaborated.
+See verification/README.md for the procedure and evidence record format.
+
+With --exhaustive the cases are not drawn at random: every vector of the
+input domain (base < mod, mod > 1, every exp) is run, at WIDTH 4 and 5 only.
+That leg is a gate, not recorded evidence: it cannot be combined with
+--mint-record.
 """
 
 from __future__ import annotations
@@ -30,16 +36,26 @@ from _repo_utils import (
     run_klt_cross_check,
     sha256_of,
     tail,
+    transcript_width_error,
     width_seed,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 RTL_SOURCE = REPO_ROOT / "rtl" / "modexp.v"
 TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
+# The enumerating testbench `--exhaustive` requests instead (issue #670). A
+# separate module because live records pin TESTBENCH_SOURCE's content hash;
+# `mint_record()` keeps citing TESTBENCH_SOURCE, which is why `--exhaustive`
+# refuses `--mint-record`.
+EXHAUSTIVE_TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_exhaustive_tb.py"
 
 EXPERIMENT_SLUG = "width-cross-check"
 
 DEFAULT_WIDTHS = (4, 6, 8, 16)
+# The only WIDTHs `--exhaustive` accepts, and what it runs without
+# `--widths`. WIDTH=6 is already 128,960 vectors. The testbench carries the
+# same pair as `SUPPORTED_WIDTHS` and refuses any other WIDTH itself.
+EXHAUSTIVE_WIDTHS = (4, 5)
 # Git-ignored scratch dir where --mint-record stages bytes for `klt artifact put`.
 # A mint's `<record-id>/` directory in it is also its exclusive claim on that id.
 ARTIFACT_STAGING_DIR = ".artifact-staging"
@@ -171,7 +187,24 @@ def _tool_versions(klt: str) -> dict:
     return versions
 
 
-def build_request(width: int, seed: int) -> dict:
+def exhaustive_case_count(width: int) -> int:
+    """Size of the input domain at `width`, in closed form.
+
+    The domain is `mod` in 2..2^width-1, `base` in 0..mod-1 and `exp` in
+    0..2^width-1. With n = 2^width, the `(mod, base)` pairs number
+    2 + 3 + ... + (n-1) = n(n-1)/2 - 1, each with n exponents:
+    n * (n(n-1)/2 - 1). That is 1,904 at WIDTH=4 and 15,840 at WIDTH=5.
+
+    Deliberately not shared with the testbench, which reaches the same
+    number by enumerating: `run_klt_cross_check()` fails a run whose
+    transcript does not hold exactly this many lines, so the two
+    derivations check each other.
+    """
+    n = 1 << width
+    return n * (n * (n - 1) // 2 - 1)
+
+
+def build_request(width: int, seed: int, testbench_module: str | None = None) -> dict:
     """The `klt functional-verification` request for one `WIDTH`.
 
     `parameters` is what retired this script's old direct-`Runner` bypass:
@@ -187,6 +220,12 @@ def build_request(width: int, seed: int) -> dict:
     testbench's own `random.Random(CROSS_CHECK_SEED)` instance, never from
     cocotb's global state. Pinning both leaves nothing in the run drawing
     from OS entropy.
+
+    `testbench_module` names the cocotb module under `verification/` to
+    run; the default is the randomized `TESTBENCH_SOURCE`. `--exhaustive`
+    names `EXHAUSTIVE_TESTBENCH_SOURCE` instead. That module's vectors
+    depend on no seed; `random_seed` is pinned for it all the same, so
+    cocotb's own `random` still draws nothing from OS entropy.
     """
     return {
         "schema": "klt.functional_verification.request/1",
@@ -195,7 +234,7 @@ def build_request(width: int, seed: int) -> dict:
         "hdl_toplevel": "modexp",
         "parameters": {"WIDTH": width},
         "testbench": {
-            "module": TESTBENCH_SOURCE.stem,
+            "module": testbench_module or TESTBENCH_SOURCE.stem,
             "testcase": None,
             "search_path": str(SCRIPT_DIR),
         },
@@ -208,10 +247,19 @@ def build_request(width: int, seed: int) -> dict:
 
 
 def run_width(
-    width: int, cases: int, seed: int, build_root: Path, klt: str
+    width: int,
+    cases: int,
+    seed: int,
+    build_root: Path,
+    klt: str,
+    testbench_module: str | None = None,
 ) -> dict:
     """Elaborate `rtl/modexp.v` at `WIDTH=width` through `klt
     functional-verification` and run the cross-check testbench against it.
+
+    `cases` is how many transcript lines the run must produce: the number
+    of vectors to draw for the randomized testbench, the whole domain's
+    size for the exhaustive one (`testbench_module`, see `build_request`).
 
     Returns a summary dict. Raises `CrossCheckError` when the run produced
     no verdict at all; a run that produced a *failing* verdict comes back in
@@ -222,7 +270,7 @@ def run_width(
     try:
         envelope, stderr, observed, incomplete = run_klt_cross_check(
             klt,
-            build_request(width, seed),
+            build_request(width, seed, testbench_module),
             run_dir=run_dir,
             transcript_path=transcript_path,
             seed=seed,
@@ -250,6 +298,11 @@ def run_width(
         "mismatches": mismatches,
         "observed": observed["total"] if observed else 0,
         "transcript_error": incomplete,
+        # Measured, not requested (issue #676): the testbench writes the
+        # width the simulator elaborated into every row, so this is what
+        # says the `parameters` override reached the DUT -- not `width`
+        # above, which is only what the request asked for.
+        "width_error": transcript_width_error(observed, width),
         "klt_pass": envelope.get("status") == "pass"
         and envelope.get("test_count", 0) > 0,
         "klt_status": envelope.get("status"),
@@ -400,8 +453,9 @@ def mint_record(
   + Icarus ({tool_versions["iverilog"]}); one `random.Random` instance per
   WIDTH seeded from `--seed` (base {PINNED_BASE_SEED}).
 - **Statistical convention**: N = {run_summaries[0]["cases"]} random cases per WIDTH,
-  drawn deterministically (fixed seed, no repetition), 0-mismatch pass/fail
-  (not a distribution claim)
+  N draws with replacement from that WIDTH's fixed-seed `random.Random` (the
+  seed fixes the sequence across runs; an input triple may recur within one
+  run), 0-mismatch pass/fail (not a distribution claim)
 - **Result**:
 {result_lines}
   - **Overall: PASS** ({total_cases - total_mismatches}/{total_cases} across all WIDTHs)
@@ -433,23 +487,41 @@ def main() -> int:
         "--widths",
         type=int,
         nargs="+",
-        default=list(DEFAULT_WIDTHS),
-        help=f"WIDTH values to check (default: {list(DEFAULT_WIDTHS)})",
+        default=None,
+        help=(
+            f"WIDTH values to check (default: {list(DEFAULT_WIDTHS)}; with "
+            f"--exhaustive: {list(EXHAUSTIVE_WIDTHS)}, the only ones it accepts)"
+        ),
     )
+    # --cases and --seed default to None, resolved below, so that
+    # --exhaustive can tell "not given" from "given at the default value".
     parser.add_argument(
         "--cases",
         type=int,
-        default=DEFAULT_CASES,
+        default=None,
         help=f"random cases per WIDTH (default: {DEFAULT_CASES})",
     )
     parser.add_argument(
         "--seed",
         type=int,
-        default=PINNED_BASE_SEED,
+        default=None,
         help=(
             "base seed (default: pinned constant "
             f"{PINNED_BASE_SEED}; any other value is for exploratory runs "
             "only and is rejected with --mint-record)"
+        ),
+    )
+    parser.add_argument(
+        "--exhaustive",
+        action="store_true",
+        help=(
+            "run every in-domain vector (base < mod, mod > 1, every exp) "
+            "instead of a random sample: "
+            + ", ".join(
+                f"{exhaustive_case_count(w)} at WIDTH={w}" for w in EXHAUSTIVE_WIDTHS
+            )
+            + ". A gate, not recorded evidence: cannot be combined with "
+            "--mint-record, --cases or --seed"
         ),
     )
     parser.add_argument(
@@ -488,6 +560,54 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+
+    # --exhaustive conflicts are usage errors, raised before anything runs.
+    # A record minted from an exhaustive run would cite
+    # verification/cross_check_tb.py as its pinned input (`mint_record()`),
+    # a testbench that did not produce its transcripts; --cases and --seed
+    # have no meaning for an enumeration.
+    if args.exhaustive:
+        conflicts = [
+            flag
+            for flag, given in (
+                ("--mint-record", args.mint_record),
+                ("--cases", args.cases is not None),
+                ("--seed", args.seed is not None),
+            )
+            if given
+        ]
+        if conflicts:
+            parser.error(
+                f"--exhaustive cannot be combined with {', '.join(conflicts)}"
+            )
+        if args.widths is None:
+            args.widths = list(EXHAUSTIVE_WIDTHS)
+        unsupported = [w for w in args.widths if w not in EXHAUSTIVE_WIDTHS]
+        if unsupported:
+            parser.error(
+                f"--exhaustive supports only WIDTH {list(EXHAUSTIVE_WIDTHS)}, "
+                f"got {unsupported}"
+            )
+    if args.widths is None:
+        args.widths = list(DEFAULT_WIDTHS)
+    if args.cases is None:
+        args.cases = DEFAULT_CASES
+    if args.seed is None:
+        args.seed = PINNED_BASE_SEED
+
+    # One WIDTH, one run: `run_width()` derives both the per-WIDTH seed and
+    # the transcript path from the width alone, so a repeated --widths value
+    # is the same run twice -- counted twice in the TOTAL, and listed twice
+    # under one name by a mint (issue #705). Refuse it before any tool runs.
+    repeated = sorted({w for w in args.widths if args.widths.count(w) > 1})
+    if repeated:
+        parser.error(
+            "--widths given the same WIDTH twice: "
+            + ", ".join(str(w) for w in repeated)
+            + " -- each WIDTH is one run whose seed and transcript path "
+            "derive from the width alone, so a repeat would count that "
+            "transcript twice"
+        )
 
     # Validate the record arguments before anything runs: `klt artifact put`
     # stores objects permanently, so a typo'd --supersedes must fail here,
@@ -549,10 +669,17 @@ def main() -> int:
     print("== multi-WIDTH cross-check ==", flush=True)
     print(f"git revision: {_git_revision()}", flush=True)
     print(f"tool versions: {tool_versions}", flush=True)
-    print(
-        f"widths: {args.widths}  cases/width: {args.cases}  base seed: {args.seed}",
-        flush=True,
-    )
+    if args.exhaustive:
+        print(
+            f"widths: {args.widths}  mode: exhaustive in-domain "
+            "(base < mod, mod > 1, every exp)",
+            flush=True,
+        )
+    else:
+        print(
+            f"widths: {args.widths}  cases/width: {args.cases}  base seed: {args.seed}",
+            flush=True,
+        )
     print(flush=True)
 
     if args.transcript_dir is not None:
@@ -574,8 +701,21 @@ def main() -> int:
             # Distinct, deterministic per-width seed derived from the base
             # seed so different widths never draw identical vector streams.
             per_width_seed = width_seed(args.seed, width)
+            # Exhaustive: the vectors depend on no seed (it only pins
+            # cocotb's own `random`), and the required transcript length is
+            # the whole domain, counted in closed form.
+            if args.exhaustive:
+                cases = exhaustive_case_count(width)
+                testbench_module = EXHAUSTIVE_TESTBENCH_SOURCE.stem
+                drawn = "exhaustive in-domain"
+            else:
+                cases = args.cases
+                testbench_module = None
+                drawn = f"seed={per_width_seed}"
             try:
-                summary = run_width(width, args.cases, per_width_seed, build_root, klt)
+                summary = run_width(
+                    width, cases, per_width_seed, build_root, klt, testbench_module
+                )
             except CrossCheckError as exc:
                 print(f"WIDTH={width}: FAIL -- {exc}")
                 overall_ok = False
@@ -590,6 +730,7 @@ def main() -> int:
                 if summary["mismatches"] == 0
                 and summary["klt_pass"]
                 and summary["transcript_error"] is None
+                and summary["width_error"] is None
                 else "FAIL"
             )
             if status == "FAIL":
@@ -617,11 +758,15 @@ def main() -> int:
             )
             if summary["transcript_error"] is not None:
                 verdict += f", INCOMPLETE: {summary['transcript_error']}"
+            # Likewise bit-exact, complete and still not this WIDTH's pass:
+            # the rows report a DUT elaborated at another width (issue #676).
+            if summary["width_error"] is not None:
+                verdict += f", WRONG WIDTH: {summary['width_error']}"
             print(
                 f"WIDTH={width}: {status} -- "
                 f"{summary['observed'] - summary['mismatches']}/{summary['cases']} "
                 f"match, {summary['mismatches']} mismatches "
-                f"(seed={per_width_seed}{verdict})",
+                f"({drawn}{verdict})",
                 flush=True,
             )
 

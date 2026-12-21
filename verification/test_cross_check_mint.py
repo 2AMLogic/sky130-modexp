@@ -7,6 +7,11 @@
    `supersedes` reaches both the `record-meta` JSON and the **Supersedes**
    prose bullet, that `--author` text replaces the previously hardcoded
    author line, and that omitting `supersedes` still yields `null` / `none`.
+   The same fixture's record is also checked for its **Statistical
+   convention** bullet (issue #678): it must give the case count and
+   describe the vectors as draws with replacement from the fixed-seed
+   generator -- the testbench draws each case anew, so a triple can recur
+   within one run -- and must not claim "no repetition".
 
 2. The real CLI, invoked as a subprocess, rejecting bad record arguments
    *before* it runs anything: an unknown `--supersedes` id, a repeated
@@ -38,6 +43,28 @@
    later a mint gets its own id and can supersede the first. The real CLI
    must report the collision as a FATAL, not a traceback.
 
+6. A zero-case run never mints (issue #693). `--cases 0` with
+   `--mint-record` passes in klt's own verdict and leaves a transcript that
+   is "complete" at 0 of 0, yet the CLI must exit nonzero, print no `PASS`,
+   leave no record and no manifest, and upload nothing. `--cases 1` still
+   mints one record and one manifest: the floor is one observed vector.
+
+7. The same CLI's observed-width rule (issue #676): the testbench writes the
+   width the simulator elaborated into every transcript row, so a `WIDTH=4`
+   run whose rows report 4 and 16 -- or 16 throughout, what a parameter
+   override that never reached the simulator leaves behind -- must exit
+   nonzero naming the expected width, the reported value and the offending
+   row, and mint no record or manifest, although the tool verdict is a pass
+   and the row count matches. Two rows reporting 4 still pass and mint.
+
+8. The same CLI's `--widths` uniqueness rule (issue #705). A WIDTH's seed and
+   transcript path both derive from the width alone, so a repeated `--widths`
+   value is the same run twice: counted twice in the TOTAL and listed twice
+   under one name by a mint. With widths `4 4`, both a report-only and a mint
+   run exit nonzero naming the WIDTH, having invoked no tool and written no
+   record or manifest. With widths `4 6` both run once per WIDTH and report
+   four matches from two separately named two-row transcripts.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -49,6 +76,7 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -77,16 +105,20 @@ sys.exit(0)
 # completion -- and to `--mint-record` -- against a throwaway repo without a
 # simulator (issue #421). The simulated commands are spliced into the plain
 # STUB ahead of its `artifact put` handling: one fake store command for both
-# mint paths.
+# mint paths. Each row reports the WIDTH the request asked for, as an honest
+# elaboration does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes
+# the rows report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
     sys.exit(0)
 if a[:1] == ["functional-verification"]:
     cases = int(os.environ["CROSS_CHECK_CASES"])
+    requested = json.load(open(a[1]))["parameters"]["WIDTH"]
+    widths = json.loads(os.environ.get("STUB_ROW_WIDTHS", "null")) or [requested] * cases
     with open(os.environ["CROSS_CHECK_TRANSCRIPT"], "w") as f:
         for i in range(cases):
-            f.write(json.dumps({"width": 0, "got": i, "want": i}) + "\\n")
+            f.write(json.dumps({"width": widths[i], "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
@@ -119,6 +151,10 @@ LOGGING_IVERILOG_STUB = (
 LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
+
+# Cases per WIDTH the offline mint fixture reports; the minted record's
+# **Statistical convention** bullet must state this count.
+FIXTURE_CASES = 500
 
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
@@ -180,8 +216,8 @@ def _summaries(root: Path) -> list[dict]:
         t = transcripts / f"width-{width}.jsonl"
         t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
         summaries.append(
-            {"width": width, "cases": 500, "seed": 1, "mismatches": 0,
-             "observed": 500, "transcript_error": None,
+            {"width": width, "cases": FIXTURE_CASES, "seed": 1, "mismatches": 0,
+             "observed": 500, "transcript_error": None, "width_error": None,
              "klt_pass": True, "klt_status": "pass", "transcript_path": t,
              "klt_run_dir": t.parent / f"klt-width{width}",
              "klt_failing_tests": [], "klt_stderr_tail": ""}
@@ -266,6 +302,42 @@ def _meta(record: Path) -> dict:
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
     return json.loads(block)
+
+
+def _bullet(text: str, name: str) -> str:
+    """Body of the prose bullet `- **<name>**: ...`, through its last
+    indented continuation line; '' when the bullet is absent."""
+    match = re.search(
+        rf"^- \*\*{re.escape(name)}\*\*:(.*?)(?=^- \*\*|\Z)", text, re.S | re.M
+    )
+    return match.group(1).strip() if match else ""
+
+
+def test_mint_statistical_convention() -> None:
+    """The **Statistical convention** bullet describes the sampling the
+    testbench actually uses (issue #678): every case is drawn anew from the
+    WIDTH's fixed-seed `random.Random`, so the N cases are N draws with
+    replacement -- reproducible across runs, but a triple can recur within
+    one run. The bullet must give the case count and must not claim the
+    draws have "no repetition"."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        bin_dir = root / "stub-bin"
+        bin_dir.mkdir()
+        klt = _write_exec(bin_dir / "klt", STUB)
+
+        record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
+        text = record.read_text(encoding="utf-8")
+        convention = _bullet(text, "Statistical convention")
+        check("statistical convention bullet is present", bool(convention))
+        check("statistical convention gives the case count",
+              f"N = {FIXTURE_CASES} random cases per WIDTH" in convention,
+              convention)
+        check("statistical convention describes draws with replacement",
+              "draws with replacement" in convention, convention)
+        check("statistical convention no longer claims no repetition",
+              "no repetition" not in convention, convention)
 
 
 def test_mint_with_supersedes() -> None:
@@ -664,15 +736,22 @@ def test_cli_mints_repeated_supersedes() -> None:
         )
 
 
-SEED_RULE_WIDTH = 4
+FRESH_REPO_WIDTH = 4
 
 
-def _seed_rule_cli(
-    tmp: Path, name: str, args: list[str]
+def _fresh_repo_cli(
+    tmp: Path,
+    name: str,
+    args: list[str],
+    extra_env: dict[str, str] | None = None,
+    *,
+    cases: int = 2,
+    widths: list[int] | None = None,
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
-    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
-    the completed process, the repo root and the tools' call log.
+    """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
+    a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process, the repo root and the
+    tools' call log. `extra_env` is laid over the child's environment.
 
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
@@ -695,11 +774,13 @@ def _seed_rule_cli(
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
+        **(extra_env or {}),
     }
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(SEED_RULE_WIDTH), "--cases", "2", *args,
+            "--widths", *map(str, widths or [FRESH_REPO_WIDTH]),
+            "--cases", str(cases), *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
@@ -724,13 +805,13 @@ def test_cli_seed_rule() -> None:
     spelled out."""
     pinned = _repo_utils.PINNED_BASE_SEED
     custom = 7
-    pinned_row = _repo_utils.width_seed(pinned, SEED_RULE_WIDTH)
-    custom_row = _repo_utils.width_seed(custom, SEED_RULE_WIDTH)
+    pinned_row = _repo_utils.width_seed(pinned, FRESH_REPO_WIDTH)
+    custom_row = _repo_utils.width_seed(custom, FRESH_REPO_WIDTH)
     mint = ["--mint-record", "--author", "cli-test (issue #674)"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
 
-        proc, root, log = _seed_rule_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
+        proc, root, log = _fresh_repo_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
         calls = log.read_text() if log.exists() else ""
         records, manifests = _minted(root)
         check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
@@ -746,7 +827,7 @@ def test_cli_seed_rule() -> None:
         check("custom --seed with --mint-record writes no manifest", not manifests,
               ", ".join(p.name for p in manifests))
 
-        proc, root, log = _seed_rule_cli(tmp_p, "exploratory", ["--seed", str(custom)])
+        proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
         calls = log.read_text() if log.exists() else ""
         records, manifests = _minted(root)
         check("custom --seed exploratory run passes", proc.returncode == 0,
@@ -770,7 +851,7 @@ def test_cli_seed_rule() -> None:
             ("default seed", "mint-default", []),
             ("explicit pinned --seed", "mint-pinned", ["--seed", str(pinned)]),
         ):
-            proc, root, _ = _seed_rule_cli(tmp_p, name, [*seed_args, *mint])
+            proc, root, _ = _fresh_repo_cli(tmp_p, name, [*seed_args, *mint])
             records, manifests = _minted(root)
             check(f"{label} with --mint-record passes", proc.returncode == 0,
                   (proc.stdout + proc.stderr)[-400:])
@@ -784,6 +865,123 @@ def test_cli_seed_rule() -> None:
                     f"(base {pinned})" in text and f"(seed={pinned_row})" in text,
                     text[-600:],
                 )
+
+
+def test_cli_requires_the_observed_width() -> None:
+    """A `WIDTH` is credited only when every transcript row reports it (issue
+    #676). The testbench writes `len(dut.result)` -- the width the simulator
+    actually elaborated -- into each row, so rows reporting another width
+    mean the requested `WIDTH` was not what ran: a parameter override that
+    stops reaching the simulator leaves the default width's rows under the
+    requested width's name. Such a run must fail and mint nothing even
+    though the tool verdict is a pass, every `got` equals its `want` and the
+    row count is the requested one -- the stub varies nothing but the width
+    its two rows report."""
+    width, other = FRESH_REPO_WIDTH, 16
+    mint = ["--mint-record", "--author", "cli-test (issue #676)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        def run(name: str, row_widths: list[int]):
+            # A red run keeps its build root for diagnosis: land it where the
+            # test can inspect it and where it is deleted with the fixture.
+            scratch = tmp_p / f"{name}-scratch"
+            scratch.mkdir()
+            proc, root, _ = _fresh_repo_cli(
+                tmp_p, name, mint,
+                extra_env={"STUB_ROW_WIDTHS": json.dumps(row_widths), "TMPDIR": str(scratch)},
+            )
+            return proc, proc.stdout + proc.stderr, _minted(root), scratch
+
+        for label, name, row_widths, row, rows_at_other in (
+            (f"rows reporting {width} and {other}", "mixed", [width, other], 2, 1),
+            (f"rows all reporting {other}", "default-width", [other, other], 1, 2),
+        ):
+            proc, out, (records, manifests), scratch = run(name, row_widths)
+            check(f"{label}: exits nonzero", proc.returncode != 0, f"rc={proc.returncode}")
+            check(f"{label}: WIDTH={width} is reported FAIL",
+                  f"WIDTH={width}: FAIL" in proc.stdout, out[-500:])
+            check(f"{label}: nothing is reported as a pass",
+                  f"WIDTH={width}: PASS" not in out and "RESULT: PASS" not in out
+                  and "RESULT: FAIL" in proc.stdout, out[-500:])
+            check(
+                f"{label}: names the expected width, the reported value and the row",
+                f"transcript row {row} reports width {other}, expected width {width} "
+                f"({rows_at_other} of 2 rows report width {other})" in proc.stdout,
+                out[-500:],
+            )
+            check(f"{label}: prints the offending row itself",
+                  json.dumps({"got": row - 1, "want": row - 1, "width": other}, sort_keys=True)
+                  in proc.stdout, out[-500:])
+            check(f"{label}: mints no record",
+                  not records and "Minted record:" not in out,
+                  ", ".join(p.name for p in records))
+            check(f"{label}: writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+            check(f"{label}: keeps the offending transcript for diagnosis",
+                  len(list(scratch.glob(f"modexp-cross-check-*/width-{width}.jsonl"))) == 1,
+                  out[-300:])
+
+        # Control: the same stub, verdict and row count with matching rows.
+        label = f"rows all reporting {width}"
+        proc, out, (records, manifests), _ = run("matching", [width, width])
+        check(f"{label}: exits 0", proc.returncode == 0, out[-500:])
+        check(f"{label}: WIDTH={width} is reported PASS",
+              f"WIDTH={width}: PASS -- 2/2 match, 0 mismatches" in proc.stdout
+              and "RESULT: PASS" in proc.stdout, out[-500:])
+        check(f"{label}: mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+
+def test_cli_zero_cases_never_mint() -> None:
+    """A record is evidence that the simulator compared the DUT against the
+    reference at a `WIDTH` (issue #693). `--cases 0` compares nothing: klt
+    still reports a passing test and the transcript still holds exactly the
+    requested 0 rows, so only the shared transcript judge can refuse. With
+    `--mint-record` the run must exit nonzero having printed no `PASS`,
+    written no record or manifest, and uploaded nothing; `--cases 1` mints
+    as usual."""
+    mint = ["--mint-record", "--author", "cli-test (issue #693)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
+        calls = _calls(log)
+        records, manifests = _minted(root)
+        check("--cases 0 with --mint-record: the cross-check itself ran",
+              any(c.startswith("functional-verification") for c in calls), calls)
+        check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
+              f"rc={proc.returncode}")
+        check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
+              f"WIDTH={FRESH_REPO_WIDTH}: PASS" not in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record prints no 'RESULT: PASS'",
+              "RESULT: PASS" not in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record reports RESULT: FAIL",
+              "RESULT: FAIL" in proc.stdout, proc.stdout[-200:])
+        check("--cases 0 with --mint-record names the cause",
+              "INCOMPLETE: no vectors observed" in proc.stdout, proc.stdout[-400:])
+        check("--cases 0 with --mint-record: no traceback",
+              "Traceback" not in proc.stderr, proc.stderr[-300:])
+        check("--cases 0 with --mint-record writes no record", not records,
+              ", ".join(p.name for p in records))
+        check("--cases 0 with --mint-record writes no manifest", not manifests,
+              ", ".join(p.name for p in manifests))
+        check("--cases 0 with --mint-record: zero uploads",
+              not _uploads(calls), repr(_uploads(calls)))
+        check("--cases 0 with --mint-record: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+        proc, root, _ = _fresh_repo_cli(tmp_p, "one-mint", mint, cases=1)
+        records, manifests = _minted(root)
+        check("--cases 1 with --mint-record passes", proc.returncode == 0,
+              (proc.stdout + proc.stderr)[-400:])
+        check("--cases 1 with --mint-record mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+        check("--cases 1 with --mint-record reports 1/1",
+              f"WIDTH={FRESH_REPO_WIDTH}: PASS -- 1/1 match, 0 mismatches" in proc.stdout,
+              proc.stdout[-400:])
 
 
 def test_cli_reports_taken_record_id() -> None:
@@ -851,14 +1049,86 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
+def test_cli_rejects_repeated_widths() -> None:
+    """A WIDTH's seed and transcript path both derive from the width alone,
+    so a repeated `--widths` value is the same run twice: the TOTAL counts
+    one transcript twice and a mint lists it under one name twice (issue
+    #705). Both modes must refuse the repeat before any tool runs; distinct
+    widths still run once each, each under its own two-row transcript."""
+    dup, distinct = 4, 6
+    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    modes = (
+        ("report-only", []),
+        ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        for label, extra in modes:
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"repeated-{label}", extra, widths=[dup, dup]
+            )
+            calls = log.read_text() if log.exists() else ""
+            records, manifests = _minted(root)
+            check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"repeated --widths ({label}) names the WIDTH",
+                  f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
+            check(f"repeated --widths ({label}) writes no record", not records,
+                  ", ".join(p.name for p in records))
+            check(f"repeated --widths ({label}) writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+
+        for label, extra in modes:
+            build = tmp_p / f"distinct-{label}-build"
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"distinct-{label}",
+                ["--transcript-dir", str(build), *extra],
+                widths=[dup, distinct],
+            )
+            out = proc.stdout + proc.stderr
+            calls = _calls(log)
+            transcripts = sorted(build.glob("width-*.jsonl")) if build.exists() else []
+            rows = {t.name: len(t.read_text().splitlines()) for t in transcripts}
+            check(f"distinct --widths ({label}) passes", proc.returncode == 0, out[-400:])
+            check(f"distinct --widths ({label}) reports four matches",
+                  "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
+            check(f"distinct --widths ({label}) runs each WIDTH once",
+                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  repr(calls))
+            check(f"distinct --widths ({label}) writes two separately named transcripts",
+                  [t.name for t in transcripts] == expected, repr(rows))
+            check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
+                  len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
+            if extra:
+                records, manifests = _minted(root)
+                check(f"distinct --widths ({label}) mints one record and one manifest",
+                      len(records) == 1 and len(manifests) == 1,
+                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
+        names = (
+            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
+            if len(stored) == 1 else []
+        )
+        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
+              names == expected, f"{len(stored)} manifest(s), names {names}")
+
+
 def main() -> int:
     test_mint_with_supersedes()
+    test_mint_statistical_convention()
     test_mint_refuses_taken_record_id()
     test_overlapping_mints_claim_one_id()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
     test_cli_seed_rule()
+    test_cli_requires_the_observed_width()
+    test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
+    test_cli_rejects_repeated_widths()
     return 1 if failures else 0
 
 
