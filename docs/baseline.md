@@ -32,6 +32,24 @@ travels with them.
 > are historical and left as measured; the 718 post-CTS figure was built on the
 > 682-cell netlist. Neither number is comparable to any other lab's.
 
+> **Noise floor (2026-12-21, issue #698).** 717 is one run of a flow whose
+> result depends on the order of the declarations in its source. Permuting
+> only the ten module-body `reg` declarations of `rtl/modexp.v` -- the same
+> multiset of lines, every variant elaborating in Icarus -- moves `klt
+> synthesize` on the pinned toolchain between **702 and 743 cells** (median
+> 719; a band of 41 cells, 5.7% of 717) and between 6976.6912 and
+> 7171.8784 µm², over the as-written file plus 32 seeded shuffles. The
+> as-written file is the control: 717 / 7144.352, with the committed
+> netlist's hash. Evidence:
+> [`verification/records/synthesis-baseline/records/20261221-185133-989f722.md`](../verification/records/synthesis-baseline/records/20261221-185133-989f722.md).
+> The band is a sample of 32 of the 3,628,800 orderings, not a maximum; the
+> same seed reproduces it run for run. **717 remains the as-written
+> measurement and the netlist the layout was built from; the band qualifies
+> it and does not replace it.** Rule: a cell-count comparison between two
+> versions of the RTL is made band against band, with the same seed and
+> variant count on both sides (`verification/synth_order_sensitivity.py`); a
+> single-run difference inside the band is not a result.
+
 A behavioral naive variant (unrolled multiply with a runtime-modulus divider
 per step) was also measured and did not finish `abc` mapping within 120 s —
 a different regime entirely, and the one that reaches thousands of cells.
@@ -52,6 +70,11 @@ functional-verification` request per `WIDTH`
 # no reproduction command here.
 PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["instance_count"])'
+
+# the band around that figure: the as-written file plus 32 seeded
+# declaration-order shuffles, each checked and elaborated in Icarus first.
+# Needs the pinned yosys on PATH and iverilog; about 6 s per variant.
+python3 verification/synth_order_sensitivity.py --seed 20261221 --variants 32
 
 # bit-exact functional verification
 klt functional-verification verification/request-modexp.json --format json
