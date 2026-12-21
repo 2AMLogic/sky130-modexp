@@ -7,9 +7,11 @@
     "lint:records": "python3 verification/check_records.py",
     "lint:checks": "python3 verification/check_artifact_manifests.py && python3 verification/check_pins.py && ./scripts/test-design-env.sh && ./scripts/run-self-tests.sh && ./scripts/tests/test-run-self-tests.sh",
     "test": "python3 verification/cross_check.py",
+    "test:interface": "python3 verification/interface_check.py",
+    "test:interface:mutants": "python3 verification/interface_check.py --mutants",
     "test:mutation": "python3 verification/mutation_check.py",
     "signoff": "./verification/signoff/run-signoff.sh",
-    "check:ci": "npm run lint && npm run test",
-    "check:all": "npm run lint && npm run test && klt functional-verification verification/request-modexp.json --format json && ./verification/gate-level/run-gate-level-sim.sh"
+    "check:ci": "npm run lint && npm run test && npm run test:interface && npm run test:interface:mutants",
+    "check:all": "npm run lint && npm run test && npm run test:interface && npm run test:interface:mutants && klt functional-verification verification/request-modexp.json --format json && ./verification/gate-level/run-gate-level-sim.sh"
   }
 }
