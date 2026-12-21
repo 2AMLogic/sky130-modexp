@@ -608,10 +608,11 @@ run_installer() { # $1 = a shared CI installer, run against the stubs under conf
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
-run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables
-  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" HOME="${PIN_SB}" \
+run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo (default: the pin sandbox)
+  local sb="${1:-${PIN_SB}}"
+  ( cd "${sb}" && env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
-    "${PIN_SB}/scripts/setup-env.sh" 2>&1 )
+    "${sb}/scripts/setup-env.sh" 2>&1 )
 }
 run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs under conflicting ambient pin variables
   if [ "$1" = "scripts/setup-env.sh" ]; then run_setup_env; else run_installer "$1"; fi
@@ -765,6 +766,59 @@ for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
   fi
 done
 mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
+
+echo "-- setup-env.sh pip retry hint --"
+
+# When setup-env.sh's package install fails it prints a command to re-run for
+# pip's own diagnostics (issue #692). That command has to reproduce the failed
+# install: the same venv pip, the same exact requirements, only `--quiet`
+# dropped. The hint is executed here rather than pattern-matched, so what is
+# compared is what an operator pasting it would actually run. The sandbox path
+# contains a space, so an unescaped pip path cannot pass, and this sandbox's
+# stub pip reports its own path, so some other pip cannot stand in for the
+# venv's.
+RETRY_SB="${SANDBOX}/retry repo"
+RETRY_PIP="${RETRY_SB}/.venv/bin/pip"
+PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin"
+cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
+cp -R "${PIN_SB}/stub-bin" "${RETRY_SB}/"
+cat > "${RETRY_PIP}" <<'EOF'
+#!/bin/sh
+printf 'pip[%s]' "$0"
+printf ' %s' "$@"
+printf '\n'
+case " $* " in *" klayout-tools=="*) exit 1 ;; esac
+exit 0
+EOF
+chmod +x "${RETRY_PIP}"
+cp "${RETRY_PIP}" "${RETRY_SB}/.venv/bin/python3"
+check_retry_hint() { # $1 = case label, $2 = klt release, $3 = cocotb release the sandbox's pin files declare
+  local reqs out rc install_line retry_cmd retry_out retry_rc
+  reqs="klayout-tools==$2 cocotb==$3 ciel==${PINNED_CIEL_VER}"
+  out="$(run_setup_env "${RETRY_SB}")"; rc=$?
+  install_line="$(printf '%s\n' "${out}" | grep -F -- "pip[${RETRY_PIP}] " | grep -F -- 'klayout-tools==')"
+  if [ "${rc}" -eq 1 ] && [ "${install_line}" = "pip[${RETRY_PIP}] install --quiet ${reqs}" ]; then
+    ok "setup-env.sh ($1) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails"
+  else
+    no "setup-env.sh ($1) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails" \
+      "exit ${rc}, install: ${install_line:-<none>}"
+  fi
+  # The command is the line the script prints right after its "re-run" pointer.
+  retry_cmd="$(printf '%s\n' "${out}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
+  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
+  if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "pip[${RETRY_PIP}] install ${reqs}" ]; then
+    ok "setup-env.sh ($1) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet"
+  else
+    no "setup-env.sh ($1) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet" \
+      "printed: ${retry_cmd:-<none>} | ran as (exit ${retry_rc}): ${retry_out:-<no output>}"
+  fi
+}
+cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
+check_retry_hint "pinned releases" "${PINNED_KLT_VER}" "${PINNED_COCOTB_VER}"
+printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
+printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
+check_retry_hint "both pin files bumped" "${BUMPED_KLT_VER}" "${BUMPED_COCOTB_VER}"
 
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"

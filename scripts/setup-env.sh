@@ -163,15 +163,26 @@ if ! "${VENV_PIP}" install --quiet --upgrade pip; then
   echo "  version venv bundled."
 fi
 
-if ! "${VENV_PIP}" install --quiet \
-    "klayout-tools==${KLT_VERSION}" "cocotb==${COCOTB_VERSION}" "ciel==${CIEL_VERSION}"; then
+# The three requirements, declared once. The quiet install and the retry
+# command its failure message prints are both built from this array, so the
+# hint re-runs the install that failed instead of a second, hand-kept copy of
+# it (issue #692: that copy had lost the cocotb pin).
+PIP_REQUIREMENTS=(
+  "klayout-tools==${KLT_VERSION}"
+  "cocotb==${COCOTB_VERSION}"
+  "ciel==${CIEL_VERSION}"
+)
+if ! "${VENV_PIP}" install --quiet "${PIP_REQUIREMENTS[@]}"; then
   echo "FATAL: failed to install klayout-tools/cocotb/ciel into ${VENV_DIR}."
   echo "  -> common causes: no network access to PyPI, or no C/C++"
   echo "     toolchain for a dependency's native build (install Xcode CLI"
   echo "     tools on macOS: 'xcode-select --install'; build-essential on"
   echo "     Debian/Ubuntu)."
   echo "  -> re-run with the venv's own pip for a full traceback:"
-  echo "       ${VENV_PIP} install \"klayout-tools==${KLT_VERSION}\" cocotb ciel==${CIEL_VERSION}"
+  # %q shell-escapes each word, so the line can be pasted as printed even when
+  # the checkout path contains a space. No --quiet: pip's output is the point.
+  printf -v retry_cmd '%q ' "${VENV_PIP}" install "${PIP_REQUIREMENTS[@]}"
+  echo "       ${retry_cmd% }"
   exit 1
 fi
 INSTALLED_KLT_VERSION="$("${VENV_PY}" -m klayout_tools.cli --version 2>/dev/null || true)"
