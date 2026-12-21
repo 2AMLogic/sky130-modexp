@@ -57,6 +57,14 @@
    row, and mint no record or manifest, although the tool verdict is a pass
    and the row count matches. Two rows reporting 4 still pass and mint.
 
+8. The same CLI's `--widths` uniqueness rule (issue #705). A WIDTH's seed and
+   transcript path both derive from the width alone, so a repeated `--widths`
+   value is the same run twice: counted twice in the TOTAL and listed twice
+   under one name by a mint. With widths `4 4`, both a report-only and a mint
+   run exit nonzero naming the WIDTH, having invoked no tool and written no
+   record or manifest. With widths `4 6` both run once per WIDTH and report
+   four matches from two separately named two-row transcripts.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -738,8 +746,9 @@ def _fresh_repo_cli(
     extra_env: dict[str, str] | None = None,
     *,
     cases: int = 2,
+    widths: list[int] | None = None,
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (one `WIDTH`, `cases` cases -- 2 unless given) against
+    """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
     call-logging stubs. Returns the completed process, the repo root and the
     tools' call log. `extra_env` is laid over the child's environment.
@@ -770,7 +779,8 @@ def _fresh_repo_cli(
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", str(FRESH_REPO_WIDTH), "--cases", str(cases), *args,
+            "--widths", *map(str, widths or [FRESH_REPO_WIDTH]),
+            "--cases", str(cases), *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
@@ -1039,6 +1049,74 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
+def test_cli_rejects_repeated_widths() -> None:
+    """A WIDTH's seed and transcript path both derive from the width alone,
+    so a repeated `--widths` value is the same run twice: the TOTAL counts
+    one transcript twice and a mint lists it under one name twice (issue
+    #705). Both modes must refuse the repeat before any tool runs; distinct
+    widths still run once each, each under its own two-row transcript."""
+    dup, distinct = 4, 6
+    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    modes = (
+        ("report-only", []),
+        ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        for label, extra in modes:
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"repeated-{label}", extra, widths=[dup, dup]
+            )
+            calls = log.read_text() if log.exists() else ""
+            records, manifests = _minted(root)
+            check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"repeated --widths ({label}) names the WIDTH",
+                  f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
+            check(f"repeated --widths ({label}) writes no record", not records,
+                  ", ".join(p.name for p in records))
+            check(f"repeated --widths ({label}) writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+
+        for label, extra in modes:
+            build = tmp_p / f"distinct-{label}-build"
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"distinct-{label}",
+                ["--transcript-dir", str(build), *extra],
+                widths=[dup, distinct],
+            )
+            out = proc.stdout + proc.stderr
+            calls = _calls(log)
+            transcripts = sorted(build.glob("width-*.jsonl")) if build.exists() else []
+            rows = {t.name: len(t.read_text().splitlines()) for t in transcripts}
+            check(f"distinct --widths ({label}) passes", proc.returncode == 0, out[-400:])
+            check(f"distinct --widths ({label}) reports four matches",
+                  "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
+            check(f"distinct --widths ({label}) runs each WIDTH once",
+                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  repr(calls))
+            check(f"distinct --widths ({label}) writes two separately named transcripts",
+                  [t.name for t in transcripts] == expected, repr(rows))
+            check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
+                  len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
+            if extra:
+                records, manifests = _minted(root)
+                check(f"distinct --widths ({label}) mints one record and one manifest",
+                      len(records) == 1 and len(manifests) == 1,
+                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
+        names = (
+            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
+            if len(stored) == 1 else []
+        )
+        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
+              names == expected, f"{len(stored)} manifest(s), names {names}")
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_mint_statistical_convention()
@@ -1050,6 +1128,7 @@ def main() -> int:
     test_cli_requires_the_observed_width()
     test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
+    test_cli_rejects_repeated_widths()
     return 1 if failures else 0
 
 
