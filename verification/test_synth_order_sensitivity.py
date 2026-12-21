@@ -26,7 +26,13 @@ staged sources, the per-variant report, the summary, same-seed
 reproducibility, and one refusal per failure class (variant that does not
 elaborate, `klt` failure, work dir that exists / is outside the repository /
 is under `rtl/` / is not git-ignored, RTL missing from the request, nothing
-to shuffle, no `klt`, no `iverilog`). `prepare_work_dir()` is exercised
+to shuffle, no `klt`, no `iverilog`). The off-pin note's pin is read by the
+pin lint's own parser (`check_pins.parse_pin_file`, issue #734): in-process
+against canonical, missing, duplicate, non-canonical and CRLF pin files, and
+through the CLI with a canonical pin (the note names the release), a
+duplicate one (the note reports the pin unreadable, in the parser's words)
+and none (no note), the three reports equal but for timestamp and paths.
+`prepare_work_dir()` is exercised
 in-process against a real git repository for the ignore check. A live Icarus
 elaboration of the real RTL and two of its shuffles runs when `iverilog` is
 on `$PATH` and is reported as SKIP otherwise (the CI `records` job installs
@@ -52,6 +58,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
+from check_pins import ParseError, parse_pin_file  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
 REAL_RTL = SCRIPT_DIR.parent / "rtl" / "modexp.v"
@@ -265,6 +272,7 @@ class Fixture:
 
 
 FIXTURE_ARGS = ("--rtl", "rtl/tiny.v", "--request", "flow/synthesize-tiny.json")
+PIN_FILE = Path("scripts/klt-pin.sh")
 
 
 def run_cli(fx: Fixture, cwd: Path, *args: str, **env_extra: str) -> tuple[int, str, list[dict]]:
@@ -567,6 +575,100 @@ def cli_cases() -> None:
               f"got {partial.get('summary')} {[v['kind'] for v in partial.get('variants', [])]}")
 
 
+def pin_note_cases() -> None:
+    """The off-pin note compares against the pin CI's pin lint reads
+    (issue #734). `pinned_klt_version()` is the parser's consumer, so each
+    malformed shape is checked against `parse_pin_file`'s own message, and
+    the CLI is driven with the three shapes the issue names: canonical,
+    missing and duplicate. None of them refuses the experiment or moves a
+    measurement."""
+    with tempfile.TemporaryDirectory(prefix="sos-pin-") as td:
+        tmp = Path(td)
+        fx = Fixture(tmp)
+        cwd = tmp / "elsewhere"
+        cwd.mkdir()
+        pin = fx.root / PIN_FILE
+        canonical = '# scripts/klt-pin.sh\nKLT_VERSION="0.8.0"\n'
+        duplicate = canonical + 'KLT_VERSION="0.9.0"\n'
+
+        def write_pin(text: str | None) -> None:
+            if text is None:
+                pin.unlink(missing_ok=True)
+            else:
+                pin.parent.mkdir(parents=True, exist_ok=True)
+                pin.write_bytes(text.encode("utf-8"))
+
+        def lint_diagnostic(text: str) -> str:
+            """The pin lint's parser on `text`: its message, or `''` if it
+            accepts the file."""
+            try:
+                parse_pin_file(text, PIN_FILE, "KLT_VERSION")
+            except ParseError as exc:
+                return str(exc)
+            return ""
+
+        def reading(label: str, text: str | None, want: tuple[str | None, str | None]) -> None:
+            write_pin(text)
+            got = sos.pinned_klt_version(fx.root)
+            check(label, got == want, f"got {got}, want {want}")
+
+        reading("pinned_klt_version: no pin file is nothing to compare against, silently",
+                None, (None, None))
+        reading("pinned_klt_version: a canonical pin is its release",
+                canonical, ("0.8.0", None))
+        reading("pinned_klt_version: a duplicate assignment is no pin, and the pin lint's "
+                "diagnostic says so",
+                duplicate, (None, f"{PIN_FILE}: duplicate KLT_VERSION assignment"))
+        indented = canonical.replace("KLT_VERSION=", "  KLT_VERSION=")
+        reading("pinned_klt_version: a non-canonical line is no pin, reported in the pin "
+                "lint's words",
+                indented, (None, lint_diagnostic(indented)))
+        crlf = canonical.replace("\n", "\r\n")
+        reading("pinned_klt_version: a CRLF pin is no pin, reported in the pin lint's words "
+                "(the carriage return is not hidden by a text-mode read)",
+                crlf, (None, lint_diagnostic(crlf)))
+        reading("pinned_klt_version: a well-formed file with no assignment is nothing to "
+                "compare against, silently",
+                "# comments only\n\n", (None, None))
+
+        def run_with_pin(text: str | None, work_dir: str) -> tuple[int, str, dict]:
+            write_pin(text)
+            rc, out, _ = run_cli(fx, cwd, "--variants", "0", "--work-dir", work_dir)
+            return rc, out, load(fx.root / work_dir / "report.json")
+
+        canonical_note = (f"NOTE: klt 0.0-stub is not the release pinned in {PIN_FILE} "
+                          "(0.8.0); a record is minted on the pin")
+        rc, out, canonical_doc = run_with_pin(canonical, ".klt/pin-canonical")
+        check("cli: a canonical off-pin release is noted, naming the pinned release",
+              rc == 0 and canonical_note in out, f"rc={rc} output tail {out[-300:]!r}")
+
+        rc, out, duplicate_doc = run_with_pin(duplicate, ".klt/pin-duplicate")
+        check("cli: a duplicate pin assignment is reported as no valid pin, in the pin lint's "
+              "words, naming neither assignment, and the experiment completes",
+              rc == 0 and "no valid KLT_VERSION could be read" in out
+              and f"{PIN_FILE}: duplicate KLT_VERSION assignment" in out
+              and canonical_note not in out and "0.9.0" not in out,
+              f"rc={rc} output tail {out[-300:]!r}")
+
+        rc, out, missing_doc = run_with_pin(None, ".klt/pin-missing")
+        check("cli: no pin file is no note, and the experiment completes",
+              rc == 0 and "NOTE" not in out
+              and missing_doc.get("summary", {}).get("status") == "complete",
+              f"rc={rc} output tail {out[-300:]!r}")
+
+        def stable(doc: dict) -> dict:
+            """The report without its timestamp and the netlist paths that
+            name the work dir."""
+            return {**doc, "generated_at": None,
+                    "variants": [{k: v for k, v in row.items() if k != "netlist_path"}
+                                 for row in doc.get("variants", [])]}
+
+        docs = [stable(d) for d in (canonical_doc, duplicate_doc, missing_doc)]
+        check("cli: the pin shape leaves the report unchanged but for timestamp and paths",
+              bool(docs[0].get("variants")) and docs[0] == docs[1] == docs[2],
+              f"got {docs}")
+
+
 def live_icarus_case() -> None:
     iverilog = shutil.which("iverilog")
     if iverilog is None:
@@ -602,6 +704,7 @@ def main() -> int:
     unit_cases()
     work_dir_cases()
     cli_cases()
+    pin_note_cases()
     live_icarus_case()
 
     print()

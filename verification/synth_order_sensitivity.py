@@ -45,8 +45,10 @@ default, `.klt/synth-order-sensitivity/`, is git-ignored.
 (`_repo_utils.resolve_klt()`, as the cross-check drivers resolve it). The
 record this repository keeps is taken on the pinned release in a throwaway
 environment (`docs/environment.md`); the script says so when the `klt` it
-drove is not the pin in `scripts/klt-pin.sh`. `PDK` / `PDK_ROOT` pass
-through to klt unchanged.
+drove is not the pin in `scripts/klt-pin.sh`, read by the pin lint's own
+parser (`check_pins.parse_pin_file`), or when that pin is present but cannot
+be read; either note is advisory. `PDK` / `PDK_ROOT` pass through to klt
+unchanged.
 
 Usage (from the repository root, with the pinned environment active):
 
@@ -74,6 +76,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from _repo_utils import REPO_ROOT, klt_error_message, resolve_klt, sha256_of, tail
+from check_pins import KLT_PIN_REL, ParseError, parse_pin_file
 
 DEFAULT_RTL = "rtl/modexp.v"
 DEFAULT_REQUEST = "flow/synthesize-modexp.json"
@@ -81,7 +84,6 @@ DEFAULT_WORK_DIR = ".klt/synth-order-sensitivity"
 SCRIPT_PATH = Path(__file__).resolve()
 REPORT_NAME = "report.json"
 REPORT_SCHEMA = "sky130-modexp.synth-order-sensitivity/1"
-KLT_PIN_FILE = "scripts/klt-pin.sh"
 METRICS = ("instance_count", "area_um2")
 
 # One single-line `reg` declaration and nothing else, in the line's code
@@ -519,13 +521,35 @@ def toolchain_banner(argv: list[str]) -> str:
     return "unknown"
 
 
-def pinned_klt_version(repo_root: Path) -> str | None:
-    """`KLT_VERSION` as `scripts/klt-pin.sh` declares it, or `None`."""
-    pin = repo_root / KLT_PIN_FILE
+def pinned_klt_version(repo_root: Path) -> tuple[str | None, str | None]:
+    """`KLT_VERSION` as `scripts/klt-pin.sh` declares it, or `None` with
+    the reason there is no pin to compare against.
+
+    The file goes through `check_pins.parse_pin_file`, the one reader of
+    the canonical assignment grammar that CI's pin lint and the fleet stager
+    use (issue #585), so the off-pin note cannot disagree with the lint
+    about which release a local experiment is compared against (issue #734):
+    a first match of this runner's own would take the first of two
+    assignments the lint rejects as a duplicate. Read as bytes and decoded
+    as UTF-8, as the lint reads it: a text-mode read would translate away
+    the carriage return the parser refuses.
+
+    `(None, None)`: no pin file, or a well-formed one that declares no
+    `KLT_VERSION` -- nothing to compare against, and nothing to say.
+    `(None, reason)`: the file is there but is not a readable pin; `reason`
+    is the pin lint's own diagnostic. The caller reports it and the
+    experiment runs on, since the comparison is advisory."""
+    pin = repo_root / KLT_PIN_REL
     if not pin.is_file():
-        return None
-    match = re.search(r'^KLT_VERSION="([^"]+)"', pin.read_text(encoding="utf-8"), re.MULTILINE)
-    return match.group(1) if match else None
+        return None, None
+    try:
+        text = pin.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"cannot read {KLT_PIN_REL}: {exc}"
+    try:
+        return parse_pin_file(text, KLT_PIN_REL, "KLT_VERSION"), None
+    except ParseError as exc:
+        return None, str(exc)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -649,10 +673,14 @@ def run(args: argparse.Namespace) -> int:
             if control_envelope is None:
                 control_envelope = envelope
                 identity = flow_identity(envelope)
-                pin = pinned_klt_version(repo_root)
+                pin, pin_unreadable = pinned_klt_version(repo_root)
                 if pin is not None and identity["klt_version"] != pin:
                     print(f"NOTE: klt {identity['klt_version']} is not the release pinned in "
-                          f"{KLT_PIN_FILE} ({pin}); a record is minted on the pin", file=sys.stderr)
+                          f"{KLT_PIN_REL} ({pin}); a record is minted on the pin", file=sys.stderr)
+                elif pin_unreadable is not None:
+                    print(f"NOTE: klt {identity['klt_version']} was not compared with the pin: "
+                          f"no valid KLT_VERSION could be read ({pin_unreadable}); "
+                          f"a record is minted on the pin", file=sys.stderr)
             else:
                 for key, was in identity.items():
                     now = flow_identity(envelope)[key]
