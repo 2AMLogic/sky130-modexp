@@ -211,7 +211,8 @@ def write_location_problem(
     - an explicit `--work-dir`, and each entry under it. A work dir that
       contains the design is allowed, but an entry that is the design's
       directory -- by name, or as a symlink left in a reused work dir --
-      would have its `modexp.v` replaced by a mutant;
+      would have its `modexp.v` replaced by a mutant. An entry that already
+      exists is refused too: files inside it could be links to the design;
     - without `--work-dir`, the directory `tempfile` resolves to. That need
       not come from the environment: `tempfile.tempdir` may be set, and the
       current directory is its last resort. Asking is itself the probe
@@ -229,8 +230,13 @@ def write_location_problem(
     if _inside(work_root, rtl_dir):
         return f"--work-dir {work_root}"
     for entry in entries:
-        if _inside((work_root / entry).resolve(), rtl_dir):
+        path = work_root / entry
+        if _inside(path.resolve(), rtl_dir):
             return f"--work-dir {work_root}: its entry {entry!r}"
+        if os.path.lexists(path):
+            # Files inside it may be links to the design; writing through
+            # them would truncate the design. Never reuse a copy directory.
+            return f"--work-dir {work_root}: its entry {entry!r} already exists"
     return None
 
 
@@ -274,7 +280,8 @@ def _run_copy(
       recording a wrong result. Not evidence about the arithmetic check.
     """
     copy_dir = work_root / name
-    copy_dir.mkdir(parents=True, exist_ok=True)
+    # Exclusive: an existing directory may hold links into the design.
+    copy_dir.mkdir(parents=True, exist_ok=False)
     copy = copy_dir / "modexp.v"
     copy.write_bytes(text)
     results = []

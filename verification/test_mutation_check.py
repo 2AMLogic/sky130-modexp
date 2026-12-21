@@ -44,7 +44,8 @@ the mutated copy, never at the original.
     a symlink, or with `--work-dir` given too), and a `tempfile` default
     that resolves to it. A temp dir that merely *contains* the design is
     accepted. So is such a `--work-dir`, unless one of the entries the run
-    would write under it is the design's directory, by name or by symlink.
+    would write under it is the design's directory, by name or by symlink, or
+    already exists (it could hold a link to the design).
 13. `--cases` below 1 is a usage error and simulates nothing: a mutant that
     ran no vector is neither killed nor shown to survive.
 
@@ -551,6 +552,19 @@ def test_write_locations_inside_the_design_are_refused() -> None:
         rc, out = fx.run([*ARGS, "--work-dir", str(reused)], (KILL_BOTH,))
         refused("--work-dir entry that is a symlink to the design's directory", fx, rc, out,
                 "'kill-both'")
+
+    # A reused work dir: an existing copy directory may hold a file linked to
+    # the design. The run is refused and the design and old artifacts stay.
+    with fixture() as fx:
+        reused = fx.scratch / "reused-links"
+        (reused / "kill-both").mkdir(parents=True)
+        (reused / "kill-both" / "modexp.v").hardlink_to(fx.rtl)
+        (reused / "kill-both" / "old.txt").write_text("prior")
+        rc, out = fx.run([*ARGS, "--work-dir", str(reused)], (KILL_BOTH,))
+        refused("--work-dir entry that already exists", fx, rc, out, "'kill-both'")
+        check("--work-dir reuse: design bytes preserved", fx.rtl.read_bytes() == fx.rtl_bytes)
+        check("--work-dir reuse: prior artifacts preserved",
+              (reused / "kill-both" / "old.txt").read_text() == "prior")
 
 
 def test_nonpositive_case_count_is_refused() -> None:
