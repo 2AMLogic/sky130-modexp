@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-21
 
+- **PR #672**: docs: replace fleet self-test README bullets with docstring pointers
+- **Issue #668** (closed): Shrink the two fleet self-test bullets in verification/README.md to pointers: they replay the module docstrings and have drifted behind them
 - **PR #326**: docs: roadmap as of 2026-12-21
 
 ### 2026-12-19
