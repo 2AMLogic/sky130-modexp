@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T21:57:58Z (snapshot; compare against live labels)_
+_Generated: 2026-12-21T23:28:42Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -30,7 +30,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#737**: Define check:all on top of check:ci so it stops skipping the mutation check
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -42,10 +42,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#669**: Pin the DR-0001 interface contract with a regression and correct its false `result`-holds-during-computation claim
-- **#671**: Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
-- **#683**: Time the 18 ratified clock periods with extracted parasitics (SPEF) and record the result
-- **#696**: Include the shared DUT driver in width-cross-check provenance
+- **#697**: Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg
 - **#709**: Price closing the two recorded side-channel exposures: fixed latency and a held result, as a proposed decision record
 - **#710**: Time the port and reset paths: the 18-corner sweep constrains only the clock, so no input, output or reset-release timing is on record
 - **#715**: Replace stale CI workflow summaries with pointers to the verification guide and suite runner
@@ -54,27 +51,25 @@ Issues currently being built (`loom:building`).
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#699**: docs: record SPEF-annotated timing at 18 corners and propose 0024
 - **#726**: test: price two side-channel closures and propose record 0025
+- **#733**: docs: record the port and reset timing of the committed layout at 18 corners and propose DR-0026
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#690**: test: add modexp interface-contract regression and propose record 0023 — closes #669
-- **#703**: fix: pin the shared DUT driver in minted width-cross-check records — closes #696
+_None._
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#671**: Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v *(curated)*
+- **#697**: Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#684**: Promote WIDTH=32 to the verified set: the spec's Decision 1 trigger passes on an unrecorded run *(architect)* *(held)*
-- **#697**: Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg *(architect)*
 
 ## Epics
 
@@ -87,12 +82,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 7 |
-| Held, no other bucket | 3 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| In Progress (`loom:building`) | 4 |
+| Held, no other bucket | 4 |
 | PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 2 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 2 |
-| Architect / Hermit proposals | 2 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
