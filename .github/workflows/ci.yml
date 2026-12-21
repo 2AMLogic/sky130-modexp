@@ -174,6 +174,24 @@ jobs:
       - name: Interface-contract mutants, each killed by its own test (npm run test:interface:mutants)
         run: npm run test:interface:mutants
 
+      # Every vector of the input domain (base < mod, mod > 1, every exp)
+      # instead of a sample (issue #670): 1,904 at WIDTH=4 and 15,840 at
+      # WIDTH=5, where the 500-case run above reaches at most 26% of the
+      # WIDTH=4 domain. The enumeration order is fixed, so the second run
+      # must reproduce the first byte for byte. A gate, not recorded
+      # evidence: the driver refuses --exhaustive with --mint-record.
+      - name: Exhaustive in-domain sweep at WIDTH = 4, 5 (twice, byte-identical transcripts)
+        run: |
+          set -euo pipefail
+          python3 verification/cross_check.py --exhaustive --widths 4 5 \
+            --transcript-dir /tmp/exhaustive-a
+          python3 verification/cross_check.py --exhaustive --widths 4 5 \
+            --transcript-dir /tmp/exhaustive-b > /dev/null
+          for w in 4 5; do
+            cmp "/tmp/exhaustive-a/width-$w.jsonl" "/tmp/exhaustive-b/width-$w.jsonl"
+            echo "WIDTH=$w: exhaustive transcripts byte-identical across runs"
+          done
+
   signoff:
     name: T1 tier report (klt signoff manifest check)
     runs-on: ubuntu-latest

@@ -54,6 +54,9 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_interface_check.py` — `interface_check.py`'s self-test (width and
   mutant verdicts against a stub `klt`, no simulation), plus the checks that
   keep `interface-mutants.json` anchored to the RTL and the test module.
+- `cross_check_exhaustive_tb.py` — the enumerating testbench
+  `cross_check.py --exhaustive` runs instead of `cross_check_tb.py` (see
+  "Exhaustive in-domain sweep" below).
 - `gate-level/` — post-route **gate-level** simulation: the derived netlist
   of the routed layout, the `klt functional-verification` request that runs
   `test_modexp.py` (unmodified — this very file, reached through the
@@ -76,8 +79,9 @@ need a concrete schema to be checkable rather than aspirational:
   record 0001's out-of-domain mismatch; violates `base_in < mod_in` on
   purpose, so it is never part of the correctness gate.
 - `test_cross_check_mint.py` / `test_cross_check_fail.py` /
-  `test_cross_check_klt_resolution.py` — `cross_check.py`'s self-tests
-  (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
+  `test_cross_check_exhaustive.py` / `test_cross_check_klt_resolution.py` —
+  `cross_check.py`'s self-tests (record minting, failing-`WIDTH`
+  diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
@@ -132,7 +136,30 @@ python3 verification/interface_check.py            # what `npm run test:interfac
 python3 verification/interface_check.py --mutants  # what `npm run test:interface:mutants` runs
 ```
 
+Run every in-domain vector at `WIDTH` = 4 and 5 instead of a sample (see
+"Exhaustive in-domain sweep" below) with:
+
+```bash
+python3 verification/cross_check.py --exhaustive               # WIDTH 4 and 5
+python3 verification/cross_check.py --exhaustive --widths 4    # 1,904 vectors
+```
+
 To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
+
+A `WIDTH` passes only on an observed vector stream: its transcript must hold
+exactly `--cases` rows, and at least one. A run that observed no vectors
+compared nothing, so it is not a pass even though klt's own verdict is
+`pass` and the transcript is "complete" at 0 of 0 (issue #693). Both
+cross-check drivers take that verdict from the one shared judge
+(`_repo_utils.transcript_completeness_error`), so for `--cases 0` (or a
+negative `--cases`) `cross_check.py` prints
+`WIDTH=<n>: FAIL -- 0/0 match, 0 mismatches (... INCOMPLETE: no vectors observed ...)`
+and `RESULT: FAIL`, and **exits 1 with or without `--mint-record`** -- the
+exit code `npm test` and CI read as the gate. Nothing is minted, uploaded or
+staged. `gate-level/gate_level_cross_check.py` behaves the same way
+(`INCOMPLETE:` on stderr, `RESULT: FAIL`, exit 1). A zero-case invocation
+still works as a plumbing smoke test -- the request is written, klt runs,
+the toolchain answers -- it just never reports a pass.
 
 `cross_check.py` re-executes itself under `.venv/bin/python3` when the
 invoking interpreter cannot import cocotb but the venv provisioned by
@@ -184,6 +211,7 @@ for, which is why "retire the driver entirely" was never the exit condition:
 | per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
 | case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
 | `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
+| confirming the `WIDTH` override reached the simulator: every transcript row carries the elaborated width (`len(dut.result)`), and a `WIDTH` whose rows report anything else fails and mints nothing | `cross_check.py` |
 | failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
 
 `options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
@@ -238,6 +266,42 @@ computation needs a second register, which is not a one-line change.
 
 No evidence record is minted for this regression. It is a gate that CI runs
 on every commit, not a measurement taken once.
+
+## Exhaustive in-domain sweep (`--exhaustive`)
+
+The cross-check above samples: 500 random vectors per `WIDTH`. At the two
+smallest widths the whole DR-0001 input domain (`base < mod`, `mod > 1`,
+every `exp`) is small enough to run in full, and `cross_check.py
+--exhaustive` does that:
+
+| `WIDTH` | in-domain vectors | what the 500-case sample reaches |
+|---|---|---|
+| 4 | 1,904 | at most 26.3% of them |
+| 5 | 15,840 | none: the randomized run does not include this `WIDTH` |
+
+`WIDTH` = 6 is already 128,960 vectors, so `--exhaustive` accepts only 4
+and 5, and runs both when `--widths` is not given.
+
+- **A separate testbench.** The vectors come from
+  `cross_check_exhaustive_tb.py`, not from a mode of `cross_check_tb.py`:
+  live `width-cross-check` records pin `cross_check_tb.py`'s content hash,
+  so that file stays as recorded. The exhaustive module enumerates `mod`
+  ascending, then `base`, then `exp`, and writes the same seven-key
+  transcript line. It takes its bounds from the elaborated `WIDTH` alone and
+  refuses any `WIDTH` other than 4 or 5 itself.
+- **The count is derived twice.** The testbench enumerates; the driver
+  computes the domain size in closed form (`2^W × (2^W(2^W − 1)/2 − 1)`) and
+  fails the run unless the transcript holds exactly that many lines.
+- **Deterministic by construction.** No seed selects the vectors, so two
+  runs write byte-identical transcripts; CI runs the leg twice and `cmp`s
+  them.
+- **A gate, not recorded evidence.** `--exhaustive` is a usage error
+  together with `--mint-record` (a minted record cites `cross_check_tb.py`,
+  which did not produce these transcripts), `--cases` or `--seed`. No
+  record rests on this leg.
+- **`WIDTH` = 5 is not a verified `WIDTH`.** `spec/modexp.md` ratifies 16 as
+  primary and 4/6/8 as verified bit-exact. Running 5 here adds a check; it
+  does not change that row.
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -338,6 +402,11 @@ private and manifests are public, so a manifest is safe to commit.
     the record's **Run configuration** names that seed, so any other value
     exits nonzero before the simulation runs and before anything is stored.
     A custom `--seed` is for exploratory runs without `--mint-record`.
+  - A `WIDTH` whose transcript holds no vectors is never a pass and never
+    mints (issue #693): `--cases 0` with `--mint-record` runs, reports
+    `RESULT: FAIL`, exits nonzero, uploads nothing and writes no record or
+    manifest, because an empty transcript proves nothing about the `WIDTH`
+    (see the run section above for the exact output).
   - `--supersedes RECORD_ID` retires an existing record of the same
     experiment, writing that id into both the `record-meta` `supersedes` key
     and the **Supersedes** bullet. Repeat the flag to retire several live
@@ -529,7 +598,9 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
   two runs' vector transcripts are byte-identical — the pinned seed is
-  verified, not just asserted. Then the interface-contract regression
+  verified, not just asserted. Then the exhaustive in-domain sweep at
+  `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
+  transcripts compared byte for byte; then the interface-contract regression
   (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
   16) and its mutant check (`npm run test:interface:mutants`), both through
   `klt functional-verification` on the same install.
@@ -629,7 +700,13 @@ since a checker that silently stops catching a violation is worse than none:
   sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
   before any tool runs when that pin file is missing, declares no version,
   or declares an empty one, and holds each CI job (`cross-check`,
-  `signoff`) to invoking each installer exactly once.
+  `signoff`) to invoking each installer exactly once. It also executes the
+  retry command `scripts/setup-env.sh` prints when its package install
+  fails, from a checkout path containing a space and a backslash -- once
+  more with the script's `echo` expanding backslash escapes (`xpg_echo`) --
+  and holds it to the same venv `pip` and the same exact requirements, each
+  an argument of its own, as the failed install, minus `--quiet` (issue
+  #692).
   `docs/environment.md`'s table is part of the pin's mechanism: a reader
   who trusts it while the script provisions something else is running an
   unidentified tool (issue #141). Frozen evidence artifacts that restate a
