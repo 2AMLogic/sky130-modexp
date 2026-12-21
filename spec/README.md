@@ -64,3 +64,5 @@ Ratified specification and decision records.
     — issue #657, status `proposed`.
   - [`0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md`](decision-records/0023-result-is-unspecified-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md)
     — issue #669, status `proposed`.
+  - [`0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md`](decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md)
+    — issue #683, status `proposed`.
