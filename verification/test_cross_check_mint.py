@@ -23,7 +23,14 @@
    argparse append wiring end to end -- the minted metadata is a two-id
    list and the bullet names both.
 
-4. The same CLI's observed-width rule (issue #676): the testbench writes the
+4. The same CLI's seed rule (issue #674): `--mint-record` with a `--seed`
+   other than the pinned base seed exits nonzero having invoked no tool and
+   written no record or manifest, because the record would name a base seed
+   its vectors were not drawn from. The same seed still runs (and reaches
+   the simulator) without `--mint-record`, and the pinned seed mints whether
+   defaulted or passed explicitly.
+
+5. The same CLI's observed-width rule (issue #676): the testbench writes the
    width the simulator elaborated into every transcript row, so a `WIDTH=4`
    run whose rows report 4 and 16 -- or 16 throughout, what a parameter
    override that never reached the simulator leaves behind -- must exit
@@ -92,6 +99,22 @@ SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 IVERILOG_STUB = """#!/usr/bin/env python3
 print("Icarus Verilog version 0.0-stub")
 """
+
+# Call-logging variants of the two tool stubs for the seed-rule test (issue
+# #674): each appends its argv and the `$CROSS_CHECK_SEED` it was handed to
+# $KLT_CALL_LOG before doing anything else. One log then answers both "did a
+# rejected run invoke any tool at all?" and "which seed reached the simulator?".
+_LOG_CALL = (
+    'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
+    ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
+)
+LOGGING_SIM_KLT_STUB = (
+    f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
+)
+LOGGING_IVERILOG_STUB = (
+    f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
+    'print("Icarus Verilog version 0.0-stub")\n'
+)
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
@@ -397,51 +420,128 @@ def test_cli_mints_repeated_supersedes() -> None:
         )
 
 
-def _observed_width_cli(
-    tmp: Path, name: str, row_widths: list
+FRESH_REPO_WIDTH = 4
+
+
+def _fresh_repo_cli(
+    tmp: Path, name: str, args: list[str], extra_env: dict[str, str] | None = None
 ) -> tuple[subprocess.CompletedProcess, Path, Path]:
-    """Run the real CLI (`--widths 4 --cases 2 --mint-record`) in a fresh
-    throwaway repo `tmp/name` against the simulating stub, whose two
-    transcript rows report `row_widths`. The stub's verdict is a pass and it
-    writes exactly the requested number of rows, so the widths the rows
-    report are the only thing that can turn the run red. Returns the
-    completed process, the repo root and the scratch dir the run's build
-    root lands in.
+    """Run the real CLI (one `WIDTH`, 2 cases) against a fresh throwaway repo
+    `tmp/name` whose `klt` and `iverilog` are the call-logging stubs. Returns
+    the completed process, the repo root and the tools' call log. `extra_env`
+    is laid over the child's environment.
 
     A fresh repo per call: a record id is second-resolution, so two mints
-    into one repo inside the same second would land on the same file.
+    into one repo inside the same second would land on the same file and
+    read as a single record.
     """
     root = tmp / name
     root.mkdir()
     _init_repo(root)
     klt_dir = root / "stub-bin"
     klt_dir.mkdir()
-    klt = _write_exec(klt_dir / "klt", SIM_KLT_STUB)
-    _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
-    scratch = tmp / f"{name}-scratch"
-    scratch.mkdir()
+    klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+    _write_exec(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
+    log = root / "calls.log"
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
         "KLT": str(klt),
+        "KLT_CALL_LOG": str(log),
         "REPO_ROOT": str(root),
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
-        "STUB_ROW_WIDTHS": json.dumps(row_widths),
         "CROSS_CHECK_NO_REEXEC": "1",
-        # A red run keeps its build root for diagnosis: land it where the
-        # test can inspect it and where it is deleted with the fixture.
-        "TMPDIR": str(scratch),
+        **(extra_env or {}),
     }
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-            "--widths", "4", "--cases", "2",
-            "--mint-record", "--author", "cli-test (issue #676)",
+            "--widths", str(FRESH_REPO_WIDTH), "--cases", "2", *args,
         ],
         capture_output=True, text=True, env=env, check=False,
     )
-    return proc, root, scratch
+    return proc, root, log
+
+
+def _minted(root: Path) -> tuple[list[Path], list[Path]]:
+    """The record and manifest files a run left under `root`."""
+    records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+    return (
+        sorted(records.glob("*.md")),
+        sorted((root / "manifests" / "artifacts").glob("*.manifest.json")),
+    )
+
+
+def test_cli_seed_rule() -> None:
+    """A minted record always names `PINNED_BASE_SEED` as its base seed, so
+    `--mint-record` must refuse any other `--seed` before a tool runs (issue
+    #674): a record minted from a custom seed would describe a vector stream
+    its own run configuration cannot reproduce. The same seed stays usable on
+    an exploratory run, and the pinned seed mints whether it is defaulted or
+    spelled out."""
+    pinned = _repo_utils.PINNED_BASE_SEED
+    custom = 7
+    pinned_row = _repo_utils.width_seed(pinned, FRESH_REPO_WIDTH)
+    custom_row = _repo_utils.width_seed(custom, FRESH_REPO_WIDTH)
+    mint = ["--mint-record", "--author", "cli-test (issue #674)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _fresh_repo_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
+        calls = log.read_text() if log.exists() else ""
+        records, manifests = _minted(root)
+        check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
+              f"rc={proc.returncode}")
+        check(
+            "custom --seed with --mint-record names the rule",
+            all(s in proc.stderr for s in ("--seed", str(pinned), "exploratory")),
+            proc.stderr[-300:],
+        )
+        check("custom --seed with --mint-record invokes no tool", not calls, calls)
+        check("custom --seed with --mint-record writes no record", not records,
+              ", ".join(p.name for p in records))
+        check("custom --seed with --mint-record writes no manifest", not manifests,
+              ", ".join(p.name for p in manifests))
+
+        proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
+        calls = log.read_text() if log.exists() else ""
+        records, manifests = _minted(root)
+        check("custom --seed exploratory run passes", proc.returncode == 0,
+              (proc.stdout + proc.stderr)[-400:])
+        check("custom --seed exploratory run reports the requested base seed",
+              f"base seed: {custom}" in proc.stdout, proc.stdout[-400:])
+        check("custom --seed exploratory run reports the derived WIDTH seed",
+              f"(seed={custom_row})" in proc.stdout, proc.stdout[-400:])
+        check(
+            "custom --seed exploratory run hands the simulator the derived seed",
+            any(
+                line.startswith("functional-verification")
+                and line.endswith(f" seed={custom_row}")
+                for line in calls.splitlines()
+            ),
+            calls,
+        )
+        check("custom --seed exploratory run mints nothing", not records and not manifests)
+
+        for label, name, seed_args in (
+            ("default seed", "mint-default", []),
+            ("explicit pinned --seed", "mint-pinned", ["--seed", str(pinned)]),
+        ):
+            proc, root, _ = _fresh_repo_cli(tmp_p, name, [*seed_args, *mint])
+            records, manifests = _minted(root)
+            check(f"{label} with --mint-record passes", proc.returncode == 0,
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label} mints one record and one manifest",
+                  len(records) == 1 and len(manifests) == 1,
+                  f"{len(records)} record(s), {len(manifests)} manifest(s)")
+            if len(records) == 1:
+                text = records[0].read_text(encoding="utf-8")
+                check(
+                    f"{label}: record's base seed and result-row seed agree",
+                    f"(base {pinned})" in text and f"(seed={pinned_row})" in text,
+                    text[-600:],
+                )
 
 
 def test_cli_requires_the_observed_width() -> None:
@@ -452,38 +552,43 @@ def test_cli_requires_the_observed_width() -> None:
     stops reaching the simulator leaves the default width's rows under the
     requested width's name. Such a run must fail and mint nothing even
     though the tool verdict is a pass, every `got` equals its `want` and the
-    row count is the requested one."""
+    row count is the requested one -- the stub varies nothing but the width
+    its two rows report."""
+    width, other = FRESH_REPO_WIDTH, 16
+    mint = ["--mint-record", "--author", "cli-test (issue #676)"]
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
 
-        def minted(root: Path) -> tuple[list[Path], list[Path]]:
-            records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-            return (
-                sorted(records.glob("*.md")),
-                sorted((root / "manifests" / "artifacts").glob("*.manifest.json")),
+        def run(name: str, row_widths: list[int]):
+            # A red run keeps its build root for diagnosis: land it where the
+            # test can inspect it and where it is deleted with the fixture.
+            scratch = tmp_p / f"{name}-scratch"
+            scratch.mkdir()
+            proc, root, _ = _fresh_repo_cli(
+                tmp_p, name, mint,
+                extra_env={"STUB_ROW_WIDTHS": json.dumps(row_widths), "TMPDIR": str(scratch)},
             )
+            return proc, proc.stdout + proc.stderr, _minted(root), scratch
 
-        for label, name, row_widths, row, rows_at_16 in (
-            ("rows reporting 4 and 16", "mixed", [4, 16], 2, 1),
-            ("rows all reporting 16", "default-width", [16, 16], 1, 2),
+        for label, name, row_widths, row, rows_at_other in (
+            (f"rows reporting {width} and {other}", "mixed", [width, other], 2, 1),
+            (f"rows all reporting {other}", "default-width", [other, other], 1, 2),
         ):
-            proc, root, scratch = _observed_width_cli(tmp_p, name, row_widths)
-            out = proc.stdout + proc.stderr
-            records, manifests = minted(root)
+            proc, out, (records, manifests), scratch = run(name, row_widths)
             check(f"{label}: exits nonzero", proc.returncode != 0, f"rc={proc.returncode}")
-            check(f"{label}: WIDTH=4 is reported FAIL", "WIDTH=4: FAIL" in proc.stdout,
-                  out[-500:])
+            check(f"{label}: WIDTH={width} is reported FAIL",
+                  f"WIDTH={width}: FAIL" in proc.stdout, out[-500:])
             check(f"{label}: nothing is reported as a pass",
-                  "WIDTH=4: PASS" not in out and "RESULT: PASS" not in out
+                  f"WIDTH={width}: PASS" not in out and "RESULT: PASS" not in out
                   and "RESULT: FAIL" in proc.stdout, out[-500:])
             check(
                 f"{label}: names the expected width, the reported value and the row",
-                f"transcript row {row} reports width 16, expected width 4 "
-                f"({rows_at_16} of 2 rows report width 16)" in proc.stdout,
+                f"transcript row {row} reports width {other}, expected width {width} "
+                f"({rows_at_other} of 2 rows report width {other})" in proc.stdout,
                 out[-500:],
             )
             check(f"{label}: prints the offending row itself",
-                  json.dumps({"got": row - 1, "want": row - 1, "width": 16}, sort_keys=True)
+                  json.dumps({"got": row - 1, "want": row - 1, "width": other}, sort_keys=True)
                   in proc.stdout, out[-500:])
             check(f"{label}: mints no record",
                   not records and "Minted record:" not in out,
@@ -491,18 +596,17 @@ def test_cli_requires_the_observed_width() -> None:
             check(f"{label}: writes no manifest", not manifests,
                   ", ".join(p.name for p in manifests))
             check(f"{label}: keeps the offending transcript for diagnosis",
-                  len(list(scratch.glob("modexp-cross-check-*/width-4.jsonl"))) == 1,
+                  len(list(scratch.glob(f"modexp-cross-check-*/width-{width}.jsonl"))) == 1,
                   out[-300:])
 
         # Control: the same stub, verdict and row count with matching rows.
-        proc, root, scratch = _observed_width_cli(tmp_p, "matching", [4, 4])
-        out = proc.stdout + proc.stderr
-        records, manifests = minted(root)
-        check("rows all reporting 4: exits 0", proc.returncode == 0, out[-500:])
-        check("rows all reporting 4: WIDTH=4 is reported PASS",
-              "WIDTH=4: PASS -- 2/2 match, 0 mismatches" in proc.stdout
+        label = f"rows all reporting {width}"
+        proc, out, (records, manifests), _ = run("matching", [width, width])
+        check(f"{label}: exits 0", proc.returncode == 0, out[-500:])
+        check(f"{label}: WIDTH={width} is reported PASS",
+              f"WIDTH={width}: PASS -- 2/2 match, 0 mismatches" in proc.stdout
               and "RESULT: PASS" in proc.stdout, out[-500:])
-        check("rows all reporting 4: mints one record and one manifest",
+        check(f"{label}: mints one record and one manifest",
               len(records) == 1 and len(manifests) == 1,
               f"{len(records)} record(s), {len(manifests)} manifest(s)")
 
@@ -511,6 +615,7 @@ def main() -> int:
     test_mint_with_supersedes()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
+    test_cli_seed_rule()
     test_cli_requires_the_observed_width()
     return 1 if failures else 0
 
