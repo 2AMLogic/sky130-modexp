@@ -392,7 +392,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:2702950d425824d9a778a34c056fa3457b0e3eb865eda471fa0a6e42c0e85868",
+        "content_hash": "sha256:4b6df2f732e44276c0bf7e1e567f1e1516a88b1a290fe866a2360b1d25bc83e0",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -401,7 +401,7 @@
             "path": "verification/signoff/inventory-item9.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:2702950d425824d9a778a34c056fa3457b0e3eb865eda471fa0a6e42c0e85868",
+          "content_hash": "sha256:4b6df2f732e44276c0bf7e1e567f1e1516a88b1a290fe866a2360b1d25bc83e0",
           "input_verified": true,
           "summary": "T1 item 9 (Testbenches shipped): 17/17 attestation checks passed (klt signoff --attest)",
           "source": "verification/signoff/inventory-item9.json",

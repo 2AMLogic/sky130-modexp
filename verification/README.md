@@ -348,6 +348,15 @@ private and manifests are public, so a manifest is safe to commit.
     `verification/cross_check_tb.py`) has changed. An id with no matching
     record exits nonzero *before* the simulation runs and before anything is
     stored -- `klt artifact put` is permanent, so a typo must not get that far.
+  - The record id is claimed exclusively before anything is staged or
+    stored. The id is `<UTC second>-<short sha>`, so two mints at one
+    revision in one second derive the same one. If a record or manifest
+    already uses the id, or another mint in this checkout is still writing
+    under it (its `.artifact-staging/<record-id>/` exists), the mint exits
+    nonzero with `FATAL: no record minted`, uploads nothing, and leaves the
+    existing record and manifest byte-for-byte unchanged. Re-run: a mint in a
+    later second derives its own id, and can `--supersedes` the earlier one.
+    The claim is per checkout; it does not coordinate separate clones.
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
   `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
@@ -458,6 +467,12 @@ RTL changed since the record was minted, so the record's claim can no longer
 be trusted at `HEAD` and a fresh record is required. Superseded records are
 exempt from this re-check: they are frozen history describing what was true
 at the commit they cite, not a live claim about the current tree.
+Supersession is scoped the way `supersedes` itself is — to the same
+experiment directory. Record ids are unique per experiment, not repo-wide
+(`drc-lvs` and `gate-level-sim` both hold a `20260816-174310-5e656e5`, each
+with its own successor), so only a successor in a record's own experiment
+freezes it; a live record that merely shares an id with a superseded record
+elsewhere stays live and goes stale on its own.
 
 **Semantic-merge races and list-valued `supersedes`.** Two PRs that edit
 the *same* source file in non-overlapping regions can merge cleanly (no
