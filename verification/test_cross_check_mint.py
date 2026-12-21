@@ -23,6 +23,14 @@
    argparse append wiring end to end -- the minted metadata is a two-id
    list and the bullet names both.
 
+4. The same CLI's observed-width rule (issue #676): the testbench writes the
+   width the simulator elaborated into every transcript row, so a `WIDTH=4`
+   run whose rows report 4 and 16 -- or 16 throughout, what a parameter
+   override that never reached the simulator leaves behind -- must exit
+   nonzero naming the expected width, the reported value and the offending
+   row, and mint no record or manifest, although the tool verdict is a pass
+   and the row count matches. Two rows reporting 4 still pass and mint.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -59,16 +67,20 @@ sys.exit(0)
 # completion -- and to `--mint-record` -- against a throwaway repo without a
 # simulator (issue #421). The simulated commands are spliced into the plain
 # STUB ahead of its `artifact put` handling: one fake store command for both
-# mint paths.
+# mint paths. Each row reports the WIDTH the request asked for, as an honest
+# elaboration does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes
+# the rows report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
     sys.exit(0)
 if a[:1] == ["functional-verification"]:
     cases = int(os.environ["CROSS_CHECK_CASES"])
+    requested = json.load(open(a[1]))["parameters"]["WIDTH"]
+    widths = json.loads(os.environ.get("STUB_ROW_WIDTHS", "null")) or [requested] * cases
     with open(os.environ["CROSS_CHECK_TRANSCRIPT"], "w") as f:
         for i in range(cases):
-            f.write(json.dumps({"width": 0, "got": i, "want": i}) + "\\n")
+            f.write(json.dumps({"width": widths[i], "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
@@ -142,7 +154,7 @@ def _mint(root: Path, klt: Path, **kwargs) -> Path:
         t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
         summaries.append(
             {"width": width, "cases": 500, "seed": 1, "mismatches": 0,
-             "observed": 500, "transcript_error": None,
+             "observed": 500, "transcript_error": None, "width_error": None,
              "klt_pass": True, "klt_status": "pass", "transcript_path": t,
              "klt_run_dir": t.parent / f"klt-width{width}",
              "klt_failing_tests": [], "klt_stderr_tail": ""}
@@ -385,10 +397,121 @@ def test_cli_mints_repeated_supersedes() -> None:
         )
 
 
+def _observed_width_cli(
+    tmp: Path, name: str, row_widths: list
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """Run the real CLI (`--widths 4 --cases 2 --mint-record`) in a fresh
+    throwaway repo `tmp/name` against the simulating stub, whose two
+    transcript rows report `row_widths`. The stub's verdict is a pass and it
+    writes exactly the requested number of rows, so the widths the rows
+    report are the only thing that can turn the run red. Returns the
+    completed process, the repo root and the scratch dir the run's build
+    root lands in.
+
+    A fresh repo per call: a record id is second-resolution, so two mints
+    into one repo inside the same second would land on the same file.
+    """
+    root = tmp / name
+    root.mkdir()
+    _init_repo(root)
+    klt_dir = root / "stub-bin"
+    klt_dir.mkdir()
+    klt = _write_exec(klt_dir / "klt", SIM_KLT_STUB)
+    _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
+    scratch = tmp / f"{name}-scratch"
+    scratch.mkdir()
+    env = {
+        **os.environ,
+        "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
+        "KLT": str(klt),
+        "REPO_ROOT": str(root),
+        "KLT_ARTIFACT_BROKER": "stub-broker",
+        "STUB_MODE": "ok",
+        "STUB_ROW_WIDTHS": json.dumps(row_widths),
+        "CROSS_CHECK_NO_REEXEC": "1",
+        # A red run keeps its build root for diagnosis: land it where the
+        # test can inspect it and where it is deleted with the fixture.
+        "TMPDIR": str(scratch),
+    }
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT_DIR / "cross_check.py"),
+            "--widths", "4", "--cases", "2",
+            "--mint-record", "--author", "cli-test (issue #676)",
+        ],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    return proc, root, scratch
+
+
+def test_cli_requires_the_observed_width() -> None:
+    """A `WIDTH` is credited only when every transcript row reports it (issue
+    #676). The testbench writes `len(dut.result)` -- the width the simulator
+    actually elaborated -- into each row, so rows reporting another width
+    mean the requested `WIDTH` was not what ran: a parameter override that
+    stops reaching the simulator leaves the default width's rows under the
+    requested width's name. Such a run must fail and mint nothing even
+    though the tool verdict is a pass, every `got` equals its `want` and the
+    row count is the requested one."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        def minted(root: Path) -> tuple[list[Path], list[Path]]:
+            records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
+            return (
+                sorted(records.glob("*.md")),
+                sorted((root / "manifests" / "artifacts").glob("*.manifest.json")),
+            )
+
+        for label, name, row_widths, row, rows_at_16 in (
+            ("rows reporting 4 and 16", "mixed", [4, 16], 2, 1),
+            ("rows all reporting 16", "default-width", [16, 16], 1, 2),
+        ):
+            proc, root, scratch = _observed_width_cli(tmp_p, name, row_widths)
+            out = proc.stdout + proc.stderr
+            records, manifests = minted(root)
+            check(f"{label}: exits nonzero", proc.returncode != 0, f"rc={proc.returncode}")
+            check(f"{label}: WIDTH=4 is reported FAIL", "WIDTH=4: FAIL" in proc.stdout,
+                  out[-500:])
+            check(f"{label}: nothing is reported as a pass",
+                  "WIDTH=4: PASS" not in out and "RESULT: PASS" not in out
+                  and "RESULT: FAIL" in proc.stdout, out[-500:])
+            check(
+                f"{label}: names the expected width, the reported value and the row",
+                f"transcript row {row} reports width 16, expected width 4 "
+                f"({rows_at_16} of 2 rows report width 16)" in proc.stdout,
+                out[-500:],
+            )
+            check(f"{label}: prints the offending row itself",
+                  json.dumps({"got": row - 1, "want": row - 1, "width": 16}, sort_keys=True)
+                  in proc.stdout, out[-500:])
+            check(f"{label}: mints no record",
+                  not records and "Minted record:" not in out,
+                  ", ".join(p.name for p in records))
+            check(f"{label}: writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+            check(f"{label}: keeps the offending transcript for diagnosis",
+                  len(list(scratch.glob("modexp-cross-check-*/width-4.jsonl"))) == 1,
+                  out[-300:])
+
+        # Control: the same stub, verdict and row count with matching rows.
+        proc, root, scratch = _observed_width_cli(tmp_p, "matching", [4, 4])
+        out = proc.stdout + proc.stderr
+        records, manifests = minted(root)
+        check("rows all reporting 4: exits 0", proc.returncode == 0, out[-500:])
+        check("rows all reporting 4: WIDTH=4 is reported PASS",
+              "WIDTH=4: PASS -- 2/2 match, 0 mismatches" in proc.stdout
+              and "RESULT: PASS" in proc.stdout, out[-500:])
+        check("rows all reporting 4: mints one record and one manifest",
+              len(records) == 1 and len(manifests) == 1,
+              f"{len(records)} record(s), {len(manifests)} manifest(s)")
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_cli_rejects_bad_record_args()
     test_cli_mints_repeated_supersedes()
+    test_cli_requires_the_observed_width()
     return 1 if failures else 0
 
 

@@ -363,13 +363,22 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
     when `path` is not a file -- the caller must treat that as an incomplete
     run, never as zero mismatches. Otherwise returns `{"total": rows,
     "mismatches": rows whose got != want, "examples": the first
-    `example_limit` mismatching rows}`.
+    `example_limit` mismatching rows, "widths": the rows grouped by the
+    `width` each reports}`.
+
+    `widths` is what the transcript says about the elaborated DUT (issue
+    #676): one entry per distinct reported value, in first-seen order, as
+    `{"row": the first row reporting it (1-based), "count": how many rows
+    report it, "vector": that first row}`. Rows with no `width` key form an
+    entry of their own. `transcript_width_error()` judges it against the
+    width a run was asked for.
     """
     if not path.is_file():
         return None
     total = 0
     mismatches = 0
     examples: list[dict] = []
+    widths: dict[str, dict] = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
@@ -380,7 +389,17 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
                 mismatches += 1
                 if len(examples) < example_limit:
                     examples.append(vec)
-    return {"total": total, "mismatches": mismatches, "examples": examples}
+            # Grouped on the value's JSON spelling, so 4, "4", 4.0 and true
+            # stay apart; "" is no value's spelling and marks a missing key.
+            spelling = json.dumps(vec["width"], sort_keys=True) if "width" in vec else ""
+            seen = widths.setdefault(spelling, {"row": total, "count": 0, "vector": vec})
+            seen["count"] += 1
+    return {
+        "total": total,
+        "mismatches": mismatches,
+        "examples": examples,
+        "widths": list(widths.values()),
+    }
 
 
 def transcript_completeness_error(observed: dict | None, expected: int) -> str | None:
@@ -394,6 +413,44 @@ def transcript_completeness_error(observed: dict | None, expected: int) -> str |
         return (
             f"transcript has {observed['total']} vectors, "
             f"expected {expected}"
+        )
+    return None
+
+
+def transcript_width_error(observed: dict | None, expected: int) -> str | None:
+    """Why a transcript does not show a DUT elaborated at `WIDTH=expected`,
+    or `None` if every row shows exactly that.
+
+    The cross-check testbench writes `len(dut.result)` -- the width the
+    simulator actually elaborated -- into every row. A `WIDTH` override that
+    stops reaching the simulator therefore leaves rows reporting the default
+    width, bit-exact and complete, under the requested width's name (issue
+    #676). Each row must carry the integer `expected`: a missing key, another
+    number, or the right digits in another JSON type (`"4"`, `4.0`, `true`)
+    is not that evidence.
+
+    The message names the first offending row, what it reports, the
+    expectation and how many rows report the same, then shows the row; the
+    reported value and the row are each tail-bounded like the drivers' other
+    red-gate diagnostics. A missing transcript (`observed is None`) has no
+    offending row and returns `None`: `transcript_completeness_error()`
+    already refuses it.
+    """
+    if observed is None:
+        return None
+    for seen in observed["widths"]:
+        vec = seen["vector"]
+        if "width" in vec and type(vec["width"]) is int and vec["width"] == expected:
+            continue
+        reported = (
+            f"width {tail(json.dumps(vec['width'], sort_keys=True), 80)}"
+            if "width" in vec
+            else "no width"
+        )
+        return (
+            f"transcript row {seen['row']} reports {reported}, expected width "
+            f"{expected} ({seen['count']} of {observed['total']} rows report "
+            f"{reported}): {tail(json.dumps(vec, sort_keys=True), 300)}"
         )
     return None
 

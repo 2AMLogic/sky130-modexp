@@ -69,6 +69,13 @@ testing anything checker-specific. So the contracts live here, once:
     stager's checkout `.venv/bin/klt`): still behind `$KLT`, skipping a
     candidate that cannot execute, and never falling back to the
     interpreter-adjacent `klt` it replaced.
+13. `read_transcript()`'s `widths` summary and `transcript_width_error()`
+    (issue #676): the reader groups the rows by the `width` each reports,
+    and the judge accepts a transcript only when every row carries the
+    requested width as an integer -- naming the first offending row, what
+    it reports and how many rows report the same when one does not. A row
+    with no `width`, or the right digits in another JSON type, is not that
+    evidence; a missing transcript stays the completeness check's finding.
 
 Usage: python3 verification/test_repo_utils.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -648,6 +655,89 @@ def case_read_transcript_counts_and_completeness() -> None:
         record("overlong is incomplete", transcript_completeness_error(got, 2) is not None)
 
 
+def case_transcript_width_error() -> None:
+    """`read_transcript()`'s `widths` summary / `transcript_width_error()`
+    (issue #676): the rows are grouped by the `width` they report, and only
+    a transcript whose every row carries the requested integer width is
+    accepted -- anything else names the first offending row."""
+    sys.path.insert(0, str(MODULE.parent))
+    from _repo_utils import read_transcript, transcript_width_error
+
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp) / "t.jsonl"
+
+        def observed(rows: list[dict]) -> dict:
+            t.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            return read_transcript(t)
+
+        def row(case: int, **fields) -> dict:
+            return {"case": case, "got": 1, "want": 1, **fields}
+
+        mixed = [row(0, width=4), row(1, width=16), row(2, width=16)]
+        got = observed(mixed)
+        record("reader groups rows by reported width, first-seen order",
+               got["widths"] == [{"row": 1, "count": 1, "vector": mixed[0]},
+                                 {"row": 2, "count": 2, "vector": mixed[1]}],
+               repr(got["widths"]))
+
+        record("every row at the requested width is accepted",
+               transcript_width_error(observed([row(i, width=4) for i in range(3)]), 4) is None)
+        record("a missing transcript is the completeness check's finding",
+               transcript_width_error(None, 4) is None)
+
+        err = transcript_width_error(got, 4)
+        record("mixed widths: names the first offending row, its value and the expectation",
+               err is not None and err.startswith(
+                   "transcript row 2 reports width 16, expected width 4 "
+                   "(2 of 3 rows report width 16): "), repr(err))
+        record("mixed widths: shows the offending row itself",
+               err is not None and err.endswith(json.dumps(mixed[1], sort_keys=True)),
+               repr(err))
+        # The same transcript is not evidence for the width its tail reports
+        # either: the first row is the offender then.
+        err = transcript_width_error(got, 16)
+        record("mixed widths: rejected for the other width too",
+               err is not None and err.startswith(
+                   "transcript row 1 reports width 4, expected width 16 "
+                   "(1 of 3 rows report width 4): "), repr(err))
+
+        err = transcript_width_error(observed([row(0, width=16), row(1, width=16)]), 4)
+        record("another width throughout: every row is counted",
+               err is not None and err.startswith(
+                   "transcript row 1 reports width 16, expected width 4 "
+                   "(2 of 2 rows report width 16): "), repr(err))
+
+        err = transcript_width_error(observed([row(0, width=4), row(1)]), 4)
+        record("a row with no width is not evidence",
+               err is not None and err.startswith(
+                   "transcript row 2 reports no width, expected width 4 "
+                   "(1 of 2 rows report no width): "), repr(err))
+
+        # The right digits in another JSON type are not the integer the
+        # testbench writes (`True == 1` and `4.0 == 4` in Python).
+        for label, value, expected, shown in (
+            ("string", "4", 4, '"4"'),
+            ("float", 4.0, 4, "4.0"),
+            ("boolean", True, 1, "true"),
+            ("null", None, 4, "null"),
+        ):
+            err = transcript_width_error(observed([row(0, width=value)]), expected)
+            record(f"a {label} width is not the integer width",
+                   err is not None and err.startswith(
+                       f"transcript row 1 reports width {shown}, expected width {expected} "),
+                   repr(err))
+
+        # Bounded like every other diagnostic the drivers print: a row
+        # carrying something huge cannot flood the gate's output, and the
+        # row number and expectation survive at the front.
+        err = transcript_width_error(observed([row(0, width="9" * 5000)]), 4)
+        record("the diagnostic stays bounded",
+               err is not None and len(err) < 700
+               and err.startswith("transcript row 1 reports width ")
+               and "expected width 4 (1 of 1 rows" in err,
+               f"len={len(err or '')}")
+
+
 def case_pinned_constants_and_width_seed() -> None:
     """`PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491):
     the recorded values, the per-`WIDTH` formula, and -- statically -- that
@@ -897,6 +987,7 @@ def main() -> int:
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
+    case_transcript_width_error()
     case_pinned_constants_and_width_seed()
     case_run_klt_cross_check()
     print(f"test_repo_utils: {len(failures)} failure(s)")
