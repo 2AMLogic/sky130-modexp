@@ -15,22 +15,34 @@ case count relative to the RTL claim.
 
 This script closes that gap for `WIDTH=16` -- the only width the gate-level
 netlist *can* be run at, since it is a fixed physical layout of one
-elaboration, not a parameterized module. It drives Icarus through cocotb's
-own `Runner` API (the same way `verification/cross_check.py` does, and for a
-related reason: `klt functional-verification`'s request schema has no field
-for simulator `+define+` macros, which a run against PDK cell models
-requires -- see `verification/gate-level/README.md`).
+elaboration, not a parameterized module. It drives Icarus through `klt
+functional-verification`, the same engine entry point the committed suite
+uses: the two cell-model defines travel under `options.defines`
+(`{"FUNCTIONAL": null, "UNIT_DELAY": "#1"}` -- the same macros the
+committed gate-level requests carry; see `verification/gate-level/README.md`)
+and the shared testbench is reached via `testbench.search_path`, exactly the
+way the probe behind `2AMLogic/sky130-modexp#316` verified it at the pinned
+klt. What klt's request contract has no field for -- the case count, the
+per-`WIDTH` seed and the transcript path -- travels as `CROSS_CHECK_*`
+environment variables the klt subprocess inherits, the same channel
+`verification/cross_check.py` uses for its per-`WIDTH` runs; both drivers
+go through the one `_repo_utils.run_klt_cross_check()` invocation. Every
+driver in this repo now goes through klt except
+`verification/repro_out_of_domain_mismatch.py`, which stays unported
+deliberately: a frozen one-off measurement tool for a decision record,
+outside the correctness-gating regression, so it carries none of this gate's
+"drive engines through klt" weight (`#316` settled that as *not ported*).
 
 Determinism and the transcript-equality check
 ---------------------------------------------
-The per-width seed is derived exactly as `cross_check.py` derives it
-(`PINNED_BASE_SEED * 1000 + width`), so this run draws the *identical*
-vector stream the recorded RTL `width-16` transcript was produced from.
-`cross_check_tb.py` writes one JSON line per vector with no timing or
-timestamp fields, so a gate-level netlist that behaves identically to the
-RTL produces a **byte-identical** transcript. `--compare-rtl <path>` asserts
-exactly that, which is a far sharper equivalence claim than "both runs
-passed".
+The per-width seed comes from `_repo_utils.width_seed()` -- the one
+definition both cross-check drivers share -- so this run draws the
+*identical* vector stream the recorded RTL `width-16` transcript was
+produced from. `cross_check_tb.py` writes one JSON line per vector with no
+timing or timestamp fields, so a gate-level netlist that behaves
+identically to the RTL produces a **byte-identical** transcript.
+`--compare-rtl <path>` asserts exactly that, which is a far sharper
+equivalence claim than "both runs passed".
 
 Usage:
     gate_level_cross_check.py [--cases 500] [--transcript-dir DIR] \
@@ -49,29 +61,43 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent.parent
-VERIFICATION_DIR = REPO_ROOT / "verification"
+VERIFICATION_DIR = HERE.parent
 
 NETLIST = HERE / "modexp_post_route.v"
-DEFINES = HERE / "sky130_fd_sc_hd_sim_defines.v"
 
-# Kept deliberately identical to verification/cross_check.py's constants so
-# the two runs draw the same vector stream at the same WIDTH.
-PINNED_BASE_SEED = 20260807
-DEFAULT_CASES = 500
 NETLIST_WIDTH = 16
 
+# The same two defines the committed gate-level requests carry under
+# `options.defines`. cocotb serialises every *valued* define as an SV
+# literal and cannot serialise a valueless macro at all (klayout-tools#2884),
+# so klt 0.8.0 emits `FUNCTIONAL` as a plain `-DFUNCTIONAL` build arg and
+# `UNIT_DELAY=#1` as a raw `-D`.
+CELL_MODEL_DEFINES: dict[str, str | None] = {
+    "FUNCTIONAL": None,
+    "UNIT_DELAY": "#1",
+}
+
+# Locating the sibling helper module is the one thing that must be relative
+# to this file; the repo root itself then comes from `_repo_utils`, so
+# `$REPO_ROOT` is honoured and the path depth of this file is irrelevant.
 sys.path.insert(0, str(VERIFICATION_DIR))
 
-from _repo_utils import reexec_into_venv_if_needed  # noqa: E402
+from _repo_utils import (  # noqa: E402
+    DEFAULT_CASES,
+    PINNED_BASE_SEED,
+    REPO_ROOT,
+    KltInvocationError,
+    reexec_into_venv_if_needed,
+    resolve_klt,
+    run_klt_cross_check,
+    width_seed,
+)
 
 
-def resolve_pdk_verilog() -> tuple[Path, Path, str]:
+def resolve_pdk_verilog(klt: str) -> tuple[Path, Path, str]:
     """Return (primitives.v, sky130_fd_sc_hd.v, pdk_version) via `klt pdk find`."""
-    klt = REPO_ROOT / ".venv" / "bin" / "klt"
-    klt_cmd = str(klt) if klt.exists() else "klt"
     out = subprocess.run(
-        [klt_cmd, "pdk", "find", "--pdk", "sky130A", "--format", "json"],
+        [klt, "pdk", "find", "--pdk", "sky130A", "--format", "json"],
         capture_output=True,
         text=True,
         check=True,
@@ -79,6 +105,35 @@ def resolve_pdk_verilog() -> tuple[Path, Path, str]:
     doc = json.loads(out)
     hd = Path(doc["assets"]["libs_ref"]) / "sky130_fd_sc_hd" / "verilog"
     return hd / "primitives.v", hd / "sky130_fd_sc_hd.v", doc["version"]
+
+
+def build_request(primitives_v: Path, cells_v: Path, seed: int) -> dict:
+    """The `klt functional-verification` request for the deep run.
+
+    Every path is absolute so the request does not depend on where klt
+    resolves request-relative paths from. `options.random_seed` pins
+    cocotb's *own* `random` module seeding; the transcript's vectors come
+    from the testbench's own `random.Random(CROSS_CHECK_SEED)` instance,
+    never from cocotb's global state (see `cross_check.py`'s
+    `build_request` for the same reasoning on the RTL side).
+    """
+    return {
+        "schema": "klt.functional_verification.request/1",
+        "engine": "icarus",
+        "sources": [str(primitives_v), str(cells_v), str(NETLIST)],
+        "hdl_toplevel": "modexp",
+        "testbench": {
+            "module": "cross_check_tb",
+            "testcase": None,
+            "search_path": str(VERIFICATION_DIR),
+        },
+        "options": {
+            "coverage": False,
+            "timescale": ["1ns", "1ps"],
+            "random_seed": seed,
+            "defines": dict(CELL_MODEL_DEFINES),
+        },
+    }
 
 
 def main() -> int:
@@ -97,11 +152,13 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    try:
-        from cocotb_tools.runner import get_results, get_runner
-    except ImportError:
+    klt = resolve_klt()
+    if klt is None:
         print(
-            "FATAL: cocotb is not importable -- run ./scripts/setup-env.sh first.",
+            "FATAL: no `klt` executable beside "
+            f"{sys.executable} or on $PATH -- this script drives Icarus "
+            "through `klt functional-verification`.\n"
+            "  -> run ./scripts/setup-env.sh first.",
             file=sys.stderr,
         )
         return 1
@@ -116,7 +173,7 @@ def main() -> int:
         )
         return 1
 
-    primitives_v, cells_v, pdk_version = resolve_pdk_verilog()
+    primitives_v, cells_v, pdk_version = resolve_pdk_verilog(klt)
     for f in (primitives_v, cells_v):
         if not f.is_file():
             print(f"FATAL: PDK Verilog model not found: {f}", file=sys.stderr)
@@ -130,78 +187,87 @@ def main() -> int:
         build_root = Path(tempfile.mkdtemp(prefix="modexp-gate-level-"))
         keep = False
 
-    seed = args.seed * 1000 + NETLIST_WIDTH
+    seed = width_seed(args.seed, NETLIST_WIDTH)
     transcript = build_root / f"gate-level-width-{NETLIST_WIDTH}.jsonl"
-    build_dir = build_root / "sim_build_gate_level"
+    run_dir = build_root / "klt-gate-level"
 
     print("== post-route gate-level cross-check ==", flush=True)
     print(f"netlist:  {NETLIST.relative_to(REPO_ROOT)}", flush=True)
     print(f"cells:    {cells_v}", flush=True)
     print(f"pdk:      {pdk_version}", flush=True)
+    print(f"klt:      {klt} (functional-verification)", flush=True)
     print(f"width:    {NETLIST_WIDTH} (fixed -- the layout is one elaboration)", flush=True)
     print(f"cases:    {args.cases}   seed: {seed}", flush=True)
     print(flush=True)
 
     try:
-        runner = get_runner("icarus")
-        runner.build(
-            sources=[str(DEFINES), str(primitives_v), str(cells_v), str(NETLIST)],
-            hdl_toplevel="modexp",
-            build_dir=str(build_dir),
-            always=True,
-            clean=True,
-            timescale=("1ns", "1ps"),
-        )
-        results_xml = runner.test(
-            test_module="cross_check_tb",
-            hdl_toplevel="modexp",
-            seed=seed,
-            extra_env={
-                "CROSS_CHECK_SEED": str(seed),
-                "CROSS_CHECK_CASES": str(args.cases),
-                "CROSS_CHECK_TRANSCRIPT": str(transcript),
-                "PYTHONPATH": str(VERIFICATION_DIR),
-            },
-            build_dir=str(build_dir),
-            test_dir=str(build_dir),
-            results_xml=str(build_dir / "results.xml"),
-            timescale=("1ns", "1ps"),
-        )
-        num_tests, num_failures = get_results(results_xml)
+        try:
+            envelope, _, observed, incomplete = run_klt_cross_check(
+                klt,
+                build_request(primitives_v, cells_v, seed),
+                run_dir=run_dir,
+                transcript_path=transcript,
+                seed=seed,
+                cases=args.cases,
+            )
+        except KltInvocationError as exc:
+            print(f"FATAL: {exc}", file=sys.stderr)
+            return 1
 
-        mismatches = 0
-        total = 0
-        with open(transcript, encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                total += 1
-                vec = json.loads(line)
-                if vec["got"] != vec["want"]:
-                    mismatches += 1
-                    if mismatches <= 5:
-                        print(f"  MISMATCH: {vec}")
+        if observed is None:
+            print(
+                f"FATAL: klt reported status={envelope.get('status')!r} but "
+                f"wrote no transcript at {transcript}",
+                file=sys.stderr,
+            )
+            return 1
 
-        ok = num_failures == 0 and num_tests > 0 and mismatches == 0 and total == args.cases
+        num_tests = envelope.get("test_count", 0)
+        num_failures = envelope.get("failed_count", 0)
+        total = observed["total"]
+        mismatches = observed["mismatches"]
+        for vec in observed["examples"]:
+            print(f"  MISMATCH: {vec}")
+        if incomplete is not None:
+            print(f"  INCOMPLETE: {incomplete}", file=sys.stderr)
+
+        ok = (
+            envelope.get("status") == "pass"
+            and num_tests > 0
+            and num_failures == 0
+            and mismatches == 0
+            and incomplete is None
+        )
         print()
+        print(
+            f"klt:      status={envelope.get('status')!r} "
+            f"tests={num_tests} failed={num_failures}"
+        )
         print(f"{total - mismatches}/{total} match, {mismatches} mismatches")
 
         if args.compare_rtl is not None:
             rtl_path = args.compare_rtl
             if not rtl_path.is_absolute():
                 rtl_path = REPO_ROOT / rtl_path
+            # A reference outside the checkout (a scratch `--transcript-dir`,
+            # issue #492) has no repository-relative spelling: show it as given.
+            rtl_display = (
+                rtl_path.relative_to(REPO_ROOT)
+                if rtl_path.is_relative_to(REPO_ROOT)
+                else rtl_path
+            )
             if not rtl_path.exists():
                 print(f"FATAL: --compare-rtl file not found: {rtl_path}", file=sys.stderr)
                 ok = False
             elif filecmp.cmp(str(transcript), str(rtl_path), shallow=False):
                 print(
                     f"transcript is BYTE-IDENTICAL to the RTL transcript "
-                    f"{rtl_path.relative_to(REPO_ROOT)}"
+                    f"{rtl_display}"
                 )
             else:
                 print(
                     f"transcript DIFFERS from the RTL transcript "
-                    f"{rtl_path.relative_to(REPO_ROOT)}",
+                    f"{rtl_display}",
                     file=sys.stderr,
                 )
                 ok = False

@@ -1,0 +1,40 @@
+[repo-script-submit] group rs-20261219T174514Z: uploading 3 shard(s) to s3://2am-batch-jobs-221082181346/jobs/
+[repo-script-submit] launching on the heavy image
+launch job=rs-20261219T174514Z-s00 instances=1 capacity=spot image=ami-0acb2e711dd62cf72 template=eda-batch-runner@v16 boundary=shared
+  pool: 3 instance type(s) x 5 AZ(s) = 15 combinations
+  already running: 5 (cap 50), 80 vCPU (budget 224, enforce)
+  heavy slice: 0 of 64 vCPU (that profile's instances plus any untagged; the 80 above is every profile, against the shared 224)
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s00/start-2026-12-19T17:45:32Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+  trace: run_id=b8b0b1c0-b872-4138-9dfe-85082e128712 attempt=1 trace=4423e91232f47ea70c3a789fef3e87d3
+  attempt 1: 1 instance(s) — i-0ad6642961fb6986d 
+launched 1 instance(s) for job rs-20261219T174514Z-s00
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s00/start-2026-12-19T17:45:32Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+launch job=rs-20261219T174514Z-s01 instances=1 capacity=spot image=ami-0acb2e711dd62cf72 template=eda-batch-runner@v16 boundary=shared
+  pool: 3 instance type(s) x 5 AZ(s) = 15 combinations
+  already running: 7 (cap 50), 112 vCPU (budget 224, enforce)
+  heavy slice: 16 of 64 vCPU (that profile's instances plus any untagged; the 112 above is every profile, against the shared 224)
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s01/start-2026-12-19T17:45:54Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+  trace: run_id=4987a7b2-a4f9-4dd0-85e1-9360b15ddd5d attempt=1 trace=3e70a7ae4afbdb300093b0e4808f31e5
+  attempt 1: 1 instance(s) — i-081ac1ff9d3bc3f69 
+launched 1 instance(s) for job rs-20261219T174514Z-s01
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s01/start-2026-12-19T17:45:54Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+launch job=rs-20261219T174514Z-s02 instances=1 capacity=spot image=ami-0acb2e711dd62cf72 template=eda-batch-runner@v16 boundary=shared
+  pool: 3 instance type(s) x 5 AZ(s) = 15 combinations
+  already running: 8 (cap 50), 128 vCPU (budget 224, enforce)
+  heavy slice: 32 of 64 vCPU (that profile's instances plus any untagged; the 128 above is every profile, against the shared 224)
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s02/start-2026-12-19T17:46:16Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+  trace: run_id=8924a2cf-2038-4109-8a05-8b2c7c0c61dd attempt=1 trace=ccd6b30d186840e5a98c1fc876774dda
+  attempt 1: 1 instance(s) — i-01adf87290e8b65ea 
+launched 1 instance(s) for job rs-20261219T174514Z-s02
+  record: s3://2am-batch-jobs-221082181346/_records/rs-20261219T174514Z-s02/start-2026-12-19T17:46:16Z.json
+  otlp: POST http://127.0.0.1:14439/v1/logs answered 000 — non-fatal by design, a telemetry outage never fails a job
+group rs-20261219T174514Z
+  rs-20261219T174514Z-s00
+  rs-20261219T174514Z-s01
+  rs-20261219T174514Z-s02
+[repo-script-submit] submitted; collect with: infra/aws/repo-script-submit.py --collect rs-20261219T174514Z --out <dir>

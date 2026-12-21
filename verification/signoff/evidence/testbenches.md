@@ -3,7 +3,7 @@
 Human-readable context for T1 item 9; the graded artifact is
 `../inventory-item9.json` (attested by `klt signoff --attest 9`), not this file.
 Paths are repo-root-relative. Environment: `./scripts/setup-env.sh &&
-source .venv/bin/activate` (cocotb 2.0.1, Icarus Verilog), per
+source .venv/bin/activate` (cocotb 2.1.0, Icarus Verilog), per
 `docs/environment.md`, which also pins the PDK revision (`sky130A`,
 `open_pdks` `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`).
 
@@ -16,6 +16,9 @@ source .venv/bin/activate` (cocotb 2.0.1, Icarus Verilog), per
 | Same suite, unmodified, against the gate-level netlist derived from the routed layout, with net-delay SDF back-annotation | `verification/test_modexp.py` via `verification/gate-level/` (`gate_level_cross_check.py`, `request-modexp-gate-level.json`) | `./verification/gate-level/run-gate-level-sim.sh` (local; needs the sky130A PDK) |
 | The gate-level netlist converter | `verification/gate-level/test_spice_to_verilog.py` | `python3 verification/gate-level/test_spice_to_verilog.py` (in `npm run lint`) |
 | Evidence-record linter and pin-sync checker | `verification/test_check_records.py`, `verification/test_check_pins.py` | `npm run lint` (CI job `records`) |
+| Shared `klt` plumbing: `$KLT`/interpreter-adjacent/`$PATH` resolution and the stderr error-envelope unwrap used by both cross-check drivers | `verification/test_repo_utils.py` (self-test of `verification/_repo_utils.py`) | `npm run lint` (CI job `records`) |
+| No-`klt` FATAL in the RTL cross-check gate (the documented pin-check recipe reaching `npm run test`) | `verification/test_cross_check_klt_resolution.py` | `npm run lint` (CI job `records`) |
+| `klt pdk find` driven through the resolved binary in the gate-level cross-check | `verification/test_gate_level_klt_resolution.py` | `npm run lint` (CI job `records`) |
 
 ## Claimed measurements with no testbench in the cocotb sense
 

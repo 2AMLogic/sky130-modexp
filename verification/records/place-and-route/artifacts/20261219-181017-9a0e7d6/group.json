@@ -1,0 +1,53 @@
+{
+ "group": "rs-20261219T174514Z",
+ "shards": [
+  {
+   "job": "rs-20261219T174514Z-s00",
+   "state": "done",
+   "ok": true,
+   "partial": false,
+   "retry_count": 0,
+   "failure_reason": null,
+   "found_outputs": [
+    "build/par-corners"
+   ],
+   "exit_code": 0,
+   "wall_seconds": 808,
+   "instance_type": "m6i.4xlarge",
+   "image_id": "ami-0acb2e711dd62cf72",
+   "missing_outputs": []
+  },
+  {
+   "job": "rs-20261219T174514Z-s01",
+   "state": "done",
+   "ok": true,
+   "partial": false,
+   "retry_count": 0,
+   "failure_reason": null,
+   "found_outputs": [
+    "build/par-corners"
+   ],
+   "exit_code": 0,
+   "wall_seconds": 897,
+   "instance_type": "m6i.4xlarge",
+   "image_id": "ami-0acb2e711dd62cf72",
+   "missing_outputs": []
+  },
+  {
+   "job": "rs-20261219T174514Z-s02",
+   "state": "done",
+   "ok": true,
+   "partial": false,
+   "retry_count": 0,
+   "failure_reason": null,
+   "found_outputs": [
+    "build/par-corners"
+   ],
+   "exit_code": 0,
+   "wall_seconds": 908,
+   "instance_type": "m6i.4xlarge",
+   "image_id": "ami-0acb2e711dd62cf72",
+   "missing_outputs": []
+  }
+ ]
+}

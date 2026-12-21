@@ -5,6 +5,10 @@
 - **Decided by**: Builder, issue #194, executing the operator's option (a)
   ruling on that issue (2026-10-16). No spec value is relaxed or changed.
   Ratification follows the same two-key step as the other records.
+- **Superseded in part by**: [0012](0012-lvs-item-4-met-on-the-as-built-netlist-and-the-vpb-mismatch-was-an-extraction-artifact-of-the-earlier-klt-build.md#decision)
+  (Decision item 3's statement that the `VPB` mismatch cause was not
+  established; the rest of `0010` stands as the history of what was measured
+  then)
 
 ## Context
 

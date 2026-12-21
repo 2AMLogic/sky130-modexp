@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 10/10 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 13/13 attestation checks passed (klt signoff --attest)",
   "source": "verification/signoff/inventory-item9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 10,
-    "passed_count": 10,
+    "check_count": 13,
+    "passed_count": 13,
     "checks": [
       {
         "check": "present",
@@ -24,7 +24,7 @@
         "role": "testbench",
         "path": "verification/cross_check.py",
         "passed": true,
-        "content_hash": "sha256:6f116a512402d81170b6b65cd5d2cb9feb95183002c150b4412612fa89adbe45"
+        "content_hash": "sha256:f634d45a070645edea6efae54082fea2e76cdfa92e00b1ccb8aa99220ac98612"
       },
       {
         "check": "present",
@@ -38,21 +38,35 @@
         "role": "testbench",
         "path": "verification/gate-level/test_spice_to_verilog.py",
         "passed": true,
-        "content_hash": "sha256:6a6eb7ceb98e0580c320bd4aa6967d9a419abeaba8d7c920e859f6c22acf1919"
+        "content_hash": "sha256:f51d7f2166312154d00b5af75a248ee7530f3566eccf1a1b4cb2560a7ae8fd49"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "verification/test_check_pins.py",
         "passed": true,
-        "content_hash": "sha256:669e69847285333a84c5dae353dec3fdf8798cc956f5f80180703ac89191f064"
+        "content_hash": "sha256:b879ced7164c7d82f4eefecebdd90da79ea79f6cb838fc1929b0e82ec18ac41d"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "verification/test_check_records.py",
         "passed": true,
-        "content_hash": "sha256:5892928867a7da6b05f24af8195457774e8ba5cdf497e2eb6fbc86a39cd21f2d"
+        "content_hash": "sha256:c93a31df0d4e990f3375381aeaf5d952f2b54c1d160385383336ea35f2cc9e04"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/test_cross_check_klt_resolution.py",
+        "passed": true,
+        "content_hash": "sha256:fab7a48b9cd67d8ab72f0f24eb8a3ea06f6bd7c4fd55aa040b4d2605e0850bed"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/test_gate_level_klt_resolution.py",
+        "passed": true,
+        "content_hash": "sha256:aef1815b50b9369ed6b32a70b571f9e512d427f16b4fc6be5d1c95ac9fbc5c28"
       },
       {
         "check": "present",
@@ -60,6 +74,13 @@
         "path": "verification/test_modexp.py",
         "passed": true,
         "content_hash": "sha256:d5993783035bad3f8299a5e378c9e8334e4e4cedd86bb86e23a8fe0bb29e4acd"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "verification/test_repo_utils.py",
+        "passed": true,
+        "content_hash": "sha256:4912ff6d722cee86d3703b55acca2b6da493a42e7a07c59096f7badc14f40c8f"
       },
       {
         "check": "command",
@@ -93,7 +114,7 @@
         "passed": true,
         "value": {
           "ciel": "2.6.1",
-          "cocotb": "2.0.1",
+          "cocotb": "2.1.0",
           "klt": "0.8.0",
           "yowasp-yosys": "0.68.0.0.post1208"
         }
@@ -110,7 +131,7 @@
         "path": "verification/signoff/inventory-item9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:53119a858c3beb9b4f281cddcab8b1b6e6b06386d8590a6ee7e683b8f806edd4"
+      "content_hash": "sha256:34284cc9846113193f60a0e333f99f243abc358d25412198f58cb417c698afe3"
     }
   }
 }

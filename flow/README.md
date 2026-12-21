@@ -23,10 +23,13 @@ source .venv/bin/activate
 #    docs/baseline.md's 682 is the klt 0.2.0 figure)
 PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json
 
-# 2. Work around klayout-tools#854 (see "Known upstream gaps" below) --
-#    turns the synthesized netlist's bare constant-tie literals into a real
-#    sky130_fd_sc_hd__conb_1 tie-cell instance, which OpenROAD's router can
-#    route (the untouched netlist fails detailed_route with DRT-0305).
+# 2. Retained no-op at the current pin (issue #308). klayout-tools#854 is
+#    fixed in the pinned klt, which emits real sky130_fd_sc_hd__conb_1 tie
+#    cells itself, so this finds no bare literal and copies the netlist
+#    through unchanged. Still run it: flow/par-modexp.json names the
+#    _tied.v path as its input (as does flow/run-corner-sweep.sh), and
+#    those bytes are hashed by live evidence records. See "Known upstream
+#    gaps" below.
 python3 flow/tie_constants.py \
   flow/.klt/synthesize/modexp_synth.v \
   flow/.klt/synthesize/modexp_synth_tied.v
@@ -40,18 +43,13 @@ flow/run-par.sh <out_dir>
 
 **Commit the as-built netlist (issue #139, decision record 0006).** Every
 P&R run whose DEF/GDS may be committed must commit its `verilog_path`
-netlist (`modexp.v`) and the raw `par-output.json` envelope alongside them.
-The run behind the current `layout/modexp.gds` wrote such a netlist but it
-was left in scratch and lost, and the run cannot be reproduced (issue #55),
-so that GDS has no LVS-able reference. `flow/run-par.sh` makes the capture
-mechanical; do not bypass it for a run you intend to pin.
-
-**Update (issue #232):** the committed `layout/modexp.{def,gds,v}` were
-regenerated this way and the flow was shown reproducible — two sequential
-`flow/run-par.sh` runs gave byte-identical outputs (record
+netlist (`modexp.v`) and the raw `par-output.json` envelope alongside them,
+so always run `flow/run-par.sh` for a run you intend to pin: it captures
+the DEF, GDS, as-built netlist and envelope into one directory and fails if
+any is missing. The committed `layout/modexp.{def,gds,v}` were produced
+that way and the flow was shown reproducible — two sequential
+`flow/run-par.sh` runs gave byte-identical outputs (issue #232, record
 `verification/records/place-and-route/records/20261027-013900-98bf55d.md`).
-The paragraph above describes the state before that; the as-built netlist is
-now committed next to the DEF and GDS.
 
 Step 3's artifacts land in `flow/.klt/place-and-route/` (gitignored scratch,
 like every other `klt` working directory — see `.gitignore`'s `.klt/`
@@ -66,39 +64,133 @@ The committed copies of the routed DEF/GDS (with their provenance) live in
 `flow/par-modexp.json` is pinned to the nominal corner
 (`tt_025C_1v80`) that Decision 2 of
 `spec/decision-records/0001-input-domain-interface-and-corner-matrix.md`
-holds the 100 MHz Phase 2 target to. `flow/run-corner-sweep.sh` runs the
-*same* IO/clock/seed request at every corner in that record's Decision 4
-corner matrix (all eighteen installed `sky130_fd_sc_hd` liberty corners), or
-at whichever corner names you pass it. **Floorplan note (issue #56):** the
-script's `floorplan` block is no longer byte-identical to
-`flow/par-modexp.json`'s — as of issue #56 it carries a revised, mapping-
-only floorplan (utilization 55%, `core_margin_um` 2) explored per
+holds the 100 MHz Phase 2 target to; that record's Decision 4 corner matrix
+(all eighteen installed `sky130_fd_sc_hd` liberty corners) is the full
+ratified set. Each kind of corner analysis has one entry point:
+
+- **Nominal single build**: `flow/run-par.sh <out_dir>` (Cold start step 3
+  above), which runs `flow/par-modexp.json` exactly as committed.
+- **Timing the committed layout at every corner**: the standalone STA sweep
+  in [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout-run-sta-corner-sweepsh)
+  below — one `klt sta` request against `layout/modexp.def`, no P&R.
+- **Physical rebuild per corner** (a fresh `floorplan → place → cts →
+  route` at each corner, so eighteen differently-placed designs rather than
+  one layout re-timed): one `klt` multi-corner `place-and-route` request,
+  [`flow/par-modexp-corners.json`](par-modexp-corners.json)
+  (`pdk.rebuild_corners` = all eighteen corners), run on the batch fleet —
+  never a hand-run loop (decision record
+  [0009](../spec/decision-records/0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md)
+  §3). See [Fleet run of the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
+  below. That run re-qualified the sweep under the current PDK: record
+  [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)
+  (issue
+  [#211](https://github.com/2AMLogic/sky130-modexp/issues/211)).
+
+**Archived: `flow/run-corner-sweep.sh`.** The per-corner rebuild loop
+behind record
+[`20260816-072918-d8eafca`](../verification/records/place-and-route/records/20260816-072918-d8eafca.md)
+is kept deliberately (the [#369](https://github.com/2AMLogic/sky130-modexp/issues/369)
+retention ruling) but **archived/frozen**: kept for the record, not the
+recommended path — a fresh 18-corner rebuild goes through the batch request
+above, not through re-running this loop. It is how issue #56's "how much of
+the slow-corner gap is mapping-attributable" question was answered (that
+one genuinely needed per-corner rebuilds): the *same* IO/clock/seed request
+as `flow/par-modexp.json` at every corner in the Decision 4 matrix, each
+corner an independent `klt place-and-route` run, under a revised,
+mapping-only floorplan (utilization 55%, `core_margin_um` 2) explored per
 `spec/decision-records/0002-slow-corner-timing-closure-and-mm-red-critical-path.md`
-Decision 3's named first step, while `flow/par-modexp.json` itself is left
-byte-identical to the floorplan that produced the still-current
-`layout/modexp.def`/`layout/modexp.gds` (whose DRC/LVS evidence cites that
-file's content hash — changing it would invalidate provenance for evidence
-this issue does not own). See
-`verification/records/place-and-route/` for the fresh sweep this revised
-floorplan produced, and how much of the slow-corner gap it closes:
+Decision 3's named first step. That floorplan lived only in the archived
+script until `flow/par-modexp-corners.json` carried it into the multi-corner
+request; `flow/par-modexp.json` itself is left byte-identical, at the 35%/4
+floorplan that produced the committed
+`layout/modexp.def`/`layout/modexp.gds`, because live evidence records
+hash its content. The record's "Run configuration" is the replay recipe;
+its artifact directory holds the raw
+[`corner-sweep-results.json`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/corner-sweep-results.json)
+and the frozen copy of the script that produced it,
+[`run-corner-sweep.sh`](../verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh).
+The live script no longer matches that frozen copy. Since
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211)
+it takes the design from `DESIGN` (else the stem of the repo's one
+`rtl/*.v`), the repository root from `$REPO_ROOT` (else `git rev-parse
+--show-toplevel`) and `klt` from `$KLT`, through the same
+[environment variables and shared helper](../docs/environment.md#reusing-the-scripts-from-another-depth-common-copies)
+the other runners take, so a `common/` copy works from any depth. Two
+checks in `scripts/test-design-env.sh` hold its defaults: run against a
+request-capture stub, the eighteen requests it issues are byte-identical
+to the archived script's and equal `flow/par-modexp-corners.json` on the
+corner ids, the frozen netlist and every physical input. That checks the
+requests; it is not a claim that the loop and `klt`'s native
+`pdk.rebuild_corners` sweep route identically. The live evidence for the
+per-corner rebuild sweep is the successor record
+[`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md),
+which supersedes the archived one.
+
+## Fleet run of the corner rebuild (`par-modexp-corners.json`)
+
+[`flow/par-modexp-corners.json`](par-modexp-corners.json) is the archived
+sweep's recipe as one request: the predecessor's own corner request (its
+nominal- and binding-corner snapshots differ only in `pdk.corner`) with
+`pdk.rebuild_corners` listing the eighteen corners in the archived script's
+order, `netlist` pointed at the predecessor's frozen post-tie netlist (so the
+rebuild isolates the PDK and tool change, as decision record 0009's leg A
+did), and nothing else changed — no `power` block, 10 ns clock, seed 42.
+
+At the pinned klt (0.8.0) `klt place-and-route --help` lists `--backend
+{local,batch}`, "one job per corner to the Spot batch fleet". That path is
+not usable from this repo: `--backend batch` submits to the fleet's **sim**
+runner image, whose klt is a newer major.minor than the pin and refuses the
+request at its version gate (`batch_runner_version_mismatch`, measured
+2026-12-08, jobs `klt-par-affd0636a508` and `klt-par-11b98c5135fb`), and
+that image carries no OpenROAD (its pin set bakes none, and the 2026-11-04
+attempt on #201 failed there with `could not launch openroad`). The
+OpenROAD executor is the fleet's **heavy** image (2AMLogic/2am#6548),
+reached through the `repo-script` job kind, so the request runs there
+instead:
 
 ```bash
-./flow/run-corner-sweep.sh                     # all 18 ratified corners
-./flow/run-corner-sweep.sh tt_025C_1v80         # just the nominal corner
-./flow/run-corner-sweep.sh ss_100C_1v40 ff_100C_1v65   # a named subset
+# 1. Stage the tarball: the request, the frozen netlist at its repo-relative
+#    path, the runner, and a pruned sky130A deck (the heavy image resolves
+#    no deck of its own). The host klt that finds the deck is $KLT if set
+#    (a $KLT that cannot run stops staging), else this checkout's
+#    .venv/bin/klt, else klt on $PATH. Prints the tarball's sha256, the
+#    shard layout, and the complete submit command, carrying --issue for
+#    the tracked rebuild.
+flow/stage-par-corners-fleet.py --out <stage-dir> \
+    --expect-netlist-sha256 67a218e16cf51e4f3010e5f87404b829f0574d9765b2569278abd54a4fdc7486 \
+    --issue 211
+
+# 2. Submit: run the command the stager printed, as printed, from a checkout
+#    of 2AMLogic/2am -- it invokes that repo's infra/aws/repo-script-submit.py.
 ```
 
-Each corner gets its own `flow/corners/<corner>/` scratch directory (request
-JSON + `klt` output, gitignored) so runs never clobber each other. The
-aggregated summary lands at `flow/corner-sweep-results.json` (also
-gitignored — regenerate on demand; the frozen evidence lives under
-`verification/records/place-and-route/artifacts/`).
-
-**Cost**: each corner is an independent full `floorplan → place → cts →
-route` OpenROAD run, so the full 18-corner sweep takes on the order of an
-hour or more (each corner run measured at roughly 5–10 minutes in the
-environment that record was produced on: Docker Desktop's `linux/amd64`
-emulation on a macOS/arm64 host, see `docs/environment.md`).
+The printed command is the `infra/aws/repo-script-submit.py` invocation, and
+it is generated rather than copied into this page: the stager reads the
+`--pip` release from `scripts/klt-pin.sh`, cuts the committed corner list
+into contiguous, near-equal `--shard` slices (three by default; `--shards N`
+changes the count), and carries the `--issue` given above, so a pin bump
+cannot leave the runbook on a stale release and no corner slice is filled in
+by hand. Each `--shard` is one fleet job running ONE `klt place-and-route`
+request over its slice of the committed corner list, under the pinned klt;
+the run directory lands at `<stage-dir>/run`. `flow/run-par-corners-fleet.py`
+derives each shard's request from the committed one (only
+`pdk.rebuild_corners` is the shard's slice), runs `klt place-and-route …
+--pdk-root <shipped deck> --backend local`, and returns the `klt` report,
+the per-corner stage metrics and OpenROAD logs, and a sha256 index of the
+routed DEF/GDS/Verilog under `build/par-corners/`. The heavy profile runs at
+most four 16-vCPU shards at once and caps a job at two hours, so slice
+finely; the dispatch host runs nothing. The `f6eeac7d…` re-qualification of
+this sweep ran this way on 2026-12-19 as fleet group
+`rs-20261219T174514Z` (three shards, heavy image, `klayout-tools==0.8.0`),
+collected with `repo-script-submit.py --collect`, and is recorded in
+[`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)
+(issue
+[#211](https://github.com/2AMLogic/sky130-modexp/issues/211);
+the worker-routing request was
+[#500](https://github.com/2AMLogic/sky130-modexp/issues/500)).
+Each shard's `klt` report, shard request, routed-artifact index and the
+environment its image provided are frozen under that record's artifact
+directory.
 
 ## Multi-corner STA of the committed layout (`run-sta-corner-sweep.sh`)
 
@@ -135,55 +227,79 @@ request/response round trip and whose response **is** a signoff-readable
 envelope with a `corners[]` array. The script is now a thin wrapper around
 that single invocation, plus a pass/fail summary printed to stdout. Because
 the corner list lives in the committed request rather than in the script's
-argv, there is no longer a per-corner-subset CLI form; edit the request (or
-point `-o` somewhere scratch) if you want a subset.
+argv, there is no per-corner-subset CLI form: `-o` / `--output` names the
+JSON destination **only** and always carries all 18 corners. For a subset,
+run `klt sta` on a *separate* request — copy `flow/sta-modexp.json` to a
+sibling file in `flow/` (its `def` path is relative), trim the copy's
+`pdk.corners` list, and run `PDK=sky130A klt sta <copy> --format json`
+directly, which is exactly what the wrapper forwards. Leave
+`flow/sta-modexp.json` itself untouched: the live STA
+record pins it by content hash
+([`20261027-013950-98bf55d`](../verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md)),
+so editing it would stale that evidence.
 
-Both scripts are kept, deliberately: `run-corner-sweep.sh` is how issue
-#56's "how much of the slow-corner gap is mapping-attributable" question
-was answered (that one genuinely needs per-corner rebuilds), and its
-evidence record stays live and unedited. Results:
+`run-corner-sweep.sh`, the per-corner rebuild loop, is kept deliberately
+but **archived/frozen** — its record, recipe and frozen evidence are
+described once, in the archival note under [Re-running a single corner, or
+the full ratified corner set](#re-running-a-single-corner-or-the-full-ratified-corner-set)
+above. `klt sta` (`run-sta-corner-sweep.sh` + `flow/sta-modexp.json`
+above) is the current answer to the corner question for the committed
+`layout/modexp.def`. STA results:
 [`verification/records/sta-corner-sweep/`](../verification/records/sta-corner-sweep/)
 and `docs/baseline.md`.
 
-Requires an `openroad` on `$PATH` and a resolvable `sky130A`. On a host that
+Requires an `openroad` on `$PATH` (`docs/environment.md`'s "OpenROAD"
+section; `scripts/openroad-docker.sh` is the pinned route) and a resolvable
+`sky130A` (`PDK_ROOT` / `$PDK`, per `docs/environment.md`). On a host that
 has both a `~/.ciel` directory and a legacy `~/.volare` PDK install, set
 `PDK_ROOT` explicitly (`PDK_ROOT=~/.ciel`) so `scripts/openroad-docker.sh`
-bind-mounts the same root `klt pdk find` resolves — see issue #90. The
-wrapper also checks that root's `sky130A/SOURCES` against the pin in
-`scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare` at the
-previous pin is never silently used).
+bind-mounts the same root `klt pdk find` resolves — see issue #90. That
+wrapper also checks the root's `sky130A/SOURCES` against the pin in
+`scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare`
+at the previous pin is never silently used).
 
-The response lands in `flow/sta-corner-sweep-results.json` (gitignored;
-`verification/records/sta-corner-sweep/artifacts/` freezes the copy
-`verification/signoff/block-manifest.json` cites for T1 item 5).
+The response lands in `flow/sta-corner-sweep-results.json` (gitignored);
+the sweep's evidence record is
+`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
+That 100 MHz sweep is no longer what `verification/signoff/block-manifest.json`
+cites for T1 item 5: since decision record 0021 (PR #544) the STA citation is
+the propagated-clock re-grade run of record
+`verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`,
+whose request sits beside its evidence (a per-corner period map and
+`constraints.propagated_clock: true`, over the same DEF and corner list; run
+with klt 0.10.0, since the pinned 0.8.0 rejects a period map). It meets all
+18 ratified DR-0021 periods with 0 setup and 0 hold violations (thin margins
+of +0.00387 to +0.00869 ns at the seven revised `ss` corners, with no SPEF
+and no clock uncertainty); see the record.
 
 ## What this flow does *not* produce
 
-**Updated, issue #81 (2026-09-11)**: `flow/par-modexp.json` now carries a
-`power` block, driving `klt place-and-route`'s `request.power` field
-(tapcell + PDN + filler-cell insertion, added upstream by
-[klayout-tools#1120](https://github.com/2AMLogic/klayout-tools/pull/1120))
-— the routed DEF/GDS this flow produces for the committed nominal-corner
-recipe now has all three. `flow/run-corner-sweep.sh`'s separate 18-corner
-sweep recipe does **not** carry this block (unaffected by issue #81) and
-still produces layouts with none of the three. **Still absent either way**:
-metal (density) fill (a routing-layer CMP-density pass, not the same thing
-as standard-cell row fillers) and `DONT_USE_CELLS` exclusion — core-only
-floorplanning, no IO ring. It is evidence toward Decision 2/4's revisit
-triggers (`spec/modexp.md`); DRC is now clean against the committed
-nominal-corner GDS (`docs/signoff-claim.md`), but LVS is not, so it is not
-yet a fully signoff-ready macro.
+`flow/par-modexp.json` carries a `power` block (tapcell + PDN + filler-cell
+insertion, added upstream by
+[klayout-tools#1120](https://github.com/2AMLogic/klayout-tools/pull/1120)),
+so the committed nominal-corner DEF/GDS has all three;
+`flow/run-corner-sweep.sh`'s archived sweep recipe does **not** carry the
+block and its layouts have none of them. Also absent from this flow:
+routing-layer CMP metal (density) fill — not the same thing as
+standard-cell row fillers — plus `DONT_USE_CELLS` exclusion, and
+core-only floorplanning means no IO ring. The current DRC/LVS verdict for
+the committed GDS is stated once in `docs/signoff-claim.md`; this page does
+not restate it.
 
 ## Known upstream gaps (friction protocol, `CLAUDE.md`)
 
-Both gaps below are already filed and **fixed upstream** at
-`2AMLogic/klayout-tools`, but in commits later than this repo's pinned `klt`
-revision (`docs/environment.md`: `af5791b557fc7c669c3981335a294256ccf37e6f`,
-2026-08-04) — so this repo still needs the local workarounds below until
-that pin is bumped past both fixes (tracked as a natural follow-up, not
-undertaken by this issue: bumping a pinned tool revision that every existing
-evidence record's `provenance.klt_version` cites is its own decision, out of
-this issue's scope).
+Both gaps below were filed and **fixed upstream** at
+`2AMLogic/klayout-tools`, in commits later than the pin that was in force
+when they were written (`af5791b557fc7c669c3981335a294256ccf37e6f`,
+2026-08-04) — so each bullet describes a local workaround this repo needed
+at *that* pin.
+
+**Both gaps are now closed at the current pin.** `docs/environment.md` pins
+`klt` to PyPI release `0.8.0` (commit `c572046be644`), several re-pins past
+both fixes. The per-bullet `Update` notes below record what that means for
+each workaround; neither workaround is still required for correctness. Read
+the rest of each bullet as the historical account of the gap, not as a
+current requirement.
 
 - **`klt synthesize` emits unroutable bare constant-tie literals**
   ([klayout-tools#854](https://github.com/2AMLogic/klayout-tools/issues/854),
@@ -196,99 +312,61 @@ this issue's scope).
   classifies it as an inferred power/ground *special* net and refuses to
   route it (`[ERROR DRT-0305] Net zero_ of signal type GROUND is not
   routable by TritonRoute`) — four stages after the netlist that caused it,
-  with no pointer back to the actual cause. `flow/tie_constants.py` is the
+  with no pointer back to the actual cause. `flow/tie_constants.py` was the
   local, interim substitute for the now-merged upstream fix: it rewrites
   every bare literal into a reference to a real
   `sky130_fd_sc_hd__conb_1` tie-cell instance, bit by bit, before the
   netlist reaches `klt place-and-route`.
+
+  **Update (issue #308, 2026-11-13): this gap is closed at the current pin.**
+  `klt synthesize` emits real `sky130_fd_sc_hd__conb_1` tie cells itself at
+  `klt` 0.8.0, so `flow/tie_constants.py` has nothing left to rewrite. Run
+  against the netlist behind the committed layout
+  (`verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v`)
+  it prints "no bare literal constants found, copied unchanged" and writes a
+  byte-identical file; that netlist carries four `sky130_fd_sc_hd__conb_1`
+  instances and none of the script's `_tie_cell_` / `_tie_zero_` /
+  `_tie_one_` markers. `layout/README.md` and
+  `verification/signoff/evidence/design-sources.md` record the same finding
+  for the run that produced it. The DRT-0305 failure described above is
+  therefore no longer reachable from this flow, and cold-start step 2 is a
+  no-op. The script is retained for now not because the flow needs it, but
+  because live evidence records hash its bytes and because
+  `flow/par-modexp.json` and `flow/run-corner-sweep.sh` name the
+  `modexp_synth_tied.v` path it writes: dropping it means re-pointing those
+  at `modexp_synth.v`, which stales every live record that hashes them, so
+  it waits for the next record re-mint rather than a run of its own.
+
 - **No multi-corner timing sweep in `klt place-and-route`**
   ([klayout-tools Epic #700](https://github.com/2AMLogic/klayout-tools/issues/700)
   Phase 3, [klayout-tools#949](https://github.com/2AMLogic/klayout-tools/issues/949),
   fixed by [klayout-tools#955](https://github.com/2AMLogic/klayout-tools/pull/955),
-  merged 2026-08-14). At this repo's pinned revision, one `klt
-  place-and-route` request resolves exactly one liberty corner
-  (`request.pdk.corner`) and there is no way to re-run only the post-route
-  STA stage against an already-routed design at a different corner —
-  `report_worst_slack_metric -setup` has no `-hold` counterpart either, so
-  there is no `worst_hold_slack_ns` field at all pre-#955. `flow/run-
-  corner-sweep.sh`'s N-independent-full-builds approach is the local,
-  interim substitute for the now-merged upstream native sweep (which does
-  this in one OpenSTA session against one physical build, and adds the
-  missing hold-slack field) — expect a large wall-clock/engineering-cost
-  reduction once this repo's pin moves past #955.
+  merged 2026-08-14). One `klt
+  place-and-route` request used to resolve exactly one liberty corner
+  (`request.pdk.corner`), with no way to re-run only the post-route STA
+  stage against an already-routed design at a different corner, so
+  `flow/run-corner-sweep.sh`'s N-independent-full-builds loop (each corner
+  a full `floorplan → place → cts → route` run) was the local interim
+  substitute. **Closed at the current pin** (`klayout-tools==0.8.0`) on
+  both halves: `klt sta`'s `pdk.corners` list re-times one physical build
+  at N corners in a single request (`flow/run-sta-corner-sweep.sh` +
+  `flow/sta-modexp.json` above), and one `klt place-and-route` request
+  carrying `pdk.rebuild_corners` (from
+  [klayout-tools#3550](https://github.com/2AMLogic/klayout-tools/pull/3550);
+  verified against the `0.8.0` release's `docs/cli/place-and-route.md`,
+  "Physical rebuild per corner") re-runs the whole flow once per named
+  corner into one aggregated `corner_runs[]` report. The script's loop is
+  therefore an interim substitute whose exit condition is met; the loop is
+  archived, and the run that supersedes it is dispatched from [Fleet run of
+  the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
+  above, which is this page's only description of how to run it. The
+  caveat once noted here is now measured (record
+  [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)):
+  at the pinned klt the aggregated `rebuild_corners` response carries no
+  per-corner wall-clock, where the archived script computed `elapsed_s`
+  itself, so only each shard's `klt` wall time is on record.
 
-  **Update (issue #86, 2026-09-15): this gap is closed at the current pin.**
-  `docs/environment.md`'s pin has since moved to `f77036bf...`
-  (2026-09-09), well past #955, and separately gained `klt sta`
-  (klayout-tools#1099) — a standalone OpenSTA analysis of an already-routed
-  DEF. `flow/run-sta-corner-sweep.sh` (above) uses it; the eighteen-corner
-  analysis it drives takes seconds per corner instead of minutes, and needs
-  no rebuild. The remaining residue is smaller and separately filed:
-  `klt sta` still analyses one corner per invocation
-  ([klayout-tools#1871](https://github.com/2AMLogic/klayout-tools/issues/1871)),
-  and hold-side WNS/TNS landed upstream
-  ([klayout-tools#1634](https://github.com/2AMLogic/klayout-tools/pull/1634))
-  later than this repo's pin, so only a hold *violation count* is available
-  here.
-
-Also fixed in the same window, load-bearing for this run but owned by this
-repo rather than `klayout-tools`: `scripts/openroad-docker.sh` (from issue
-#13) originally bind-mounted the host working directory at a fixed
-container-internal `/workspace`, which works for a relative-path-only
-script but silently breaks any `klt place-and-route` run, since every stage
-script `klt` generates bakes in **absolute host paths** (the netlist, the
-LEF/liberty deck — which for the PDK lives *outside* the repo entirely at
-`~/.ciel` — and every stage's `write_db`/`write_def`/`-metrics` output
-path). This issue's PR fixes the wrapper to bind-mount both the repo tree
-and the resolved PDK root at their own identical absolute paths, so those
-paths resolve the same way inside the container as they do on the host; see
-that script's own header comment for the detail. `scripts/openroad-smoke-
-test.sh`'s fixture (`scripts/openroad-smoke/smoke.tcl`) was updated to use
-relative paths accordingly.
-
-### Gaps found by the post-route gate-level re-simulation (issue #9)
-
-Three further gaps, same format and same friction protocol, found while
-re-running the bit-exact suite against a gate-level netlist of the routed
-layout (`verification/gate-level/`). Unlike the two above, these are **not**
-yet fixed upstream:
-
-- **`klt place-and-route` SDF export is missing; the netlist half is
-  closed at the current pin (corrected by issue #139).** *Originally written
-  as "no post-route netlist export: the response carries `def_path` and
-  `gds_path` only" — that is stale: the envelope also carries `verilog_path`
-  (see `verification/records/place-and-route/artifacts/20260911-052542-d5e43d3/par-nominal-output.json`),
-  and `flow/run-par.sh` now commits it on every run.* The netlist half is
-  [klayout-tools#996](https://github.com/2AMLogic/klayout-tools/issues/996)
-  (filed by #8, **fixed** by
-  [#997](https://github.com/2AMLogic/klayout-tools/pull/997), merged
-  2026-08-15 — later than this repo's pin, and in any case describing a
-  *re-run* of P&R rather than the committed `layout/modexp.gds`). The SDF
-  half is [klayout-tools#1002](https://github.com/2AMLogic/klayout-tools/issues/1002)
-  (open), which also covers the missing `options.sdf` on `klt
-  functional-verification`. **This is what blocks delay-annotated
-  (per-corner) gate-level simulation entirely.** Local substitute for the
-  netlist half: `verification/gate-level/spice_to_verilog.py`, which derives
-  the netlist from #8's `klt extract --abstract-cells` output — see
-  `verification/gate-level/README.md`. There is no local substitute for the
-  SDF half.
-- **`klt functional-verification` has no compile-time defines / build-args
-  field** ([klayout-tools#1001](https://github.com/2AMLogic/klayout-tools/issues/1001),
-  open), so a PDK's `` `ifdef ``-gated Verilog cell library
-  (`USE_POWER_PINS`, `FUNCTIONAL`, `UNIT_DELAY`) cannot be selected through
-  the request. Local substitute: `verification/gate-level/sky130_fd_sc_hd_sim_defines.v`,
-  listed first in `request.sources` so its `` `define ``s are in effect for
-  every later source in the same compilation unit.
-- **`klt functional-verification` requires the cocotb testbench module to sit
-  next to the request document**
-  ([klayout-tools#1003](https://github.com/2AMLogic/klayout-tools/issues/1003),
-  open), so one unmodified testbench cannot serve several requests. Local
-  substitute: `verification/gate-level/test_modexp.py` is a git **symlink**
-  to `../test_modexp.py`, never a copy — copying would have destroyed the
-  property the gate-level run exists to demonstrate.
-
-Also filed, environment- rather than klt-shaped:
-[klayout-tools#1004](https://github.com/2AMLogic/klayout-tools/issues/1004) —
-the accepted SDF re-simulation recipe is conditional on Icarus >= 13, and
-Icarus 12.0 (what the current Debian/Ubuntu archive ships) cannot simulate
-`ifdef`-gated standard-cell *timing* models at all.
+The gate-level re-simulation (issue #9) found further upstream gaps —
+netlist/SDF export, compile-time defines, testbench search path, and the
+Icarus version — and their residuals; those filings are documented once,
+in `verification/gate-level/README.md`'s "Known upstream gaps" table.

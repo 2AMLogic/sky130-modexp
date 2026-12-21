@@ -15,13 +15,9 @@
 # CI fails instead of letting the committed verdict rot.
 #
 # Toolchain: this is a tool-light, read-only report leg -- it re-runs no PDK
-# job, it only reads committed JSON envelopes. It therefore pins its OWN klt
-# release (see docs/environment.md -> "Pinned versions", the signoff-report
-# row), newer than the PDK-heavy legs' pin: a git SHA of klayout-tools (merge
-# commit of PR #3200), whose grader binds T1 items 1/2/9/10 to artifact-anchored
-# evidence (klayout-tools#2718) and grades item 6 `not_applicable` (unreleased
-# on PyPI). Locally the runner uses $KLT, else `klt` on PATH, and refuses any
-# build not made from that SHA; CI installs it from git directly.
+# job, it only reads committed JSON envelopes. It runs on the shared klt pin
+# (`KLT_VERSION` in scripts/klt-pin.sh; see docs/environment.md -> "Pinned
+# versions"); how this script resolves and gates it is stated below.
 #
 # Exit codes: `klt signoff --manifest` exits 3 when the report rendered fine
 # but at least one T1 item is unmet -- which is this block's honest current
@@ -30,49 +26,55 @@
 # doc, usage error) fail this script.
 #
 # The report embeds its producing klt's build block (`build.git_commit`,
-# `grading_ruleset_id`) and the tier doc's content hash, so the committed
-# tier-report.json is reproducible byte-for-byte only on the pinned klt
-# revision and committed doc -- bumping either pin requires regenerating the
-# report with this script on the new pin (the `--check` CI leg enforces
-# exactly that).
+# `grading_ruleset_id`) and the bundled checklist's content hash. When the
+# klt pin changes, regenerate tier-report.json with this script. CI uses
+# `--check` to compare the result byte-for-byte.
 #
 # Paths inside block-manifest.json are relative to the repository root, so
 # this script always runs `klt signoff` from the root (never from this
-# directory). `--tiers-doc` is likewise passed as a root-relative literal so
-# the report's echoed `source_doc` field is checkout-independent and the
-# `--check` byte comparison is stable across machines.
+# directory). The tier checklist is the copy bundled inside the pinned klt
+# wheel -- the same bytes as upstream `docs/design-evidence-tiers.md` at the
+# pinned tag -- so no `--tiers-doc` is passed; the runner also clears an
+# inherited `KLT_TIERS_DOC` for the graded invocation (see run_report) so an
+# unrelated environment override cannot point it at another checklist. klt
+# echoes the bundled copy's canonical `source_doc`
+# (`docs/design-evidence-tiers.md`) and its content hash, so the `--check`
+# byte comparison stays stable across machines.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 MANIFEST="verification/signoff/block-manifest.json"
-TIERS_DOC="verification/signoff/design-evidence-tiers.md"
 REPORT="verification/signoff/tier-report.json"
 
 # The signoff-report leg runs on the same klt release as the evidence legs
-# (issues #165, #218, #246): the PyPI release pinned below, which contains the
-# grader for T1 items 1/2/9/10 (klayout-tools#2718) and the item 6
-# `not_applicable` outcome (klayout-tools#2865). Keep it equal to `KLT_VERSION`
-# in scripts/setup-env.sh; verification/check_pins.py enforces that. This
-# script does NOT silently fall back to any other klt: set KLT to a klt of
-# exactly this version (e.g. `uv venv /tmp/v && uv pip install --python
-# /tmp/v/bin/python "klayout-tools==<version>"`, then `KLT=/tmp/v/bin/klt`), or
-# have one on PATH. A release build reports bare `klt <version>`
-# (klayout-tools#2823); a git build reports a `.devN+g<sha>` version and is
-# refused.
-SIGNOFF_KLT_VERSION="0.8.0"
+# (issues #165, #218, #246): the PyPI release pinned in scripts/klt-pin.sh
+# (`KLT_VERSION`), which contains the grader for T1 items 1/2/9/10
+# (klayout-tools#2718) and the item 6 `not_applicable` outcome
+# (klayout-tools#2865). This script sources only that side-effect-free pin
+# file (never scripts/setup-env.sh), so it stays tool-light with no PDK or
+# simulator. It does NOT silently fall back to any other klt: set KLT to a
+# klt of exactly this version (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v &&
+# uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`,
+# then `KLT=/tmp/v/bin/klt`), or have one on PATH. A release build reports
+# bare `klt <version>` (klayout-tools#2823); a git build reports a
+# `.devN+g<sha>` version and is refused.
+# shellcheck source=../../scripts/pin-env.sh
+. "${REPO_ROOT}/scripts/pin-env.sh" || {
+  echo "FATAL: cannot source ${REPO_ROOT}/scripts/pin-env.sh -- it must travel with this script." >&2
+  exit 1
+}
+pin_env_require_version klt "${REPO_ROOT}/scripts/klt-pin.sh" KLT_VERSION
 
-if [[ -n "${KLT:-}" ]]; then
-  :
-else
-  KLT="$(command -v klt)" || { echo "FATAL: no klt on PATH and KLT unset (need klayout-tools==${SIGNOFF_KLT_VERSION})" >&2; exit 1; }
+if [[ -z "${KLT:-}" ]]; then
+  KLT="$(command -v klt)" || { echo "FATAL: no klt on PATH and KLT unset (need klayout-tools==${KLT_VERSION})" >&2; exit 1; }
 fi
 KLT_VERSION_LINE="$("$KLT" --version 2>/dev/null || echo 'version unknown')"
 echo "klt: $KLT ($KLT_VERSION_LINE)" >&2
-if [[ "$KLT_VERSION_LINE" != "klt ${SIGNOFF_KLT_VERSION}" ]]; then
-  echo "FATAL: signoff leg is pinned to klayout-tools==${SIGNOFF_KLT_VERSION}; got '${KLT_VERSION_LINE}'." >&2
-  echo "  Point KLT at an install of klayout-tools==${SIGNOFF_KLT_VERSION} (see the comment above)." >&2
+if [[ "$KLT_VERSION_LINE" != "klt ${KLT_VERSION}" ]]; then
+  echo "FATAL: signoff leg is pinned to klayout-tools==${KLT_VERSION}; got '${KLT_VERSION_LINE}'." >&2
+  echo "  Point KLT at an install of klayout-tools==${KLT_VERSION} (see the comment above)." >&2
   exit 1
 fi
 
@@ -105,7 +107,13 @@ check_item6_evidence
 
 run_report() { # $1 = output file
   set +e
-  "$KLT" signoff --manifest "$MANIFEST" --tiers-doc "$TIERS_DOC" --format json > "$1"
+  # Grade against the checklist bundled inside the pinned klt wheel (klt's
+  # own default resolution). `env -u` clears an inherited `KLT_TIERS_DOC`
+  # first: that variable is klt's documented override, so letting it through
+  # would let an unrelated environment silently change the rulebook the
+  # verdict is graded against. klt still echoes the resolved doc's canonical
+  # label and content hash, so the committed report remains reproducible.
+  env -u KLT_TIERS_DOC "$KLT" signoff --manifest "$MANIFEST" --format json > "$1"
   rc=$?
   set -e
   # 0 = every T1 item met; 3 = rendered fine but >=1 item unmet (the normal
@@ -137,8 +145,9 @@ if [[ "${1:-}" == "--check" ]]; then
     summarize "$TMP" >&2
   else
     echo "FAIL: committed tier-report.json does not match a fresh klt signoff run." >&2
-    echo "  The manifest, a cited evidence envelope, or the tier doc changed without" >&2
-    echo "  regenerating the report (or an evidence pin went stale). Re-run" >&2
+    echo "  The manifest or a cited evidence envelope changed without regenerating" >&2
+    echo "  the report, or the pinned klt (hence its bundled tier checklist)" >&2
+    echo "  changed (or an evidence pin went stale). Re-run" >&2
     echo "  ./verification/signoff/run-signoff.sh and commit the refreshed report." >&2
     diff <(python3 -m json.tool "$REPORT") <(python3 -m json.tool "$TMP") >&2 || true
     exit 1

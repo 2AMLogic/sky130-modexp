@@ -5,7 +5,332 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
+- [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
+
+## Entries
+
+### 2026-12-19
+
+- **PR #664**: docs(spec): DR-0022 re-qualifies the 18-corner rebuild sweep
+- **Issue #657** (closed): All 18 corners of the corner-rebuild sweep moved under klt 0.8.0; ss_n40C_1v76 now closes 100 MHz
+- **Issue #351** (closed): Stage 2: delete flow/tie_constants.py at the next place-and-route record re-mint
+- **PR #662**: ci: drop retired consumer carve-out for installed-file-writes suite
+- **Issue #660** (closed): Retire the installed-file guard suite’s consumer CI exclusion
+- **PR #658**: feat(flow): parametrize the corner sweep and record the fleet re-run
+- **Issue #211** (closed): Make flow/verification tooling reusable as vendored common/ copies: parametrize design name, resolve repo root without path depth
+- **Issue #500** (closed): Route the corner sweep to a worker with the batch-runner-submit profile
+
+### 2026-12-18
+
+- **PR #655**: refactor(flow): require a separate stderr file in the fleet shard runner
+- **Issue #606** (closed): Require separate JSON and diagnostic files in the fleet shard runner
+
+### 2026-12-16
+
+- **PR #653**: Bump Repo Skills 0.27.3 -> 0.29.20
+- **PR #651**: test(flow): derive the stager self-test's archive check from staging
+- **Issue #649** (closed): Remove duplicate archive state from the fleet stager self-test
+- **PR #647**: chore(loom): resync installed Loom to v0.20.144
+- **PR #646**: test(flow): reuse the committed-pin run for the plain-path assertion
+- **PR #643**: test(flow): read the submit command's arguments from one word list
+- **PR #644**: test(flow): build one synthetic PDK for the fleet stager self-test
+- **PR #641**: test(flow): fold the snapshot read probe into the reversed-subset case
+- **Issue #645** (closed): Remove the repeated committed-pin staging run
+- **Issue #639** (closed): Use one token list in the fleet stager quoting test
+- **Issue #642** (closed): Reuse one synthetic PDK in the fleet stager self-test
+- **Issue #638** (closed): Check snapshot logging in the reversed-subset fleet self-test
+- **PR #637**: refactor(scripts): read shared version pins through one helper
+- **PR #635**: test(flow): check reversed report rows in the collection success case
+- **PR #634**: test(flow): run each submit quoting check's shell validation once
+- **PR #631**: test: arm the ignored-database probe in every collection case
+- **PR #630**: test(flow): skip fleet staging for hand-written submit command checks
+- **PR #629**: test(flow): read stager archives only in the payload assertions
+- **PR #626**: test(flow): drop the redundant committed-order shard verdict row
+- **PR #619**: test(flow): launch the pin lint only in stager cases that change a pin
+- **Issue #636** (closed): Share Bash validation of the KLT and cocotb version pins
+- **Issue #633** (closed): Check reversed fleet report rows in the successful collection case
+- **Issue #632** (closed): Run each hand-written fleet submit quoting check once
+- **Issue #628** (closed): Exercise the ignored database in the existing shard collection success case
+- **Issue #622** (closed): Skip fleet staging for hand-written submit command checks
+- **Issue #625** (closed): Read staged archives only for fleet payload assertions
+- **Issue #624** (closed): Reuse the reversed-subset run for the committed-order shard verdict
+- **Issue #617** (closed): Run pin lint only in fleet stager tests that check pin compatibility
+- **PR #623**: test(flow): fold the shard snapshot self-test into one success case
+- **PR #621**: test(flow): share the parent-PATH stand-ins of the fleet self-tests
+- **PR #595**: test(flow): check the stager's submit-command quoting through its CLI
+- **PR #616**: refactor(flow): log the environment snapshot without re-reading it
+- **Issue #620** (closed): Exercise successful shard snapshot logging in one self-test case
+- **Issue #615** (closed): Share the PATH stand-ins for the fleet self-tests
+- **Issue #593** (closed): Check fleet submit-path quoting through the stager CLI
+- **Issue #614** (closed): Reuse the fleet environment snapshot for logging
+- **PR #613**: refactor(flow): select shard corners without a JSON round trip
+- **PR #611**: perf(flow): check suffix before file type in the shard collector
+- **PR #610**: perf(flow): size the staged deck from the tarball's own members
+- **PR #607**: test(flow): give the shard self-test child a fixture-only environment
+- **Issue #612** (closed): Remove the JSON round trip when selecting rebuild corners
+- **Issue #609** (closed): Filter by suffix before checking file type in the fleet shard collector
+- **Issue #608** (closed): Reuse archive metadata for the fleet stager’s deck size
+- **Issue #604** (closed): Keep host EDA tools out of the fleet shard self-test
+- **PR #603**: perf(flow): walk each fleet corner's stage directory once
+- **Issue #601** (closed): Walk each fleet corner output directory once
+- **PR #602**: test(flow): give the stager self-test child a fixture-only environment
+- **Issue #600** (closed): Remove the fleet stager self-test’s dependency on the host KLT
+- **PR #599**: test: reuse the artifact-store stub in the mint CLI self-test
+- **Issue #597** (closed): Reuse the artifact-store stub in the end-to-end mint self-test
+- **PR #598**: refactor(ci): share one pinned klt installer across CI jobs
+- **Issue #596** (closed): Share the pinned KLT installer across the cross-check and signoff CI jobs
+- **PR #589**: fix(flow): resolve the fleet stager's klt through the shared resolver
+- **Issue #574** (closed): Use the shared KLT resolver when staging fleet corner sweeps
+- **PR #594**: refactor: hash each shared provenance input once per lint run
+- **Issue #591** (closed): Hash each shared provenance input once per record-lint run
+- **PR #592**: test(scripts): drop the redundant fleet stager pin check
+- **Issue #590** (closed): Drop the redundant fleet stager pin check from the shell suite
+- **PR #588**: refactor: share one chunked file hash with the fleet stager
+- **Issue #587** (closed): Consolidate file checksums with bounded memory
+- **PR #584**: refactor(ci): share one pinned cocotb installer across CI jobs
+- **Issue #582** (closed): Share the CI cocotb installer and remove workflow shell extraction
+- **PR #586**: fix(flow): read fleet-staging pins with the pin lint's own parsers
+- **Issue #585** (closed): Use the same pin parsers in fleet staging and pin lint
+
+### 2026-12-15
+
+- **PR #581**: test: pin stub klt via KLT in cross-check self-tests
+- **Issue #580** (closed): verification: in-checkout .venv klt defeats the PATH stubs in test_cross_check_mint/fail, so npm run lint is red locally and green in CI
+- **PR #579**: test: add negative controls for untested spice_to_verilog guards
+- **Issue #576** (closed): verification(gate-level): add negative-control self-tests for nets[]-membership and structural --check guards in spice_to_verilog.py
+- **PR #554**: docs(spec): record ratification status and partial supersession pointers
+- **PR #573**: chore: split npm lint scripts and run record linter once in CI
+- **Issue #545** (closed): spec: record ratification status and partial supersession are not represented on the spec surface
+- **Issue #571** (closed): Run the evidence-record linter once per CI records job
+- **PR #570**: fix(flow): require exact corner coverage in the fleet shard verdict
+- **Issue #569** (closed): Verify exact corner coverage in the fleet shard verdict
+- **Issue #12** (closed): Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers)
+
+### 2026-12-14
+
+- **PR #567**: docs: consolidate corner rebuild dispatch into the fleet run section
+- **PR #565**: refactor: read and parse each evidence record once per lint run
+- **PR #562**: refactor(env): share one cocotb pin between setup and CI
+- **Issue #566** (closed): Remove stale batch-dispatch guidance from the corner rebuild runbook
+- **Issue #563** (closed): Read and parse each evidence record once per linter run
+- **Issue #558** (closed): Share the cocotb version pin between setup and CI
+- **PR #561**: fix(flow): shell-quote paths in the printed corner submit command
+- **PR #559**: docs: use stager-printed submit command in corner rebuild runbook
+- **Issue #560** (closed): Quote staging paths in the generated corner rebuild submit command
+- **Issue #557** (closed): Use the generated fleet submit command in the corner rebuild runbook
+- **PR #555**: chore(loom): resync installed Loom to v0.20.136
+- **PR #553**: refactor(env): consolidate klayout-tools pin into scripts/klt-pin.sh
+- **PR #550**: feat(signoff): record DR-0021 propagated-clock STA sweep and re-grade T1 item 5
+- **PR #544**: docs(spec): DR-0021 holds seven ss corners to propagated-clock periods
+- **Issue #201** (closed): Re-qualify the 18-corner P&R rebuild sweep under open_pdks f6eeac7 (split from #191)
+- **Issue #551** (closed): Use one klayout-tools version pin for setup, CI, and signoff
+- **Issue #520** (closed): T1 item 5: close the corner-verification gap
+
+### 2026-12-13
+
+- **PR #547**: chore(loom): resync installed Loom to v0.20.125
+
+### 2026-12-10
+
+- **PR #542**: feat(signoff): cite the DR-0020 re-grade sweep for T1 item 5
+- **PR #540**: docs(spec): DR-0020 scopes the 100 MHz Clock row to measured-closing corners
+
+### 2026-12-08
+
+- **PR #538**: chore(loom): resync installed Loom to v0.20.112
+- **PR #537**: feat(flow): add the 18-corner place-and-route request and its batch-fleet runner
+- **PR #534**: chore(loom): resync installed Loom to v0.20.108
+
+### 2026-12-07
+
+- **PR #532**: chore(loom): resync installed Loom to v0.20.103
+- **PR #524**: chore(loom): resync installed Loom to v0.20.101
+- **PR #425**: docs: condense superseded DRC/gate-level/timing layers in signoff-claim.md
+- **Issue #525** (closed): Replace CI's hand-maintained syntax-check list with a tracked-file glob (14 repo scripts sit outside it)
+- **Issue #423** (closed): Condense superseded Update layers and duplicate gate-level/STA narratives in docs/signoff-claim.md
+- **PR #530**: docs(flow): route physical corner rebuilds to the batch workflow, archive the local loop
+- **PR #528**: ci: replace the hand-kept syntax-check list with a tracked-file glob
+- **PR #527**: fix(scripts): slice setup-env.sh --help header by sentinel, not line number
+- **PR #523**: docs(flow): shorten STA sweep help and fix -o corner-subset guidance
+- **Issue #529** (closed): Point the flow README’s physical corner rebuild instructions at the batch workflow
+- **Issue #522** (closed): Shorten STA sweep help and clarify corner selection
+- **Issue #526** (closed): setup-env.sh --help truncates mid-sentence: replace the hand-maintained `sed -n '2,31p'` slice with the sentinel form the other runners use
+
+### 2026-12-05
+
+- **PR #517**: chore(loom): resync installed Loom to v0.20.92
+- **PR #514**: chore(loom): resync installed Loom to v0.20.87
+
+### 2026-12-04
+
+- **PR #510**: chore(loom): resync installed Loom to v0.20.84
+
+### 2026-12-03
+
+- **Issue #472** (closed): Retire the now-redundant test-merge-pr-release-hold.sh entry in .github/ci-suites-consumer-skips.txt
+- **PR #508**: ci: drop retired consumer carve-out for test-merge-pr-release-hold.sh
+- **Issue #465** (closed): Resync Loom to install the split docs-only review and mechanical-resync instructions
+- **PR #507**: chore(loom): resync installed Loom to v0.20.82
+
+### 2026-12-02
+
+- **Issue #487** (closed): Inline single-caller scripts/spice_lef_parsing.py into spice_to_verilog.py and retire SPICE_LEF_PARSING_DIR
+- **PR #498**: refactor(verification): inline spice_lef_parsing into spice_to_verilog
+- **Issue #492** (closed): gate_level_cross_check.py --compare-rtl crashes on an absolute path outside the repo (relative_to REPO_ROOT)
+- **PR #495**: fix: gate-level --compare-rtl: show out-of-repo paths as given
+- **Issue #496** (closed): Remove dangling worktree:return script from package.json
+- **PR #497**: chore(package.json): drop the dangling worktree:return script entry
+- **Issue #491** (closed): Consolidate duplicated klt cross-check runner and seed constants into _repo_utils.py
+- **PR #493**: refactor(verification): consolidate klt cross-check runner and seed constants into _repo_utils
+- **PR #488**: Bump Repo Skills 0.26.1 -> 0.27.3
+- **Issue #481** (closed): Reuse _add_record in six record-linter self-test cases
+- **PR #485**: test: reuse the record fixture helper in six linter cases
+- **Issue #483** (closed): Condense superseded #133 Leg 2 layer and fix stale counts/scope in verification/gate-level/README.md
+- **PR #486**: docs: report the committed-layout Leg 2 replay and its exclusions
+- **PR #477**: docs(erc): collapse update layers, fix stale counts and klt pin
+- **Issue #474** (closed): Condense stacked Updated-by layers and fix stale pre-#232/#301 counts in layout/erc/README.md
+- **PR #478**: docs: deduplicate checker/CI prose and fix stale pin claims in verification/README.md
+- **Issue #475** (closed): Deduplicate checker/CI prose and fix stale pre-#246/#266 claims in verification/README.md
+
+### 2026-12-01
+
+- **Issue #468** (closed): Pinned ci-wired.txt/ci-excluded.txt drift from the resynced suite directory: 120 -> 132 unclassified suites, plus entries naming deleted suites
+- **PR #469**: fix(ci): retire the ci-wired/ci-excluded manifest pins, classify the two repo-local suites in the consumer supplement
+
+### 2026-11-30
+
+- **PR #463**: docs: condense pre-#246 klt pin logs, correct stale OpenROAD claims
+- **Issue #460** (closed): Condense superseded pre-#246 klt pin logs and fix stale OpenROAD/yosys claims in docs/environment.md
+- **Issue #459** (closed): install-metadata.json: 10 phantom installed_files entries + loom_source_remote names the wrong upstream after v0.20.59 resync
+- **PR #462**: fix(loom): drop 10 retired manifest entries, stamp canonical loom_source_remote
+- **PR #458**: docs: regenerate WORK_PLAN.md plan-body region with render_plan_body
+- **Issue #456** (closed): WORK_PLAN.md guide:plan-body region has drifted from render_plan_body: missing 'Issues with Open PRs' section and the 'Held, no other bucket' count (4 parked issues render nowhere)
+- **PR #452**: chore: resync installed Loom surfaces
+
+### 2026-11-26
+
+- **Issue #446** (closed): T1 item 5: single-corner probe of DR-0017's pipelined column halves at ss_n40C_1v28 vs the ratified 100 MHz
+- **PR #450**: verification: DR-0017 pipelined column halves probe misses 100 MHz at ss_n40C_1v28
+- **Issue #445** (closed): Shorten cross-check CLI help and link to one working record-minting recipe
+- **PR #447**: docs: shorten cross-check help and link to the minting recipe
+- **Issue #444** (closed): Verify the remaining T1 corner-timing evidence before closing epic #12
+
+### 2026-11-25
+
+- **PR #440**: chore: ignore daemon account-ranking caches outside the managed gitignore block
+- **PR #439**: fix(records-lint): per-occurrence supersedes negation exemption and wrap-limit docs
+- **Issue #438** (closed): gitignore: cover daemon runtime state file .loom/account-ranking.codex (trips check-main-clean.sh)
+- **Issue #433** (closed): Supersedes bullet cross-check: negation exemption is id-keyed rather than occurrence-keyed, and the wrap limit is undocumented
+- **PR #437**: docs(baseline): drop issue suffix from P&R baseline heading to restore record anchor
+- **Issue #435** (closed): docs/baseline.md: the P&R baseline heading's issue suffix breaks an inbound anchor cited by a place-and-route record
+
+### 2026-11-24
+
+- **PR #434**: docs(baseline): fix broken synthesis repro loop and condense superseded pre-#232 layout, STA, and gate-level layers
+- **Issue #432** (closed): Condense superseded pre-#232 layout, STA, and gate-level layers and fix broken gcd loop in docs/baseline.md
+- **PR #426**: feat: cross-check Supersedes prose bullet ids against record-meta
+- **Issue #421** (closed): Evidence-record linter never cross-checks the **Supersedes** prose bullet against the meta value
+- **PR #429**: docs(signoff): replace seven stale pre-#232/#246 README passages with the live manifest facts
+- **Issue #427** (closed): Remove seven stale, self-contradictory pre-#232/#246 passages from verification/signoff/README.md
+- **PR #414**: chore: remove the retired plain-element LVS control leg (modexp_reference.spice, build_reference_netlist.py)
+- **Issue #310** (closed): Remove the unused LVS plain-element control leg: layout/lvs/modexp_reference.spice and build_reference_netlist.py
+
+### 2026-11-23
+
+- **PR #419**: fix: require complete current-run transcript in RTL and gate-level cross-checks
+- **PR #417**: feat: accept list-valued supersedes in evidence-record linter and minter
+- **Issue #418** (closed): Share transcript counting so incomplete RTL cross-checks fail
+- **Issue #336** (closed): Make evidence-record `supersedes` a list: the twin-record workaround now needs five records per re-run
+- **PR #413**: docs(flow): dedupe gate-level gap list and drop superseded update layers
+- **Issue #412** (closed): Remove duplicated gate-level gap list and superseded Update layers from flow/README.md
+- **PR #408**: docs: drop stale Leg 2 block from run-gate-level-sim.sh, slice --help by sentinel
+- **PR #402**: docs: ratify DR-0017 via the two-key step (status-only flip)
+- **Issue #407** (closed): Remove the stale Leg 2 FAIL block from run-gate-level-sim.sh: 4 supersessions old and truncated by --help
+- **Issue #400** (closed): T1 item 5: open the ratification PR for DR-0017 (status flip only) so the EE key, market key and operator have a PR to act on
+
+### 2026-11-20
+
+- **PR #404**: docs: price Montgomery entry setup with split doubling and kernel reuse
+- **Issue #401** (closed): T1 item 5: price the source of R^2 mod m for the Montgomery entry conversions (DR-0017's unpriced input) as a proposed decision record
+- **PR #324**: ci: drop retired consumer carve-outs for two daemon-backed merge-pr suites
+- **Issue #321** (closed): Remove two retired entries from .github/ci-suites-consumer-skips.txt: upstream ci-excluded.txt now lists both suites
+
+### 2026-11-19
+
+- **PR #397**: Grade T1 signoff against the wheel-bundled tier checklist
+- **Issue #395** (closed): Use the pinned klayout-tools checklist for T1 signoff
+- **Issue #335** (closed): Decide whether test_repo_utils.py belongs in T1 item 9's attestation inventory
+
+### 2026-11-18
+
+- **PR #391**: ci: report on merge_group events with an explicit queue base
+- **Issue #390** (closed): Merge queue: add the merge_group trigger to the required-check workflow(s)
+- **PR #388**: docs: mark run-corner-sweep.sh archived/frozen in flow README
+- **Issue #369** (closed): Remove flow/run-corner-sweep.sh: superseded by klt sta sweep, frozen copy already in evidence
+
+### 2026-11-17
+
+- **PR #384**: refactor(verification): consolidate duplicated klt resolution + error unwrap into _repo_utils
+- **Issue #382** (closed): Consolidate duplicated _resolve_klt() (and its twin self-tests) into _repo_utils
+- **PR #353**: fix(verification): honour $KLT in gate-level cross-check klt resolution
+- **Issue #350** (closed): gate_level_cross_check.py ignores $KLT when resolving the klt binary, so the documented pin-check recipe does not reach that leg
+- **PR #380**: docs(environment): extend depth-reuse section to the Python entry points
+- **PR #333**: refactor(verification): resolve the repo root and content hashes through _repo_utils
+- **Issue #349** (closed): _repo_utils.py's new coverage sentence overstates completeness: two find_repo_root() copies remain unnamed in its exception list
+- **Issue #334** (closed): docs(environment): extend the depth-reuse section to the verification Python entry points
+- **Issue #329** (closed): Consolidate the last path-depth repo roots and duplicate sha256 helpers onto verification/_repo_utils.py
+- **PR #377**: fix: honour $KLT ahead of the venv/$PATH probe in cross_check.py klt resolution
+- **PR #375**: docs: correct klayout-tools#996 pin status in flow/README gate-level gaps
+- **PR #373**: fix: surface and keep failing-run evidence when the cross-check gate goes red
+- **PR #372**: gate-level: drive the 500-case deep run through klt functional-verification
+- **PR #371**: docs(spec): add withdrawn-claim forward pointer from 0004 to 0005 Decision 1
+- **PR #345**: refactor(shell): give $DESIGN and $KLT one implementation in scripts/design-env.sh
+- **Issue #378** (closed): gate_level_cross_check.py's $KLT leg silently falls back on a nonexistent pin; cross_check.py and design-env.sh do not
+- **Issue #376** (closed): verification/cross_check.py ignores $KLT when resolving the klt binary, so the documented pin-check recipe does not reach the correctness gate
+- **Issue #361** (closed): A failing WIDTH in the cross-check gate reports counts only: klt's own output and the run dir are discarded
+- **Issue #359** (closed): flow/README.md and verification/README.md still say klayout-tools#996 was fixed 'later than this repo's pin', contradicting the gate-level gap table
+- **Issue #354** (closed): Record 0004 carries no forward pointer to 0005's withdrawal of its 18/18 claim
+- **Issue #337** (closed): Consolidate the duplicated DESIGN/REPO_ROOT preamble in the three shell runners, and reconcile their three different klt resolutions
+- **Issue #316** (closed): Two drivers still bypass klt via cocotb's Runner API: re-check whether their stated reasons are stale
+- **PR #368**: fix: align mint-test fixture with run_width's klt_pass/klt_status keys
+- **PR #366**: feat(verification): enforce COCOTB_VERSION pin in ci.yml and doc table
+- **PR #332**: docs(signoff): item 8 report states the DR-0012 LVS match, warnings and engine caveats
+- **PR #317**: refactor(verification): drive each cross-check WIDTH through klt functional-verification
+- **Issue #365** (closed): check_pins.py does not cross-check ci.yml's cocotb installs against COCOTB_VERSION
+- **Issue #360** (closed): cross_check mint test fixture still carries the removed cocotb_pass key
+- **Issue #327** (closed): Item 8 characterization report still says LVS `mismatch`: update the Signoff row to the DR-0012 verdict and regenerate the envelope
+- **Issue #314** (closed): Route verification/cross_check.py's per-WIDTH runs through klt functional-verification: the parameter-override gap is closed at the pinned klt
+- **PR #364**: gate-level: supply cell-model defines via options.defines, drop the sim-defines side file
+- **PR #363**: docs: drop hard-coded instance/cell-type counts the docstring claims it never hard-codes
+- **PR #358**: docs: mark klayout-tools#1002 (SDF) fixed in flow and verification gap lists
+- **PR #356**: docs(flow): record the per-corner-rebuild half of the multi-corner gap as closed at pin 0.8.0
+- **PR #342**: refactor: extract the duplicated Loom suite runner from ci.yml to a tested script
+- **PR #323**: docs: align gate-level netlist figures with the committed artifacts
+- **PR #348**: chore(loom): resync installed Loom to v0.19.1306
+- **PR #344**: docs: replace run-signoff.sh's stale git-SHA toolchain header with the shared PyPI pin
+- **PR #343**: docs: state current item 4/5/6/8/11 grading in signoff citation policy
+- **PR #339**: docs: correct README status to the graded DRC/LVS verdict and 10-of-18 corners
+- **PR #331**: docs(spec): replace per-record prose index with a complete one-line record list
+- **PR #325**: refactor(verification): reach the gate-level testbench via testbench.search_path
+- **PR #318**: fix(verification): scope the committed-blob check to the merge-base diff
+- **PR #313**: fix: route six Loom hook entries in settings.json through hook-wiring.sh
+- **PR #309**: docs(flow): record klayout-tools#854 closed at the current klt pin
+- **Issue #362** (closed): spice_to_verilog.py docstring claims counts are "never hard-coded here" while hard-coding two
+- **Issue #355** (closed): flow/README.md and verification/README.md still call klayout-tools#1002 (SDF) open, and say it blocks delay-annotated gate-level sim
+- **Issue #352** (closed): flow/README.md: the multi-corner gap bullet never records that the per-corner physical rebuild is closed too (only the STA half is)
+- **Issue #338** (closed): Deduplicate the two identical Loom suite-runners in ci.yml: 43 of ~50 code lines are byte-identical across guard-hooks and merge-pr-suites
+- **Issue #322** (closed): Replace the gate-level sim-defines file with options.defines (supersedes a signoff-cited gate-level-sim record)
+- **Issue #319** (closed): Correct verification/gate-level/README.md: stale 718-instance / 'no PDN' / 'no netlist export' claims contradict the committed netlist
+- **Issue #341** (closed): Remove the stale klt-0.7.0 citation-policy bullet in verification/signoff/README.md: it reports items 6/8 as unmet/no_evidence against its own graded table
+- **Issue #340** (closed): Remove the stale git-SHA toolchain paragraph from run-signoff.sh: it contradicts the live PyPI pin 29 lines below it
+- **Issue #330** (closed): Remove spec/README.md's per-record prose index: 11 of 17 decision records unlisted, stale since 0007
+- **Issue #328** (closed): README status paragraph is stale: it says a clean DRC/LVS verdict is still open and cites 17/18 corners for the shipped layout
+- **Issue #320** (closed): Retire the gate-level testbench symlinks via testbench.search_path, and correct the stale klt gap lists
+- **Issue #315** (closed): A new width-cross-check record cannot be minted: its transcripts collide with the legacy committed bytes
+- **Issue #311** (closed): CI red on main since Loom resync 421e4b5: test-hook-wiring.sh fails 13 assertions
+- **Issue #308** (closed): Retire flow/tie_constants.py: no-op at the pinned klt, and flow/README.md still says it is required
 
 ### 2026-11-12
 
@@ -121,176 +446,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 - **Issue #193** (closed): setup-env.sh enables only sky130_fd_pr, so a fresh provision cannot run klt synthesize (no sky130_fd_sc_hd)
 - **PR #197**: fix(setup-env): fetch sky130_fd_sc_hd and fail when it is missing
-
-### 2026-10-17
-
-- **Issue #206** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools#3443 and #3550 to unblock #199 (T1 item 7) and #201
-- **Issue #205** (closed): T1 item 8: aggregated characterization report (Fmax, area, power across corners) with a generated generic envelope
-- **Issue #199** (closed): Gate-level SDF leg (T1 item 7) is blocked at open_pdks f6eeac7: klt rejects an interleaved SDF warning
-- **PR #212**: feat(flow): resolve repo root via git and take design name from DESIGN for vendored reuse
-- **PR #210**: feat(verification): record annotated SDF gate-level pass at open_pdks f6eeac7
-- **PR #209**: feat(signoff): add hash-bound item 6 not_applicable statement and spec-drift guard
-- **PR #208**: chore(env): bump evidence-leg KLT_REV to 36956c6
-- **PR #207**: feat(signoff): add T1 item 8 characterization report with generated envelope
-
-### 2026-10-16
-
-- **Issue #194** (closed): Committed layout/lvs abstracted extraction is not reproducible with the pinned klt (power_connectivity match depends on it)
-- **Issue #191** (closed): Re-qualify PDK-dependent evidence records under open_pdks f6eeac7 (split from #190)
-- **PR #203**: Bump Repo Skills 0.24.1 -> 0.24.3
-- **PR #202**: verification: regenerate layout/lvs with the pinned klt; power_connectivity recorded as measured mismatch
-
-### 2026-10-15
-
-- **Issue #195** (closed): docs/baseline.md and flow/README.md say synthesis reproduces 682 cells; pinned toolchain gives 717
-- **Issue #190** (closed): Re-pin open_pdks to f6eeac7 (ciel) — fleet retires volare c6d73a3
-- **Issue #180** (closed): CI red on main: Loom guard-hook regression suites fail (4 suites), blocking merges
-- **Issue #165** (closed): T1 signoff manifest: wire evidence for items 1, 2, 6, 8, 9, 10 (currently graded no_evidence)
-- **PR #200**: docs: attribute 682 to 717 synthesis delta to the klt-generated Yosys script
-- **PR #198**: verification: re-qualify place-and-route and STA corner sweep under open_pdks f6eeac7
-- **PR #196**: verification: re-qualify synthesis, DRC/LVS and gate-level sim records under open_pdks f6eeac7
-- **PR #192**: build: re-pin sky130 PDK to open_pdks f6eeac7 via ciel and verify resolved revision
-- **PR #189**: Bump Repo Skills 0.19.5 -> 0.24.1
-- **PR #176**: feat(signoff): klayout-tools 0.7.0 pin + artifact-anchored evidence for T1 items 1, 2, 9, 10
-
-### 2026-10-14
-
-- **Issue #185** (closed): CI: carve out daemon-backed and consumer-layout-skewed Loom suites so the two regression jobs can go green (unblocks #182)
-- **PR #188**: fix(loom): replace retired label names in the pinned curator.md copies (2am#4345)
-- **PR #187**: ci: carve out test-guard-loom-workspace.sh (hook/suite skew) (#185)
-
-### 2026-10-13
-
-- **Issue #182** (closed): Guard-hook regression suites red on main: forge-egress, installed-file-writes, mcp-tools, hook-wiring
-- **PR #186**: chore(loom): drop onIdle [auditor] — follow the fleet idle-role setting
-- **PR #183**: fix(guard): port upstream forge-egress block into pinned guard-loom-workflow.sh (part of #182)
-
-### 2026-10-08
-
-- **Issue #172** (closed): Audit .loom/resync-ignore pins (12 files): drop what is upstream, upstream or keep the rest
-- **PR #174**: chore: audit .loom/resync-ignore pins; retire resync-installed pins (#172)
-- **Issue #170** (closed): Main CI red: test-merge-pr-help.sh and test-merge-pr-merge-method.sh need loom-daemon but are not in ci-excluded.txt
-- **PR #171**: fix: exclude test-merge-pr-help/-merge-method from toolchain-free CI (#170)
-
-### 2026-10-07
-
-- **Issue #167** (closed): Build/runtime failure on main: 3 daemon-backed merge-pr suites missing from ci-excluded.txt (CI red since resync)
-- **PR #168**: fix: exclude 3 daemon-backed merge-pr suites from CI job (#167)
-
-### 2026-10-03
-
-- **Issue #144** (closed): Decide whether to land the 17/18 bit-serial re-spin (DR-0005 Decision 1 left it unlanded)
-- **PR #164**: docs(spec): record 0007 declining the 17/18 bit-serial re-spin (not planned)
-
-### 2026-10-02
-
-- **Issue #139** (closed): LVS item 4: the last 12 mismatches need an as-built post-route netlist, which this GDS does not have
-- **PR #163**: LVS item 4 stays unmet (DR-0006); P&R runs commit as-built netlist
-
-### 2026-10-01
-
-- **Issue #162** (closed): PR #155 head SHA not updating on GitHub despite branch ref correctly moving (persistent forge-sync anomaly)
-
-### 2026-09-30
-
-- **Issue #158** (closed): Auditor guard-telemetry: loom:installed-file-write denies writes into a mktemp scratch dir's own .loom/ subtree
-- **Issue #154** (closed): Curator's operator-premise idempotency check is spamming #12 with duplicate heartbeats (27/43 gaps <24h, min 23min)
-- **PR #159**: fix(guard): honor same-command cd for installed-file-write target normalization
-- **PR #155**: fix(curator): read the prior heartbeat marker completely, confirm under the claim (#154)
-- **PR #88**: docs: point CLAUDE.md's review bar at klt wave's debugging guide
-
-### 2026-09-27
-
-- **Issue #156** (closed): CI: 'Loom merge-pr.sh regression suites' job red on main since resync 31aa731 (daemon-backed suites have no loom-daemon)
-- **PR #157**: ci: skip daemon-backed merge-pr suites listed in ci-excluded.txt
-
-### 2026-09-24
-
-- **Issue #151** (closed): Auditor guard-telemetry: rm-scope-unresolved-var denies 3 same-session rm -rf calls — 1 refinable, 2 correctly flagged
-- **PR #153**: fix(guard): resolve one-hop literal variable chains in rm-scope (#151)
-- **PR #152**: test(guard): add rm-scope-unresolved-var regression evidence for issue #151
-- **Issue #146** (closed): Auditor guard-telemetry: worktree-write-confinement denies sweep's own main-clean baseline snapshot
-- **PR #150**: fix(guard): exempt .loom/sweep-checkpoint/ from worktree-write-confinement (#146)
-- **Issue #148** (closed): Nothing checks that scripts/setup-env.sh's pin constants match docs/environment.md's pinned-versions table
-- **PR #149**: feat(lint): check setup-env.sh pin constants against docs/environment.md's pinned-versions table
-- **Issue #143** (closed): Pin the Yosys/ABC build: unpinned mapper moved slow-corner setup slack by 1.06 ns across the closure threshold
-- **PR #147**: feat(env): pin the Yosys/ABC mapper by content, and record what it maps to
-- **Issue #141** (closed): Land the measured 18/18 slow-corner closure (DR-0004 Decision 2's priced exit) — blocked on klayout-tools#2382
-- **PR #145**: evidence(sta): run DR-0004 Decision 2's priced exit — 17/18, not 18/18
-
-### 2026-09-23
-
-- **Issue #132** (closed): T1 item 5: 100 MHz closes at only 10/18 corners — binding corner ss_n40C_1v28 at 22.80 MHz
-- **PR #142**: feat(signoff): cite T1 item 5's failing 18-corner sweep, and ratify the disclosed exception with its measured exit
-- **Issue #131** (closed): T1 item 4: LVS reports mismatch (17, all physical-only/fixup cells) — attribution is complete but item 4 needs status: match
-- **PR #140**: feat(lvs): gate-level-verilog reference — power connectivity match, filler/tap pruned with disclosure, second engine cross-checked
-- **Issue #133** (closed): T1 item 7: no SDF-annotated post-layout regression exists (a zero-delay run renders not_post_layout)
-- **PR #138**: feat(verification): pass the SDF-annotated post-route regression as net-delay back-annotation
-- **Issue #129** (closed): T1 item 11 (power delivery, structural): no klt erc supply spec or report in this repo
-- **PR #137**: feat(layout): add klt erc supply evidence for T1 item 11
-- **Issue #130** (closed): Commit a klt signoff block manifest so this block's T1 state is graded, not hand-read
-- **PR #136**: feat(signoff): commit klt signoff block manifest as the graded T1 verdict of record
-
-### 2026-09-16
-
-- **Issue #96** (closed): test-guard-destructive-generic-resolve-var.sh: cases (i)/(j) ($(mktemp -d) chain) unexpectedly ALLOW under macOS's bwk-awk
-- **PR #128**: test: flip resolve-var (i)/(j) to allow and drop the CI carve-out
-- **Issue #126** (closed): CI does not run .loom/scripts/tests/ — resync commits can revert a fix AND its regression test with CI green
-- **PR #127**: ci: add CI job for .loom/scripts/tests/test-merge-pr-*.sh suites
-- **Issue #124** (closed): merge-pr.sh crashes on almost every merge: resync 9118550 also reverted the champion:hold-state `|| true` fix (#110)
-- **PR #125**: fix(scripts): restore merge-pr.sh champion:hold-state `|| true` guard reverted by resync
-- **Issue #118** (closed): Loom guard-hook regression suites: case (k) failing on main's own CI, unrelated to any diff
-- **PR #120**: fix(guard): restore resolve_var() mid-token $VAR substitution reverted by resync (#98)
-- **Issue #121** (closed): guard-hooks CI red on main: resync 9118550 also reverted the qsplit line-continuation (#99) and mkdir-confinement (#100) fixes, not just resolve_var
-- **PR #123**: fix(guard): restore qsplit continuation join and mkdir write-confinement
-- **Issue #119** (closed): test-guard-destructive-generic-resolve-var.sh's "BACKPORT, NOT A LOCAL INVENTION" header is wrong for cases (k)-(p)
-- **PR #122**: fix(docs): scope resolve_var backport claim to cases (a)-(j) only
-
-### 2026-09-15
-
-- **Issue #114** (closed): merge-pr.sh: champion:hold-state grep pipeline silently kills the script under pipefail when no hold marker exists
-- **Issue #109** (closed): test-guard-loom-workspace.sh / test-methodology-inject.sh / test-guard-worktree-paths.sh / test-skill-router.sh: '.loom/ hook byte-identical to defaults/' check is now a tautological self-diff
-- **Issue #107** (closed): chore: resync installed Loom surfaces silently reverts merged guard-hook fixes (#71/#72, #98, #100)
-- **Issue #104** (closed): merge-pr.sh: _check_champion_hold_state_staleness() silently crashes the whole script under set -euo pipefail (no champion:hold-state comment = merge fails)
-- **Issue #103** (closed): 5 vendored .loom/hooks/tests/*.sh files reference a defaults/hooks/ dir that doesn't exist in this (consumer) repo
-- **Issue #102** (closed): guard-destructive-generic.sh: cp/mv continuation-line dest false-DENY when preceded by a leading mkdir/other-command line
-- **Issue #101** (closed): guard-destructive-generic.sh: cp into "$tmp/" (mktemp -d) now ALLOWS, was denied -- confinement bypass regression from #98
-- **Issue #99** (closed): guard-destructive-generic.sh: continuation-line cp/mv into in-worktree dest incorrectly DENIES (cross-platform, not macOS-specific)
-- **Issue #95** (closed): guard-destructive-generic.sh: mkdir is never scanned for worktree-write-confinement (full confinement bypass)
-- **Issue #93** (closed): Auditor guard-telemetry: worktree-write-confinement-unresolved-var denied a same-command-declared, relative-path $REC write
-- **Issue #92** (closed): LVS report's counts.pins.matched (333) exceeds both sides' pin counts (70/68) — likely klt field mix-up
-- **Issue #90** (closed): scripts/openroad-docker.sh re-implements PDK-root discovery instead of asking `klt pdk find`, and mounts the wrong root
-- **PR #112**: fix(guard): restore #98/#100 guard-hook fixes, wire regression suites into CI
-- **PR #111**: fix(hooks): gate defaults/-sync subtests on defaults/ existing
-- **PR #110**: fix(scripts): merge-pr.sh champion:hold-state check no longer crashes with no hold markers
-- **PR #108**: fix(hooks): resolve vendored hook tests against .loom/hooks, not defaults/hooks
-- **PR #106**: fix(guard): restore qsplit() backslash-newline line-continuation join
-- **PR #105**: fix: resolve PDK root via klt pdk find in openroad-docker.sh
-- **PR #100**: fix(guard): recognize mkdir as a write idiom in worktree-write-confinement
-- **PR #98**: fix(guard): resolve_var() now substitutes a mid-token embedded $VAR reference
-
-- **Issue #113** (closed): chore: harden resync-installed.sh (or upstream) so guard-hook fixes survive future resyncs
-- **PR #117**: fix(scripts): harden resync-installed.sh against silently reverting a locally-fixed installed file
-- **Issue #115** (closed): mkdir worktree-confinement escape checks silently ALLOW on macOS (6/16 fail in test-guard-destructive-generic-mkdir-confinement.sh; CI-Linux shows 16/16 on the same commit)
-- **PR #116**: fix(guard): resolve mkdir write-target through physical_abs_path() before main-checkout containment check
-- **PR #97**: docs(lvs): confirm counts.pins.matched semantics, fix 333/333 phrasing
-- **Issue #94** (closed): Auditor guard-telemetry: stash-scope:worktree-collision asked — confirm keep-flagged or allowlist
-- **PR #91**: feat(verification): STA-characterize the committed layout at all 18 corners
-- **Issue #86** (closed): T1/bronze checklist re-read against current evidence (2026-09-15), incl. post-#81 STA re-sweep + fresh LVS report
-- **Issue #87** (closed): LVS-closure methodology decision record: recommend one route from docs/signoff-claim.md
-- **PR #89**: docs(decision-records): recommend a route for LVS-closure methodology
-
-### 2026-09-11
-
-- **Issue #83** (closed): verification/gate-level's spice_to_verilog.py can't derive a netlist from a PDN-equipped GDS (VDD/VSS now real top-level pins)
-- **PR #85**: fix(verification): recognize VDD/VSS power ports in gate-level netlist
-- **Issue #81** (closed): Add filler-cell (and tapcell/PDN) insertion to close nwell.space.1/nwell.width.1 DRC violations for real
-- **PR #84**: feat(flow): add tapcell/PDN/filler-cell insertion to close nwell DRC violations
-- **Issue #79** (closed): Close the newly-surfaced nwell.space.1/nwell.width.1 DRC violations on layout/modexp.gds
-- **PR #82**: docs(signoff): classify the 234 nwell DRC violations surfaced by issue #78
-
-### 2026-09-10
-
-- **Issue #78** (closed): Bump the klayout-tools pin past klayout-tools#1069 and re-run Leg 2 (SDF delay-annotated gate-level sim) — the upstream fix for #55's FAIL has been merged since 2026-08-17
-- **PR #80**: Bump klt pin past klayout-tools#1069, re-run Leg 2 gate-level SDF sim
-

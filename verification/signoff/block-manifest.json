@@ -15,10 +15,13 @@
       "content_hash": "sha256:cc970173409a1fcb28f6bc8c1c916f90d0f5fedf88fff3690cb91102f2734372"
     },
     "4": "layout/lvs/modexp_lvs_report.json",
-    "5": {
-      "file": "verification/records/sta-corner-sweep/artifacts/20261027-013900-98bf55d/sta-corner-sweep-results.json",
-      "content_hash": "sha256:9cfbe9ee3774aab9a42ccc2897b8a7b5104c52548e583d034f80769af1b85377"
-    },
+    "5": [
+      {
+        "file": "verification/records/sta-corner-sweep/artifacts/20261214-060400-cf4ab83/sta-dr0021-results.json",
+        "content_hash": "sha256:9cfbe9ee3774aab9a42ccc2897b8a7b5104c52548e583d034f80769af1b85377"
+      },
+      "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json"
+    ],
     "6": {
       "not_applicable": {
         "spec": {
@@ -34,11 +37,11 @@
     "7": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
     "8": {
       "file": "verification/signoff/evidence/item-8-characterization.json",
-      "content_hash": "sha256:d68f28fd826766232137e454768b9b9f88e60b19bccf34ac2f57360e40ee624d"
+      "content_hash": "sha256:f0839f6c32b9843c1bf232a1a4ff25d67a3e2be05d5253ada0c1b6f36cbb7673"
     },
     "9": {
       "file": "verification/signoff/evidence/item-9-testbenches.json",
-      "content_hash": "sha256:53119a858c3beb9b4f281cddcab8b1b6e6b06386d8590a6ee7e683b8f806edd4"
+      "content_hash": "sha256:34284cc9846113193f60a0e333f99f243abc358d25412198f58cb417c698afe3"
     },
     "10": {
       "file": "verification/signoff/evidence/item-10-repo-hygiene.json",

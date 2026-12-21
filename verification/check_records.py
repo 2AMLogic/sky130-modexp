@@ -18,15 +18,28 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    must be valid JSON with the required keys (see `REQUIRED_META_KEYS`), and
    every field in `REQUIRED_PROSE_FIELDS` must appear as a non-empty
    top-level markdown bullet (`- **Field**: <non-empty value>`).
-3. **Supersedes integrity** -- a non-null `supersedes` value must name a
-   record that exists in the same experiment directory.
+3. **Supersedes integrity** -- `supersedes` is `null`/`"none"`, a single
+   record id (legacy scalar spelling), or a list of record ids (one fresh
+   record clearing several live ancestors). Every id must name a record
+   that exists in the same experiment directory, must not repeat within
+   the list, and must not be the record itself. The **Supersedes** prose
+   bullet must name the same set of ids as the metadata (free prose around
+   the ids is fine; an id the bullet explicitly says it does *not*
+   supersede is commentary, not a claim). Bullet ids are read from the
+   first line plus continuation lines only while the list visibly wraps
+   (previous line ends in `,` `;` `&` `and` `or`); ids on an unseparated
+   continuation line are treated as explanatory prose and are not
+   cross-checked. The append-only rule requires this: the frozen records
+   `drc-lvs/20260817-002327-4dd3bfa` and `drc-lvs/20260817-002415-4dd3bfa`
+   name other record ids in continuation prose.
 4. **Provenance hash freshness** -- for every record that is *not*
    superseded by another record (a "live" record), every
-   `provenance.inputs[].content_hash` is recomputed from the working tree
-   and must match. A live record whose cited source has since changed is a
-   stale record -- exactly the case this check exists to catch. Superseded
-   records are exempt (they are frozen history, not a claim about current
-   sources).
+   `provenance.inputs[].content_hash` is compared with the file's current
+   SHA-256, recomputed from the working tree once per run for each cited
+   path and shared by every record citing it, and must match. A live
+   record whose cited source has since changed is a stale record -- exactly
+   the case this check exists to catch. Superseded records are exempt (they
+   are frozen history, not a claim about current sources).
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -49,12 +62,48 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from _repo_utils import REPO_ROOT, run_git, sha256_of
 
 RECORDS_ROOT = REPO_ROOT / "verification" / "records"
 
+def normalize_supersedes(value) -> list[str]:
+    """Return the ids a record supersedes as a list.
+
+    `None`/`"none"` -> `[]`, `str` -> `[str]`, `list` -> itself (an empty list
+    means none). Anything else, or a non-string/empty element, raises
+    `ValueError` so callers report a lint error rather than crash.
+    """
+    if value is None or value == "none":
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(f"list elements must be non-empty strings, got {item!r}")
+            if item == "none":
+                raise ValueError("`none` is not valid inside a supersedes list")
+        return list(value)
+    raise ValueError(
+        f"must be null, \"none\", a record id, or a list of record ids, "
+        f"got {type(value).__name__}"
+    )
+
+
 RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
+
+# Record ids mentioned anywhere in a **Supersedes** bullet's value, and the
+# phrasing ("does **not** supersede", "not superseded by", ...) that marks a
+# mention as commentary about a record this record explicitly does NOT
+# retire. Committed records do name non-targets this way (frozen history,
+# append-only), so the bullet-vs-meta check exempts ids that appear after
+# such a cue instead of failing on them.
+_SUPERSEDES_BULLET_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{7,40}\b")
+_NEGATED_SUPERSEDE_RE = re.compile(r"not\*{0,2}\s*supersede", re.IGNORECASE)
+_LIST_WRAP_RE = re.compile(r"(?:[,;&]|\b(?:and|or))\s*$", re.IGNORECASE)
+_SENTENCE_BREAK_RE = re.compile(r"[.;]\s|[.;]$")
 
 REQUIRED_META_KEYS = (
     "record_id",
@@ -100,6 +149,26 @@ def _extract_meta_block(text: str, path: Path) -> dict:
         raise LintError(f"{path}: record-meta block is not valid JSON: {exc}") from exc
 
 
+class _LoadedRecord(NamedTuple):
+    """One tracked record, read and metadata-parsed once: its text plus
+    either the parsed record-meta (`meta`) or, when that block is missing or
+    malformed, the diagnostic (`meta_error`) in its place. Every later pass
+    reuses this result rather than reading and parsing the file again."""
+
+    path: Path
+    text: str
+    meta: dict | None
+    meta_error: str | None
+
+
+def _load_record(path: Path) -> _LoadedRecord:
+    text = path.read_text(encoding="utf-8")
+    try:
+        return _LoadedRecord(path, text, _extract_meta_block(text, path), None)
+    except LintError as exc:
+        return _LoadedRecord(path, text, None, str(exc))
+
+
 def _extract_prose_fields(text: str) -> dict:
     """Map required-field name -> value of its top-level bullet
     (`- **Field**: value`). A field is "present" if either the bullet line
@@ -133,25 +202,87 @@ def _extract_prose_fields(text: str) -> dict:
             break
         if not value and sub_content:
             value = " ".join(sub_content)
+        elif value and sub_content:
+            # The bullet line has text: continuation lines still belong to
+            # the value while a list is visibly wrapping (the previous line
+            # ends in a list separator, e.g. a wrapped `Supersedes` id
+            # list). Once a line ends without one, what follows is
+            # explanatory prose and stays out of the value.
+            parts = [value]
+            for line in sub_content:
+                if not _LIST_WRAP_RE.search(parts[-1]):
+                    break
+                parts.append(line)
+            value = " ".join(parts)
         fields[name] = value
         i = j if j > i + 1 else i + 1
     return fields
 
 
-def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
+def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str]) -> list[str]:
+    """The **Supersedes** bullet vs the record-meta `supersedes`.
+
+    The bullet is the human-readable half of the supersedes chain and the
+    meta is the machine-readable half (and the half the freshness exemption
+    reads), so the two must name the same records. Ids are compared as a
+    *set*: the minter writes `A, B` but hand-written bullets may carry free
+    prose around the ids (`` `A` (freshness -- rerun) ...``), and the ids
+    may sit on the indented continuation lines `_extract_prose_fields`
+    joins. An id mentioned *after* a negation cue in the same sentence ("... does **not**
+    supersede `<id>`") names a record this record explicitly does not
+    retire and is exempt from the comparison; the exemption is scoped per occurrence, so
+    an id affirmed elsewhere in the bullet is still claimed. Returns a list of lint
+    errors, empty when the halves agree.
+    """
+    if bullet is None or bullet.strip().lower() in _PLACEHOLDER_VALUES:
+        return []  # presence/placeholder already reported by the required-field check
+    cues = list(_NEGATED_SUPERSEDE_RE.finditer(bullet))
+
+    def negated(id_start: int) -> bool:
+        # An id is negated only if a cue precedes it within the same
+        # sentence; a sentence break re-opens affirmative claims.
+        prior = [c for c in cues if c.end() <= id_start]
+        if not prior:
+            return False
+        return _SENTENCE_BREAK_RE.search(bullet, prior[-1].end(), id_start) is None
+
+    ids = list(_SUPERSEDES_BULLET_ID_RE.finditer(bullet))
+    # Exemption is per occurrence: an id affirmed in one sentence stays
+    # claimed even if a later sentence negates (or merely mentions) it, and
+    # an affirmed id is not retracted by a separate negated mention.
+    claimed = {m.group(0) for m in ids if not negated(m.start())}
+    meta_set = set(meta_ids)
     errors = []
-    text = path.read_text(encoding="utf-8")
+    missing = sorted(meta_set - claimed)
+    if missing:
+        errors.append(
+            f"{path}: **Supersedes** bullet does not name meta supersedes "
+            f"id(s) {', '.join(missing)} -- bullet and record-meta must "
+            f"list the same records"
+        )
+    extra = sorted(claimed - meta_set)
+    if extra:
+        errors.append(
+            f"{path}: **Supersedes** bullet names {', '.join(extra)}, which "
+            f"the record-meta `supersedes` does not -- bullet and "
+            f"record-meta must list the same records"
+        )
+    return errors
+
+
+def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> list[str]:
+    errors = []
+    path = record.path
     experiment = path.parent.parent.name  # .../<experiment>/records/<id>.md
     stem = path.stem
 
     if not RECORD_ID_RE.match(stem):
         errors.append(f"{path}: filename `{path.name}` is not a valid record-id")
 
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError as exc:
-        errors.append(str(exc))
+    if record.meta_error is not None:
+        errors.append(record.meta_error)
         return errors  # nothing further to check without metadata
+    meta = record.meta
 
     for key in REQUIRED_META_KEYS:
         if key not in meta:
@@ -181,7 +312,7 @@ def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
                 f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
             )
 
-    prose = _extract_prose_fields(text)
+    prose = _extract_prose_fields(record.text)
     for field in REQUIRED_PROSE_FIELDS:
         value = prose.get(field)
         if value is None:
@@ -189,25 +320,49 @@ def lint_record(path: Path, all_record_ids_by_experiment: dict) -> list[str]:
         elif value.strip().lower() in _PLACEHOLDER_VALUES:
             errors.append(f"{path}: required field `{field}` is empty/placeholder")
 
-    supersedes = meta.get("supersedes")
-    if supersedes not in (None, "none"):
+    try:
+        supersedes = normalize_supersedes(meta.get("supersedes"))
+    except ValueError as exc:
+        errors.append(f"{path}: invalid `supersedes`: {exc}")
+        supersedes = []
+    else:
         known_ids = all_record_ids_by_experiment.get(experiment, set())
-        if supersedes not in known_ids:
-            errors.append(
-                f"{path}: supersedes `{supersedes}`, which has no record "
-                f"in `{experiment}/records/`"
-            )
+        seen: set[str] = set()
+        for target in supersedes:
+            if target in seen:
+                errors.append(f"{path}: supersedes lists `{target}` more than once")
+            seen.add(target)
+            if target == path.stem:
+                errors.append(f"{path}: supersedes itself (`{target}`)")
+            elif target not in known_ids:
+                errors.append(
+                    f"{path}: supersedes `{target}`, which has no record "
+                    f"in `{experiment}/records/`"
+                )
+        errors.extend(check_supersedes_bullet(path, prose.get("Supersedes"), supersedes))
 
     return errors
 
 
-def check_hash_freshness(path: Path, superseded_ids: set) -> list[str]:
+def check_hash_freshness(
+    record: _LoadedRecord, superseded_ids: set, current_hashes: dict[Path, str]
+) -> list[str]:
+    """Freshness of one record's cited inputs against the working tree.
+
+    `current_hashes` is the digest lookup the invocation owns, keyed by
+    working-tree path (issue #591). Live records routinely cite the same
+    inputs -- the RTL, the routed layout -- so the first record to cite a
+    file hashes it and every later record citing that file reuses the
+    digest instead of reading the bytes again. Only the digest is shared:
+    each record's own recorded hash is compared against it and keeps its own
+    diagnostic, so two live records minted against different revisions of
+    one file go stale independently. A missing path never enters the lookup;
+    it is checked and reported per record."""
     errors = []
-    text = path.read_text(encoding="utf-8")
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError:
+    path = record.path
+    if record.meta_error is not None:
         return errors  # already reported by lint_record
+    meta = record.meta
 
     record_id = meta.get("record_id")
     if record_id in superseded_ids:
@@ -224,7 +379,9 @@ def check_hash_freshness(path: Path, superseded_ids: set) -> list[str]:
                 f"{path}: input `{rel_path}` no longer exists in the working tree"
             )
             continue
-        current_hash = sha256_of(src)
+        current_hash = current_hashes.get(src)
+        if current_hash is None:
+            current_hash = current_hashes[src] = sha256_of(src)
         if current_hash != recorded_hash:
             errors.append(
                 f"{path}: provenance hash for `{rel_path}` is stale -- "
@@ -308,34 +465,34 @@ def main() -> int:
     for error in all_errors:
         print(f"  - {error}")
 
+    records = [_load_record(path) for path in record_files]
+
     all_ids_by_experiment: dict[str, set] = {}
-    metas_by_path: dict[Path, dict] = {}
-    for path in record_files:
-        experiment = path.parent.parent.name
-        stem = path.stem
-        all_ids_by_experiment.setdefault(experiment, set()).add(stem)
+    for record in records:
+        experiment = record.path.parent.parent.name
+        all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
+
+    superseded_ids: set[str] = set()
+    for record in records:
+        if record.meta_error is not None:
+            continue  # reported by lint_record
         try:
-            metas_by_path[path] = _extract_meta_block(
-                path.read_text(encoding="utf-8"), path
-            )
-        except LintError:
-            metas_by_path[path] = {}
+            superseded_ids.update(normalize_supersedes(record.meta.get("supersedes")))
+        except ValueError:
+            pass  # reported by lint_record
 
-    superseded_ids = {
-        meta["supersedes"]
-        for meta in metas_by_path.values()
-        if meta.get("supersedes") not in (None, "none")
-    }
-
-    for path in record_files:
-        errors = lint_record(path, all_ids_by_experiment)
-        errors += check_hash_freshness(path, superseded_ids)
+    # Created inside main() so every invocation -- including a second call
+    # in one process -- hashes the tree it actually sees (issue #591).
+    current_hashes: dict[Path, str] = {}
+    for record in records:
+        errors = lint_record(record, all_ids_by_experiment)
+        errors += check_hash_freshness(record, superseded_ids, current_hashes)
         if errors:
-            print(f"FAIL: {path.relative_to(REPO_ROOT)}")
+            print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
             for e in errors:
                 print(f"  - {e}")
         else:
-            print(f"OK:   {path.relative_to(REPO_ROOT)}")
+            print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
         all_errors.extend(errors)
 
     print()

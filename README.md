@@ -7,10 +7,10 @@ DRC/LVS-clean GDS by AI agents driving
 open-source digital flow — cocotb + Icarus for verification, Yosys for
 synthesis, OpenROAD for place-and-route.
 
-**Status: early.** The RTL and its bit-exact testbench exist, a synthesis
-baseline is measured, and the design has been placed and routed to a GDS
-with DRC and LVS run against it; nothing has taped out or been measured in
-silicon. See the maturity ladder below for where things currently stand.
+**Status: T1 sim-validated.** The routed GDS is DRC clean and LVS `match`
+against its as-built netlist. Gate-level verification passes, and the
+committed layout meets the ratified per-corner timing targets at all 18
+corners. The design has yet to tape out or be measured in silicon.
 
 **Built agent-native.** Every line of RTL, every testbench, every decision
 record and line of documentation in this repo was produced by AI agents
@@ -74,14 +74,21 @@ question, lives in [`spec/modexp.md`](spec/modexp.md).
 
 Maturity ladder: RTL + bit-exact verification → synthesis baseline →
 place-and-route with timing closure → DRC/LVS-clean GDS → shuttle seat →
-measured silicon. **Current position: routed GDS with DRC/LVS run against it,
-the bit-exact suite re-run at gate level against a netlist derived from that
-routed layout, and a delay-annotated (SDF) gate-level regression now passing;
-slow-corner (`ss`) timing closure (17/18 corners) and a fully clean DRC/LVS
-verdict remain open** (see
-[`spec/decision-records/0002`](spec/decision-records/0002-slow-corner-timing-closure-and-mm-red-critical-path.md),
-[`docs/signoff-claim.md`](docs/signoff-claim.md), and
-[`verification/gate-level/README.md`](verification/gate-level/README.md)).
+measured silicon. **Current position: T1 sim-validated.** The
+[graded tier report](verification/signoff/tier-report.json) records 10 items
+met and one not applicable. Propagated-clock STA reports zero setup and hold
+violations at all 18 ratified DR-0021 per-corner targets. Setup margins at the
+seven revised slow corners are thin. The sweep used no SPEF or clock
+uncertainty. The delay-annotated gate-level regression passes
+with partial SDF annotation. Icarus back-annotates net delays and drops the
+`TIMINGCHECK` sections. See the [signoff claim](docs/signoff-claim.md)
+and [gate-level verification guide](verification/gate-level/README.md).
+
+What the evidence has to do next is laid out in the T1→T4 ladder at
+[`2AMLogic/klayout-tools`'s `docs/design-evidence-tiers.md`
+(v0.8.0)](https://github.com/2AMLogic/klayout-tools/blob/v0.8.0/docs/design-evidence-tiers.md),
+bundled inside the pinned `klayout-tools==0.8.0` wheel that grades
+[`verification/signoff/tier-report.json`](verification/signoff/tier-report.json).
 
 ## Reproducing it
 
@@ -90,7 +97,7 @@ verdict remain open** (see
                          # by content hash) + pinned sky130A, and a report of
                          # any missing iverilog/openroad
 npm run test             # WIDTH = 4/6/8/16 bit-exact cross-check under Icarus
-npm run lint             # evidence-record linter (+ its own self-test)
+npm run lint             # evidence-record lint and verification checks
 ```
 
 Pinned tool and PDK versions are in [`docs/environment.md`](docs/environment.md).

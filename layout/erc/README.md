@@ -25,47 +25,27 @@ klt erc layout/modexp.gds layout/erc/erc-supply-spec.json \
   > layout/erc/modexp-erc-supply-report.json
 ```
 
-**Updated by issue #301**: regenerated with `klt 0.8.0` (klayout `0.30.13`)
-using `--findings-only --omit-antenna-tables` and no `--pdk`, shrinking the
-report from ~5.9 MB to ~79 KB. `erc_findings`, `erc_finding_count`,
-`erc_status`, `erc_coverage`, `nets`, `spec` and the input `content_hash` are
-identical to the report it replaces; the top-level `status` is now
-`not_checked` (was `clean_partial`) and `gates` is empty. The #232 paragraph
-below describes the earlier `--pdk sky130` form.
-
-**Updated by issue #232**: re-run on the regenerated `layout/modexp.gds` with
-`klt 0.7.1.dev1127+gd1dc0fc090d4` (the `scripts/setup-env.sh` pin), klayout
-`0.30.12`. The report's `provenance.input.content_hash` is
-`sha256:cc970173409a1fcb28f6bc8c1c916f90d0f5fedf88fff3690cb91102f2734372`, the
-committed GDS. Result: `erc_status: clean`, `erc_finding_count: 0`, `VPWR` and
-`VGND` one island each, 1842 gate nets. The command gained `--pdk sky130`:
-without it this klt reports the top-level `status` as `not_checked` (every
-antenna verdict `unchecked`; the connectivity verdict `erc_status` is `clean`
-either way), whereas the previous klt reported a plain `clean`. With it the
-top-level `status` is `clean_partial` (every gate `pass_partial`: the built-in
-antenna table covers only part of the rules) -- a different vocabulary from the
-`clean` of the klt 0.5.0 report this replaces, not a weaker connectivity
-result. The label-text and gate-net counts quoted below were measured on the
-previous GDS (1848 gate nets); the current ones are in the report itself.
-
-**Updated by issue #235**: the report was regenerated with the `nwell_tap`
-tie declared (same klt, klayout and command). The GDS hash is unchanged.
-`erc_finding_count` stays 0 and `erc_status` stays `clean`; the `no_ties_declared`
-inapplicable entry is replaced by the checked `nwell_tap` tie.
+The committed report is the live one: `klt 0.8.0` (klayout `0.30.13`) on the
+committed `layout/modexp.gds` (`sha256:cc970173…`), `erc_status: clean`,
+`erc_finding_count: 0` over 1842 gate nets, `status: not_checked` with `gates[]`
+omitted (issue #301; why, below), and the `nwell_tap` tie checked (issue #235).
+The superseded `--pdk sky130` / `clean_partial` form (#232) and the earlier
+layers are in `git log -- layout/erc/README.md`.
 
 ## Reading the verdict
 
-`status: clean`, `erc_finding_count: 0` over 1848 gate nets — and zero
-*is* the verdict, not an absence of one:
+`erc_status: clean`, `erc_finding_count: 0` over 1842 gate nets (`status:
+not_checked`, antenna scope omitted below) — and zero *is* the verdict, not
+an absence of one:
 
 - `erc.unconnected_net` fires when a declared net matches **zero** islands
   (nothing carries that label) **or more than one** (the rail is split
   into pieces that never touch). The spec declares `VPWR` and `VGND`
-  (`kind: "supply"`), whose label set — 3095 `VPWR` + 3095 `VGND` texts
-  across `li1.label` (67/5) and `met1.label` (68/5), i.e. every
-  standard-cell and tap-cell PG pin in the design — resolves to exactly
-  one island each. The split-rail case is the no-PDN failure mode this
-  read exists to catch.
+  (`kind: "supply"`), whose label set — every standard-cell and tap-cell
+  PG pin text across `li1.label` (67/5) and `met1.label` (68/5), 4,669 and
+  6,128 label texts per layer (`provenance.label_layers`; the report records
+  no per-supply split) — resolves to exactly one island each. The
+  split-rail case is the no-PDN failure mode this read exists to catch.
 - `erc.supply_short` fires when two declared supply names resolve to the
   same island. `VPWR` and `VGND` do not.
 
@@ -84,8 +64,9 @@ spellings (`VPWR`/`VGND`) and not the top-level `VDD`/`VSS`: they are two
 label spellings of the same two islands by the DEF's own join, and `klt
 erc` correctly reports two declared names on one island as a short — so
 declaring both would misreport the intended join. The cell-side spelling
-is the stronger test (3095 labels per supply must all stitch into one
-island, not just the one top-level pin text).
+is the stronger test (thousands of label texts per supply, within the 4,669
+`li1` and 6,128 `met1` texts above, must all stitch into one island, not
+just the one top-level pin text).
 
 The report is generated with `--findings-only --omit-antenna-tables` and no
 `--pdk` (klt rejects `--findings-only` together with `--pdk`): the per-gate
@@ -106,10 +87,9 @@ the tie carries `tap_is_dedicated: true` and is graded as checked work:
 `erc_coverage.skipped` is empty, and `erc_finding_count` is 0. This replaces
 the earlier omission of `ties[]`, which was a workaround for
 klayout-tools#2169 (a declared tie collapsing the design into one island and
-reporting a false `erc.supply_short`); the pinned klt
-(`0.7.1.dev1127+gd1dc0fc090d4`) no longer does that on this layout --
-`VPWR` and `VGND` still resolve to one island each, with no
-`erc.supply_short`.
+reporting a false `erc.supply_short`); the pinned klt (`0.8.0`) no longer
+does that on this layout -- `VPWR` and `VGND` still resolve to one island
+each, with no `erc.supply_short`.
 
 Falsifiability control (variant spec, not committed): the same tie declared
 against `VGND` instead of `VPWR` reports 26 `erc.missing_tie` findings (one

@@ -4,7 +4,8 @@
 # environment.
 #
 #   1. Creates a local .venv (Python) and installs `klayout-tools` (`klt`)
-#      into it at the pinned PyPI release below.
+#      into it at the pinned PyPI release from scripts/klt-pin.sh, and
+#      `cocotb` at the pinned PyPI release from scripts/cocotb-pin.sh.
 #   2. Installs the pinned Yosys build (YoWASP wheel) into that .venv and
 #      verifies its WebAssembly module's sha256 -- the mapper identity that
 #      `yosys -V` does NOT report (issue #143) -- then exposes it as
@@ -36,11 +37,23 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
+# The shared klayout-tools and cocotb PyPI release pins (`KLT_VERSION`,
+# `COCOTB_VERSION`), read through the one pin helper the CI installers and
+# verification/signoff/run-signoff.sh use too (issue #636).
+# shellcheck source=pin-env.sh
+. "${REPO_ROOT}/scripts/pin-env.sh" || {
+  echo "FATAL: cannot source ${REPO_ROOT}/scripts/pin-env.sh -- it must travel with this script." >&2
+  exit 1
+}
+pin_env_require_version klt "${REPO_ROOT}/scripts/klt-pin.sh" KLT_VERSION
+pin_env_require_version cocotb "${REPO_ROOT}/scripts/cocotb-pin.sh" COCOTB_VERSION
+
 # --- pinned versions -- keep in sync with docs/environment.md -------------
 # Enforced by verification/check_pins.py (npm run lint / CI `records` job):
-# every constant in this block must appear in that doc's "Pinned versions"
-# table. Keep assignments in plain NAME="value" form so it can parse them.
-KLT_VERSION="0.8.0"
+# every constant in this block (plus KLT_VERSION from scripts/klt-pin.sh and
+# COCOTB_VERSION from scripts/cocotb-pin.sh above) must appear in that doc's
+# "Pinned versions" table. Keep assignments in plain NAME="value" form so it
+# can parse them.
 CIEL_VERSION="2.6.1"
 CIEL_PDK_FAMILY="sky130"
 CIEL_SKY130_VERSION="f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
@@ -70,7 +83,7 @@ for arg in "$@"; do
       PDK_ROOT="${arg#--pdk-root=}"
       ;;
     -h|--help)
-      sed -n '2,31p' "${BASH_SOURCE[0]}"
+      sed -n '2,/^set -uo/{/^set -uo/d;p;}' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
@@ -83,10 +96,10 @@ done
 status=0
 
 echo "== 1/4 python venv =="
-# cocotb 2.0.1 (pinned by klt) refuses to build on Python > 3.13 with a
-# RuntimeError, not a graceful skip -- pick a compatible interpreter up
-# front so that failure surfaces here, as an actionable message, rather
-# than as a pip build-backend traceback in step 2.
+# cocotb (COCOTB_VERSION, from scripts/cocotb-pin.sh) refuses to build on
+# Python > 3.13 with a RuntimeError, not a graceful skip -- pick a compatible
+# interpreter up front so that failure surfaces here, as an actionable
+# message, rather than as a pip build-backend traceback in step 2.
 PYTHON_BIN=""
 for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
   found="$(command -v "${candidate}" || true)"
@@ -104,7 +117,7 @@ done
 
 if [ -z "${PYTHON_BIN}" ]; then
   echo "FATAL: no Python <= 3.13 interpreter found on \$PATH."
-  echo "  cocotb 2.0.1 (the version klt/verification/cross_check.py pin)"
+  echo "  cocotb ${COCOTB_VERSION} (the version this script pins)"
   echo "  refuses to build on Python 3.14+."
   echo "  -> install a compatible interpreter, e.g.:"
   echo "       brew install python@3.13   (macOS/Homebrew)"
@@ -151,7 +164,7 @@ if ! "${VENV_PIP}" install --quiet --upgrade pip; then
 fi
 
 if ! "${VENV_PIP}" install --quiet \
-    "klayout-tools==${KLT_VERSION}" cocotb "ciel==${CIEL_VERSION}"; then
+    "klayout-tools==${KLT_VERSION}" "cocotb==${COCOTB_VERSION}" "ciel==${CIEL_VERSION}"; then
   echo "FATAL: failed to install klayout-tools/cocotb/ciel into ${VENV_DIR}."
   echo "  -> common causes: no network access to PyPI, or no C/C++"
   echo "     toolchain for a dependency's native build (install Xcode CLI"

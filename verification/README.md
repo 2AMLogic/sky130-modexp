@@ -45,33 +45,91 @@ need a concrete schema to be checkable rather than aspirational:
   cross-check (see "Why a separate cross-check driver" below).
 - `gate-level/` — post-route **gate-level** simulation: the derived netlist
   of the routed layout, the `klt functional-verification` request that runs
-  `test_modexp.py` (unmodified, via a symlink) against it, and the converter
-  that produces the netlist. See "Gate-level simulation: the netlist
-  derivation gap" below and `verification/gate-level/README.md`.
-- `check_records.py` — the evidence-record linter (see "Enforcement").
-- `test_check_records.py` — the linter's own self-test: one executable
-  negative case per violation class named below, run against a throwaway
-  fixture repo. A linter that silently stops catching a violation is worse
-  than no linter, so the enforcement is itself tested.
+  `test_modexp.py` (unmodified — this very file, reached through the
+  request's `testbench.search_path`) against it, and the converter
+  that produces the netlist. See "Gate-level simulation (`gate-level-sim`)"
+  below and `verification/gate-level/README.md`.
+- `check_records.py` / `test_check_records.py` — the evidence-record linter
+  and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
-  self-test: asserts every pin constant in `scripts/setup-env.sh` appears in
-  `docs/environment.md`'s "Pinned versions" table, and that the table names
-  no stale pin (see "Enforcement").
+  self-test (see "Enforcement").
+- `_repo_utils.py` / `test_repo_utils.py` — the shared repo-root, `git`,
+  content-hash and `klt`-resolution helpers every entry point here imports
+  (and the fleet stager's content hash and `klt` resolution,
+  `flow/stage-par-corners-fleet.py`), and their self-test.
+- `artifact_store.py` / `test_artifact_store.py` — the fail-closed
+  `klt artifact put` writer (see "Artifact store") and its self-test.
+- `check_artifact_manifests.py` / `test_check_artifact_manifests.py` — the
+  manifest validator `npm run lint` runs, and its self-test.
+- `repro_out_of_domain_mismatch.py` — reproduction harness for decision
+  record 0001's out-of-domain mismatch; violates `base_in < mod_in` on
+  purpose, so it is never part of the correctness gate.
+- `test_cross_check_mint.py` / `test_cross_check_fail.py` /
+  `test_cross_check_klt_resolution.py` — `cross_check.py`'s self-tests
+  (record minting, failing-`WIDTH` diagnosability, the no-`klt` FATAL).
+- `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
+  self-test for resolving `klt` and the PDK's cell models.
+- `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
+  self-tests below share (issue #615): a recording stand-in for each named
+  tool, first on the test process's `$PATH` for the run, with `$PATH`
+  restored on exit, and the invocation log each suite reads and clears
+  between cases. Each suite keeps its own tool set, its fixture-only child
+  environment and its own diagnostic.
+- `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
+  (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
+  `ok` report whose corner runs are exactly the requested corners at `route`
+  (issue #569), driving the real CLI against a stub `klt`; and its output
+  collection, against a stub stage directory the stub `klt` leaves behind
+  (issue #601): each corner directory is walked once, the DEF/GDS/Verilog
+  index matches hashes computed in the test down to relative paths, bytes
+  and SHA-256, the metrics and logs are copied byte for byte and nothing
+  else is, and a listing or hash failure skips that corner's metrics and
+  index entry while a copy failure keeps the completed entry, the other
+  corner collected either way; the shard child runs with none of the test's
+  environment, so the runner's `openroad` and `yosys` version probes launch
+  nothing from the parent `$PATH` (issue #604); the collector checks an
+  entry's suffix before its file type, so the database and the nested
+  directory get no file-type check, and one set to fail on the database
+  fails nothing (issue #609); the shard request is the committed request
+  with only `pdk.rebuild_corners` replaced -- by the requested corners in
+  the committed order, whatever order they were named in -- byte for byte
+  in `flow/` and in the output copy, the output copy of the committed
+  request matches the source byte for byte, and an unknown or repeated
+  corner name is refused on stderr before any request is written
+  (issue #612).
+- `test_stage_par_corners_fleet.py` — the fleet stager's self-test
+  (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
+  `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
+  the lint accepts stages (an indented one stages the same payload), while a
+  missing, empty, malformed or unreadable pin, or a host deck at another
+  revision, fails with a one-line message before an archive is written
+  (issue #585); the netlist and archive digests it prints are held to hashes
+  of the committed netlist and of the staged tarball (issue #587); a `$KLT`
+  that cannot be executed stops staging before an archive, naming the
+  override, even beside a working checkout `.venv/bin/klt`, while an unset
+  `$KLT` stages the same payload through the checkout `.venv`, or through
+  `$PATH` when the `.venv` copy lacks its execute bit (issue #574); the
+  stager child runs with none of the test's environment, so a checkout stub
+  that cannot run fails before an archive without reaching a `klt` on the
+  parent `$PATH` (issue #600); the submit command it prints carries a staging
+  directory with a space, a single quote or a `$` to `--tarball` and `--out`
+  as one shell word, read back by shlex and by bash alike, and a plain
+  one unquoted (issue #560); drives the real CLI against a stub `klt`.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
   formula (issue #280). Not RTL; run with `verification/cycle-price/run.sh`.
 - `records/` — the append-only evidence records this convention produces.
-- `signoff/` — the `klt signoff --manifest` block manifest, the pinned
-  T1 tier checklist it grades against, the committed tier-verdict report,
-  and the runner/CI gate that keeps them from rotting. This is the
+- `signoff/` — the `klt signoff --manifest` block manifest, the committed
+  tier-verdict report, and the runner that checks it in CI against the T1
+  checklist bundled in the pinned klt wheel. This is the
   **machine-readable verdict of record for the block's gap to T1**
   (issue #130) — see `signoff/README.md`. Not append-only like `records/`:
   the manifest and report are living artifacts, regenerated in-step with
   the evidence they cite.
 
-Run the klt-driven suite (default `WIDTH=16`, 2 directed + randomized tests)
-with:
+Run the single-request suite (default `WIDTH=16`, 2 directed + randomized
+tests) with:
 
 ```bash
 klt functional-verification verification/request-modexp.json --format json
@@ -82,13 +140,14 @@ each, pinned seed) with:
 
 ```bash
 python3 verification/cross_check.py          # report only (what `npm run test` runs)
-python3 verification/cross_check.py --mint-record   # also write a new evidence record
 
 # prove the seed is pinned rather than defaulted: two runs, identical bytes
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/a
 python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tmp/b
 cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
 ```
+
+To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
 
 `cross_check.py` re-executes itself under `.venv/bin/python3` when the
 invoking interpreter cannot import cocotb but the venv provisioned by
@@ -101,91 +160,75 @@ See `docs/baseline.md` for the full reproduction recipe, including the
 synthesis cell-count measurement, and `docs/environment.md` for the pinned
 tool/PDK versions.
 
-## Why a separate cross-check driver (the klt gap)
+## Why a separate cross-check driver (and the klt gap that is now closed)
 
-`klt functional-verification`'s request schema
-(`klt.functional_verification.request/1`) has no field to override a
-Verilog `parameter`, so a checked-in request can only elaborate a design's
-*default* parameterization — `request-modexp.json` only ever exercises
-`WIDTH=16`. `modexp.v`'s bit-exactness at `WIDTH` = 4, 6, 8, 16 (the claim in
-`docs/baseline.md` and the revisit trigger in `spec/modexp.md`) therefore
-cannot be reproduced through `klt` alone today.
+`modexp.v`'s bit-exactness at `WIDTH` = 4, 6, 8, 16 (the claim in
+`docs/baseline.md` and the revisit trigger in `spec/modexp.md`) needs the
+design elaborated at four different parameterizations.
+`request-modexp.json` pins no `parameters` object, so it only ever exercises
+the default `WIDTH=16`; the remaining widths come from
+`verification/cross_check.py`, which synthesizes **one `klt
+functional-verification` request per `WIDTH`** — each carrying
+`"parameters": {"WIDTH": <n>}`, which the pinned klt validates and forwards
+to both `Runner.build(parameters=...)` and `Runner.test(parameters=...)` —
+and runs `cross_check_tb.py` (a purpose-built cocotb test module, distinct
+from `test_modexp.py`) against each one. Every simulator run in this repo
+therefore goes through `klt`, per `CLAUDE.md`'s "drive engines through klt"
+rule.
 
-`verification/cross_check.py` closes that gap the same way any client of
-cocotb's own `Runner` API would: it drives Icarus directly via
-`cocotb_tools.runner`, which *does* accept a `parameters=` mapping, to
-elaborate `rtl/modexp.v` at each `WIDTH` and run `cross_check_tb.py`
-(a purpose-built cocotb test module, distinct from `test_modexp.py`) against
-it. This is a stopgap, not a preferred pattern — `klt` is still the driven
-entry point for synthesis and for the default-parameterization functional
-run, per `CLAUDE.md`'s "drive engines through klt" rule. The missing
-parameter override itself is filed as a friction-protocol issue, generic and
+That was not always so, and the history is the point of the friction
+protocol rather than a footnote. Until the pin in `docs/environment.md`
+reached `klayout-tools==0.8.0`, the `klt.functional_verification.request/1`
+schema had **no** field to override a Verilog `parameter`, so this driver
+elaborated each `WIDTH` itself through cocotb's own `Runner` API
+(`cocotb_tools.runner`), driving Icarus directly. That bypass was recorded
+here as a stopgap with an explicit exit condition — retire it once `klt`
+gains a parameter override — and the gap was filed, generic and
 design-detail-free, at
-[`2AMLogic/klayout-tools#610`](https://github.com/2AMLogic/klayout-tools/issues/610)
-— once `klt functional-verification` gains a parameter override, this
-driver script should be retired in favor of a plain klt request per `WIDTH`.
+[`2AMLogic/klayout-tools#610`](https://github.com/2AMLogic/klayout-tools/issues/610),
+which is now closed as completed. The exit condition is met and the bypass
+is gone: `cross_check.py` no longer imports `cocotb_tools.runner` at all.
 
-## Gate-level simulation: the netlist derivation gap (and the workaround)
+What the script still owns is everything the request contract has no field
+for, which is why "retire the driver entirely" was never the exit condition:
+
+| Concern | Where it lives |
+|---|---|
+| `WIDTH` override | `request.parameters` (klt) |
+| cocotb's own seeding | `request.options.random_seed` (klt) |
+| per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
+| case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
+| `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
+| failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
+
+`options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
+separate knobs: the recorded vectors are drawn from
+`random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
+global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
+value so nothing in a run draws from OS entropy.
+
+## Gate-level simulation (`gate-level-sim`)
 
 The `gate-level-sim` experiment re-runs `test_modexp.py` — the same file,
-byte for byte, reached through a git symlink rather than a copy — against a
-gate-level netlist of the **routed layout** instead of against
-`rtl/modexp.v`. That requires a netlist of what P&R actually built, and
-there is no such artifact:
+byte for byte, reached through the gate-level request's
+`testbench.search_path` rather than a copy — against a
+gate-level netlist of the **routed layout** instead of against `rtl/modexp.v`.
+That netlist is derived from `layout/modexp.gds` itself: the `klt extract
+--abstract-cells` abstraction the LVS flow produces is converted to
+structural `sky130_fd_sc_hd` Verilog by
+`verification/gate-level/spice_to_verilog.py`, which refuses to write output
+disagreeing with `layout/lvs/modexp_layout_extract_report.json`. So the
+simulated design's provenance runs through the drawn geometry, not through
+P&R's own view of what it built — a cross-check of the committed as-built
+netlist `layout/modexp.v`, deliberately kept alongside it rather than
+replaced by it.
 
-- `klt place-and-route`'s response contract carries `def_path` and
-  `gds_path` **only**. There is no `write_verilog`-equivalent netlist export
-  at this repo's pinned `klt` revision, and no SDF export either.
-- The one Verilog artifact #7's run produced,
-  `verification/records/place-and-route/artifacts/20260814-203901-c741877/modexp_synth_tied.v`,
-  is that record's own **"netlist (post-synthesis)"** — the netlist fed
-  *into* P&R. #8 established that the routed layout has 718 instances
-  against its 683 (+1 tie): 35 CTS/timing-fixup insertions and 5 resizes.
-  Simulating it and calling the result "post-route" would be an overclaim
-  that *passes*, so no test failure would ever surface it.
-
-The workaround, and the reason this experiment's netlist has provenance
-worth trusting: **derive the netlist from the layout itself**.
-`verification/gate-level/spice_to_verilog.py` converts #8's
-`layout/lvs/modexp_layout_abstracted.spice` (the `klt extract
---abstract-cells` abstraction of `layout/modexp.gds`) into structural
-Verilog instantiating `sky130_fd_sc_hd` cells, and refuses to write output
-that disagrees with `layout/lvs/modexp_layout_extract_report.json` on
-instance counts (718), cell types (59), pin count (68), or net membership —
-or that contains a two-driver short or a floating cell input.
-
-**What that netlist does and does not model** — restating #8's own scope
-caveat, which carries forward here verbatim, plus what is specific to
-simulation:
-
-- **No parasitic extraction.** No R, no C, no coupling; `klt extract` was
-  run without `--parasitics` and nothing here reads a SPEF.
-- **No timing, and no corner.** Zero-delay logic (the only delay is a 1 ns
-  `UNIT_DELAY` on flop outputs, a race-avoidance device, not a
-  characterized delay). sky130A ships 18 liberty corners but a single,
-  corner-independent set of Verilog cell models, so corner-dependence enters
-  a simulation only via SDF — which is the blocked leg. Timing evidence
-  remains `verification/records/place-and-route/`'s OpenSTA corner sweep.
-- **No power/ground network.** Power pins are dropped (`USE_POWER_PINS`
-  undefined); this GDS has no PDN, so extracted rail connectivity is
-  fragmented per placement row.
-- **Cell-instance granularity, not transistor level** — each cell is the
-  PDK's own behavioural model; its transistors are foundry-qualified library
-  content.
-- **Not an independent check of the extraction.** Extraction and simulation
-  share `klt extract`'s output as a common input.
-
-The upstream gaps are filed:
-[klayout-tools#1001](https://github.com/2AMLogic/klayout-tools/issues/1001)
-(no compile-time defines in the `functional-verification` request),
-[#1002](https://github.com/2AMLogic/klayout-tools/issues/1002) (no SDF
-export / no SDF option — the blocker for delay-annotated runs),
-[#1003](https://github.com/2AMLogic/klayout-tools/issues/1003) (testbench
-module must sit next to the request),
-[#1004](https://github.com/2AMLogic/klayout-tools/issues/1004) (the accepted
-SDF re-sim recipe needs Icarus >= 13), and
-[#996](https://github.com/2AMLogic/klayout-tools/issues/996) (no as-built
-netlist export — filed by #8, fixed upstream later than this repo's pin).
+[`verification/gate-level/README.md`](gate-level/README.md) is the single
+description of that experiment: what each leg runs and what it showed, the converter's
+provenance guards and the counts they enforce, what the netlist does and
+does not model (no parasitics, no timing, no corner dependence, no modelled
+power network, cell-instance granularity), and the upstream gaps filed along
+the way.
 
 ## Directory / naming convention
 
@@ -207,10 +250,11 @@ verification/records/
 - **`<experiment-slug>`** — short, descriptive, kebab-case name for the
   claim being verified. The slugs in use are `width-cross-check`,
   `synthesis-baseline`, `place-and-route`, `drc-lvs`, `gate-level-sim`,
-  `cycle-price`, and `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
+  `cycle-price`, `sta-corner-sweep` (standalone multi-corner STA of the *committed* routed
   DEF via `klt sta`, distinct from `place-and-route`'s own per-corner
   rebuild sweeps — see that directory's records for why the two are not
-  interchangeable). One directory per distinct claim, not per run.
+  interchangeable), and `power-estimate`. One directory per distinct claim,
+  not per run.
 - **`<record-id>`** — unique and traceable:
   `<YYYYMMDD>-<HHMMSS>-<short-git-sha>` (e.g. `20260808-031948-5488082`),
   identical grammar to the analog canaries' convention. Re-runs mint a new
@@ -222,8 +266,9 @@ verification/records/
   sense (a digital run has no PVT sweep) — it holds whatever raw outputs
   substantiate that specific record: per-`WIDTH` JSONL vector transcripts
   for a cross-check record, the raw `klt synthesize` JSON envelope plus a
-  mapped-netlist snapshot for a synthesis record, and (once the P&R issue
-  lands) the equivalent for place-and-route / DRC / LVS records.
+  mapped-netlist snapshot for a synthesis record, and the equivalent
+  raw outputs for the `place-and-route`, `drc-lvs`, `gate-level-sim`,
+  `sta-corner-sweep` and `power-estimate` records.
 - **`artifacts/<record-id>/candidates/`** (introduced by issue #132) is for
   the one case where a record's evidence is *not* about the committed
   design: measurements of **candidate** builds — a "what would it take?"
@@ -247,12 +292,26 @@ artifact store with `klt artifact put`; git keeps a manifest under
 sha256, `artifact:` URI per object) plus the record `.md`. Evidence bytes are
 private and manifests are public, so a manifest is safe to commit.
 
-- `python3 verification/cross_check.py --mint-record` does this itself for
-  the `width-cross-check` transcripts: it stages them in the git-ignored
-  `.artifact-staging/`, stores them, writes the manifest, and only then writes
-  the record. It fails closed -- if `$KLT_ARTIFACT_BROKER` is unset, `klt`
-  lacks `artifact put`, or the broker is unreachable, it exits nonzero and
-  writes no manifest and no record. There is no fallback to committing bytes.
+- `python3 verification/cross_check.py --mint-record --author "NAME (issue #N)"`
+  does this itself for the `width-cross-check` transcripts: it stages them in
+  the git-ignored `.artifact-staging/`, stores them, writes the manifest, and
+  only then writes the record. It fails closed -- if `$KLT_ARTIFACT_BROKER` is
+  unset, `klt` lacks `artifact put`, or the broker is unreachable, it exits
+  nonzero and writes no manifest and no record. There is no fallback to
+  committing bytes. Mint records deliberately, outside routine CI, since each
+  invocation that succeeds creates a new record.
+  - `--author` is required with `--mint-record`: the record's
+    **Timestamp / author** line is evidence provenance, not a constant.
+  - `--supersedes RECORD_ID` retires an existing record of the same
+    experiment, writing that id into both the `record-meta` `supersedes` key
+    and the **Supersedes** bullet. Repeat the flag to retire several live
+    records with one fresh record (one id is written as the scalar spelling,
+    several as a JSON list and a comma-separated bullet). That is what exempts the retired record
+    from `check_records.py`'s hash-freshness check, so it is the only way to
+    replace a live record once a hashed input (`rtl/modexp.v`,
+    `verification/cross_check_tb.py`) has changed. An id with no matching
+    record exits nonzero *before* the simulation runs and before anything is
+    stored -- `klt artifact put` is permanent, so a typo must not get that far.
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
   `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
@@ -266,7 +325,25 @@ private and manifests are public, so a manifest is safe to commit.
 - `python3 verification/check_artifact_manifests.py` (part of `npm run lint`)
   validates every manifest: v1 schema, `artifact:` URIs only, no `s3://`,
   `arn:aws:` or `http(s)://` strings (the broker URL is never written into
-  the repo), and no tracked file whose sha256 matches a manifest entry.
+  the repo), and no *newly* committed file whose sha256 matches a manifest
+  entry.
+  - "Newly" means added or modified relative to the merge-base with
+    `--base-ref` (default `origin/main`). The rule is there to stop a new
+    run's raw bytes being committed beside the manifest that replaces them,
+    and that is exactly what the diff covers: a copy or rename of legacy
+    bytes to a new path still fails, because the diff is taken with
+    `--no-renames` and the new path counts as an addition.
+  - Scoping it is what makes a *correct* re-run mintable at all. The legacy
+    `width-cross-check` and `gate-level-sim` transcripts under `artifacts/`
+    predate this convention and are frozen (append-only, below); a pinned-seed
+    re-run reproduces those bytes exactly, so the unscoped rule made every new
+    manifest collide with evidence nobody is allowed to delete.
+  - If the base ref cannot be resolved the checker prints a `NOTICE:` and
+    falls back to checking **every** tracked file. It never silently exempts.
+  - Limit: this is a PR-time gate. On `main` the merge-base with `origin/main`
+    is `HEAD`, so the diff is empty -- the same property `check_records.py`'s
+    append-only check already has. CI's lint job checks out full history
+    (`fetch-depth: 0`) so the merge-base resolves there.
 - Manifest-forward only: evidence already under `artifacts/` and the living
   signoff reports under `layout/` stay where they are (append-only).
 
@@ -280,8 +357,12 @@ Each record is a markdown file, `records/<record-id>.md`, with two parts:
 
    - `record_id` — must equal the filename stem.
    - `experiment` — the experiment-slug this record belongs to.
-   - `supersedes` — `null`, or the `record_id` of a prior record in the
-     same experiment directory this one corrects/replaces.
+   - `supersedes` — `null`, the `record_id` of a prior record in the
+     same experiment directory this one corrects/replaces (scalar spelling,
+     used by every record committed before issue #336), or a list of such
+     `record_id`s when one record retires several live ancestors. Ids in a
+     list must be distinct, must exist in the same experiment, and must not
+     name the record itself; `[]` means none.
    - `git_revision` — the full design git revision this record was
      produced against.
    - `provenance` — the klt provenance block:
@@ -299,12 +380,13 @@ Each record is a markdown file, `records/<record-id>.md`, with two parts:
 
    - **Record ID** — matches the metadata block and the filename.
    - **Claim** — which spec/doc line this record substantiates (e.g.
-     `docs/baseline.md#the-measurement`, or once available,
-     `spec/modexp.md#<anchor>`).
-   - **Design provenance** — `rtl` (`rtl/<file>.v` @ `<git-sha>`) today;
-     once post-synthesis/post-P&R records exist, `netlist` (post-synthesis)
-     or `layout` (post-P&R, extracted) analogous to the analog convention's
-     schematic/extracted distinction.
+     `docs/baseline.md#the-measurement`, or `spec/modexp.md#<anchor>`).
+   - **Design provenance** — `rtl` (`rtl/<file>.v` @ `<git-sha>`),
+     `netlist` (post-synthesis) or `layout` (post-P&R, extracted), as the
+     whichever the claim was measured against — analogous to the analog
+     convention's schematic/extracted distinction. All three forms are in
+     use: e.g. the `place-and-route` records are the `netlist` form, the
+     `power-estimate` records the `layout` form.
    - **Run configuration** — the exact tool invocation and settings (engine,
      `WIDTH` set, case count, seed, PDK corner, clock constraint, ...).
    - **Statistical convention** — sample size / seed for a randomized claim,
@@ -318,7 +400,8 @@ Each record is a markdown file, `records/<record-id>.md`, with two parts:
      test, and the raw artifacts under `artifacts/<record-id>/`.
    - **Timestamp / author** — ISO-8601 UTC timestamp and who (human or
      agent) minted the record.
-   - **Supersedes** — `none`, or the prior `<record-id>` this corrects.
+   - **Supersedes** — `none`, the prior `<record-id>` this corrects, or a
+     comma-separated list of prior `<record-id>`s.
 
 ## Append-only rule
 
@@ -340,78 +423,114 @@ be trusted at `HEAD` and a fresh record is required. Superseded records are
 exempt from this re-check: they are frozen history describing what was true
 at the commit they cite, not a live claim about the current tree.
 
-**Semantic-merge races and the "twin record" pattern.** Two PRs that edit
+**Semantic-merge races and list-valued `supersedes`.** Two PRs that edit
 the *same* source file in non-overlapping regions can merge cleanly (no
 textual conflict) while each PR's own evidence record — minted against its
 single-PR branch tip — pins a `content_hash` that matches neither the
-merged file nor the other PR's record. This can leave **two independent
+merged file nor the other PR's record. This can leave **several independent
 live records** simultaneously stale on the same shared-file hash (#69 is
-the worked example). Because a record's `supersedes` field names exactly
-one prior record, one new record cannot supersede both stale records by
-itself. The fix is a **pair of twin records**, minted together against the
-same (already-merged) working tree, each naming one of the two stale
-records in its own `supersedes` field and cross-linking to the other via
-"Links" — not a schema change to make `supersedes` a list. See
+the worked example). Mint **one** fresh record against the merged working
+tree and name every live ancestor it clears in `supersedes` as a list
+(`cross_check.py --mint-record --supersedes A --supersedes B`, or by hand:
+`"supersedes": ["A", "B"]` and `- **Supersedes**: A, B`). Records already
+committed keep their scalar spelling; the linter accepts both, and the
+append-only rule means no existing record is rewritten. The linter also
+cross-checks the two spellings against each other: the **Supersedes**
+bullet must name the same set of ids as the metadata (free prose around
+the ids is fine, and a record the bullet explicitly says it does *not*
+supersede doesn't count; the exemption is per occurrence, so an id the bullet
+also affirms elsewhere is still claimed). Bullet ids are read from the first
+line plus continuation lines only while the list visibly wraps (the previous
+line ends in `,` `;` `&` `and` or `or`); ids on an unseparated continuation
+line are treated as explanatory prose and are **not** cross-checked. The
+append-only rule requires this limit: the frozen records
+`drc-lvs/20260817-002327-4dd3bfa` and `drc-lvs/20260817-002415-4dd3bfa` name
+other record ids in continuation prose, so reading continuations
+unconditionally would fail them.
+
+*Legacy workaround (history, issue #336).* Before `supersedes` accepted a
+list, the fix was a **pair of twin records** minted together, each naming one
+stale record and cross-linking via "Links" — which left N live records again
+and forced N twins on the next run. Do not mint new twins. See
 `verification/records/drc-lvs/records/20260817-002327-4dd3bfa.md` and its
-twin `20260817-002415-4dd3bfa.md` for the worked example.
+twin `20260817-002415-4dd3bfa.md` for the worked example of the old form.
 
 ## What CI runs vs. what stays local (explicit split)
 
-CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**:
+CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**, on the
+same `klayout-tools==0.8.0` / `cocotb==2.1.0` pins as the local environment
+(`docs/environment.md` → "Pinned versions"; one klt release for every leg
+since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
-- the multi-`WIDTH` cross-check (`verification/cross_check.py`) under
-  Icarus/cocotb — no PDK required, since RTL/behavioral simulation has no
-  standard-cell dependency;
-- a re-run of the cross-check at a reduced case count with
-  `--transcript-dir`, asserting the two runs' vector transcripts are
-  byte-identical — the pinned seed is verified, not just asserted;
-- the record linter (`verification/check_records.py`), including the
-  append-only check against `origin/main`, and the linter's own self-test
-  (`verification/test_check_records.py`);
-- the pin-sync checker (`verification/check_pins.py`) and its self-test
-  (`verification/test_check_pins.py`) — pure text comparison of
-  `scripts/setup-env.sh` against `docs/environment.md`, no tools;
-- the post-route netlist converter's self-test
-  (`verification/gate-level/test_spice_to_verilog.py`), which needs no PDK
-  and no simulator — its synthetic fixture cases run anywhere, and its
-  committed-artifact case is what catches a *stale* `modexp_post_route.v`;
-- the signoff manifest check (`verification/signoff/run-signoff.sh
-  --check`) — re-renders the T1 tier-verdict report from the committed
-  block manifest and byte-compares against the committed
-  `verification/signoff/tier-report.json`, so a manifest citing an artifact
-  that has since changed fails the build instead of rotting. It installs
-  its own pinned `klt` (newer than the PDK-heavy legs' pin — see
-  `docs/environment.md`) and reads committed envelopes only; no PDK;
-- basic Python syntax checks over the scripts in this directory, and
-  `bash -n` over `scripts/setup-env.sh`.
+- **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
+  artifact-manifest checkers, the design-env suite, and every self-test
+  under "Contents"; then the record linter once, as `npm run lint:records
+  -- --require-append-only --base-ref <base>`, where `<base>` is the merge
+  queue group's own `base_sha` for `merge_group` runs (an empty or
+  unresolvable one fails) and `origin/main` for every other event — one
+  full record scan carries the strict append-only check against the
+  event's base, not two; plus `compileall` / `bash -n` over the
+  verification, `flow/` and `scripts/` scripts, and the Loom suite-runner's
+  hermetic self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the
+  runner that decides whether `guard-hooks` / `merge-pr-suites` ran
+  anything.
+- **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
+  `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
+  PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
+  two runs' vector transcripts are byte-identical — the pinned seed is
+  verified, not just asserted.
+- **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
+  `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
+  committed block manifest and byte-compares it against the committed
+  `tier-report.json`; `klt signoff --attest 1/9/10 --check` re-runs those
+  inventories' mechanical checks against their committed envelopes (item
+  9's includes a live 5-case cold start of the cross-check — hence the
+  `iverilog` + `cocotb` install); and
+  `gen_characterization_envelope.py --check` checks the item 8 envelope and
+  manifest pin (#266). No PDK.
+- **`guard-hooks`**, **`merge-pr-suites`** — the vendored Loom regression
+  suites (`.loom/hooks/tests/*.sh`, `.loom/scripts/tests/test-merge-pr-*.sh`)
+  through the repo-owned runner `scripts/run-loom-suites.sh` and its two
+  skip manifests, so a `chore: resync installed Loom surfaces` commit that
+  silently reverts a merged fix fails the build (#107, #126, #185).
+- **`curator-idempotency-suites`** — the one hermetic Curator
+  heartbeat-idempotency suite
+  (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
+  directly.
 
-CI does **not** run `klt synthesize`, `klt place-and-route`, `klt drc`, or
-the gate-level simulation legs under `verification/gate-level/` (those need
-the PDK's own Verilog cell models) —
+CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
+`klt drc` / `klt lvs` / `klt erc`, or the gate-level simulation legs under
+`verification/gate-level/` (those need the PDK's own Verilog cell models) —
 those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
-pinned environment runs `klt synthesize` (or the future P&R/DRC entry
-points), verifies the result, and mints a record with `--mint-record` (or
-by hand, following the format above) exactly as the two backfilled records
-in `verification/records/` were produced. This split is a stated,
-deliberate design choice, not an omission — see the issue that introduced
-this document (#5) for the cost rationale.
+pinned environment runs the `klt` entry point (`flow/run-par.sh`,
+`flow/run-sta-corner-sweep.sh` and
+`verification/gate-level/run-gate-level-sim.sh` wrap the multi-step ones),
+verifies the result, and mints a record with `--mint-record` (or by hand,
+following the format above), exactly as the records under
+`verification/records/` were produced. This split is a stated, deliberate
+design choice, not an omission — see the issue that introduced this
+document (#5) for the cost rationale.
 
 ## Enforcement
 
 This convention is checked, not merely documented.
-`verification/check_records.py` runs as `npm run lint` (see `package.json`)
-and as the `records` job in `.github/workflows/ci.yml`. It needs nothing but
+`verification/check_records.py` runs as `npm run lint:records` (see
+`package.json`; `npm run lint` composes it with the sibling checkers for
+local use) and once in the `records` job in `.github/workflows/ci.yml`,
+under `--require-append-only` against the event base. It needs nothing but
 Python 3 and `git`, reads tracked files only, and fails on:
 
 - a record missing a required field (metadata key or prose bullet), or with
   a placeholder/empty value;
 - a filename or metadata `record_id` that is not a well-formed
   `<record-id>`, or the two disagreeing;
-- a `supersedes` value naming a record that does not exist in the same
-  experiment directory;
+- a `supersedes` value (scalar or list element) naming a record that does
+  not exist in the same experiment directory, a duplicate or self-reference
+  within a list, or a value that is not `null`/`"none"`/a record id/a list of
+  record ids;
 - a live record whose `provenance.inputs[].content_hash` no longer matches
   the current working tree (see "Provenance staleness" above);
 - **append-only violations**: any file under `verification/records/`
@@ -423,60 +542,71 @@ Python 3 and `git`, reads tracked files only, and fails on:
   the append-only diff still runs, so a wholesale deletion is named as the
   violation it is rather than misdiagnosed as a missing directory.
 
-`npm run lint` additionally runs
-`verification/gate-level/test_spice_to_verilog.py`, the post-route netlist
-converter's own self-test — same rationale as the linter's: a converter that
-silently stops noticing that its output disagrees with the layout extraction
-would produce a *passing* gate-level run against the wrong netlist, with no
-test failure attached to it.
+`npm run lint` (`package.json`) also runs the sibling checkers, each held
+to the linter's standard — one executable negative case per drift class,
+since a checker that silently stops catching a violation is worse than none:
 
-`npm run lint` also runs `verification/check_pins.py`, which fails if a pin
-constant in `scripts/setup-env.sh`'s pinned-versions block (`KLT_VERSION`,
-`VOLARE_SKY130_VERSION`, `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`,
-...) is missing from `docs/environment.md`'s "Pinned versions" table, or if
-that table names a revision/digest/`yowasp-yosys==` version the script does
-not pin. `docs/environment.md`'s table is part of the pin's mechanism: a
-reader who trusts it while the script provisions something else is running
-an unidentified tool (issue #141). Frozen evidence artifacts that restate a
-pin (e.g. `rerun-pinned-synthesis.sh` under a record's `artifacts/`) are
-deliberately **not** checked — they are frozen at the build they measured
-and should diverge from the live pin after a re-pin. Its self-test,
-`verification/test_check_pins.py`, holds one negative case per drift class
-plus positive controls for a consistent re-pin and for the out-of-scope
-copies.
-
-`verification/test_check_records.py` (also run by `npm run lint`) holds one
-executable negative case per bullet above — plus positive controls that a
-valid record passes, that *adding* a record is allowed, and that a
-superseded record is exempt from the freshness re-check. Run it directly
-with `python3 verification/test_check_records.py`; it builds a throwaway
-fixture repo in a temp directory and invokes the real linter as a
-subprocess, so it exercises the shipped entry point rather than a stand-in.
-Adding a new rule to this document means adding its negative case there.
-
-If the checker and this document ever disagree, this document wins and the
-checker is the thing that gets fixed. The evidence is never the thing that
-gets fixed.
+- `verification/test_check_records.py` — the linter's own self-test: one
+  negative case per bullet above, plus positive controls (a valid record
+  passes, *adding* a record is allowed, a superseded record is exempt from
+  the freshness re-check), driving the real linter as a subprocess against
+  a throwaway fixture repo. Adding a new rule to this document means
+  adding its negative case there.
+- `verification/check_pins.py` (self-test `test_check_pins.py`) — validates the
+  shared release declarations `KLT_VERSION` in `scripts/klt-pin.sh` (an exact
+  PyPI release) and `COCOTB_VERSION` in `scripts/cocotb-pin.sh` (both
+  side-effect-free, neither duplicated in `scripts/setup-env.sh`) and fails if
+  either, or any pin constant in `scripts/setup-env.sh`'s pinned-versions
+  block (`CIEL_VERSION`, `CIEL_SKY130_VERSION`,
+  `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`), is missing from
+  `docs/environment.md`'s "Pinned versions" table, or if that table names a
+  revision, digest or pinned-package version the pin files do not pin. In
+  `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
+  and a `cocotb==<version>` install that hard-codes a version: CI takes both
+  releases from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
+  since #558, which retires #365's three-way version comparison), each
+  through its one shared installer (`scripts/install-klt.sh` since #596,
+  `scripts/install-cocotb.sh` since #582), and
+  `scripts/test-design-env.sh` proves the consumers honour them: it bumps
+  each pin file in a sandbox and watches `scripts/setup-env.sh` and that
+  pin's installer (run directly against stubbed `pip` and `klt`) move, holds
+  every shell consumer of a pin -- both installers, `scripts/setup-env.sh`
+  and `verification/signoff/run-signoff.sh`, which read it through the one
+  sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
+  before any tool runs when that pin file is missing, declares no version,
+  or declares an empty one, and holds each CI job (`cross-check`,
+  `signoff`) to invoking each installer exactly once.
+  `docs/environment.md`'s table is part of the pin's mechanism: a reader
+  who trusts it while the script provisions something else is running an
+  unidentified tool (issue #141). Frozen evidence artifacts that restate a
+  pin (e.g. `rerun-pinned-synthesis.sh` under a record's `artifacts/`) are
+  deliberately **not** checked — they are frozen at the build they measured.
+- `verification/gate-level/test_spice_to_verilog.py` — the post-route
+  netlist converter's own self-test: a converter that silently stops
+  noticing that its output disagrees with the layout extraction would
+  produce a *passing* gate-level run against the wrong netlist, with no
+  test failure attached to it. Its synthetic fixtures need no PDK and no
+  simulator; its committed-artifact case is what catches a *stale*
+  `modexp_post_route.v`.
 
 ## Worked example
 
-The two backfilled records under `verification/records/` (produced when
-this convention was introduced) illustrate the format:
+The records under `verification/records/` illustrate the format; the two
+minted when this convention was introduced are the `rtl` form:
 
 - `verification/records/synthesis-baseline/records/<record-id>.md` —
-  reproduces the 682-cell `WIDTH=16` synthesis measurement `docs/baseline.md`
-  describes, driven through `klt synthesize` unmodified. `provenance.pdk`
-  and `provenance.deck.content_hash` are populated from klt's own JSON
-  envelope.
+  reproduces the 682-cell `WIDTH=16` synthesis measurement
+  `docs/baseline.md` describes, driven through `klt synthesize` unmodified;
+  `provenance.pdk` and `provenance.deck.content_hash` are populated from
+  klt's own JSON envelope.
 - `verification/records/width-cross-check/records/<record-id>.md` —
-  reproduces the `WIDTH` = 4/6/8/16 x 500-case bit-exact cross-check, driven
-  by `cross_check.py` (bypassing klt for the reason above).
-  `provenance.pdk` is `"n/a"` — an Icarus/cocotb-only run has no PDK
-  dependency — and `provenance.inputs` covers both `rtl/modexp.v` and
-  `cross_check_tb.py`, since the testbench's own content is part of what
-  makes the recorded vectors reproducible.
+  reproduces the `WIDTH` = 4/6/8/16 x 500-case bit-exact cross-check,
+  driven by `cross_check.py`; `provenance.inputs` covers both
+  `rtl/modexp.v` and `cross_check_tb.py`, since the testbench's own content
+  is part of what makes the recorded vectors reproducible.
 
-A future post-synthesis or post-P&R re-run of either claim would live under
-the same experiment directory with its own `<record-id>`, a `Design
-provenance` of `netlist` or `layout` instead of `rtl`, and a `Supersedes`
-field naming the record it extends or corrects.
+The later experiment directories (`place-and-route`, `drc-lvs`,
+`gate-level-sim`, `sta-corner-sweep`, `power-estimate`) carry the same
+format at the `netlist` / `layout` forms. The earliest `width-cross-check`
+records predate the closed klt parameter-override gap (see above) and are
+frozen as minted.

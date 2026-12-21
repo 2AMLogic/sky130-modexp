@@ -1,0 +1,1076 @@
+{
+  "rows": [
+    {
+      "corner": "ff_100C_1v65",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "4.501",
+          "new": "5.273",
+          "delta": "+0.772",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "181.84",
+          "new": "211.57",
+          "delta": "+29.73",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.82",
+          "new": "59.51",
+          "delta": "+0.69",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.7102",
+          "new": "0.7414",
+          "delta": "+0.0312",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_100C_1v95",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "5.741",
+          "new": "6.057",
+          "delta": "+0.316",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "234.80",
+          "new": "253.61",
+          "delta": "+18.81",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.65",
+          "new": "60.00",
+          "delta": "+1.35",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.9992",
+          "new": "1.1533",
+          "delta": "+0.1541",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_n40C_1v56",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "3.659",
+          "new": "3.949",
+          "delta": "+0.290",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "157.70",
+          "new": "165.27",
+          "delta": "+7.57",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "59.50",
+          "new": "59.81",
+          "delta": "+0.31",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.6510",
+          "new": "0.6579",
+          "delta": "+0.0069",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_n40C_1v65",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "4.259",
+          "new": "4.787",
+          "delta": "+0.528",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "174.19",
+          "new": "191.81",
+          "delta": "+17.62",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "59.36",
+          "new": "59.64",
+          "delta": "+0.28",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.7311",
+          "new": "0.7247",
+          "delta": "-0.0064",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_n40C_1v76",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "4.638",
+          "new": "5.120",
+          "delta": "+0.482",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "186.49",
+          "new": "204.93",
+          "delta": "+18.44",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.81",
+          "new": "59.72",
+          "delta": "+0.91",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.7822",
+          "new": "0.8224",
+          "delta": "+0.0402",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_n40C_1v95",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "5.627",
+          "new": "5.977",
+          "delta": "+0.350",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "228.67",
+          "new": "248.60",
+          "delta": "+19.93",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.77",
+          "new": "59.49",
+          "delta": "+0.72",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.9638",
+          "new": "1.0289",
+          "delta": "+0.0651",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ff_n40C_1v95_ccsnoise",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "5.627",
+          "new": "5.977",
+          "delta": "+0.350",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "228.67",
+          "new": "248.60",
+          "delta": "+19.93",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.77",
+          "new": "59.49",
+          "delta": "+0.72",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.9638",
+          "new": "1.0289",
+          "delta": "+0.0651",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "tt_025C_1v80",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "3.334",
+          "new": "3.908",
+          "delta": "+0.574",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "150.02",
+          "new": "164.14",
+          "delta": "+14.12",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "59.23",
+          "new": "59.94",
+          "delta": "+0.71",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.8630",
+          "new": "0.9249",
+          "delta": "+0.0619",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "tt_100C_1v80",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "3.524",
+          "new": "4.276",
+          "delta": "+0.752",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "0.000",
+          "new": "0.000",
+          "delta": "+0.000",
+          "changed": false,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "154.41",
+          "new": "174.70",
+          "delta": "+20.29",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "58.99",
+          "new": "59.74",
+          "delta": "+0.75",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.8471",
+          "new": "0.9242",
+          "delta": "+0.0771",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_100C_1v40",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-3.891",
+          "new": "-3.032",
+          "delta": "+0.859",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-60.575",
+          "new": "-46.332",
+          "delta": "+14.243",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "71.99",
+          "new": "76.73",
+          "delta": "+4.74",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "16",
+          "new": "16",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "63.47",
+          "new": "68.27",
+          "delta": "+4.80",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.5361",
+          "new": "0.5593",
+          "delta": "+0.0232",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_100C_1v60",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-0.340",
+          "new": "-0.019",
+          "delta": "+0.321",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-4.194",
+          "new": "-0.073",
+          "delta": "+4.121",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "96.72",
+          "new": "99.81",
+          "delta": "+3.09",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "16",
+          "new": "5",
+          "delta": "-11",
+          "changed": true,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "61.35",
+          "new": "61.89",
+          "delta": "+0.54",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.7022",
+          "new": "0.7110",
+          "delta": "+0.0088",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v28",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-30.562",
+          "new": "-25.430",
+          "delta": "+5.132",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-556.070",
+          "new": "-455.520",
+          "delta": "+100.550",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "24.65",
+          "new": "28.22",
+          "delta": "+3.57",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "96",
+          "new": "90",
+          "delta": "-6",
+          "changed": true,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "67.21",
+          "new": "75.58",
+          "delta": "+8.37",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.3075",
+          "new": "0.2734",
+          "delta": "-0.0341",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v35",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-17.380",
+          "new": "-13.609",
+          "delta": "+3.771",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-294.760",
+          "new": "-214.201",
+          "delta": "+80.559",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "36.52",
+          "new": "42.36",
+          "delta": "+5.84",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "69",
+          "new": "16",
+          "delta": "-53",
+          "changed": true,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "62.72",
+          "new": "69.69",
+          "delta": "+6.97",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.3940",
+          "new": "0.3738",
+          "delta": "-0.0202",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v40",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-11.957",
+          "new": "-9.168",
+          "delta": "+2.789",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-186.934",
+          "new": "-143.732",
+          "delta": "+43.202",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "45.54",
+          "new": "52.17",
+          "delta": "+6.63",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "17",
+          "new": "16",
+          "delta": "-1",
+          "changed": true,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "63.43",
+          "new": "69.26",
+          "delta": "+5.83",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.4673",
+          "new": "0.4730",
+          "delta": "+0.0057",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v44",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-8.839",
+          "new": "-6.589",
+          "delta": "+2.250",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-138.310",
+          "new": "-102.030",
+          "delta": "+36.280",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "53.08",
+          "new": "60.28",
+          "delta": "+7.20",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "16",
+          "new": "16",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "63.07",
+          "new": "68.32",
+          "delta": "+5.25",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.5247",
+          "new": "0.5036",
+          "delta": "-0.0211",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v60",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-2.124",
+          "new": "-0.493",
+          "delta": "+1.631",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-31.673",
+          "new": "-5.676",
+          "delta": "+25.997",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "82.48",
+          "new": "95.30",
+          "delta": "+12.82",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "16",
+          "new": "16",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "62.96",
+          "new": "66.98",
+          "delta": "+4.02",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.6811",
+          "new": "0.7294",
+          "delta": "+0.0483",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v60_ccsnoise",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-2.124",
+          "new": "-0.493",
+          "delta": "+1.631",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-31.673",
+          "new": "-5.676",
+          "delta": "+25.997",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "82.48",
+          "new": "95.30",
+          "delta": "+12.82",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "16",
+          "new": "16",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "62.96",
+          "new": "66.98",
+          "delta": "+4.02",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.6811",
+          "new": "0.7294",
+          "delta": "+0.0483",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    },
+    {
+      "corner": "ss_n40C_1v76",
+      "in_predecessor": true,
+      "in_this_record": true,
+      "metrics": {
+        "worst_slack_ns": {
+          "old": "-0.189",
+          "new": "0.703",
+          "delta": "+0.892",
+          "changed": true,
+          "missing": false
+        },
+        "total_negative_slack_ns": {
+          "old": "-0.979",
+          "new": "0.000",
+          "delta": "+0.979",
+          "changed": true,
+          "missing": false
+        },
+        "fmax_mhz": {
+          "old": "98.15",
+          "new": "107.57",
+          "delta": "+9.42",
+          "changed": true,
+          "missing": false
+        },
+        "setup_violation_count": {
+          "old": "9",
+          "new": "0",
+          "delta": "-9",
+          "changed": true,
+          "missing": false
+        },
+        "hold_violation_count": {
+          "old": "0",
+          "new": "0",
+          "delta": "0",
+          "changed": false,
+          "missing": false
+        },
+        "utilization_pct": {
+          "old": "59.70",
+          "new": "59.71",
+          "delta": "+0.01",
+          "changed": true,
+          "missing": false
+        },
+        "estimated_power_mw": {
+          "old": "0.8407",
+          "new": "0.8056",
+          "delta": "-0.0351",
+          "changed": true,
+          "missing": false
+        }
+      },
+      "moved": true
+    }
+  ],
+  "summary": {
+    "moved": [
+      "ff_100C_1v65",
+      "ff_100C_1v95",
+      "ff_n40C_1v56",
+      "ff_n40C_1v65",
+      "ff_n40C_1v76",
+      "ff_n40C_1v95",
+      "ff_n40C_1v95_ccsnoise",
+      "tt_025C_1v80",
+      "tt_100C_1v80",
+      "ss_100C_1v40",
+      "ss_100C_1v60",
+      "ss_n40C_1v28",
+      "ss_n40C_1v35",
+      "ss_n40C_1v40",
+      "ss_n40C_1v44",
+      "ss_n40C_1v60",
+      "ss_n40C_1v60_ccsnoise",
+      "ss_n40C_1v76"
+    ],
+    "unmoved": [],
+    "predecessor_closes_100mhz": [
+      "ff_100C_1v65",
+      "ff_100C_1v95",
+      "ff_n40C_1v56",
+      "ff_n40C_1v65",
+      "ff_n40C_1v76",
+      "ff_n40C_1v95",
+      "ff_n40C_1v95_ccsnoise",
+      "tt_025C_1v80",
+      "tt_100C_1v80"
+    ],
+    "this_record_closes_100mhz": [
+      "ff_100C_1v65",
+      "ff_100C_1v95",
+      "ff_n40C_1v56",
+      "ff_n40C_1v65",
+      "ff_n40C_1v76",
+      "ff_n40C_1v95",
+      "ff_n40C_1v95_ccsnoise",
+      "tt_025C_1v80",
+      "tt_100C_1v80",
+      "ss_n40C_1v76"
+    ]
+  }
+}

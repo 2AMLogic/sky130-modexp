@@ -5,6 +5,9 @@
 - **Decided by**: Operator ruling on issue #144 (2026-10-02), recorded by
   Builder. Ratification is pending the two-key step: the `2am` repo's
   `scripts/ratify-key.sh` (2am#1056), not a direct status flip.
+- **Superseded in part by**: [0020](0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md#what-this-record-supersedes)
+  (restatement of the 2026-10-02 operator ruling barring lowering the 100 MHz
+  target; dropping corners remains ruled out)
 
 ## Context
 
