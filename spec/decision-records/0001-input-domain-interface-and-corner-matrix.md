@@ -3,6 +3,7 @@
 - **Status**: ratified
 - **Date**: 2026-08-07
 - **Decided by**: Builder (issue #6), extending `spec/modexp.md`
+- **Superseded in part by**: [0023](0023-result-is-not-held-while-the-core-is-busy-record-0001-decision-3-result-row-superseded-in-part.md#what-this-record-supersedes) (Decision 3, the `result` row's hold-during-computation clause)
 
 ## Context
 

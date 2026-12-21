@@ -43,6 +43,17 @@ need a concrete schema to be checkable rather than aspirational:
   `test_modexp.py` against `modexp.v` (default `WIDTH=16`) via Icarus.
 - `cross_check.py` / `cross_check_tb.py` — the deterministic multi-`WIDTH`
   cross-check (see "Why a separate cross-check driver" below).
+- `test_modexp_interface.py` / `request-modexp-interface.json` /
+  `interface_check.py` — the interface-contract regression: a cocotb module
+  that samples the ports every cycle, its `klt functional-verification`
+  request (default `WIDTH=16`), and the driver that runs that request and
+  then `WIDTH` = 4, 6, 8, 16 (see "Interface-contract regression" below).
+- `interface-mutants.json` — one-line mutations of `rtl/modexp.v`, each
+  paired with the one interface test that must fail on it;
+  `interface_check.py --mutants` applies them to a temporary copy of the RTL.
+- `test_interface_check.py` — `interface_check.py`'s self-test (width and
+  mutant verdicts against a stub `klt`, no simulation), plus the checks that
+  keep `interface-mutants.json` anchored to the RTL and the test module.
 - `gate-level/` — post-route **gate-level** simulation: the derived netlist
   of the routed layout, the `klt functional-verification` request that runs
   `test_modexp.py` (unmodified — this very file, reached through the
@@ -147,6 +158,14 @@ python3 verification/cross_check.py --widths 4 6 --cases 40 --transcript-dir /tm
 cmp /tmp/a/width-4.jsonl /tmp/b/width-4.jsonl
 ```
 
+Run the interface-contract regression (default `WIDTH`, then `WIDTH` = 4, 6,
+8, 16) and its mutant check with:
+
+```bash
+python3 verification/interface_check.py            # what `npm run test:interface` runs
+python3 verification/interface_check.py --mutants  # what `npm run test:interface:mutants` runs
+```
+
 To mint an evidence record, follow the [artifact store recipe](#artifact-store-manifest-forward-evidence).
 
 `cross_check.py` re-executes itself under `.venv/bin/python3` when the
@@ -206,6 +225,53 @@ separate knobs: the recorded vectors are drawn from
 `random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
 global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
 value so nothing in a run draws from OS entropy.
+
+## Interface-contract regression
+
+`test_modexp.py` and `cross_check_tb.py` read `result` once per vector, on the
+first cycle `done` is seen high. They establish what the core computes and
+say nothing about the ports around that cycle. `test_modexp_interface.py`
+covers that side: it samples `done` and `result` on every cycle and checks
+the interface contract of decision record 0001 (Decision 3) as corrected by
+decision record 0023. Its module docstring maps each contract clause to the
+test that checks it, and states the sampling and cycle-counting convention
+every number in it uses. In short:
+
+- inputs are driven and outputs sampled at the falling `clk` edge, in the
+  read-only phase, so a sample is what the next rising edge captures;
+- latency is counted from the cycle `start` is high to the cycle `done` is
+  high. That is the count the record 0001 formula gives. Reading `done`
+  straight after the edge that launches it gives one less.
+
+The bench uses the port list only. It asserts nothing about which values
+`result` carries while the core is busy, because record 0023 leaves the port
+unspecified there; the one busy-window assertion is record 0023's own, that
+the port does not hold the previous result.
+
+`interface_check.py` runs it through `klt functional-verification`: first
+`request-modexp-interface.json` as committed, then the same request with
+`"parameters": {"WIDTH": <n>}` for each of 4, 6, 8, 16. A run with no tests, a
+skipped test, or a different set of tests than the first run fails.
+
+**The mutants.** A regression that cannot fail proves nothing, so each test
+is paired with at least one one-line mutation of `rtl/modexp.v` in
+`interface-mutants.json` (`done` held for two cycles, `start` honoured while
+busy, a reset that is synchronous or leaves `result` alone, a schedule one
+cycle short or long, a missing final reduction, and so on).
+`interface_check.py --mutants` copies the RTL to a temporary directory and
+hands each mutation to `klt functional-verification --mutations` with the
+request narrowed to the named test (`testbench.testcase`), at `WIDTH=8`. A
+mutant counts only if it is killed by the test it names: a survivor, a kill
+credited to another test or to klt's run timeout, and an anchor klt rejects
+all fail the run. The tracked RTL is never edited. Editing `rtl/modexp.v`
+moves the anchors, and `test_interface_check.py` (in `npm run lint`) then
+names each mutant whose `original_code` no longer sits on its `line`.
+
+`test_result_is_not_held_while_busy` has no mutant: holding `result` through a
+computation needs a second register, which is not a one-line change.
+
+No evidence record is minted for this regression. It is a gate that CI runs
+on every commit, not a measurement taken once.
 
 ## Gate-level simulation (`gate-level-sim`)
 
@@ -478,7 +544,10 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
   two runs' vector transcripts are byte-identical — the pinned seed is
-  verified, not just asserted.
+  verified, not just asserted. Then the interface-contract regression
+  (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
+  16) and its mutant check (`npm run test:interface:mutants`), both through
+  `klt functional-verification` on the same install.
 - **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
   `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
   committed block manifest and byte-compares it against the committed

@@ -2,8 +2,8 @@
 #
 # Scope is deliberate and documented, not accidental: this workflow runs the
 # **tool-light** legs only -- the multi-WIDTH Icarus cross-check, the
-# evidence-record linter, and the klt signoff manifest check. None needs a
-# PDK.
+# interface-contract regression, the evidence-record linter, and the klt
+# signoff manifest check. None needs a PDK.
 #
 # The PDK-heavy legs (`klt synthesize`, `klt place-and-route`, `klt drc`)
 # are NOT run here: they need a fetched sky130A PDK and, for P&R, `openroad`.
@@ -158,6 +158,21 @@ jobs:
             cmp "/tmp/determinism-a/width-$w.jsonl" "/tmp/determinism-b/width-$w.jsonl"
             echo "WIDTH=$w: transcripts byte-identical across runs"
           done
+
+      # The interface contract of decision records 0001 (Decision 3) and 0023:
+      # `done` pulse width, `start` while busy, reset mid-computation, the
+      # latency formula, and what `result` carries when. The committed
+      # request as it stands (default WIDTH), then WIDTH = 4, 6, 8, 16 through
+      # the same `request.parameters` override the cross-check uses.
+      - name: Interface-contract regression, default WIDTH and WIDTH = 4, 6, 8, 16 (npm run test:interface)
+        run: npm run test:interface
+
+      # Each interface test must fail on the one-line RTL mutant written for
+      # it (verification/interface-mutants.json), applied by `klt
+      # functional-verification --mutations` to a temporary copy of
+      # rtl/modexp.v. A test weakened until its mutant survives fails here.
+      - name: Interface-contract mutants, each killed by its own test (npm run test:interface:mutants)
+        run: npm run test:interface:mutants
 
   signoff:
     name: T1 tier report (klt signoff manifest check)
