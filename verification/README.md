@@ -76,45 +76,11 @@ need a concrete schema to be checkable rather than aspirational:
   between cases. Each suite keeps its own tool set, its fixture-only child
   environment and its own diagnostic.
 - `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
-  (`flow/run-par-corners-fleet.py`): the shard verdict exits 0 only for an
-  `ok` report whose corner runs are exactly the requested corners at `route`
-  (issue #569), driving the real CLI against a stub `klt`; and its output
-  collection, against a stub stage directory the stub `klt` leaves behind
-  (issue #601): each corner directory is walked once, the DEF/GDS/Verilog
-  index matches hashes computed in the test down to relative paths, bytes
-  and SHA-256, the metrics and logs are copied byte for byte and nothing
-  else is, and a listing or hash failure skips that corner's metrics and
-  index entry while a copy failure keeps the completed entry, the other
-  corner collected either way; the shard child runs with none of the test's
-  environment, so the runner's `openroad` and `yosys` version probes launch
-  nothing from the parent `$PATH` (issue #604); the collector checks an
-  entry's suffix before its file type, so the database and the nested
-  directory get no file-type check, and one set to fail on the database
-  fails nothing (issue #609); the shard request is the committed request
-  with only `pdk.rebuild_corners` replaced -- by the requested corners in
-  the committed order, whatever order they were named in -- byte for byte
-  in `flow/` and in the output copy, the output copy of the committed
-  request matches the source byte for byte, and an unknown or repeated
-  corner name is refused on stderr before any request is written
-  (issue #612).
+  (`flow/run-par-corners-fleet.py`), driving the real CLI against a stub
+  `klt`. Its module docstring lists the cases.
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
-  (`flow/stage-par-corners-fleet.py`): it reads `CIEL_SKY130_VERSION` and
-  `KLT_VERSION` through `check_pins.py`'s own parsers, so a pin assignment
-  the lint accepts stages (an indented one stages the same payload), while a
-  missing, empty, malformed or unreadable pin, or a host deck at another
-  revision, fails with a one-line message before an archive is written
-  (issue #585); the netlist and archive digests it prints are held to hashes
-  of the committed netlist and of the staged tarball (issue #587); a `$KLT`
-  that cannot be executed stops staging before an archive, naming the
-  override, even beside a working checkout `.venv/bin/klt`, while an unset
-  `$KLT` stages the same payload through the checkout `.venv`, or through
-  `$PATH` when the `.venv` copy lacks its execute bit (issue #574); the
-  stager child runs with none of the test's environment, so a checkout stub
-  that cannot run fails before an archive without reaching a `klt` on the
-  parent `$PATH` (issue #600); the submit command it prints carries a staging
-  directory with a space, a single quote or a `$` to `--tarball` and `--out`
-  as one shell word, read back by shlex and by bash alike, and a plain
-  one unquoted (issue #560); drives the real CLI against a stub `klt`.
+  (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
+  `klt`. Its module docstring lists the cases.
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
