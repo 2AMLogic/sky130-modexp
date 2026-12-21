@@ -291,10 +291,9 @@ private and manifests are public, so a manifest is safe to commit.
     existing record and manifest byte-for-byte unchanged. Re-run: a mint in a
     later second derives its own id, and can `--supersedes` the earlier one.
     The claim is per checkout; it does not coordinate separate clones.
-  - The store goes through the same `klt` the WIDTHs ran under -- the one
-    `resolve_klt()` selected (`$KLT`, then beside-interpreter, then `$PATH`;
-    see `docs/environment.md`) -- so a `$KLT` pin covers the upload too
-    (issue #673); whichever `klt` `$PATH` offers is never the one that stores.
+  - The upload reuses the `klt` that ran the WIDTHs. `resolve_klt()` uses
+    `$KLT` first, then the executable beside the interpreter, then `$PATH`
+    (see `docs/environment.md`). A `$KLT` pin covers the upload too (issue #673).
 - **Hand-run legs** (`flow/run-*.sh`, `verification/gate-level/run-gate-level-sim.sh`,
   `klt drc` / `klt lvs`): do not copy raw outputs into `artifacts/<record-id>/`
   for a new record. Instead, from a fleet worker:
