@@ -11,6 +11,15 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-22
+
+- **PR #742**: feat(verification): add the RTL-to-netlist formal-equivalence leg
+- **PR #739**: chore: compose check:all from check:ci
+- **PR #726**: test: price two side-channel closures and propose record 0025
+- **Issue #697** (closed): Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg
+- **Issue #737** (closed): Define check:all on top of check:ci so it stops skipping the mutation check
+- **Issue #709** (closed): Price closing the two recorded side-channel exposures: fixed latency and a held result, as a proposed decision record
+
 ### 2026-12-21
 
 - **PR #733**: docs: record the port and reset timing of the committed layout at 18 corners and propose DR-0026
