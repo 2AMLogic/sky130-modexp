@@ -66,3 +66,7 @@ Ratified specification and decision records.
     — issue #669, status `proposed`.
   - [`0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md`](decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md)
     — issue #683, status `proposed`.
+  - [`0025-the-two-recorded-side-channel-exposures-are-priced-on-record-20261221-202228-17de4f5-and-neither-closure-is-adopted.md`](decision-records/0025-the-two-recorded-side-channel-exposures-are-priced-on-record-20261221-202228-17de4f5-and-neither-closure-is-adopted.md)
+    — issue #709, status `proposed`.
+  - [`0026-data-inputs-and-the-rst_n-release-need-a-hold-window-after-the-clk-edge-a-number-record-0001-does-not-carry.md`](decision-records/0026-data-inputs-and-the-rst_n-release-need-a-hold-window-after-the-clk-edge-a-number-record-0001-does-not-carry.md)
+    — issue #710, status `proposed`.
