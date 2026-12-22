@@ -137,6 +137,10 @@ need a concrete schema to be checkable rather than aspirational:
   every refusal of the variant check, the work-dir refusals against real
   `git check-ignore`, and the CLI end to end against stub `git`, `iverilog`
   and `klt` including same-seed reproducibility.
+- `test_docs_post_stage.py` — `.loom/docs-post-stage.sh`'s self-test: the
+  Guide docs tick's post-stage hook, which re-attests T1 item 10 when a
+  staged path is in that item's inventory, run against a stub `klt` and a
+  stub `uvx` in a fixture-only environment (see `signoff/README.md`).
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
