@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T15:34:07Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T16:50:07Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -45,13 +45,12 @@ Issues currently being built (`loom:building`).
 
 - **#715**: Replace stale CI workflow summaries with pointers to the verification guide and suite runner
 - **#766**: Retire the test-worktree-unclaimed-recovery.sh pin: its retire condition is met upstream and the pinned copy no longer runs the documented check
-- **#773**: Drop the numbered case list from test_cross_check_mint.py's module docstring: it repeats the per-test docstrings and conflicted in 11 of the file's 13 conflicted merges
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#774**: test: discover mint self-test cases from their test_* functions
+_None._
 
 ## Approved (Awaiting Merge)
 
@@ -73,6 +72,9 @@ Issues carrying `loom:curated`.
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete *(hermit)* *(held)*
 - **#763**: Retire the guard-destructive-generic.sh fork: it lacks an upstream write-confinement fix and denies the documented scratch cleanup *(hermit)* *(held)*
 - **#770**: Drop six tooling self-tests from the T1 item 9 inventory: they forced 24 of 44 envelope re-attestations and the attestation never runs them *(hermit)* *(held)*
+- **#776**: Make spec/decision-records/ its own index: the row per record in spec/README.md mirrors each header and was the sole conflict in 6 merges *(hermit)* *(held)*
+- **#777**: Attest README.md, docs/environment.md and ci.yml by presence in T1 item 10: their content hashes forced 33 re-attestations and nothing else reads them *(hermit)*
+- **#778**: Generate the mint test summaries with run_width and retire the AST key check *(hermit)* *(held)*
 
 ## Epics
 
@@ -86,11 +88,11 @@ _None._
 | Very important | 0 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 1 |
+| PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 2 |
 | Curated | 1 |
-| Architect / Hermit proposals | 5 |
+| Architect / Hermit proposals | 8 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
