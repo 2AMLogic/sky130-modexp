@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **PR #774**: test: discover mint self-test cases from their test_* functions
+- **Issue #773** (closed): Drop the numbered case list from test_cross_check_mint.py's module docstring: it repeats the per-test docstrings and conflicted in 11 of the file's 13 conflicted merges
 - **PR #772**: docs: point the item 5 timing disclosure at the signoff claim
 - **PR #769**: docs: shrink signoff-claim friction entries to a status list
 - **PR #765**: fix: share one klt pdk find decode across three scripts
