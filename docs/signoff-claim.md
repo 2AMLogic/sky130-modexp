@@ -102,13 +102,10 @@ bounds the JSON does not carry are stated here:
 - **Some transcriptions approximate their source rule** because the
   single/two-layer check primitives cannot express the official form;
   every approximation is documented in its rule's own docstring in
-  `klayout-tools`. The two that matter for this design:
+  `klayout-tools`. The one that matters for this design:
   `li1.enclosing.licon1.1` transcribes `li.5`'s unconditional floor (0.0 µm
   — "`li1` must actually cover the `licon1` cut it lands on") rather than
-  its 0.08 µm two-adjacent-edges condition, and `nwell.space.1`
-  approximates an `isolated`-semantics rule with a `space` check that can
-  false-positive on a same-polygon notch
-  ([klayout-tools#1654](https://github.com/2AMLogic/klayout-tools/issues/1654)).
+  its 0.08 µm two-adjacent-edges condition.
 
 Earlier DRC states — the 10-violation run of issue #8, the 234 `nwell`
 violations of issue #79, and their closure by issue #81's PDN regeneration
@@ -158,60 +155,34 @@ Tool/flow gaps found while producing this evidence, filed generically (no
 design-specific detail beyond PDK standard-cell names) at
 `2AMLogic/klayout-tools`, per `CLAUDE.md`'s friction protocol:
 
-1. **`klt drc`'s `"enclosing"`/`"enclosed"` checks can false-positive on
-   same-layer geometry drawn as multiple abutting (touching, unmerged)
-   shapes**, since the checked `Region` is built directly from raw shapes
-   with no `.merge()` call. Reproduced on an unmodified `sky130_fd_sc_hd`
-   library cell. See `layout/drc/README.md` for the full reproduction. Filed
-   as [klayout-tools#995](https://github.com/2AMLogic/klayout-tools/issues/995)
-   — **closed upstream, fixed by
-   [klayout-tools#998](https://github.com/2AMLogic/klayout-tools/pull/998)**
-   (merged 2026-08-15); this repo's `klt` pin was bumped past it and this
-   specific false positive does not recur (see "DRC" above — a *separate*,
-   later pin bump, issue #78, surfaced new, genuine violations on two
-   newly-added rules, unrelated to this finding).
-2. **`klt place-and-route` had no post-CTS/post-optimization netlist
-   export**, so a gate-level LVS golden reference built from `klt
-   synthesize`'s own output necessarily diverged from the routed layout by
-   the P&R tool's own timing-driven clock-tree insertions and gate resizes.
-   Filed as [klayout-tools#996](https://github.com/2AMLogic/klayout-tools/issues/996)
-   — **closed upstream, fixed by
-   [klayout-tools#997](https://github.com/2AMLogic/klayout-tools/pull/997)**
-   (merged 2026-08-15); this repo's `klt` pin was bumped past it and a true
-   as-built reference is now used (see the amendment at the top of this page) — though closing this
-   gap surfaced a *new* one (`klt` pin bumps are not P&R-reproducible; see
-   `verification/records/drc-lvs/records/20260816-174310-5e656e5.md`), not
-   yet filed as its own generic report since it may simply be expected
-   version-to-version tool drift rather than a defect.
-3. **Icarus `$sdf_annotate` cannot resolve a top-level-port-attached
-   `INTERCONNECT` entry in a real post-route SDF, even under
-   `-ginterconnect`**, while an otherwise-identical instance-pin-to-
-   instance-pin entry resolves — found while attempting Leg 2's
-   delay-annotated gate-level simulation (issue #55). Filed as
-   [klayout-tools#1056](https://github.com/2AMLogic/klayout-tools/issues/1056)
-   — **closed upstream, fixed by
-   [klayout-tools#1069](https://github.com/2AMLogic/klayout-tools/pull/1069)**
-   (merged 2026-08-17); this repo's `klt` pin was bumped past it (issue
-   #78) and the top-level-port entries now resolve essentially completely.
-   A new, narrower residual class (49 entries, a different pattern — a
-   driver net's top-level-port `INTERCONNECT` entry resolves but its
-   sibling internal-instance-pin entries on the same net do not) was found
-   once the fix made this attempt reach that far — see "Post-route
-   gate-level simulation" below for the account. Filed generically as
-   [klayout-tools#1619](https://github.com/2AMLogic/klayout-tools/issues/1619).
-4. **A `DrcRule` transcribed as `check="space"` to approximate a
-   source rule whose real semantics is `isolated` can false-positive on a
-   concave notch within a single merged polygon**, since `Region.space_check`
-   (unlike `Region.isolated_check`) does not distinguish "different
-   polygons" from "one polygon with a narrow inward corner." Found while
-   classifying `nwell.space.1`'s 194 violations (issue #79): 73 of them
-   (confirmed by direct inspection of the merged `nwell.drawing` region)
-   are exactly this same-polygon case, on an unmodified `layout/modexp.gds`.
-   The rule's own docstring in `src/klayout_tools/decks/sky130.py` already
-   documents this as a known approximation with "no corpus regression
-   found" in the deck's own test corpus — this is a concrete instance the
-   corpus did not cover. Filed generically as
-   [klayout-tools#1654](https://github.com/2AMLogic/klayout-tools/issues/1654).
+1. [klayout-tools#995](https://github.com/2AMLogic/klayout-tools/issues/995)
+   — `klt drc`'s `"enclosing"`/`"enclosed"` checks false-positived on
+   same-layer geometry drawn as multiple abutting, unmerged shapes. **Fixed**
+   by [klayout-tools#998](https://github.com/2AMLogic/klayout-tools/pull/998)
+   (merged 2026-08-15). Account: record
+   `verification/records/drc-lvs/records/20260815-013937-fa169a4.md`.
+2. [klayout-tools#996](https://github.com/2AMLogic/klayout-tools/issues/996)
+   — `klt place-and-route` had no as-built (post-CTS/post-resize) netlist
+   export. **Fixed** by
+   [klayout-tools#997](https://github.com/2AMLogic/klayout-tools/pull/997)
+   (merged 2026-08-15). Account: the "Known upstream gaps" table in
+   `verification/gate-level/README.md`.
+3. [klayout-tools#1056](https://github.com/2AMLogic/klayout-tools/issues/1056)
+   and its residual
+   [klayout-tools#1619](https://github.com/2AMLogic/klayout-tools/issues/1619)
+   — Icarus `$sdf_annotate` could not resolve top-level-port `INTERCONNECT`
+   entries, then their sibling entries on a port-touching net. **Fixed** by
+   [klayout-tools#1069](https://github.com/2AMLogic/klayout-tools/pull/1069)
+   (merged 2026-08-17) and by
+   [#1857](https://github.com/2AMLogic/klayout-tools/pull/1857) +
+   [#2304](https://github.com/2AMLogic/klayout-tools/pull/2304). Account:
+   the same table and that file's "Earlier attempts" list.
+4. [klayout-tools#1654](https://github.com/2AMLogic/klayout-tools/issues/1654)
+   — `nwell.space.1`, transcribed as `check="space"`, false-positived on a
+   concave notch within a single polygon. **Fixed** by
+   [klayout-tools#1661](https://github.com/2AMLogic/klayout-tools/pull/1661)
+   (merged 2026-09-11); the pinned deck checks `isolated`. Account: record
+   `verification/records/drc-lvs/records/20260911-012604-6e5ac66.md`.
 
 ## Post-route gate-level simulation (appended, issue #9)
 
