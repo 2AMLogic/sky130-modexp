@@ -21,16 +21,16 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from _repo_utils import (
     REPO_ROOT,
-    klt_error_message,
+    KltInvocationError,
     reexec_into_venv_if_needed,
     resolve_klt,
+    run_klt_functional_verification,
     tail,
 )
 
@@ -47,30 +47,26 @@ PROPOSALS_SCHEMA = "klt.functional_verification.mutation_proposals/1"
 
 
 class NoVerdict(RuntimeError):
-    """`klt` exited without the JSON response envelope on stdout."""
+    """`klt` left no response envelope on stdout: it exited before printing
+    one, or printed something that is not a JSON object."""
 
 
 def run_klt(klt: str, request_path: Path, run_dir: Path, *extra: str) -> dict:
     """One `klt functional-verification` run; the decoded response envelope.
 
-    Exit status is not consulted: 0 and 3 both carry an envelope, and the
-    envelope's own `status` is the verdict.
+    The invocation and the stdout decode are the shared
+    `_repo_utils.run_klt_functional_verification()` (issue #753), the one
+    the cross-check drivers go through too, so this regression refuses the
+    same non-responses they do. Exit status is not consulted: 0 and 3 both
+    carry an envelope, and the envelope's own `status` is the verdict.
+    A response that is not an envelope raises `NoVerdict` carrying the
+    shared diagnostic -- klt's exit and stderr, or the type it printed --
+    which `run_widths()` / `run_mutants()` report as that run's failure.
     """
-    completed = subprocess.run(
-        [klt, "functional-verification", str(request_path), *extra,
-         "--format", "json", "-o", str(run_dir)],
-        capture_output=True,
-        text=True,
-    )
     try:
-        envelope = json.loads(completed.stdout)
-    except json.JSONDecodeError:
-        raise NoVerdict(
-            f"klt exited {completed.returncode} without a response envelope: "
-            f"{klt_error_message(completed.stderr)}"
-        ) from None
-    if not isinstance(envelope, dict):
-        raise NoVerdict(f"klt printed {type(envelope).__name__}, not a response envelope")
+        envelope, _ = run_klt_functional_verification(klt, request_path, run_dir, *extra)
+    except KltInvocationError as exc:
+        raise NoVerdict(str(exc)) from None
     return envelope
 
 
