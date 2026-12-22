@@ -115,7 +115,3 @@ hooks/tests/test-guard-installed-write-cd-tracking.sh
 # PR #514: the pinned workflow hook runs its forge check from the consumer
 # root. Retire this test pin when the hook supports role-tool-policy --workspace.
 scripts/tests/test-repo-root-alias.sh
-
-# PR #514: the consumer ships the troubleshooting guide without the Rust crate.
-# Retire this pin when the upstream suite covers the installed layout.
-scripts/tests/test-worktree-unclaimed-recovery.sh
