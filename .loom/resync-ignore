@@ -96,25 +96,20 @@ scripts/tests/test-dep-recheck-heartbeat-race.sh
 roles/curator.md
 commands/loom/curator.md
 
-# hooks/guard-loom-workflow.sh: installed-file-write target normalization
-# honors a single same-command `cd` into a scratch dir, fail-closed: only the
-# exact `VAR=$(mktemp -d) && ... && cd $VAR && <writes>` chain, VAR never
-# otherwise assigned, no symlink/relocation tools -- so fixtures built in a
-# scratch tree's own .loom/ subtree are not falsely denied while real writes
-# to the installed tree stay denied. Tracking: 2AMLogic/sky130-modexp#158;
-# upstream report rjwalters/loom#9154 (still open, no fix in defaults/ as of
-# the #172 audit). No upstream PR yet -- remove this pin once the fix lands.
-# #182: because this file is pinned it does NOT track upstream, and had fallen
-# behind the (resync-refreshed) test-guard-forge-egress.sh suite. The upstream
-# `forge egress guard` block (issue #9989) was ported in verbatim from
-# rjwalters/loom defaults/ v0.19.1055; the #158 patch is untouched. Any later
-# upstream change to this hook must be ported by hand until the pin is retired.
-hooks/guard-loom-workflow.sh
-hooks/tests/test-guard-installed-write-cd-tracking.sh
-
-# PR #514: the pinned workflow hook runs its forge check from the consumer
-# root. Retire this test pin when the hook supports role-tool-policy --workspace.
-scripts/tests/test-repo-root-alias.sh
+# hooks/guard-loom-workflow.sh: pin RETIRED (#744, operator ruling 2026-12-22);
+#   the hook resyncs normally again. The fork existed for one allowance
+#   (sky130-modexp #158): a relative write after a same-command `cd` into a
+#   `mktemp -d` scratch dir. Upstream declined it (2AMLogic/loom#9154, closed
+#   as not planned), so that shape is now denied here as it is upstream --
+#   write through an absolute scratch path (`$T/.loom/...`) instead. Bringing
+#   the allowance back means re-forking a 2000-line hook that fell behind
+#   upstream twice while pinned (#182; #744, where `workspace set-weight` ran
+#   without its confirmation prompt), so it needs a fresh operator decision,
+#   not a quiet re-pin. Retired in the same change: the local-only suite
+#   hooks/tests/test-guard-installed-write-cd-tracking.sh (deleted with the
+#   allowance it tested) and the scripts/tests/test-repo-root-alias.sh pin
+#   (PR #514), whose retire condition -- the hook passing
+#   `role-tool-policy --workspace` -- the upstream hook meets.
 
 # PR #514: the consumer ships the troubleshooting guide without the Rust crate.
 # Retire this pin when the upstream suite covers the installed layout.
