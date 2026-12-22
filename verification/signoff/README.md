@@ -238,7 +238,8 @@ The repo now installs Loom's post-stage hook for that tick,
 files and stages the paths it prints. The hook:
 
 - does nothing (exit 0, no output) unless a staged path is in this item's
-  `hygiene` list. The list is read from `inventory-item10.json`, never
+  `hygiene` list. The list is read from the index's copy of
+  `inventory-item10.json`, never
   mirrored in the hook, so a path added to the inventory is covered without
   an edit to the hook; of the tick's staging set only `README.md` is in the
   list today;
@@ -251,9 +252,10 @@ files and stages the paths it prints. The hook:
   `verification/signoff/evidence/item-10-repo-hygiene.json` for the tick to
   stage. The PR then carries its own re-attestation and CI's `--check` reads
   `status: match` on the first push;
-- refuses, once triggered, any `hygiene` path that differs from the index
-  (edited, deleted or untracked), whether or not the tick staged it: klt
-  hashes the worktree copy of all of them, which the PR would not carry;
+- refuses, once triggered, the inventory or any `hygiene` path that differs
+  from the index (edited, deleted or untracked), whether or not the tick
+  staged it: klt hashes the worktree copy of all of them, which the PR would
+  not carry;
 - exits non-zero when the attestation fails, so the tick opens no PR. A PR
   carrying the regenerated envelope leaves the docs-only fast path for a
   full review, by Loom's design.

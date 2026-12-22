@@ -18,8 +18,8 @@
 #   - stdout carries ONLY the paths to stage; klt's own report goes to stderr.
 #   - Exit 0 is success. Any non-zero exit fails the tick closed: the staged
 #     diff is discarded and no PR is opened. The next tick retries.
-#   - The trigger is read from the inventory, never mirrored here: a staged
-#     path in item 10's `hygiene` list re-attests; with none staged the hook
+#   - The trigger is read from the inventory as the index holds it, never
+#     mirrored here: a staged path in item 10's `hygiene` list re-attests; with none staged the hook
 #     prints nothing and exits 0. A path added to the inventory is therefore
 #     covered without an edit here. Of the tick's staging set only README.md
 #     is in that list today.
@@ -33,13 +33,13 @@
 # `design_env_require_klt`: its `.venv` and `$PATH` legs could select a klt of
 # another release.
 #
-# `klt signoff --attest` hashes the WORKTREE bytes of every inventoried path
-# while the PR commits the index, so once the trigger fires, ANY `hygiene`
-# path that differs from the index -- staged by this tick or not, edited,
-# deleted or untracked -- is refused first: the envelope would pin bytes the
-# PR does not carry. klt writes the
-# envelope only on a pass (exit 3 on a failing check), so a failed
-# re-attestation leaves the committed one untouched.
+# `klt signoff --attest` hashes the WORKTREE bytes of the inventory and of
+# every inventoried path while the PR commits the index, so once the trigger
+# fires, the inventory or ANY `hygiene` path that differs from the index --
+# staged by this tick or not, edited, deleted or untracked -- is refused first:
+# the envelope would pin bytes the PR does not carry. klt writes the envelope
+# only on a pass (exit 3 on a failing check), so a failed re-attestation leaves
+# the committed one untouched.
 #
 # The regenerated envelope changes no manifest pin: block-manifest.json pins
 # the inventory's hash, not the envelope's.
@@ -61,8 +61,9 @@ die() { # $1 = message; the tick opens no PR
   exit 1
 }
 
-# Every path item 10 attests by content hash, listed only when one of them is
-# staged. An inventory this cannot read is fatal: the hook would then be unable to tell what drifts.
+# Every path item 10 attests by content hash, as the index's inventory lists
+# them, printed only when one of them is staged. An inventory this cannot read
+# is fatal: the hook would then be unable to tell what drifts.
 if ! attested="$(python3 - "$INVENTORY" <<'PY'
 import json, subprocess, sys
 
@@ -70,8 +71,10 @@ staged = subprocess.run(
     ["git", "diff", "--cached", "--name-only", "--no-renames", "-z"],
     check=True, capture_output=True,
 ).stdout.split(b"\0")
-with open(sys.argv[1], encoding="utf-8") as fh:
-    hygiene = set(json.load(fh)["hygiene"])
+inventory = subprocess.run(
+    ["git", "show", f":{sys.argv[1]}"], check=True, capture_output=True,
+).stdout
+hygiene = set(json.loads(inventory)["hygiene"])
 if hygiene & {p.decode("utf-8", "surrogateescape") for p in staged if p}:
     print("\n".join(sorted(hygiene)))
 PY
@@ -81,8 +84,9 @@ fi
 [[ -n "$attested" ]] || exit 0
 
 mapfile -t attested <<< "$attested"
-dirty="$(git --literal-pathspecs diff --name-only -- "${attested[@]}" \
-  && git --literal-pathspecs ls-files --others -- "${attested[@]}")"
+inputs=("$INVENTORY" "${attested[@]}")
+dirty="$(git --literal-pathspecs diff --name-only -- "${inputs[@]}" \
+  && git --literal-pathspecs ls-files --others -- "${inputs[@]}")"
 [[ -z "$dirty" ]] || die "item-10 path(s) differ from the index, and klt would attest the worktree bytes: ${dirty//$'\n'/, }"
 
 # The shared klt pin, read the one way every shell entry point reads it.

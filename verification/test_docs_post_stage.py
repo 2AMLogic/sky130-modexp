@@ -15,8 +15,8 @@ worktree-relative paths it prints into the same PR.
 
 The hook's contract, each part held to here:
 
-- the trigger is read from the inventory, never mirrored in the hook: a
-  staged path in item 10's `hygiene` list re-attests, anything else does
+- the trigger is read from the index's inventory, never mirrored in the
+  hook: a staged path in item 10's `hygiene` list re-attests, anything else does
   nothing -- exit 0, no output, no `klt` launched;
 - stdout carries only the paths to stage; `klt`'s own report goes to stderr;
 - `klt` runs at `KLT_VERSION` (`scripts/klt-pin.sh`), never the host's:
@@ -25,8 +25,8 @@ The hook's contract, each part held to here:
 - a failing attestation exits non-zero and prints no path, so the tick opens
   no PR it could not make green;
 - `klt` attests worktree bytes while the PR commits the index: once the
-  trigger fires, any inventoried path that differs from the index is refused
-  first.
+  trigger fires, the inventory or any inventoried path that differs from the
+  index is refused first.
 
 Method: lay out a throwaway checkout -- the real hook, the real
 `scripts/pin-env.sh`, `scripts/klt-pin.sh` and `inventory-item10.json`, a
@@ -59,7 +59,7 @@ asked and what became of the envelope:
    and an ambient `KLT_VERSION` does not pick the release;
 10. no `$KLT` and no `uvx` on `$PATH` -> exit 1, naming `uvx`, no
     attestation;
-11. an unreadable inventory with `README.md` staged -> exit 1, no
+11. an unreadable inventory staged beside `README.md` -> exit 1, no
     attestation;
 12. no `$KLT` and a read-only `$HOME` -> the stub `uvx`, which like the real
     one needs a writable tool directory and cache, gets scratch ones under
@@ -68,7 +68,10 @@ asked and what became of the envelope:
     directory is still scratch;
 14. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given;
 15. a staged `README.md` with a second inventoried path edited, deleted or
-    untracked but not staged -> exit 1 before any `klt`, naming that path.
+    untracked but not staged -> exit 1 before any `klt`, naming that path;
+16. a staged `README.md` with a worktree-only inventory change (a blank line
+    appended, `README.md` dropped from `hygiene`, or unparsable) -> exit 1
+    before any `klt`, naming the inventory.
 
 Usage: python3 verification/test_docs_post_stage.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -391,6 +394,28 @@ def case_other_path_dirty(fx: Fixture, attest: list[str], other: str, how: str) 
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
+def case_inventory_dirty(fx: Fixture, attest: list[str], how: str) -> None:
+    fx.stage("README.md", "stand-in README.md, staged\n")
+    inventory = fx.repo / INVENTORY_REL
+    text = inventory.read_text(encoding="utf-8")
+    if how == "blank line":
+        text += "\n"
+    elif how == "README.md dropped":
+        data = json.loads(text)
+        data["hygiene"].remove("README.md")
+        text = json.dumps(data)
+    else:
+        text = "{\n"
+    inventory.write_text(text, encoding="utf-8")
+    rc, out, err = fx.run(klt=fx.stub_klt)
+    check(f"16 inventory {how}, unstaged: exit 1 before any klt",
+          rc == 1 and fx.klt_calls() == [], f"rc={rc!r} calls={fx.klt_calls()!r}")
+    check(f"16 inventory {how}, unstaged: names the inventory",
+          str(INVENTORY_REL) in err, repr(err))
+    check(f"16 inventory {how}, unstaged: no path printed, envelope untouched",
+          out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
+
+
 def case_klt_off_pin(fx: Fixture, attest: list[str], klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
@@ -429,7 +454,7 @@ def case_no_uvx(fx: Fixture, attest: list[str], klt_ver: str) -> None:
 
 
 def case_inventory_unreadable(fx: Fixture, attest: list[str]) -> None:
-    (fx.repo / INVENTORY_REL).write_text("{\n", encoding="utf-8")
+    fx.stage(str(INVENTORY_REL), "{\n")
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt)
     check("11 unreadable inventory: exit 1, no klt launched",
@@ -512,6 +537,8 @@ def main() -> int:
     run("unstaged edit", case_unstaged_edit, attest)
     for how in ("edited", "deleted", "untracked"):
         run(f"{other} {how}", case_other_path_dirty, attest, other, how)
+    for how in ("blank line", "README.md dropped", "unparsable"):
+        run(f"inventory {how}", case_inventory_dirty, attest, how)
     run("$KLT off the pin", case_klt_off_pin, attest, klt_ver)
     run("uvx default", case_uvx_default, attest, uvx_argv, klt_ver)
     run("no uvx", case_no_uvx, attest, klt_ver)
