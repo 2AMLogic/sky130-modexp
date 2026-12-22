@@ -73,6 +73,15 @@ tools it guards (issue #615):
     bit and no `klt` on `$PATH` fails before an archive, without reaching
     the sentinel.
 
+The host deck query itself is `_repo_utils.run_klt_pdk_find()` (issue #764),
+the one `klt pdk find` decode the gate-level cross-check and the equivalence
+runner share:
+
+14. a `klt pdk find` that resolves no PDK -- exit 1, klt's JSON error
+    document on stderr -- fails naming klt's own message, before an
+    archive. The stager's private decode printed the whole multi-line
+    document after `failed:`; the message now arrives unwrapped.
+
 Beyond the cases, the staging log's two digests are held to the files they
 name (issue #587): the netlist line to a hash of the committed netlist, and
 the tarball line's size and checksum to the archive the stager just wrote,
@@ -159,6 +168,13 @@ import sys
 
 argv = sys.argv[1:]
 if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    message = os.environ.get("STUB_PDK_FIND_ERROR")
+    if message:
+        # No PDK, as klt reports it: nothing on stdout, its error document
+        # (indented, so it spans several lines) on stderr, exit 1.
+        document = {"schema_version": 1, "error": {"command": "pdk find", "message": message}}
+        print(json.dumps(document, indent=2), file=sys.stderr)
+        sys.exit(1)
     root = os.environ["STUB_PDK_ROOT"]
     print(json.dumps({
         "version": "open_pdks " + os.environ["STUB_PDK_REVISION"],
@@ -199,6 +215,10 @@ def _pin(name: str, rel: Path) -> str:
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
 CIEL_REV = _pin("CIEL_SKY130_VERSION", SETUP_REL)
 OTHER_REV = "0123456789abcdef0123456789abcdef01234567"
+NO_PDK_MESSAGE = (
+    f"no supported-layout PDK install providing variant '{VARIANT}' was found. "
+    "Searched, in order: PDK_ROOT environment variable (/nowhere)."
+)
 BUMP_VER = f"99.{KLT_VER}"
 
 Mutation = Callable[[Path], None]
@@ -248,6 +268,9 @@ class Case:
     lints: bool | None = None
     # How the stager is given `klt`: override, missing, venv or path (see `stage`).
     klt: str = "override"
+    # The message of the error document the stub answers `pdk find` with
+    # (exit 1, nothing on stdout); empty for a stub that resolves the deck.
+    find_error: str = ""
 
 
 CASES = [
@@ -359,6 +382,12 @@ CASES = [
         False,
         "no klt: activate the repo .venv or set $KLT to a pinned klt",
         klt="none",
+    ),
+    Case(
+        "a klt pdk find that resolves no PDK fails naming klt's own message, before an archive",
+        False,
+        f"`klt pdk find --pdk {VARIANT}` failed: {NO_PDK_MESSAGE}",
+        find_error=NO_PDK_MESSAGE,
     ),
 ]
 
@@ -474,6 +503,8 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     # checkout's stub could not run. A case that needs a `$PATH` says which
     # fixture directories it holds.
     env = {"STUB_PDK_ROOT": str(pdk), "STUB_PDK_REVISION": case.revision, "PATH": ""}
+    if case.find_error:
+        env["STUB_PDK_FIND_ERROR"] = case.find_error
     if case.klt == "override":
         override = str(stub)
     elif case.klt == "missing":
@@ -873,6 +904,8 @@ def main() -> int:
                 problems.append(f"archive {'written' if staged.archive_path else 'not written'}, wanted {wanted}")
             if "Traceback" in staged.out:
                 problems.append("traceback")
+            if case.find_error and '"schema_version"' in staged.out:
+                problems.append("klt's JSON error document was printed raw")
             detail = "; ".join(problems)
             if problems:
                 detail += " | stager output tail: " + " / ".join(staged.out.strip().splitlines()[-3:])

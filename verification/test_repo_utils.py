@@ -91,6 +91,21 @@ testing anything checker-specific. So the contracts live here, once:
     and valid JSON that is not an object (`[]`, `null`) raises it too,
     naming the type printed -- where the cross-check runners used to crash
     on `envelope.get` and only the interface runner refused it.
+15. `run_klt_pdk_find()` (issue #764): the one `klt pdk find --pdk
+    <variant> --format json` query and decode, which the gate-level
+    cross-check, the equivalence runner and the fleet stager each carried
+    a copy of -- and which had drifted on a PDK that does not resolve into
+    a traceback, a one-line FATAL and klt's raw JSON error document. The
+    report comes back decoded with `assets.libs_ref` a non-empty string;
+    `version` passes through as klt reports it, `null` included, because
+    an unknown or off-pin version is each caller's own check. A non-zero
+    exit raises `KltPdkFindError` carrying the exit code and klt's
+    unwrapped stderr -- with a report on stdout too -- and so does an
+    exit-0 stdout that is not JSON, is JSON of another type, has no
+    `version` key or names no `libs_ref`. A `klt` that cannot be started
+    stays an `OSError`: each caller words that itself. The three callers
+    are held to the helper statically (AST), like 6 and 12, so a private
+    query cannot return.
 
 Usage: python3 verification/test_repo_utils.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -1206,6 +1221,212 @@ def case_run_klt_functional_verification() -> None:
                repr(outcome))
 
 
+def case_run_klt_pdk_find() -> None:
+    """`run_klt_pdk_find()` (issue #764) against a stub `klt`: the argv
+    shape, the optional `env`, the decoded report for a PDK that resolves
+    -- its `version` passed through, `null` included -- and
+    `KltPdkFindError` for every answer that resolves none: a non-zero exit
+    (klt's stderr unwrapped, or the exit status when stderr is empty), and
+    an exit-0 stdout that is not JSON, not an object, has no `version` key
+    or names no `assets.libs_ref`. A `klt` that cannot start is left an
+    `OSError`."""
+    sys.path.insert(0, str(MODULE.parent))
+    from _repo_utils import KltPdkFindError, run_klt_pdk_find, tail
+
+    with tempfile.TemporaryDirectory(prefix="repo-utils-pdk-find-") as td:
+        tmp = Path(td)
+        stub = _write_exec(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
+        log = tmp / "stub.log"
+        report = {
+            "schema_version": 1,
+            "variant": "sky130A",
+            "version": "open_pdks 0123abc",
+            "assets": {
+                "libs_ref": str(tmp / "pdk" / "sky130A" / "libs.ref"),
+                "klayout": str(tmp / "pdk" / "sky130A" / "libs.tech" / "klayout"),
+            },
+        }
+        # klt's own answer for a host with no PDK: nothing on stdout, exit 1,
+        # and this document -- indented, as klt prints it -- on stderr.
+        no_pdk_message = (
+            "no supported-layout PDK install providing variant 'sky130A' was found. "
+            "Searched, in order: PDK_ROOT environment variable (/nowhere)."
+        )
+        no_pdk = json.dumps(
+            {"schema_version": 1, "error": {"command": "pdk find", "message": no_pdk_message}},
+            indent=2,
+        ) + "\n"
+
+        def find(
+            *,
+            stdout: str | None = None,
+            exit: int = 0,
+            stderr: str = "",
+            variant: str = "sky130A",
+            env: dict[str, str] | None = None,
+        ):
+            """One helper call. Returns `(outcome, call)`: the report or the
+            `KltPdkFindError` raised, and what the stub logged for it."""
+            with _env(STUB_LOG=str(log), STUB_EXIT=str(exit), STUB_STDERR=stderr,
+                      STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
+                      STUB_MARKER="inherited"):
+                try:
+                    outcome = run_klt_pdk_find(
+                        str(stub), variant,
+                        env=None if env is None else {**os.environ, **env},
+                    )
+                except KltPdkFindError as exc:
+                    outcome = exc
+            return outcome, json.loads(log.read_text().splitlines()[-1])
+
+        def refused(label: str, outcome, returncode: int, detail: str) -> None:
+            record(f"{label} raises KltPdkFindError",
+                   isinstance(outcome, KltPdkFindError), repr(outcome))
+            if isinstance(outcome, KltPdkFindError):
+                record(f"{label} carries klt's exit code",
+                       outcome.returncode == returncode, str(outcome.returncode))
+                record(f"{label} names the cause", outcome.detail == detail,
+                       repr(outcome.detail))
+
+        # A PDK that resolves: the argv shape, the environment, the report.
+        outcome, call = find()
+        record("[found] returns klt's decoded report", outcome == report, repr(outcome))
+        record("[found] argv is pdk find --pdk <variant> --format json",
+               call["argv"] == ["pdk", "find", "--pdk", "sky130A", "--format", "json"],
+               repr(call["argv"]))
+        record("[found] without env= the child inherits the environment",
+               call["marker"] == "inherited", repr(call))
+        outcome, call = find(variant="sky130B", env={"STUB_MARKER": "overlaid"})
+        record("[found] the variant asked for is the one queried",
+               call["argv"] == ["pdk", "find", "--pdk", "sky130B", "--format", "json"],
+               repr(call["argv"]))
+        record("[found] a given env is what the child runs under",
+               call["marker"] == "overlaid" and outcome == report, repr(call))
+        outcome, _ = find(stderr="klt: note: 1 alternative variant\n")
+        record("[found] a note on stderr beside an exit-0 report is still a result",
+               outcome == report, repr(outcome))
+
+        # An install whose revision klt cannot read still resolves: klt
+        # reports `"version": null`, and whether that is acceptable is the
+        # caller's check (the stager's pin, the equivalence runner's
+        # --require-pins), not a reason to call the PDK missing.
+        outcome, _ = find(stdout=json.dumps({**report, "version": None}))
+        record("[version] a null version is passed through, not refused",
+               isinstance(outcome, dict) and outcome["version"] is None
+               and outcome["assets"] == report["assets"], repr(outcome))
+        # An object without the key at all is not klt's report.
+        outcome, _ = find(stdout=json.dumps({k: v for k, v in report.items() if k != "version"}))
+        refused("[version] a report with no version key", outcome, 0,
+                "the report has no `version` key")
+
+        # No PDK: the leg the three copies reported three ways.
+        outcome, _ = find(stdout="", exit=1, stderr=no_pdk)
+        refused("[no-pdk] exit 1 with klt's error document on stderr", outcome, 1, no_pdk_message)
+        if isinstance(outcome, KltPdkFindError):
+            record("[no-pdk] the variant travels with the error",
+                   outcome.variant == "sky130A", repr(outcome.variant))
+            record("[no-pdk] str() is the finding on one line, klt's message unwrapped",
+                   str(outcome) == "`klt pdk find --pdk sky130A` did not resolve a PDK: "
+                   + no_pdk_message, str(outcome))
+
+        # A non-zero exit is a failure whatever is on stdout: an exit status
+        # that says the query failed is never read as a resolved PDK.
+        mismatch = "klt: PDK version expectation mismatch: expected 'a', installed 'b'\n"
+        outcome, _ = find(exit=6, stderr=mismatch)
+        refused("[exit] a non-zero exit beside a report on stdout", outcome, 6, mismatch.strip())
+        outcome, _ = find(stdout="", exit=2, stderr="")
+        refused("[exit] a non-zero exit with nothing on stderr", outcome, 2,
+                "klt exited 2 with nothing on stderr")
+        traceback = "Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure"
+        outcome, _ = find(stdout="", exit=1, stderr=traceback)
+        refused("[exit] a crash before the error document, stderr tail-truncated",
+                outcome, 1, tail(traceback, 600))
+
+        # Exit 0 without klt's report on stdout.
+        for label, text in (("[not-json] text on stdout", "sky130A  /pdks/sky130A\n"),
+                            ("[not-json] an empty stdout", "")):
+            outcome, _ = find(stdout=text)
+            refused(label, outcome, 0, "klt exited 0 without a JSON report on stdout")
+        outcome, _ = find(stdout="", stderr="klt: warning: partial install\n")
+        refused("[not-json] klt's stderr is appended when there is any", outcome, 0,
+                "klt exited 0 without a JSON report on stdout: klt: warning: partial install")
+        for printed, text in (("list", "[]"), ("NoneType", "null"), ("str", '"sky130A"')):
+            outcome, _ = find(stdout=text)
+            refused(f"[{printed}] a JSON {printed} on stdout", outcome, 0,
+                    f"klt printed {printed}, not a report")
+
+        # A report that names no `libs.ref`: klt reports `null` for an
+        # install without the directory, and every caller builds its paths
+        # under it.
+        without_assets = {k: v for k, v in report.items() if k != "assets"}
+        for label, doc in (
+            ("no assets", without_assets),
+            ("null assets", {**report, "assets": None}),
+            ("assets that are not an object", {**report, "assets": ["libs.ref"]}),
+            ("no libs_ref", {**report, "assets": {"klayout": report["assets"]["klayout"]}}),
+            ("a null libs_ref", {**report, "assets": {**report["assets"], "libs_ref": None}}),
+            ("an empty libs_ref", {**report, "assets": {**report["assets"], "libs_ref": ""}}),
+            ("a libs_ref that is not a string", {**report, "assets": {**report["assets"], "libs_ref": 7}}),
+        ):
+            outcome, _ = find(stdout=json.dumps(doc))
+            refused(f"[libs_ref] a report with {label}", outcome, 0,
+                    "the report names no `assets.libs_ref`")
+
+        # A `klt` that cannot be started is not this error: the OSError
+        # reaches the caller, which words an unstartable `klt` itself.
+        try:
+            run_klt_pdk_find(str(tmp / "no-such-bin" / "klt"), "sky130A")
+        except KltPdkFindError as exc:
+            record("[unstartable] the OSError reaches the caller", False, repr(exc))
+        except OSError as exc:
+            record("[unstartable] the OSError reaches the caller",
+                   isinstance(exc, FileNotFoundError), repr(exc))
+        else:
+            record("[unstartable] the OSError reaches the caller", False, "no exception")
+
+
+def case_pdk_find_callers_query_through_here() -> None:
+    """The three Python scripts that ask klt where the PDK is take the query
+    from `run_klt_pdk_find()` (issue #764), not a copy of their own.
+
+    Read statically like the stager's hash and `klt` resolution above, so a
+    re-added private query fails here without a PDK or a simulator: each
+    script imports and calls the helper, and carries no list or tuple that
+    spells `"pdk", "find"` itself. `flow/run-par-corners-fleet.py` keeps its
+    own probe on purpose and is not read here -- it is archived into the
+    fleet payload as a single file, beside no `_repo_utils.py` to import."""
+    root = MODULE.parent.parent
+    for rel in ("verification/gate-level/gate_level_cross_check.py",
+                "verification/equiv/run_equiv.py",
+                "flow/stage-par-corners-fleet.py"):
+        name = Path(rel).name
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        imported = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+            for alias in node.names
+        }
+        record(f"{name} imports run_klt_pdk_find from _repo_utils",
+               "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
+        called = {
+            node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
+        }
+        record(f"{name} calls run_klt_pdk_find", "run_klt_pdk_find" in called,
+               f"calls {sorted(n for n in called if 'pdk' in n)}")
+        private = []
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.List, ast.Tuple)):
+                continue
+            words = [e.value if isinstance(e, ast.Constant) else None for e in node.elts]
+            if any(pair == ("pdk", "find") for pair in zip(words, words[1:])):
+                private.append(node.lineno)
+        record(f"{name} spells no `pdk find` argv of its own", not private,
+               f"at line(s) {private}")
+
+
 def main() -> int:
     if not MODULE.exists():
         print(f"FATAL: {MODULE} not found", file=sys.stderr)
@@ -1225,6 +1446,8 @@ def main() -> int:
     case_pinned_constants_and_width_seed()
     case_run_klt_functional_verification()
     case_run_klt_cross_check()
+    case_run_klt_pdk_find()
+    case_pdk_find_callers_query_through_here()
     print(f"test_repo_utils: {len(failures)} failure(s)")
     return 1 if failures else 0
 
