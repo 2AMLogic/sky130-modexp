@@ -25,6 +25,10 @@ a stubbed `klt` (+ stub `iverilog`, so nothing simulates) and asserts:
    and CI read -- and names the cause (`no vectors observed`) so it cannot
    be mistaken for a short transcript. A negative `--cases` fails the same
    way.
+5. klt exiting 3 with valid JSON that is not an object (`[]`, `null`) is no
+   verdict (issue #753): the WIDTH fails by name through the shared
+   runner's `KltInvocationError` -- its evidence kept -- never an
+   `AttributeError` traceback from `envelope.get`.
 
 `--mint-record` is intentionally not exercised here: it runs only on an
 all-pass gate (`overall_ok`), so the keep-failing-artifacts cleanup path can
@@ -69,7 +73,9 @@ def _write_exec(path: Path, text: str) -> Path:
 # testbench would (`CROSS_CHECK_TRANSCRIPT`), prints the response envelope on
 # stdout and exits 0/3 per $STUB_VERDICT. The failing envelope carries the
 # fields `parse_results_xml` produces for a failed testcase (name, status,
-# error_type, error_message) -- exactly what the fix must surface.
+# error_type, error_message) -- exactly what the fix must surface. A
+# $STUB_VERDICT of `list` / `null` prints valid JSON that is not an object
+# and exits 3 instead, with no transcript (issue #753).
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -82,7 +88,10 @@ out_dir = argv[argv.index("-o") + 1]
 width = json.load(open(os.path.join(out_dir, "request.json")))["parameters"]["WIDTH"]
 cases = int(os.environ["CROSS_CHECK_CASES"])
 transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
-verdict_spec = os.environ["STUB_VERDICT"]  # "pass" | "fail" | "fail:<WIDTH>"
+verdict_spec = os.environ["STUB_VERDICT"]  # "pass" | "fail" | "fail:<WIDTH>" | "list" | "null"
+if verdict_spec in ("list", "null"):
+    print("[]" if verdict_spec == "list" else "null")
+    sys.exit(3)
 if verdict_spec.startswith("fail:"):
     verdict = "fail" if width == int(verdict_spec.split(":", 1)[1]) else "pass"
 else:
@@ -337,6 +346,36 @@ def test_zero_cases_is_not_a_pass() -> None:
         check("--cases 1 reports RESULT: PASS", "RESULT: PASS" in proc.stdout, proc.stdout[-200:])
 
 
+def test_non_object_stdout_is_a_handled_failure() -> None:
+    """klt exits 3 with valid JSON that is not an object: no verdict, so the
+    WIDTH fails by name through the shared runner's `KltInvocationError`
+    (issue #753) -- never an `AttributeError` traceback from `envelope.get`
+    -- and the run's evidence is kept like any other no-verdict run."""
+    with tempfile.TemporaryDirectory() as tmp:
+        stub_bin = Path(tmp) / "stub-bin"
+        stub_bin.mkdir()
+        _write_exec(stub_bin / "klt", STUB_KLT)
+        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        for mode, printed in (("list", "list"), ("null", "NoneType")):
+            scratch = Path(tmp) / f"scratch-{mode}"
+            scratch.mkdir()
+            proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
+                        extra_env={"STUB_VERDICT": mode})
+            out = proc.stdout
+            check(f"{mode} stdout exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+            check(f"{mode} stdout fails the WIDTH by name",
+                  "WIDTH=4: FAIL -- `klt functional-verification` (WIDTH=4) exited 3 "
+                  f"without a response envelope on stdout: klt printed {printed}, "
+                  "not a response envelope" in out, out[-400:])
+            check(f"{mode} stdout ends with FATAL: no WIDTH runs completed (the existing no-verdict contract)",
+                  "FATAL: no WIDTH runs completed" in out and "RESULT:" not in out, out[-200:])
+            check(f"{mode} stdout prints no WIDTH=4: PASS", "WIDTH=4: PASS" not in out, out[-400:])
+            check(f"{mode} stdout: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
+            check(f"{mode} stdout keeps the run's evidence for diagnosis",
+                  _build_root(scratch) is not None
+                  and (_build_root(scratch) / "klt-width4" / "request.json").is_file())
+
+
 def test_failing_tests_block_is_bounded() -> None:
     """`_failing_tests_block` tail-truncates to `klt_error_message`'s limit."""
     huge = "x" * 5000 + "the-actual-failure"
@@ -361,6 +400,7 @@ def main() -> int:
     test_all_pass_cleans_up_unchanged()
     test_incomplete_transcripts_fail()
     test_zero_cases_is_not_a_pass()
+    test_non_object_stdout_is_a_handled_failure()
     test_failing_tests_block_is_bounded()
     return 1 if failures else 0
 
