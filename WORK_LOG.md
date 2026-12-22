@@ -13,6 +13,7 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **Issue #782** (closed): ci.yml guard-hooks comment is off by one after the guard-loom-workflow.sh pin retirement
 - **PR #774**: test: discover mint self-test cases from their test_* functions
 - **Issue #773** (closed): Drop the numbered case list from test_cross_check_mint.py's module docstring: it repeats the per-test docstrings and conflicted in 11 of the file's 13 conflicted merges
 - **PR #772**: docs: point the item 5 timing disclosure at the signoff claim
