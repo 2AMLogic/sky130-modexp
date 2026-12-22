@@ -25,8 +25,9 @@ must stand alone as a single file, beside no `_repo_utils.py` to import:
   library only, zero local imports) -- and importing this module would
   reintroduce the `../` sibling dependency that vendoring breaks
   (issue #349).
-- `flow/run-par-corners-fleet.py` keeps a private chunked hash loop: it is
-  archived into the fleet payload (issue #587).
+- `flow/run-par-corners-fleet.py` keeps a private chunked hash loop and its
+  own `klt pdk find` probes: it is archived into the fleet payload (issues
+  #587, #764).
 
 `verification/test_check_records.py` has its own `_git`/`_sha256_text` and is
 deliberately NOT migrated to this module: those operate against an arbitrary
@@ -475,6 +476,87 @@ def run_klt_functional_verification(
             f"klt printed {type(envelope).__name__}, not a response envelope",
         )
     return envelope, completed.stderr
+
+
+class KltPdkFindError(RuntimeError):
+    """`klt pdk find` resolved no PDK a script here can read (issue #764).
+
+    klt exits non-zero when no install provides the variant, writing its
+    diagnosis to *stderr* under `--format json` and leaving stdout empty.
+    An exit-0 stdout that is not klt's report -- not JSON, JSON of another
+    type, or an object with no `version` key or with a missing or empty
+    `assets.libs_ref` -- is refused the same way. `variant`, `returncode`
+    and `detail` travel as attributes so each caller renders its own
+    message -- `detail` is klt's own diagnostic, unwrapped by
+    `klt_error_message()`, or what the report lacked, and `str()` is the
+    finding on one line, without a caller's prefix or remedy.
+    """
+
+    def __init__(self, variant: str, returncode: int, detail: str) -> None:
+        super().__init__(f"`klt pdk find --pdk {variant}` did not resolve a PDK: {detail}")
+        self.variant = variant
+        self.returncode = returncode
+        self.detail = detail
+
+
+def run_klt_pdk_find(
+    klt: str, variant: str, *, env: dict[str, str] | None = None
+) -> dict:
+    """One `klt pdk find --pdk <variant> --format json` run: klt's decoded
+    report on the installed PDK.
+
+    The one query and decode behind every Python script here that asks klt
+    where the PDK is (issue #764) -- `resolve_pdk_verilog()` in
+    `gate-level/gate_level_cross_check.py`, `resolve_pdk()` in
+    `equiv/run_equiv.py` (which `equiv/run_rtl_equiv.py` calls) and
+    `resolve_pdk()` in `flow/stage-par-corners-fleet.py` -- so a PDK that
+    does not resolve is judged by one rule. `env` is the child's whole
+    environment when given, else the caller's is inherited.
+
+    Returns the report with `assets.libs_ref` a non-empty string: the one
+    field every caller builds its paths under, which klt reports as `null`
+    for an install that has no `libs.ref`. `version` is present and passed
+    through as klt reports it, `None` included -- klt resolves an install
+    whose revision it cannot read -- because what an unknown or off-pin
+    version means is each caller's own check (the stager's pin, the
+    equivalence runner's `--require-pins`), as is any other asset.
+
+    Raises `KltPdkFindError` on a non-zero exit, whatever is on stdout: an
+    exit status that says the query failed is never read as a resolved PDK.
+    Raises it too for an exit-0 stdout that is not that report. An
+    `OSError` from starting `klt` is not caught: each caller words an
+    unstartable `klt` itself, as it does a missing one (issue #382).
+    """
+    completed = subprocess.run(
+        [klt, "pdk", "find", "--pdk", variant, "--format", "json"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    returncode = completed.returncode
+    diagnostic = klt_error_message(completed.stderr)
+
+    def unresolved(detail: str) -> KltPdkFindError:
+        return KltPdkFindError(variant, returncode, detail)
+
+    if returncode != 0:
+        raise unresolved(diagnostic or f"klt exited {returncode} with nothing on stderr")
+    try:
+        report = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        raise unresolved(
+            "klt exited 0 without a JSON report on stdout"
+            + (f": {diagnostic}" if diagnostic else "")
+        ) from None
+    if not isinstance(report, dict):
+        raise unresolved(f"klt printed {type(report).__name__}, not a report")
+    if "version" not in report:
+        raise unresolved("the report has no `version` key")
+    assets = report.get("assets")
+    libs_ref = assets.get("libs_ref") if isinstance(assets, dict) else None
+    if not isinstance(libs_ref, str) or not libs_ref:
+        raise unresolved("the report names no `assets.libs_ref`")
+    return report
 
 
 def run_klt_cross_check(

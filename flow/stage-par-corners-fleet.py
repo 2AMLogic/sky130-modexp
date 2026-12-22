@@ -39,7 +39,6 @@ import json
 import os
 import shlex
 import shutil
-import subprocess
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -49,13 +48,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # The pins are read with CI's own parsers (`verification/check_pins.py`,
 # issue #585), so an assignment the pin lint accepts is one this stager can
 # read; the files it hashes go through the repository's one content hash,
-# `_repo_utils.sha256_of` (issue #587), and its host `klt` through the one
-# `klt` resolver, `_repo_utils.resolve_klt` (issue #574). `check_pins`
-# imports that sibling module, so the directory, not the file, has to be
-# importable.
+# `_repo_utils.sha256_of` (issue #587), its host `klt` through the one
+# `klt` resolver, `_repo_utils.resolve_klt` (issue #574), and its host deck
+# query through the one `klt pdk find` decode, `_repo_utils.run_klt_pdk_find`
+# (issue #764). `check_pins` imports that sibling module, so the directory,
+# not the file, has to be importable.
 sys.path.insert(0, str(REPO_ROOT / "verification"))
 
-from _repo_utils import resolve_klt, sha256_of  # noqa: E402
+from _repo_utils import KltPdkFindError, resolve_klt, run_klt_pdk_find, sha256_of  # noqa: E402
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
@@ -154,34 +154,30 @@ def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
 
 
 def resolve_pdk() -> tuple[Path, str]:
+    """The host `sky130A` install's variant root and version.
+
+    The query and its decode are `_repo_utils.run_klt_pdk_find()`'s (issue
+    #764), which hands back a report that names a `libs.ref`. What stays
+    here is the stager's own: an unstartable `klt`, the open_pdks pin and
+    the `libs.tech/klayout` the payload carries."""
     command = klt()
     try:
-        found = subprocess.run(
-            [command, "pdk", "find", "--pdk", PDK_VARIANT, "--format", "json"],
-            capture_output=True,
-            text=True,
-        )
+        report = run_klt_pdk_find(command, PDK_VARIANT)
     except OSError as exc:
         which = "$KLT" if os.environ.get("KLT") else "the resolved klt"
         die(
             f"{which} ({command}) could not be started: {exc}; point $KLT at a working pinned klt, "
             f"or unset it to stage with the checkout .venv or the klt on $PATH"
         )
-    if found.returncode != 0:
-        die(f"`klt pdk find --pdk {PDK_VARIANT}` failed: {found.stderr.strip()}")
-    try:
-        report = json.loads(found.stdout)
-    except json.JSONDecodeError as exc:
-        die(f"`klt pdk find` did not return JSON: {exc}")
+    except KltPdkFindError as exc:
+        die(f"`klt pdk find --pdk {PDK_VARIANT}` failed: {exc.detail}")
     version = str(report.get("version") or "")
     expected = f"open_pdks {pinned('CIEL_SKY130_VERSION')}"
     if version != expected:
         die(f"the host's {PDK_VARIANT} is `{version}`, not the pin `{expected}`")
-    libs_ref = (report.get("assets") or {}).get("libs_ref")
-    klayout_tech = (report.get("assets") or {}).get("klayout")
-    if not libs_ref or not klayout_tech:
-        die(f"the resolved {PDK_VARIANT} ships no libs.ref or no libs.tech/klayout")
-    return Path(libs_ref).parent, version
+    if not report["assets"].get("klayout"):
+        die(f"the resolved {PDK_VARIANT} ships no libs.tech/klayout")
+    return Path(report["assets"]["libs_ref"]).parent, version
 
 
 def shard_slices(corners: list[str], count: int) -> list[list[str]]:

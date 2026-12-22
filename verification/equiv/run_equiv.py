@@ -81,7 +81,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from _repo_utils import REPO_ROOT, klt_error_message, resolve_klt, sha256_of  # noqa: E402
+from _repo_utils import (  # noqa: E402
+    REPO_ROOT,
+    KltPdkFindError,
+    klt_error_message,
+    resolve_klt,
+    run_klt_pdk_find,
+    sha256_of,
+)
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
@@ -121,13 +128,17 @@ def display(path: Path) -> str:
         return str(path)
 
 
+def cannot_run_klt(klt: str, exc: OSError) -> EquivRunError:
+    return EquivRunError(f"cannot run klt ({klt}): {exc}")
+
+
 def run_klt(klt: str, args: list[str], env: dict) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
             [klt, *args], capture_output=True, text=True, env=env, check=False
         )
     except OSError as exc:
-        raise EquivRunError(f"cannot run klt ({klt}): {exc}") from None
+        raise cannot_run_klt(klt, exc) from None
 
 
 def load_request(path: Path) -> dict:
@@ -147,16 +158,22 @@ def side_sources(request: dict, request_dir: Path, side: str) -> list[Path]:
 
 
 def resolve_pdk(klt: str, env: dict) -> tuple[Path, str]:
-    """(`libs.ref`, version) of the installed PDK, via `klt pdk find`."""
-    found = run_klt(klt, ["pdk", "find", "--pdk", PDK, "--format", "json"], env)
+    """(`libs.ref`, version) of the installed PDK, via `klt pdk find`.
+
+    The query and its decode are `_repo_utils.run_klt_pdk_find()`'s, shared
+    with the gate-level cross-check and the fleet stager (issue #764): a
+    non-zero exit is a PDK that did not resolve, whatever is on stdout.
+    """
     try:
-        doc = json.loads(found.stdout)
-        return Path(doc["assets"]["libs_ref"]), str(doc["version"])
-    except (json.JSONDecodeError, KeyError, TypeError):
+        report = run_klt_pdk_find(klt, PDK, env=env)
+    except OSError as exc:
+        raise cannot_run_klt(klt, exc) from None
+    except KltPdkFindError as exc:
         raise EquivRunError(
             f"`klt pdk find --pdk {PDK}` did not resolve a PDK "
-            f"({klt_error_message(found.stderr) or 'no output'}) -- run ./scripts/setup-env.sh"
+            f"({exc.detail}) -- run ./scripts/setup-env.sh"
         ) from None
+    return Path(report["assets"]["libs_ref"]), str(report["version"])
 
 
 def stage_liberties(request: dict, request_path: Path, libs_ref: Path) -> list[Path]:
