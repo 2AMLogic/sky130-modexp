@@ -752,10 +752,11 @@ private and manifests are public, so a manifest is safe to commit.
   does this itself for the `width-cross-check` transcripts: it stages them in
   the git-ignored `.artifact-staging/`, stores them, writes the manifest, and
   only then writes the record. It fails closed -- if `$KLT_ARTIFACT_BROKER` is
-  unset, `klt` lacks `artifact put`, or the broker is unreachable, it exits
-  nonzero and writes no manifest and no record. There is no fallback to
-  committing bytes. Mint records deliberately, outside routine CI, since each
-  invocation that succeeds creates a new record.
+  unset, `klt` lacks `artifact put`, the broker is unreachable, or the
+  manifest `klt` wrote fails the `check_artifact_manifests.py` check below,
+  it exits nonzero and writes no manifest and no record. There is no
+  fallback to committing bytes. Mint records deliberately, outside routine
+  CI, since each invocation that succeeds creates a new record.
   - `--author` is required with `--mint-record`: the record's
     **Timestamp / author** line is evidence provenance, not a constant.
   - `--seed` must be the pinned base seed (the default) with `--mint-record`:
@@ -806,7 +807,9 @@ private and manifests are public, so a manifest is safe to commit.
   validates every manifest: v1 schema, `artifact:` URIs only, no `s3://`,
   `arn:aws:` or `http(s)://` strings (the broker URL is never written into
   the repo), and no *newly* committed file whose sha256 matches a manifest
-  entry.
+  entry. The writer (`artifact_store.py`) runs the same check before it
+  copies a stored manifest into the checkout, so a mint and this lint hold
+  one manifest contract.
   - "Newly" means added or modified relative to the merge-base with
     `--base-ref` (default `origin/main`). The rule is there to stop a new
     run's raw bytes being committed beside the manifest that replaces them,

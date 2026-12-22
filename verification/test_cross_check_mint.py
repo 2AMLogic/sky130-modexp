@@ -90,6 +90,16 @@
     helper's bytes change it must fail naming the helper -- and nothing
     else -- as stale.
 
+12. A manifest the repository's check rejects (issue #755). The mint writer
+    runs `check_artifact_manifests.check_manifest` before the manifest
+    reaches the checkout, so the real CLI must report a manifest the `klt`
+    stub wrote at `schema_version` 2, without an entry's `size`, or leaking
+    an `https://` location the way it reports every other store failure:
+    `FATAL: no record minted` naming the checker's finding, a nonzero exit,
+    no traceback, and no record or manifest -- although the cross-check
+    itself passed and the transcript was uploaded. A manifest the check
+    accepts still mints, and the real checker passes over that mint.
+
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -115,7 +125,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from test_artifact_store import STUB  # noqa: E402
+from test_artifact_store import REJECTED, STUB  # noqa: E402
 
 # A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
 # prove the CLI's argument validation runs before any store call.
@@ -1411,6 +1421,71 @@ def test_cli_rejects_repeated_widths() -> None:
               names == expected, f"{len(stored)} manifest(s), names {names}")
 
 
+MANIFEST_CHECKER = SCRIPT_DIR / "check_artifact_manifests.py"
+
+
+def _check_manifests(root: Path) -> subprocess.CompletedProcess:
+    """The real manifest checker (`npm run lint:checks` runs it) over the
+    checkout at `root`."""
+    return subprocess.run(
+        [sys.executable, str(MANIFEST_CHECKER), "--repo-root", str(root)],
+        capture_output=True, text=True,
+    )
+
+
+def test_cli_refuses_a_rejected_manifest() -> None:
+    """The mint writer runs the repository's manifest check before the
+    manifest reaches the checkout (issue #755). Before it did, a manifest
+    the `klt` stub wrote at `schema_version` 2 or leaking an `https://`
+    location minted an append-only record beside a manifest `npm run lint`
+    then rejected, and one without an entry's `size` died on a `KeyError`
+    after the manifest had already been copied into the checkout. Each must
+    now be reported like every other store failure, and a manifest the check
+    accepts must still mint and pass the real checker."""
+    mint = ["--mint-record", "--author", "cli-test (issue #755)"]
+    cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "brokerurl")}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        for mode, finding in cases.items():
+            proc, root, log = _fresh_repo_cli(
+                tmp_p, f"rejected-{mode}", mint, extra_env={"STUB_MODE": mode}
+            )
+            out = proc.stdout + proc.stderr
+            calls = _calls(log)
+            records, manifests = _minted(root)
+            check(f"{mode} manifest: the cross-check itself ran and passed",
+                  "RESULT: PASS" in proc.stdout
+                  and any(c.startswith("functional-verification") for c in calls),
+                  out[-400:])
+            check(f"{mode} manifest: exits 1", proc.returncode == 1,
+                  f"rc={proc.returncode}")
+            check(f"{mode} manifest: FATAL reports no record minted",
+                  "FATAL: no record minted -- " in proc.stderr, proc.stderr[-400:])
+            check(f"{mode} manifest: the FATAL names the checker's finding",
+                  finding in proc.stderr, proc.stderr[-400:])
+            check(f"{mode} manifest: no traceback", "Traceback" not in proc.stderr,
+                  proc.stderr[-400:])
+            check(f"{mode} manifest: the transcript was uploaded before the check",
+                  len(_uploads(calls)) == 1, repr(calls))
+            check(f"{mode} manifest: writes no record", not records,
+                  ", ".join(p.name for p in records))
+            check(f"{mode} manifest: writes no manifest", not manifests,
+                  ", ".join(p.name for p in manifests))
+            check(f"{mode} manifest: no staging left behind",
+                  not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+        proc, root, _ = _fresh_repo_cli(tmp_p, "accepted", mint)
+        records, manifests = _minted(root)
+        check("accepted manifest: passes and mints one record and one manifest",
+              proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
+              (proc.stdout + proc.stderr)[-400:])
+        verified = _check_manifests(root)
+        check("accepted manifest: the real checker passes over the mint",
+              verified.returncode == 0 and "check_artifact_manifests: OK" in verified.stdout,
+              (verified.stdout + verified.stderr)[-400:])
+
+
 def main() -> int:
     test_mint_with_supersedes()
     test_mint_statistical_convention()
@@ -1425,6 +1500,7 @@ def main() -> int:
     test_cli_zero_cases_never_mint()
     test_cli_reports_taken_record_id()
     test_cli_rejects_repeated_widths()
+    test_cli_refuses_a_rejected_manifest()
     return 1 if failures else 0
 
 

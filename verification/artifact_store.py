@@ -4,11 +4,19 @@ New run evidence keeps its raw bytes out of git: this module stores them via
 `klt artifact put` and leaves only a manifest (name, size, sha256, `artifact:`
 URI per object) to commit. See `verification/README.md` ("Artifact store").
 
+Before the completed manifest is copied into the checkout it must pass
+`check_artifact_manifests.check_manifest` -- the validation `npm run lint`
+runs on every committed manifest -- so a mint cannot leave behind a record
+beside a manifest the repository then rejects. The JSON, v1 schema,
+`artifact:` URI and storage-location rules live in that one check, at this
+boundary and at CI's.
+
 Fail closed: if `$KLT_ARTIFACT_BROKER` is unset, `klt` lacks `artifact put`,
-or the broker refuses / is unreachable, `store_files()` raises
-`ArtifactStoreError` and the manifest on disk is left exactly as it was. There
-is no fallback to committing bytes. The broker URL is read from the
-environment by `klt` itself and is never written anywhere by this module.
+the broker refuses / is unreachable, or the stored manifest fails that
+check, `store_files()` raises `ArtifactStoreError` and the manifest on disk
+is left exactly as it was. There is no fallback to committing bytes. The
+broker URL is read from the environment by `klt` itself and is never written
+anywhere by this module.
 """
 
 from __future__ import annotations
@@ -19,6 +27,8 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+from check_artifact_manifests import check_manifest
 
 BROKER_ENV = "KLT_ARTIFACT_BROKER"
 PUT_TIMEOUT_S = 600
@@ -49,7 +59,8 @@ def store_files(
     """Store each `(path, name)` and merge its entry into `manifest_path`.
 
     Returns the manifest entries for exactly these files. The manifest is
-    replaced only after every file stored; on any error it is untouched.
+    replaced only after every file stored and the completed manifest passed
+    the repository's manifest check; on any error it is untouched.
     """
     env = dict(os.environ if env is None else env)
     if not env.get(BROKER_ENV):
@@ -77,14 +88,18 @@ def store_files(
                 raise ArtifactStoreError(
                     f"`klt artifact put` failed for {name} (exit {proc.returncode}): {detail[0]}"
                 )
-        manifest = json.loads(work.read_text(encoding="utf-8"))
+        text = work.read_text(encoding="utf-8")
+        errors = check_manifest(text)
+        if errors:
+            raise ArtifactStoreError(
+                "`klt artifact put` wrote a manifest that `check_artifact_manifests.py` "
+                f"rejects; nothing was written to the checkout: {'; '.join(errors)}"
+            )
+        manifest = json.loads(text)
         wanted = {name for _, name in files}
         entries = [e for e in manifest["entries"] if e.get("name") in wanted]
         if len(entries) < len(wanted):
             raise ArtifactStoreError("manifest is missing entries for stored files")
-        bad = [e["name"] for e in entries if not str(e.get("uri", "")).startswith("artifact:")]
-        if bad:
-            raise ArtifactStoreError(f"non-`artifact:` uri for {bad}")
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(work, manifest_path)
     return entries
