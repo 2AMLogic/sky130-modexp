@@ -13,6 +13,15 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **PR #772**: docs: point the item 5 timing disclosure at the signoff claim
+- **PR #769**: docs: shrink signoff-claim friction entries to a status list
+- **PR #765**: fix: share one klt pdk find decode across three scripts
+- **PR #762**: docs: shrink eight verification README bullets to role and pointer
+- **PR #758**: chore(loom): resync installed Loom to v0.20.165
+- **Issue #771** (closed): Shrink the item 5 timing disclosure in verification/signoff/README.md to pointer form: three timing records reached only docs/signoff-claim.md
+- **Issue #768** (closed): Shrink "Friction filed upstream" in docs/signoff-claim.md to a status list: it reports a fixed deck approximation as current and points at three removed passages
+- **Issue #764** (closed): Share the klt pdk find decode across three scripts: a missing PDK is reported three ways, one of them a traceback
+- **Issue #760** (closed): Shrink eight verification/README.md "Contents" bullets to pointers: two are stale and the rest restate docstrings in part
 - **PR #757**: fix: validate a stored manifest with the CI checker before writing it
 - **PR #754**: refactor: share klt functional-verification decoding across runners
 - **Issue #755** (closed): Reuse the CI manifest validator before publishing a minted artifact manifest
