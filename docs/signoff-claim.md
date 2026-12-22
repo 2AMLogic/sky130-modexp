@@ -290,7 +290,17 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   no grade above changes. The `rst_n` figure is the earliest arrival; a
   release launched at one edge must also arrive by the recovery deadline for
   the next (from the launch edge, **10.47 ns** at `tt_025C_1v80`, **42.97 ns**
-  at `ss_n40C_1v28`, per corner in the record).
+  at `ss_n40C_1v28`, per corner in the record). Record
+  `verification/records/sta-corner-sweep/records/20261222-023306-5ab78a9.md`
+  repeats that measurement with the extracted SPEF (same DEF, corners,
+  periods, propagated clock and zero-delay boundary): the hold and removal
+  requirements and output delays increase -- operands held **0.20 to
+  2.17 ns** and `rst_n` released no earlier than **0.49 to 5.30 ns** after
+  the edge, the outputs valid **0.60 to 5.47 ns** after it -- input setup
+  slack falls 0.05 to 1.27 ns and recovery slack rises 0.06 to 0.96 ns. The
+  permitted reset release interval nevertheless narrows at all 18 corners
+  (by 0.009 to 0.103 ns), and no grade above changes; the SPEF-annotated windows are the numbers proposed
+  decision record `0026` leaves to the operator.
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
