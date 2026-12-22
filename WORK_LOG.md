@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **PR #757**: fix: validate a stored manifest with the CI checker before writing it
+- **PR #754**: refactor: share klt functional-verification decoding across runners
+- **Issue #755** (closed): Reuse the CI manifest validator before publishing a minted artifact manifest
+- **Issue #753** (closed): Share klt functional-verification response handling across RTL and interface runners
 - **PR #750**: chore(loom): resync installed Loom to v0.20.164
 - **PR #748**: docs: record SPEF-annotated port and reset timing at all 18 corners
 - **Issue #741** (closed): Measure port and reset timing with the extracted SPEF at all 18 corners
