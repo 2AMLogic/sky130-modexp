@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T00:58:22Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T06:29:50Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#748**: docs: record SPEF-annotated port and reset timing at all 18 corners *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -30,7 +30,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#741**: Measure port and reset timing with the extracted SPEF at all 18 corners
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -43,26 +43,25 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#715**: Replace stale CI workflow summaries with pointers to the verification guide and suite runner
-- **#740**: Guide docs PRs that touch README.md always drift T1 item 10's attestation: no re-attest in the docs-PR path
+- **#741**: Measure port and reset timing with the extracted SPEF at all 18 corners
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#745**: fix: re-attest T1 item 10 in Guide docs PRs via post-stage hook
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#748**: docs: record SPEF-annotated port and reset timing at all 18 corners — closes #741 *(held: champion merge-risk hold)*
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#740**: Guide docs PRs that touch README.md always drift T1 item 10's attestation: no re-attest in the docs-PR path *(curated)*
 - **#741**: Measure port and reset timing with the extracted SPEF at all 18 corners *(curated)*
 
 ## Proposed (Architect / Hermit)
@@ -78,15 +77,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 1 |
 | Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 3 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 2 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

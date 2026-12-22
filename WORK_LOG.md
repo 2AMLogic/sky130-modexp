@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **PR #745**: fix: re-attest T1 item 10 in Guide docs PRs via post-stage hook
+- **Issue #740** (closed): Guide docs PRs that touch README.md always drift T1 item 10's attestation: no re-attest in the docs-PR path
 - **PR #742**: feat(verification): add the RTL-to-netlist formal-equivalence leg
 - **PR #739**: chore: compose check:all from check:ci
 - **PR #726**: test: price two side-channel closures and propose record 0025
