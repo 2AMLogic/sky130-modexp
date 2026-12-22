@@ -34,11 +34,8 @@ need a concrete schema to be checkable rather than aspirational:
   `klt functional-verification` (see `request-modexp.json`). Migrated from
   `2AMLogic/klayout-tools` (PR #488) and relicensed Apache-2.0 by the
   copyright holder; see issue #2.
-- `_dut.py` — shared `reset(dut)` / `run_modexp(dut, base, exp, mod, ...)`
-  DUT-driving coroutines (reset sequencing, start/done handshake, timeout
-  loop), imported as a sibling module by `test_modexp.py`, `cross_check_tb.py`,
-  and `repro_out_of_domain_mismatch.py` so the drive logic lives in one place
-  instead of three byte-identical copies.
+- `_dut.py` — the shared `reset(dut)` / `run_modexp(dut, ...)` DUT-driving
+  coroutines: one sibling module, so the drive logic lives in one place.
 - `request-modexp.json` — `klt functional-verification` request driving
   `test_modexp.py` against `modexp.v` (default `WIDTH=16`) via Icarus.
 - `cross_check.py` / `cross_check_tb.py` — the deterministic multi-`WIDTH`
@@ -63,23 +60,15 @@ need a concrete schema to be checkable rather than aspirational:
   request's `testbench.search_path`) against it, and the converter
   that produces the netlist. See "Gate-level simulation (`gate-level-sim`)"
   below and `verification/gate-level/README.md`.
-- `equiv/` — the **formal-equivalence** legs: two committed `klt equiv`
-  requests (engine `yosys-sequential`) that pair the synthesized netlist
-  place-and-route consumed with the as-built `layout/modexp.v` and with the
-  extraction-derived `gate-level/modexp_post_route.v`, and `run_equiv.py`,
-  which stages the PDK liberty, gates on the verdict and runs the one-cell
-  negative control; and `run_rtl_equiv.py`, which proves the RTL equivalent
-  to both netlists across the FSM re-encoding by driving the pinned Yosys
-  directly, with its reset base case and six scratch controls. See "Formal
-  equivalence (`formal-equivalence`)" below.
+- `equiv/` — the **formal-equivalence** legs: the committed `klt equiv`
+  requests with their runner `run_equiv.py`, and the RTL-to-netlist runner
+  `run_rtl_equiv.py`. See "Formal equivalence (`formal-equivalence`)" below.
 - `check_records.py` / `test_check_records.py` — the evidence-record linter
   and its self-test (see "Enforcement").
 - `check_pins.py` / `test_check_pins.py` — the pin-sync checker and its
   self-test (see "Enforcement").
-- `_repo_utils.py` / `test_repo_utils.py` — the shared repo-root, `git`,
-  content-hash and `klt`-resolution helpers every entry point here imports
-  (and the fleet stager's content hash and `klt` resolution,
-  `flow/stage-par-corners-fleet.py`), and their self-test.
+- `_repo_utils.py` / `test_repo_utils.py` — the helpers the scripts here
+  share, and their self-test. The module's docstrings carry the contracts.
 - `artifact_store.py` / `test_artifact_store.py` — the fail-closed
   `klt artifact put` writer (see "Artifact store") and its self-test.
 - `check_artifact_manifests.py` / `test_check_artifact_manifests.py` — the
@@ -99,22 +88,11 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_gate_level_klt_resolution.py` — `gate-level/gate_level_cross_check.py`'s
   self-test for resolving `klt` and the PDK's cell models.
 - `test_run_equiv.py` — `equiv/run_equiv.py`'s self-test, against a stub
-  `klt`: one negative case per way the runner could report a pass it has not
-  earned (a mutant reported `equivalent`, a control that only timed out, a
-  run with no verdict, an envelope that fails `--check`, an off-pin
-  toolchain under `--require-pins`).
+  `klt`. Its module docstring lists the cases.
 - `test_run_rtl_equiv.py` — `equiv/run_rtl_equiv.py`'s self-test, against
-  stub `yosys` and `klt` executables: one negative case per way the runner
-  could report a pass it has not earned (a missing or malformed map, a
-  proof or reset check with unproven cells or no verdict, a crash, a
-  timeout, a control reported equivalent, a swapped map that passes the
-  reset check, an off-pin toolchain under `--require-pins`).
+  stub `yosys` and `klt` executables. Its module docstring lists the cases.
 - `_path_standins.py` — the parent-`$PATH` stand-ins the two fleet
-  self-tests below share (issue #615): a recording stand-in for each named
-  tool, first on the test process's `$PATH` for the run, with `$PATH`
-  restored on exit, and the invocation log each suite reads and clears
-  between cases. Each suite keeps its own tool set, its fixture-only child
-  environment and its own diagnostic.
+  self-tests below share (issue #615). Its module docstring describes them.
 - `test_run_par_corners_fleet.py` — the fleet corner runner's self-test
   (`flow/run-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
@@ -122,21 +100,12 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
-  shuffle of one RTL file (the same multiset of lines, only the module's
-  own single-line `reg` declarations permuted, each variant checked and
-  elaborated in Icarus first) moves `klt synthesize`'s `instance_count` and
-  `area_um2`: the noise floor a cell-count comparison is read against
-  (issue #698; the band and the rule that two RTL versions are compared
-  band against band, same seeds and variant count, are in
-  `docs/baseline.md` beside the reproducibility note). Variants are staged
-  under a git-ignored work dir inside the repository, never under `rtl/`,
-  and synthesized one at a time; the record for `rtl/modexp.v` is under
-  `records/synthesis-baseline/`.
-- `test_synth_order_sensitivity.py` — that script's self-test: the movable
-  set on a fixture holding one excluded kind per line and on the real RTL,
-  every refusal of the variant check, the work-dir refusals against real
-  `git check-ignore`, and the CLI end to end against stub `git`, `iverilog`
-  and `klt` including same-seed reproducibility.
+  shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
+  floor of a cell-count comparison. Its module docstring gives the method;
+  the band and the comparison rule are in `docs/baseline.md`, and the record
+  for `rtl/modexp.v` is under `records/synthesis-baseline/`.
+- `test_synth_order_sensitivity.py` — that script's self-test. Its module
+  docstring lists the cases.
 - `test_docs_post_stage.py` — `.loom/docs-post-stage.sh`'s self-test: the
   Guide docs tick's post-stage hook, which re-attests T1 item 10 when a
   staged path is in that item's inventory, run against a stub `klt` and a
