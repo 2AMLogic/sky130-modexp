@@ -267,10 +267,11 @@ the propagated-clock re-grade run of record
 `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`,
 whose request sits beside its evidence (a per-corner period map and
 `constraints.propagated_clock: true`, over the same DEF and corner list; run
-with klt 0.10.0, since the pinned 0.8.0 rejects a period map). It meets all
-18 ratified DR-0021 periods with 0 setup and 0 hold violations (thin margins
-of +0.00387 to +0.00869 ns at the seven revised `ss` corners, with no SPEF
-and no clock uncertainty); see the record.
+with klt 0.10.0, since the pinned 0.8.0 rejects a period map). What that run
+measures and its limits, and what the later SPEF-annotated and port-timing
+records measure, are stated in the "Multi-corner timing (T1 item 5)" section
+of [`docs/signoff-claim.md`](../docs/signoff-claim.md); this page does not
+restate them.
 
 ## What this flow does *not* produce
 
