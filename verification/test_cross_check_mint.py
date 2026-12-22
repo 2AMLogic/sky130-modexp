@@ -1,104 +1,9 @@
 #!/usr/bin/env python3
 """Self-test for `cross_check.py`'s record minting (`--supersedes`/`--author`).
 
-1. `mint_record()` driven directly against a throwaway git repo and the same
-   stubbed `klt artifact put` `test_artifact_store.py` uses, so no real
-   simulation runs and nothing is stored in the fleet artifact store. Asserts
-   `supersedes` reaches both the `record-meta` JSON and the **Supersedes**
-   prose bullet, that `--author` text replaces the previously hardcoded
-   author line, and that omitting `supersedes` still yields `null` / `none`.
-   The same fixture's record is also checked for its **Statistical
-   convention** bullet (issue #678): it must give the case count and
-   describe the vectors as draws with replacement from the fixed-seed
-   generator -- the testbench draws each case anew, so a triple can recur
-   within one run -- and must not claim "no repetition".
-
-2. The real CLI, invoked as a subprocess, rejecting bad record arguments
-   *before* it runs anything: an unknown `--supersedes` id, a repeated
-   `--supersedes` id, and a `--mint-record` without `--author` must exit
-   nonzero having invoked no `klt` (a recording stub is first on `$PATH`)
-   and having written no record or manifest. `klt artifact put` stores
-   objects permanently, so this ordering is the whole point -- validation
-   must not happen after a run.
-
-3. The same CLI carrying a *repeated* `--supersedes` (two valid ids) all
-   the way to a minted record (issue #421): a `klt` stub that simulates a
-   passing `functional-verification` WIDTH and stores artifacts lets the
-   subprocess run to completion against a throwaway repo, proving the
-   argparse append wiring end to end -- the minted metadata is a two-id
-   list and the bullet names both.
-
-4. The same CLI's seed rule (issue #674): `--mint-record` with a `--seed`
-   other than the pinned base seed exits nonzero having invoked no tool and
-   written no record or manifest, because the record would name a base seed
-   its vectors were not drawn from. The same seed still runs (and reaches
-   the simulator) without `--mint-record`, and the pinned seed mints whether
-   defaulted or passed explicitly.
-
-5. Record-id collisions (issue #677). The id is `<UTC second>-<short sha>`,
-   so two mints at one revision in one second derive the same id. With the
-   fixture's clock frozen: a second mint on a taken id must fail having
-   uploaded nothing and leave the first record and manifest byte-identical;
-   overlapping writers must resolve to exactly one winner; and one second
-   later a mint gets its own id and can supersede the first. The real CLI
-   must report the collision as a FATAL, not a traceback.
-
-6. A zero-case run never mints (issue #693). `--cases 0` with
-   `--mint-record` passes in klt's own verdict and leaves a transcript that
-   is "complete" at 0 of 0, yet the CLI must exit nonzero, print no `PASS`,
-   leave no record and no manifest, and upload nothing. `--cases 1` still
-   mints one record and one manifest: the floor is one observed vector.
-
-7. The same CLI's observed-width rule (issue #676): the testbench writes the
-   width the simulator elaborated into every transcript row, so a `WIDTH=4`
-   run whose rows report 4 and 16 -- or 16 throughout, what a parameter
-   override that never reached the simulator leaves behind -- must exit
-   nonzero naming the expected width, the reported value and the offending
-   row, and mint no record or manifest, although the tool verdict is a pass
-   and the row count matches. Two rows reporting 4 still pass and mint.
-
-8. The same CLI's `--widths` uniqueness rule (issue #705). A WIDTH's seed and
-   transcript path both derive from the width alone, so a repeated `--widths`
-   value is the same run twice: counted twice in the TOTAL and listed twice
-   under one name by a mint. With widths `4 4`, both a report-only and a mint
-   run exit nonzero naming the WIDTH, having invoked no tool and written no
-   record or manifest. With widths `4 6` both run once per WIDTH and report
-   four matches from two separately named two-row transcripts.
-
-9. The repeated-`--supersedes` CLI run of item 3 stores through the
-   *selected* `klt` (issue #673):
-   `$KLT` names one stub while a second, equally store-capable stub sits
-   first on `$PATH`, and each keeps its own call log. The capability check
-   and the upload must land in the selected stub's log and the `$PATH`
-   stub's log must stay empty. Before the fix the writer ran the bare `klt`
-   name, so the mint reached whichever installation `$PATH` offered.
-
-10. One revision per record (issue #728). The mint claims its id, then
-    stages and uploads the transcripts, then writes the metadata and the
-    **Design provenance** bullet, so a HEAD that advanced during the store
-    left a record whose parts named different revisions. With HEAD advancing
-    by one empty commit as soon as the stub upload returns, the id, the
-    metadata and the bullet must all cite the pre-store revision, from one
-    lookup.
-
-11. The shared DUT driver in the record's provenance (issue #696). The
-    testbench drives every vector's inputs and reads its result through
-    `verification/_dut.py`, so a minted record must pin that file beside the
-    RTL and the testbench. In a throwaway checkout holding its own copy of
-    all three: the recorded digest must be the helper's on disk, the real
-    `check_records.py` must pass straight after the mint, and after only the
-    helper's bytes change it must fail naming the helper -- and nothing
-    else -- as stale.
-
-12. A manifest the repository's check rejects (issue #755). The mint writer
-    runs `check_artifact_manifests.check_manifest` before the manifest
-    reaches the checkout, so the real CLI must report a manifest the `klt`
-    stub wrote at `schema_version` 2, without an entry's `size`, or leaking
-    an `https://` location the way it reports every other store failure:
-    `FATAL: no record minted` naming the checker's finding, a nonzero exit,
-    no traceback, and no record or manifest -- although the cross-check
-    itself passed and the transcript was uploaded. A manifest the check
-    accepts still mints, and the real checker passes over that mint.
+Each case is a `test_*` function below, described by its own docstring.
+`main()` runs every `test_*` function defined in this module, in definition
+order, so adding a case means adding a function and nothing else.
 
 Usage: python3 verification/test_cross_check_mint.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -110,6 +15,7 @@ import ast
 import contextlib
 import datetime
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -392,6 +298,13 @@ def test_mint_statistical_convention() -> None:
 
 
 def test_mint_with_supersedes() -> None:
+    """`mint_record()` driven directly against a throwaway git repo and the
+    same stubbed `klt artifact put` `test_artifact_store.py` uses, so no real
+    simulation runs and nothing is stored in the fleet artifact store.
+    Asserts `supersedes` reaches both the `record-meta` JSON and the
+    **Supersedes** prose bullet, that `--author` text replaces the previously
+    hardcoded author line, and that omitting `supersedes` still yields
+    `null` / `none`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _init_repo(root)
@@ -884,7 +797,15 @@ def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProce
 
 
 def test_cli_rejects_bad_record_args() -> None:
-    """Against the real repo -- these must bail out before touching it."""
+    """The real CLI, invoked as a subprocess, rejecting bad record arguments
+    *before* it runs anything: an unknown `--supersedes` id, a repeated
+    `--supersedes` id, and a `--mint-record` without `--author` must exit
+    nonzero having invoked no `klt` (a recording stub is first on `$PATH`)
+    and having written no record or manifest. `klt artifact put` stores
+    objects permanently, so this ordering is the whole point -- validation
+    must not happen after a run.
+
+    Against the real repo -- these must bail out before touching it."""
     repo_root = _repo_utils.REPO_ROOT
     real_records = repo_root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
     manifests = repo_root / "manifests" / "artifacts"
@@ -1486,21 +1407,22 @@ def test_cli_refuses_a_rejected_manifest() -> None:
               (verified.stdout + verified.stderr)[-400:])
 
 
+def _own_tests() -> list:
+    """This module's `test_*` functions, in definition order. Being defined
+    here is what makes a function a case: no list names them. A `test_*`
+    name imported from another module is not one of this module's cases and
+    is left out."""
+    return [
+        obj for name, obj in globals().items()
+        if name.startswith("test_")
+        and inspect.isfunction(obj)
+        and obj.__module__ == __name__
+    ]
+
+
 def main() -> int:
-    test_mint_with_supersedes()
-    test_mint_statistical_convention()
-    test_mint_refuses_taken_record_id()
-    test_overlapping_mints_claim_one_id()
-    test_mint_cites_one_revision()
-    test_mint_pins_shared_dut_driver()
-    test_cli_rejects_bad_record_args()
-    test_cli_mints_repeated_supersedes()
-    test_cli_seed_rule()
-    test_cli_requires_the_observed_width()
-    test_cli_zero_cases_never_mint()
-    test_cli_reports_taken_record_id()
-    test_cli_rejects_repeated_widths()
-    test_cli_refuses_a_rejected_manifest()
+    for test in _own_tests():
+        test()
     return 1 if failures else 0
 
 
