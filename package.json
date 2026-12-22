@@ -12,6 +12,6 @@
     "test:mutation": "python3 verification/mutation_check.py",
     "signoff": "./verification/signoff/run-signoff.sh",
     "check:ci": "npm run lint && npm run test && npm run test:interface && npm run test:interface:mutants && npm run test:mutation",
-    "check:all": "npm run lint && npm run test && npm run test:interface && npm run test:interface:mutants && klt functional-verification verification/request-modexp.json --format json && ./verification/gate-level/run-gate-level-sim.sh"
+    "check:all": "npm run check:ci && klt functional-verification verification/request-modexp.json --format json && ./verification/gate-level/run-gate-level-sim.sh"
   }
 }
