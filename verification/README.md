@@ -578,7 +578,11 @@ The proof is leg 1's `yosys-sequential` stage-1 script with `-encfile` on
 `equiv_make` and `-undef` on both passes: `equiv_simple -undef`, then
 `equiv_induct -undef -seq 4`. The reset base case is
 `equiv_make -make_assert -encfile`, then `clk2fflogic`, then
-`sat -seq 1 -set rst_n 1'b0 -prove-asserts`. Liberty, environment and PDK
+`sat -seq 1 -set rst_n 1'b0 -prove-asserts -enable_undef -set-def-inputs
+-set-init-def`. The gate side differs from leg 1's preparation in one line:
+it has no `opt_clean` before `flatten`. Run there, `opt_clean` removes tie
+cells that drive only an unread netlist wire (`mm_m1[17:16]` in the `synth`
+netlist), and those bits are then undriven in the model. Liberty, environment and PDK
 resolution are leg 1's: klt resolves the PDK, and the runner copies the
 `tt_025C_1v80` liberty beside the scripts, as a file and not a link, and
 hashes the copy.
@@ -586,14 +590,18 @@ hashes the copy.
 **What a passing run proves, per pair, at WIDTH = 16.**
 
 1. **Reset base case.** With `rst_n` low, every mapped register pair is
-   equal, from any initial register state. The initial register values are
-   free in the SAT problem, and `clk2fflogic` models the asynchronous reset
-   so that a register holds its reset value in that step whatever it held
-   before.
+   equal and defined, from any defined initial register state. The initial
+   register values are free but defined in the SAT problem, and
+   `clk2fflogic` models the asynchronous reset so that a register holds its
+   reset value in that step whatever it held before. The RTL's reset values
+   are constants, so a netlist that resets `state` to a zero-hot or two-hot
+   value decodes to undefined and fails here. The runner requires one
+   imported assert per paired signal that is not an input port.
 2. **Preservation.** If every pair corresponds, with defined values, in one
    cycle, it corresponds in the next, for any inputs, including inputs
    outside DR-0001. `equiv_induct` closed every obligation at its first
-   step, so the `-seq 4` bound was not needed.
+   step, so the `-seq 4` bound was not needed. The runner requires that: a
+   later closing step would need a reset base case of the same depth.
 
 Together these are an induction over time from reset: for every input
 sequence the mapped registers, `done` and `result` among them, stay equal.
@@ -610,8 +618,9 @@ it. That second run is recorded and not gated, since a build without the
 gap would not reproduce it.
 
 **The negative controls.** `--negative-control` runs the same recipe on
-four scratch copies. Each must run to `equiv_status` and leave cells
-unproven to count as detected; a crash, a parse error or a timeout fails the
+six scratch copies. Each must run to `equiv_status` and leave at least one
+cell unproven to count as detected, and its reset check must reach a verdict
+with every assert imported; a crash, a parse error or a timeout fails the
 run instead. The committed RTL, netlists and map are only read.
 
 | control | edit | unproven on the committed inputs |
@@ -619,13 +628,15 @@ run instead. The committed RTL, netlists and map are only read.
 | `rtl-ge-to-gt` | the RTL's `mm_sum >= mm_m2` becomes `>` | 16 cells |
 | `rtl-exp-bit-inverted` | the RTL's exponent-bit test is inverted | 3 cells |
 | `gate-two-hot` | `layout/modexp.v`: `_0596_` becomes an `or2_1` | 3 cells, the `state` bits |
+| `gate-reset-zero-hot` | `layout/modexp.v`: state flop `_1293_` resets to 0, not 1 | 3 cells, and the reset check finds a model |
+| `gate-reset-two-hot` | `layout/modexp.v`: state flop `_1294_` resets to 1, not 0 | 3 cells, and the reset check finds a model |
 | `map-swapped` | the first two codes of the map exchange encodings | 88 cells, and the reset check finds a model |
 
 The first three leave the reset values alone and pass the reset check, as
 they should: the reset base case and the induction are separate
-obligations, and these mutants break the second. The swapped map breaks the
-first, and the runner requires its reset check to fail, which shows the
-reset check can fail.
+obligations, and these mutants break the second. The last three break the
+first as well, and the runner requires their reset checks to fail, which
+shows the reset check can fail.
 
 **What this leg does not prove.**
 

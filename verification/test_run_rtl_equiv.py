@@ -25,8 +25,8 @@ Cases:
     pair's proof tally, pairing, induction step, undef modelling and reset
     verdict are recorded, the logs are kept, the liberty is a regular copy
     with the PDK's bytes, and the committed inputs are untouched;
- 2. `--negative-control` -> exit 0; four controls, each leaving unproven
-    obligations; the swapped map's reset check finds a model; the
+ 2. `--negative-control` -> exit 0; six controls, each leaving unproven
+    obligations; the swapped-map and illegal-reset checks find a model; the
     two-hot mutant is proven without `-undef` (recorded, not gated);
     every mutant is a scratch copy and the committed inputs are unchanged;
  3. Yosys writes no map -> exit 1 before any proof script runs;
@@ -49,7 +49,11 @@ Cases:
 18. `$YOSYS` names no executable -> exit 1 with a `FATAL:` line, no traceback;
 19. the PDK has no such liberty -> exit 1 before any Yosys proof run;
 20. the gate netlist has no cell to mutate -> exit 1, no control proof run;
-21. the RTL has no arithmetic site to mutate -> exit 1.
+21. the RTL has no arithmetic site to mutate -> exit 1;
+22. a genuine induction closes past the reset depth -> exit 1;
+23. a genuine reset check imports no asserts, or too few -> exit 1;
+24. a control has no unproven cell and no success phrase -> exit 1;
+25. a control's reset check gives no verdict -> exit 1.
 
 Usage: python3 verification/test_run_rtl_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -168,6 +172,8 @@ if kind == "proof":
         print("  Undef modelling: force def on 10 initial reg values and 3 inputs.")
         print("  Proving existence of base case for step 1. (1 clauses over 1 variables)")
         print("  Proving induction step 1. (1 clauses over 1 variables)")
+        if mode == "deep":
+            print("  Proving induction step 2. (1 clauses over 1 variables)")
     proven = 4 if verdict == "proven" else 0
     if verdict == "proven":
         print("  Proof for induction step holds. Entire workset of 4 cells proven!")
@@ -187,12 +193,14 @@ if kind == "proof":
     sys.exit(0)
 
 if kind == "reset":
-    for _ in range(3):
+    for _ in range({"no-asserts": 0, "short": 2}.get(mode, 3)):
         print("Import proof for assert: $auto$rtlil.cc:3323:Eqx$1 when 1'1.")
     if mode == "no_verdict":
         sys.exit(0)
     swapped_passes = os.environ.get("STUB_RESET_SWAPPED_PASSES") == "1"
-    if mode == "fail" or (label == "ctl-map-swapped" and not swapped_passes):
+    must_fail = label.startswith("ctl-gate-reset-") or (
+        label == "ctl-map-swapped" and not swapped_passes)
+    if mode == "fail" or must_fail:
         print("SAT proof finished - model found: FAIL!")
         print("     1 \\state_gold      1   1              001")
         print("     1 \\state_decoded   2   2              010")
@@ -227,6 +235,14 @@ GATE_AS_BUILT = (
     " sky130_fd_sc_hd__and2_1 _0597_ (.A(state[1]),\n"
     "    .B(_0137_),\n"
     "    .X(_0002_));\n"
+    " sky130_fd_sc_hd__dfstp_2 _1293_ (.CLK(clknet_4_4_0_clk),\n"
+    "    .D(_0002_),\n"
+    "    .SET_B(rst_n),\n"
+    "    .Q(state[0]));\n"
+    " sky130_fd_sc_hd__dfrtp_1 _1294_ (.CLK(clknet_4_4_0_clk),\n"
+    "    .D(_0003_),\n"
+    "    .RESET_B(rst_n),\n"
+    "    .Q(state[1]));\n"
     "endmodule\n"
 )
 LIBERTY_BYTES = b"library (fakelib__tt) { }\n"
@@ -430,6 +446,9 @@ def case_default(fx: Fixture) -> None:
               "hierarchy -top equiv", "clk2fflogic", "equiv_simple -undef",
               "equiv_induct -undef -seq 4", "equiv_status"],
           text)
+    check("1 default: only the gold side runs opt_clean before flatten",
+          [text.splitlines()[i - 1] for i, line in enumerate(text.splitlines())
+           if line == "hierarchy -check -top modexp"] == ["opt_clean", "proc"], text)
     check("1 default: proof script reads the liberty as functions and keeps klt's side prep",
           [line for line in text.splitlines() if line.startswith(("read_liberty", "opt -noff"))]
           == ["opt -noff", f"read_liberty -ignore_miss_func {staged}", "opt -noff"], text)
@@ -438,7 +457,8 @@ def case_default(fx: Fixture) -> None:
           len(resets) == 2 and resets[0].read_text(encoding="utf-8").splitlines()[-4:] == [
               f"equiv_make -make_assert -encfile {fx.out / 'fsm.map'} gold gate equiv2",
               "hierarchy -top equiv2", "clk2fflogic",
-              "sat -seq 1 -set rst_n 1'b0 -prove-asserts -show-ports "
+              "sat -seq 1 -set rst_n 1'b0 -prove-asserts -enable_undef -set-def-inputs "
+              "-set-init-def -show-ports "
               "-show state_gold -show state_decoded -show result_gold -show result_gate "
               "-show done_gold -show done_gate -show rst_n_gold -show rst_n_gate equiv2"],
           resets[0].read_text(encoding="utf-8"))
@@ -457,14 +477,22 @@ def case_controls(fx: Fixture) -> None:
     check("2 controls: RESULT: PASS", "RESULT: PASS" in out, out)
     summary = fx.summary()
     controls = summary["controls"]
-    check("2 controls: four controls, each detected by unproven obligations",
+    check("2 controls: six controls, each detected by unproven obligations",
           [c["name"] for c in controls] == [
-              "rtl-ge-to-gt", "rtl-exp-bit-inverted", "gate-two-hot", "map-swapped"]
+              "rtl-ge-to-gt", "rtl-exp-bit-inverted", "gate-two-hot",
+              "gate-reset-zero-hot", "gate-reset-two-hot", "map-swapped"]
           and all(c["detected"] and c["proof"]["verdict"] == "unproven"
                   and c["proof"]["tally"]["unproven"] == 4
                   and c["proof"]["unproven"] == {"state": 2, "result": 1, "mm_phase": 1}
                   for c in controls), repr(controls))
-    ge, exp, two_hot, swapped = controls
+    ge, exp, two_hot, zero_reset, two_reset, swapped = controls
+    check("2 controls: illegal-reset mutants each move one state flop's reset value",
+          all(c["reset_must_fail"] and c["reset"]["verdict"] == "fail"
+              for c in (zero_reset, two_reset))
+          and "dfrtp_2 _1293_" in (fx.out / "controls" / "gate-reset-zero-hot" / "gate.v")
+          .read_text(encoding="utf-8")
+          and "dfstp_1 _1294_" in (fx.out / "controls" / "gate-reset-two-hot" / "gate.v")
+          .read_text(encoding="utf-8"), repr((zero_reset, two_reset)))
     check("2 controls: RTL arithmetic mutant is a scratch copy with one edit",
           ge["mutant"]["sha256"] == _sha(fx.out / "controls" / "rtl-ge-to-gt" / "gold.v")
           and (fx.out / "controls" / "rtl-ge-to-gt" / "gold.v").read_text(encoding="utf-8")
@@ -632,6 +660,38 @@ def case_require_pins(fx: Fixture) -> None:
           repr(summary["pins"]))
 
 
+def case_genuine_deep_induction(fx: Fixture) -> None:
+    rc, out, err = fx.run(STUB_MODE_PROOF="deep")
+    check("22 induction closed past the reset depth: exit 1", rc == 1, f"rc={rc}")
+    check("22 induction closed past the reset depth: names the step",
+          "RESULT: FAIL" in out and "closed at step 2" in err, err)
+
+
+def case_reset_asserts_missing(fx: Fixture) -> None:
+    for mode in ("no-asserts", "short"):
+        rc, out, err = fx.run(STUB_MODE_RESET=mode)
+        check(f"23 reset success with {mode}: exit 1", rc == 1, f"rc={rc}")
+        check(f"23 reset success with {mode}: names the asserts",
+              "RESULT: FAIL" in out and "assert(s) for 3 paired" in err, err)
+
+
+def case_control_no_phrase(fx: Fixture) -> None:
+    rc, out, err = fx.run("--negative-control", STUB_CONTROL_PROOF="proven",
+                          STUB_MODE_PROOF_CONTROL="no-phrase")
+    check("24 control with 0 unproven and no success phrase: exit 1", rc == 1, f"rc={rc}")
+    check("24 control with 0 unproven and no success phrase: not a detection",
+          "not established" in err
+          and not any(c["detected"] for c in fx.summary()["controls"]), err)
+
+
+def case_control_reset_crash(fx: Fixture) -> None:
+    rc, out, err = fx.run("--negative-control", STUB_MODE_RESET_CONTROL="crash")
+    check("25 control reset crash: exit 1", rc == 1, f"rc={rc}")
+    check("25 control reset crash: every control is named, must-fail or not",
+          all(f"negative control {name}: not established -- the reset check" in err
+              for name in run_rtl_equiv.CONTROL_SITES), err)
+
+
 def case_bad_yosys(fx: Fixture) -> None:
     rc, out, err = fx.run(yosys=str(fx.bin / "missing-yosys"))
     check("18 $YOSYS names no executable: exit 1", rc == 1, f"rc={rc}")
@@ -667,6 +727,8 @@ def main() -> int:
         case_genuine_no_phrase, case_reset_fail, case_reset_no_verdict,
         case_control_proven, case_control_crash, case_control_timeout,
         case_swapped_reset_passes, case_no_undef_not_proven, case_require_pins,
+        case_genuine_deep_induction, case_reset_asserts_missing, case_control_no_phrase,
+        case_control_reset_crash,
     ):
         case(body.__name__, body)
     case(case_bad_yosys.__name__, case_bad_yosys)

@@ -19,16 +19,24 @@ requests name):
 
 1. **Reset base case.** `equiv_make -make_assert -encfile` turns every
    mapped pair into an `$assert` (`gold === gate`), and
-   `sat -seq 1 -set rst_n 1'b0 -prove-asserts` proves them. After
-   `clk2fflogic` the reset acts within a step whatever the registers held
-   before, so this says: from any initial register state, one step of reset
-   makes every mapped pair equal.
+   `sat -seq 1 -set rst_n 1'b0 -prove-asserts -enable_undef -set-def-inputs
+   -set-init-def` proves them. After `clk2fflogic` the reset acts within a
+   step whatever defined values the registers held before, so this says: from
+   any defined initial register state, one step of reset makes every mapped
+   pair equal. The RTL's reset values are constants, so an equal pair is a
+   defined one, and a netlist whose reset leaves `state` zero-hot or two-hot
+   decodes to undefined and fails. The log must import one assert per pair.
 2. **Preservation.** `equiv_make -encfile` pairs the other registers by
    name and the FSM through the map (the netlist's one-hot `state` is
    decoded to the RTL's code and compared). `equiv_simple -undef` and
    `equiv_induct -undef -seq 4` prove every `$equiv` cell: when all pairs
    correspond, with defined values, for N cycles, they correspond one cycle
-   later, for any inputs, including inputs outside DR-0001.
+   later, for any inputs, including inputs outside DR-0001. The induction
+   must close at step 1, the depth of the reset base case.
+
+The gate side is flattened before its first `opt_clean`: run earlier, it
+removes tie cells that drive only an unread netlist wire, and leaves those
+bits undriven.
 
 Together: from reset on, for every input sequence, the mapped registers
 (`done` and `result` among them) stay equal.
@@ -47,15 +55,20 @@ Negative controls (`--negative-control`)
 ----------------------------------------
 The same recipe on scratch copies; the committed design inputs are only
 read. A control is detected only when its proof runs to `equiv_status` and
-leaves cells unproven. A crash, a parse error or a timeout is "not
+leaves at least one cell unproven, and its reset check reaches a verdict with
+every assert imported. A crash, a parse error or a timeout is "not
 established" and fails the run.
 
 - `rtl-ge-to-gt`: the RTL's `mm_sum >= mm_m2` becomes `>`.
 - `rtl-exp-bit-inverted`: the RTL's exponent-bit test is inverted.
 - `gate-two-hot`: as-built instance `_0596_` becomes an `or2_1`, which can
   set a second FSM bit.
+- `gate-reset-zero-hot`: as-built state flop `_1293_` resets to 0, not 1.
+- `gate-reset-two-hot`: as-built state flop `_1294_` resets to 1, not 0.
 - `map-swapped`: the first two codes of the map exchange their encodings.
-  Its reset check must find a model, which shows the reset check can fail.
+
+The reset checks of the last three must find a model, which shows the reset
+check can fail.
 
 Scratch and inputs
 ------------------
@@ -116,6 +129,7 @@ INDUCTION_SEQ = 4
 RESET_SEQ = 1
 RESET_SIGNAL = "rst_n"
 RESET_VALUE = "1'b0"
+RESET_FLAGS = "-enable_undef -set-def-inputs -set-init-def"
 DEFAULT_TIMEOUT_S = 600
 UNDEF_OFF_CONTROL = "gate-two-hot"
 
@@ -143,6 +157,22 @@ CONTROL_SITES = {
         "gate-two-hot", "as-built", "gate",
         "sky130_fd_sc_hd__and2_1 _0596_ (", "sky130_fd_sc_hd__or2_1 _0596_ (",
     ),
+    "gate-reset-zero-hot": Site(
+        "gate-reset-zero-hot", "as-built", "gate",
+        "sky130_fd_sc_hd__dfstp_2 _1293_ (.CLK(clknet_4_4_0_clk),\n"
+        "    .D(_0002_),\n    .SET_B(rst_n),",
+        "sky130_fd_sc_hd__dfrtp_2 _1293_ (.CLK(clknet_4_4_0_clk),\n"
+        "    .D(_0002_),\n    .RESET_B(rst_n),",
+        reset_must_fail=True,
+    ),
+    "gate-reset-two-hot": Site(
+        "gate-reset-two-hot", "as-built", "gate",
+        "sky130_fd_sc_hd__dfrtp_1 _1294_ (.CLK(clknet_4_4_0_clk),\n"
+        "    .D(_0003_),\n    .RESET_B(rst_n),",
+        "sky130_fd_sc_hd__dfstp_1 _1294_ (.CLK(clknet_4_4_0_clk),\n"
+        "    .D(_0003_),\n    .SET_B(rst_n),",
+        reset_must_fail=True,
+    ),
     "map-swapped": Site("map-swapped", "synth", "map", "", "", reset_must_fail=True),
 }
 
@@ -155,6 +185,7 @@ GROUPS = re.compile(r"^Found \d+ unproven \$equiv cells \((\d+) groups?\) in ", 
 INDUCTION_STEPS = re.compile(r"^  Proving induction step (\d+)\.", re.M)
 UNDEF = re.compile(r"Undef modelling: force def on (\d+) initial reg values and (\d+) inputs\.")
 UNPROVEN_CELL = re.compile(r"^  Unproven \$equiv \S+: \\([A-Za-z_][\w$]*)", re.M)
+INPUT_PORT = re.compile(r"\binput\s+wire\s+(?:\[[^\]]*\]\s*)?([A-Za-z_]\w*)")
 ASSERTS = re.compile(r"^Import proof for assert: ", re.M)
 MODEL_ROW = re.compile(r"^\s*\d+ \\\S+\s+\d+\s+\S+\s+[01xz]+\s*$")
 SUCCESS = "Equivalence successfully proven!"
@@ -343,7 +374,8 @@ def prep_lines(gold: Path, gate: Path, liberty: Path) -> list[str]:
         f"read_liberty -ignore_miss_func {liberty}",
         f"read_verilog {gate}",
         "proc",
-        "opt_clean",
+        # No `opt_clean` before `flatten` here: it would remove tie cells
+        # that drive only an unread netlist wire.
         f"hierarchy -check -top {TOP}",
         "flatten",
         "opt_clean",
@@ -388,7 +420,7 @@ def reset_script(
                 "hierarchy -top equiv2",
                 "clk2fflogic",
                 f"sat -seq {RESET_SEQ} -set {RESET_SIGNAL} {RESET_VALUE} -prove-asserts "
-                f"-show-ports {shows} equiv2",
+                f"{RESET_FLAGS} -show-ports {shows} equiv2",
             ]
         )
         + "\n"
@@ -432,7 +464,7 @@ def parse_proof(log: str, code: int | None, timed_out: bool) -> dict:
     complete = code == 0 and not timed_out and tally is not None
     if complete and tally["unproven"] == 0 and result["success_phrase"]:
         result["verdict"] = "proven"
-    elif complete:
+    elif complete and tally["unproven"] > 0:
         result["verdict"] = "unproven"
     else:
         result["verdict"] = "no_verdict"
@@ -522,27 +554,50 @@ def proof_failure(prefix: str, proof: dict) -> str | None:
                 f"{prefix}: the log shows no undef modelling in equiv_induct, so this is "
                 "not the -undef proof"
             )
+        if proof["induction_step"] != RESET_SEQ:
+            return (
+                f"{prefix}: the induction closed at step {proof['induction_step']}, but the "
+                f"reset base case covers {RESET_SEQ} step"
+            )
         return None
-    if proof["verdict"] == "no_verdict":
-        state = "timed out" if proof["timed_out"] else f"exit {proof['returncode']}"
-        detail = "; ".join(proof["errors"])[:300]
-        return f"{prefix}: the proof gave no verdict ({state}){': ' + detail if detail else ''}"
     tally = proof["tally"]
-    if tally["unproven"] == 0:
+    complete = proof["returncode"] == 0 and not proof["timed_out"] and tally is not None
+    if complete and tally["unproven"] == 0:
         return (
             f"{prefix}: Yosys ran to equiv_status with every cell proven but did not "
             f"print `{SUCCESS}`"
         )
+    if proof["verdict"] == "no_verdict":
+        state = "timed out" if proof["timed_out"] else f"exit {proof['returncode']}"
+        detail = "; ".join(proof["errors"])[:300]
+        return f"{prefix}: the proof gave no verdict ({state}){': ' + detail if detail else ''}"
     return (
         f"{prefix}: {tally['total']} $equiv cells, of those {tally['proven']} are proven "
         f"and {tally['unproven']} are unproven"
     )
 
 
-def reset_failure(prefix: str, reset: dict) -> str | None:
+def asserted_signals(pairs: list[list[str]]) -> int:
+    """How many paired signals the reset check must assert: every pair but the
+    RTL's input ports, which `equiv_make` shares between the sides."""
+    inputs = set(INPUT_PORT.findall(read_source(RTL_PATH)))
+    return sum(1 for _, _, name in pairs if name not in inputs)
+
+
+def assert_shortfall(prefix: str, reset: dict, paired: int) -> str | None:
+    """Why a reset verdict does not cover every paired signal, or None."""
+    if paired and reset["asserts"] == paired:
+        return None
+    return (
+        f"{prefix}: the reset check imported {reset['asserts']} assert(s) for {paired} "
+        "paired signal(s)"
+    )
+
+
+def reset_failure(prefix: str, reset: dict, paired: int) -> str | None:
     """Why a reset check that must pass does not, or None."""
     if reset["verdict"] == "success":
-        return None
+        return assert_shortfall(prefix, reset, paired)
     if reset["verdict"] == "fail":
         return (
             f"{prefix}: the reset check found a model: a paired signal differs one step "
@@ -562,7 +617,7 @@ def run_pair(yosys: str, out_dir: Path, label: str, gate: Path, liberty: Path, m
         label, env, timeout_s,
     )
     block.update(proof=proof, reset=reset, files=files)
-    failures = [f for f in (proof_failure(label, proof), reset_failure(label, reset)) if f]
+    failures = [f for f in (proof_failure(label, proof), reset_failure(label, reset, asserted_signals(proof["pairs"]))) if f]
     return block, failures
 
 
@@ -635,9 +690,14 @@ def run_control(
             f"{prefix}: not established -- the proof gave no verdict ({state}); a crash, "
             f"parse error or timeout is not a detection{': ' + detail if detail else ''}"
         )
+    if reset["verdict"] == "no_verdict":
+        state = "timed out" if reset["timed_out"] else f"exit {reset['returncode']}"
+        failures.append(f"{prefix}: not established -- the reset check gave no verdict ({state})")
+    elif shortfall := assert_shortfall(prefix, reset, asserted_signals(proof["pairs"])):
+        failures.append(shortfall)
     if site.reset_must_fail and reset["verdict"] != "fail":
         failures.append(
-            f"{prefix}: the reset check did not find a model on the swapped map "
+            f"{prefix}: the reset check did not find a model "
             f"(verdict {reset['verdict']}), so the reset check cannot fail"
         )
     return block, (gold, gold_gate, control_map), failures
@@ -648,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--negative-control", action="store_true",
-        help="also prove four scratch mutants and require each to leave obligations unproven",
+        help="also prove the scratch mutants and require each to leave obligations unproven",
     )
     parser.add_argument(
         "--require-pins", action="store_true",
@@ -798,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "recipe": {
             "induction_seq": INDUCTION_SEQ,
-            "reset": f"sat -seq {RESET_SEQ} -set {RESET_SIGNAL} {RESET_VALUE} -prove-asserts",
+            "reset": f"sat -seq {RESET_SEQ} -set {RESET_SIGNAL} {RESET_VALUE} -prove-asserts {RESET_FLAGS}",
             "undef": True,
         },
         "inputs": {
