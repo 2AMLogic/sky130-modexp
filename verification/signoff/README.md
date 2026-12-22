@@ -245,7 +245,9 @@ files and stages the paths it prints. The hook:
 - otherwise re-runs `klt signoff --attest 10` on the pinned klt
   (`KLT_VERSION` from `scripts/klt-pin.sh`: `$KLT` when it is set and its
   `--version` answers the pin, else `uvx --from "klayout-tools==$KLT_VERSION"`;
-  never the host's `klt`), and prints
+  never the host's `klt`). On the `uvx` path an unset `UV_TOOL_DIR` becomes a
+  scratch directory, and so does an unset `UV_CACHE_DIR` when the default
+  cache is not writable (a runner with a read-only home). It then prints
   `verification/signoff/evidence/item-10-repo-hygiene.json` for the tick to
   stage. The PR then carries its own re-attestation and CI's `--check` reads
   `status: match` on the first push;

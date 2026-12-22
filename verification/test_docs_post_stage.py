@@ -59,7 +59,13 @@ asked and what became of the envelope:
 10. no `$KLT` and no `uvx` on `$PATH` -> exit 1, naming `uvx`, no
     attestation;
 11. an unreadable inventory with `README.md` staged -> exit 1, no
-    attestation.
+    attestation;
+12. no `$KLT` and a read-only `$HOME` -> the stub `uvx`, which like the real
+    one needs a writable tool directory and cache, gets scratch ones under
+    `$TMPDIR`, removed on exit;
+13. no `$KLT` and a writable `$HOME` -> the default cache is kept, the tool
+    directory is still scratch;
+14. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given.
 
 Usage: python3 verification/test_docs_post_stage.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -85,7 +91,7 @@ ENVELOPE_REL = Path("verification/signoff/evidence/item-10-repo-hygiene.json")
 # Copied byte-for-byte, mode included, into every fixture checkout.
 FIXTURE_FILES = (HOOK_REL, Path("scripts/pin-env.sh"), PIN_REL, INVENTORY_REL)
 # The only host tools the hook may reach: its `$PATH` holds symlinks to these.
-TOOLS = ("bash", "env", "git", "python3", "dirname")
+TOOLS = ("bash", "env", "git", "python3", "dirname", "mkdir", "mktemp", "rm")
 # The envelope as the fixture commits it; a passing stub rewrites it.
 ENVELOPE_BYTES = b'{"fixture": "the committed envelope"}\n'
 
@@ -119,6 +125,24 @@ sys.exit(f"stub klt: unexpected argv {argv}")
 
 STUB_UVX = r'''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
+
+# Like uvx, open the tool directory and the cache before running anything, and
+# exit 2 when either cannot be written.
+home = Path(os.environ["HOME"])
+dirs = {
+    "tool": os.environ.get("UV_TOOL_DIR") or str(home / ".local/share/uv/tools"),
+    "cache": os.environ.get("UV_CACHE_DIR") or str(home / ".cache/uv"),
+}
+for path in dirs.values():
+    try:
+        Path(path).mkdir(parents=True, exist_ok=True)
+        (Path(path) / ".stub-uvx-probe").touch()
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(2)
+with open(os.environ["STUB_UVX_DIRS"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(dirs) + "\n")
 
 argv = sys.argv[1:]
 with open(os.environ["STUB_UVX_LOG"], "a", encoding="utf-8") as log:
@@ -186,6 +210,9 @@ class Fixture:
         self.bin.mkdir()
         self.stub_klt = self._install(self.bin / "klt", STUB_KLT)
         self._install(self.bin / "uvx", STUB_UVX)
+        self.tmp = root / "tmp"
+        self.tmp.mkdir()
+        self.uvx_dirs_log = root / "uvx-dirs.log"
         self.klt_log = root / "klt.log"
         self.uvx_log = root / "uvx.log"
         self.git("init", "-q")
@@ -226,7 +253,8 @@ class Fixture:
         installed."""
         env = {
             "PATH": os.pathsep.join(([str(self.bin)] if uvx else []) + [str(self.tools)]),
-            "HOME": str(self.home),
+            "HOME": str(self.home), "TMPDIR": str(self.tmp),
+            "STUB_UVX_DIRS": str(self.uvx_dirs_log),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
             "DOCS_WT": str(self.repo),
             "STUB_LOG": str(self.klt_log), "STUB_UVX_LOG": str(self.uvx_log),
@@ -256,6 +284,9 @@ class Fixture:
 
     def uvx_calls(self) -> list[list[str]]:
         return self._log(self.uvx_log)
+
+    def uvx_dirs(self) -> list[dict[str, str]]:
+        return self._log(self.uvx_dirs_log)
 
 
 def case(name: str, hygiene: list[str], klt_ver: str, body) -> None:
@@ -388,6 +419,42 @@ def case_inventory_unreadable(fx: Fixture, attest: list[str]) -> None:
     check("11 unreadable inventory: no path printed", out == "", repr(out))
 
 
+def case_uvx_read_only_home(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> None:
+    fx.stage("README.md", "stand-in README.md, edited\n")
+    fx.home.chmod(0o555)
+    try:
+        rc, out, err = fx.run()
+    finally:
+        fx.home.chmod(0o755)
+    check("12 read-only home: the default uvx run attests",
+          rc == 0 and out == f"{ENVELOPE_REL}\n" and fx.uvx_calls() == [uvx_argv],
+          f"rc={rc!r} out={out!r} err={err!r}")
+    used = [Path(p) for d in fx.uvx_dirs() for p in d.values()]
+    check("12 read-only home: tool directory and cache are scratch under $TMPDIR",
+          len(used) == 2 and all(fx.tmp in p.parents for p in used), repr(used))
+    check("12 read-only home: the scratch is removed on exit",
+          list(fx.tmp.iterdir()) == [], repr(list(fx.tmp.iterdir())))
+
+
+def case_uvx_writable_home(fx: Fixture, attest: list[str]) -> None:
+    fx.stage("README.md", "stand-in README.md, edited\n")
+    rc, _, err = fx.run()
+    dirs = fx.uvx_dirs()
+    check("13 writable home: the default cache is kept, the tool directory is scratch",
+          rc == 0 and len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
+          and fx.tmp in Path(dirs[0]["tool"]).parents,
+          f"rc={rc!r} dirs={dirs!r} err={err!r}")
+
+
+def case_uvx_overrides(fx: Fixture, attest: list[str]) -> None:
+    fx.stage("README.md", "stand-in README.md, edited\n")
+    given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
+    rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
+    check("14 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
+          rc == 0 and fx.uvx_dirs() == [given] and all(Path(p).is_dir() for p in given.values()),
+          f"rc={rc!r} dirs={fx.uvx_dirs()!r} err={err!r}")
+
+
 def main() -> int:
     hook = REPO_ROOT / HOOK_REL
     executable = hook.is_file() and os.access(hook, os.X_OK)
@@ -428,6 +495,9 @@ def main() -> int:
     run("uvx default", case_uvx_default, attest, uvx_argv, klt_ver)
     run("no uvx", case_no_uvx, attest, klt_ver)
     run("inventory unreadable", case_inventory_unreadable, attest)
+    run("read-only home", case_uvx_read_only_home, attest, uvx_argv)
+    run("writable home", case_uvx_writable_home, attest)
+    run("uv overrides", case_uvx_overrides, attest)
 
     print()
     if failures:

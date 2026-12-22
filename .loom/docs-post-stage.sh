@@ -95,6 +95,24 @@ else
   command -v uvx >/dev/null 2>&1 \
     || die "no uvx on PATH to run klayout-tools==${KLT_VERSION} -- set \$KLT to a klt of that release"
   klt=(uvx --from "klayout-tools==${KLT_VERSION}" klt)
+  # A Loom runner's home can be read-only, where uvx exits 2 before klt starts:
+  # it needs a writable tool directory and a writable cache. An unset
+  # UV_TOOL_DIR gets a scratch directory removed on exit. So does an unset
+  # UV_CACHE_DIR, but only when uv's default cache cannot be written, so a
+  # writable one is kept and klt is not downloaded again on every tick. Either
+  # variable, when set, is left as given.
+  if [[ -z "${UV_TOOL_DIR:-}" || -z "${UV_CACHE_DIR:-}" ]]; then
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/docs-post-stage-uv.XXXXXX")" \
+      || die "cannot create a scratch directory for uvx"
+    trap 'rm -rf -- "$scratch"' EXIT
+    [[ -n "${UV_TOOL_DIR:-}" ]] || export UV_TOOL_DIR="${scratch}/tools"
+    if [[ -z "${UV_CACHE_DIR:-}" ]]; then
+      cache="${XDG_CACHE_HOME:-${HOME:-}/.cache}/uv"
+      if ! { mkdir -p -- "$cache" 2>/dev/null && [[ -w "$cache" ]]; }; then
+        export UV_CACHE_DIR="${scratch}/cache"
+      fi
+    fi
+  fi
 fi
 
 # Re-attest. klt prints its report on stdout: send it to stderr so stdout
