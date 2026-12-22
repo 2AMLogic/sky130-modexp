@@ -13,6 +13,9 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-22
 
+- **Issue #741** (closed): Measure port and reset timing with the extracted SPEF at all 18 corners
+- **PR #748**: docs: record SPEF-annotated port and reset timing at all 18 corners
+- **PR #750**: chore(loom): resync installed Loom to v0.20.164
 - **PR #745**: fix: re-attest T1 item 10 in Guide docs PRs via post-stage hook
 - **Issue #740** (closed): Guide docs PRs that touch README.md always drift T1 item 10's attestation: no re-attest in the docs-PR path
 - **PR #742**: feat(verification): add the RTL-to-netlist formal-equivalence leg
