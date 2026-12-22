@@ -24,8 +24,9 @@ The hook's contract, each part held to here:
   pinned release through `uvx --from`;
 - a failing attestation exits non-zero and prints no path, so the tick opens
   no PR it could not make green;
-- `klt` attests worktree bytes while the PR commits the index: a staged
-  inventoried path that also carries an unstaged edit is refused first.
+- `klt` attests worktree bytes while the PR commits the index: once the
+  trigger fires, any inventoried path that differs from the index is refused
+  first.
 
 Method: lay out a throwaway checkout -- the real hook, the real
 `scripts/pin-env.sh`, `scripts/klt-pin.sh` and `inventory-item10.json`, a
@@ -65,7 +66,9 @@ asked and what became of the envelope:
     `$TMPDIR`, removed on exit;
 13. no `$KLT` and a writable `$HOME` -> the default cache is kept, the tool
     directory is still scratch;
-14. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given.
+14. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given;
+15. a staged `README.md` with a second inventoried path edited, deleted or
+    untracked but not staged -> exit 1 before any `klt`, naming that path.
 
 Usage: python3 verification/test_docs_post_stage.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -372,6 +375,22 @@ def case_unstaged_edit(fx: Fixture, attest: list[str]) -> None:
           fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
 
 
+def case_other_path_dirty(fx: Fixture, attest: list[str], other: str, how: str) -> None:
+    fx.stage("README.md", "stand-in README.md, staged\n")
+    if how == "edited":
+        (fx.repo / other).write_text(f"stand-in {other}, unstaged\n", encoding="utf-8")
+    elif how == "deleted":
+        (fx.repo / other).unlink()
+    else:
+        fx.git("rm", "-q", "--cached", "--", other)
+    rc, out, err = fx.run(klt=fx.stub_klt)
+    check(f"15 README.md staged, {other} {how}: exit 1 before any klt",
+          rc == 1 and fx.klt_calls() == [], f"rc={rc!r} calls={fx.klt_calls()!r}")
+    check(f"15 README.md staged, {other} {how}: names the path", other in err, repr(err))
+    check(f"15 README.md staged, {other} {how}: no path printed, envelope untouched",
+          out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
+
+
 def case_klt_off_pin(fx: Fixture, attest: list[str], klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
@@ -491,6 +510,8 @@ def main() -> int:
     run(f"{other} staged", case_other_inventoried_path, attest, other)
     run("README.md beside WORK_LOG.md", case_readme_beside_work_log, attest)
     run("unstaged edit", case_unstaged_edit, attest)
+    for how in ("edited", "deleted", "untracked"):
+        run(f"{other} {how}", case_other_path_dirty, attest, other, how)
     run("$KLT off the pin", case_klt_off_pin, attest, klt_ver)
     run("uvx default", case_uvx_default, attest, uvx_argv, klt_ver)
     run("no uvx", case_no_uvx, attest, klt_ver)

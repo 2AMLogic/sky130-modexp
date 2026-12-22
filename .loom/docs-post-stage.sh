@@ -33,9 +33,11 @@
 # `design_env_require_klt`: its `.venv` and `$PATH` legs could select a klt of
 # another release.
 #
-# `klt signoff --attest` hashes WORKTREE bytes while the PR commits the index,
-# so a staged inventoried path that also carries an unstaged edit is refused
-# first: the envelope would pin bytes the PR does not carry. klt writes the
+# `klt signoff --attest` hashes the WORKTREE bytes of every inventoried path
+# while the PR commits the index, so once the trigger fires, ANY `hygiene`
+# path that differs from the index -- staged by this tick or not, edited,
+# deleted or untracked -- is refused first: the envelope would pin bytes the
+# PR does not carry. klt writes the
 # envelope only on a pass (exit 3 on a failing check), so a failed
 # re-attestation leaves the committed one untouched.
 #
@@ -59,8 +61,8 @@ die() { # $1 = message; the tick opens no PR
   exit 1
 }
 
-# The staged paths item 10 attests by content hash. An inventory this cannot
-# read is fatal: the hook would then be unable to tell what drifts.
+# Every path item 10 attests by content hash, listed only when one of them is
+# staged. An inventory this cannot read is fatal: the hook would then be unable to tell what drifts.
 if ! attested="$(python3 - "$INVENTORY" <<'PY'
 import json, subprocess, sys
 
@@ -70,7 +72,8 @@ staged = subprocess.run(
 ).stdout.split(b"\0")
 with open(sys.argv[1], encoding="utf-8") as fh:
     hygiene = set(json.load(fh)["hygiene"])
-print("\n".join(sorted({p.decode("utf-8", "surrogateescape") for p in staged if p} & hygiene)))
+if hygiene & {p.decode("utf-8", "surrogateescape") for p in staged if p}:
+    print("\n".join(sorted(hygiene)))
 PY
 )"; then
   die "cannot tell which staged paths T1 item 10 attests -- is $INVENTORY readable?"
@@ -78,8 +81,9 @@ fi
 [[ -n "$attested" ]] || exit 0
 
 mapfile -t attested <<< "$attested"
-unstaged="$(git --literal-pathspecs diff --name-only -- "${attested[@]}")"
-[[ -z "$unstaged" ]] || die "staged item-10 path(s) also carry unstaged edits, which klt would attest instead of the staged bytes: ${unstaged//$'\n'/, }"
+dirty="$(git --literal-pathspecs diff --name-only -- "${attested[@]}" \
+  && git --literal-pathspecs ls-files --others -- "${attested[@]}")"
+[[ -z "$dirty" ]] || die "item-10 path(s) differ from the index, and klt would attest the worktree bytes: ${dirty//$'\n'/, }"
 
 # The shared klt pin, read the one way every shell entry point reads it.
 # shellcheck source-path=SCRIPTDIR source=../scripts/pin-env.sh

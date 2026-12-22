@@ -251,6 +251,9 @@ files and stages the paths it prints. The hook:
   `verification/signoff/evidence/item-10-repo-hygiene.json` for the tick to
   stage. The PR then carries its own re-attestation and CI's `--check` reads
   `status: match` on the first push;
+- refuses, once triggered, any `hygiene` path that differs from the index
+  (edited, deleted or untracked), whether or not the tick staged it: klt
+  hashes the worktree copy of all of them, which the PR would not carry;
 - exits non-zero when the attestation fails, so the tick opens no PR. A PR
   carrying the regenerated envelope leaves the docs-only fast path for a
   full review, by Loom's design.
