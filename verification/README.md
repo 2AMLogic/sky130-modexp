@@ -70,7 +70,7 @@ need a concrete schema to be checkable rather than aspirational:
   which stages the PDK liberty, gates on the verdict and runs the one-cell
   negative control; and `run_rtl_equiv.py`, which proves the RTL equivalent
   to both netlists across the FSM re-encoding by driving the pinned Yosys
-  directly, with its reset base case and four scratch controls. See "Formal
+  directly, with its reset base case and six scratch controls. See "Formal
   equivalence (`formal-equivalence`)" below.
 - `check_records.py` / `test_check_records.py` — the evidence-record linter
   and its self-test (see "Enforcement").
