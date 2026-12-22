@@ -222,3 +222,40 @@ with the PDK-heavy legs; it is tracked in `docs/environment.md`.
 Paths inside `block-manifest.json` are relative to the repository root;
 the runner always executes `klt signoff` from the root. `source_doc` in
 the committed report is the root-relative literal for the same reason.
+
+## Guide docs-maintenance PRs: `.loom/docs-post-stage.sh` re-attests item 10
+
+Loom's Guide docs-maintenance tick stages `README.md` whenever it detects
+architectural changes, and `README.md` is one of the five paths item 10
+attests by content hash. Nothing on that path re-attested item 10, so every
+such PR failed the `signoff` job's `Re-attest T1 item 10` step on the stale
+`README.md` hash while `fresh_status` still read `pass` (issue #740; seen on
+PR #738).
+
+The repo now installs Loom's post-stage hook for that tick,
+`.loom/docs-post-stage.sh` (the contract is Loom's, `guide-documents.md`,
+"Post-stage hook"). The tick runs it in the docs worktree after staging its
+files and stages the paths it prints. The hook:
+
+- does nothing (exit 0, no output) unless a staged path is in this item's
+  `hygiene` list. The list is read from `inventory-item10.json`, never
+  mirrored in the hook, so a path added to the inventory is covered without
+  an edit to the hook; of the tick's staging set only `README.md` is in the
+  list today;
+- otherwise re-runs `klt signoff --attest 10` on the pinned klt
+  (`KLT_VERSION` from `scripts/klt-pin.sh`: `$KLT` when it is set and its
+  `--version` answers the pin, else `uvx --from "klayout-tools==$KLT_VERSION"`;
+  never the host's `klt`), and prints
+  `verification/signoff/evidence/item-10-repo-hygiene.json` for the tick to
+  stage. The PR then carries its own re-attestation and CI's `--check` reads
+  `status: match` on the first push;
+- exits non-zero when the attestation fails, so the tick opens no PR. A PR
+  carrying the regenerated envelope leaves the docs-only fast path for a
+  full review, by Loom's design.
+
+Regenerating the envelope changes no manifest pin: `block-manifest.json`
+pins the inventory's hash, not the envelope's, so no re-pin and no
+`tier-report.json` regeneration is needed. The hook's self-test is
+`verification/test_docs_post_stage.py` (stub `klt` and `uvx`, no network).
+A hand-written PR that edits an inventoried file still re-attests by hand,
+as described above.

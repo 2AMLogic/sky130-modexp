@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+#
+# .loom/docs-post-stage.sh -- Loom Guide docs tick's post-stage hook: keep T1
+# item 10's attestation in step with the README.md the tick stages (#740).
+#
+# The Guide's docs-maintenance PR stages README.md whenever it detects
+# architectural changes, and README.md is one of the five paths T1 item 10
+# attests by content hash (verification/signoff/inventory-item10.json,
+# `hygiene`). Nothing on that path re-attested item 10, so the committed
+# envelope's README hash went stale and CI's `Re-attest T1 item 10` step
+# failed every such PR while the hygiene checks themselves still passed.
+#
+# Loom runs this hook after the tick has staged its fixed set, with the docs
+# worktree as cwd, and stages the worktree-relative paths it prints
+# (2AMLogic/loom#13892; `.loom/roles/guide-documents.md`, "Post-stage hook").
+# The contract, and what this hook does with it:
+#
+#   - stdout carries ONLY the paths to stage; klt's own report goes to stderr.
+#   - Exit 0 is success. Any non-zero exit fails the tick closed: the staged
+#     diff is discarded and no PR is opened. The next tick retries.
+#   - The trigger is read from the inventory, never mirrored here: a staged
+#     path in item 10's `hygiene` list re-attests; with none staged the hook
+#     prints nothing and exits 0. A path added to the inventory is therefore
+#     covered without an edit here. Of the tick's staging set only README.md
+#     is in that list today.
+#
+# klt runs at the shared pin (KLT_VERSION in scripts/klt-pin.sh), never the
+# host's `klt`: a fleet host's is a dev build, whose envelope would not verify
+# under CI's pinned `--check`. `$KLT` is honoured as
+# `verification/signoff/run-signoff.sh` honours it -- authoritative, refused
+# unless `--version` answers the pin -- and with it unset the pinned release
+# runs through `uvx`. Deliberately not `scripts/design-env.sh`'s
+# `design_env_require_klt`: its `.venv` and `$PATH` legs could select a klt of
+# another release.
+#
+# `klt signoff --attest` hashes WORKTREE bytes while the PR commits the index,
+# so a staged inventoried path that also carries an unstaged edit is refused
+# first: the envelope would pin bytes the PR does not carry. klt writes the
+# envelope only on a pass (exit 3 on a failing check), so a failed
+# re-attestation leaves the committed one untouched.
+#
+# The regenerated envelope changes no manifest pin: block-manifest.json pins
+# the inventory's hash, not the envelope's.
+#
+# Self-test: verification/test_docs_post_stage.py (stub klt and uvx, no
+# network). The root is taken from this file's own location, so the hook also
+# runs by hand from any directory after staging a README.md edit.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+INVENTORY="verification/signoff/inventory-item10.json"
+ENVELOPE="verification/signoff/evidence/item-10-repo-hygiene.json"
+
+die() { # $1 = message; the tick opens no PR
+  echo "FATAL: docs-post-stage: $1" >&2
+  exit 1
+}
+
+# The staged paths item 10 attests by content hash. An inventory this cannot
+# read is fatal: the hook would then be unable to tell what drifts.
+if ! attested="$(python3 - "$INVENTORY" <<'PY'
+import json, subprocess, sys
+
+staged = subprocess.run(
+    ["git", "diff", "--cached", "--name-only", "--no-renames", "-z"],
+    check=True, capture_output=True,
+).stdout.split(b"\0")
+with open(sys.argv[1], encoding="utf-8") as fh:
+    hygiene = set(json.load(fh)["hygiene"])
+print("\n".join(sorted({p.decode("utf-8", "surrogateescape") for p in staged if p} & hygiene)))
+PY
+)"; then
+  die "cannot tell which staged paths T1 item 10 attests -- is $INVENTORY readable?"
+fi
+[[ -n "$attested" ]] || exit 0
+
+mapfile -t attested <<< "$attested"
+unstaged="$(git --literal-pathspecs diff --name-only -- "${attested[@]}")"
+[[ -z "$unstaged" ]] || die "staged item-10 path(s) also carry unstaged edits, which klt would attest instead of the staged bytes: ${unstaged//$'\n'/, }"
+
+# The shared klt pin, read the one way every shell entry point reads it.
+# shellcheck source-path=SCRIPTDIR source=../scripts/pin-env.sh
+. "${REPO_ROOT}/scripts/pin-env.sh" || die "cannot source scripts/pin-env.sh -- it must travel with this hook"
+pin_env_require_version klt "${REPO_ROOT}/scripts/klt-pin.sh" KLT_VERSION
+
+if [[ -n "${KLT:-}" ]]; then
+  version="$("$KLT" --version 2>/dev/null || echo 'version unknown')"
+  [[ "$version" == "klt ${KLT_VERSION}" ]] \
+    || die "T1 item 10 is attested on klayout-tools==${KLT_VERSION}, but \$KLT reports '${version}'"
+  klt=("$KLT")
+else
+  command -v uvx >/dev/null 2>&1 \
+    || die "no uvx on PATH to run klayout-tools==${KLT_VERSION} -- set \$KLT to a klt of that release"
+  klt=(uvx --from "klayout-tools==${KLT_VERSION}" klt)
+fi
+
+# Re-attest. klt prints its report on stdout: send it to stderr so stdout
+# keeps to the path contract.
+rc=0
+"${klt[@]}" signoff --attest 10 --inventory "$INVENTORY" -o "$ENVELOPE" >&2 || rc=$?
+if (( rc != 0 )); then
+  echo "FATAL: docs-post-stage: T1 item 10 re-attestation failed (klt exited ${rc}); no PR is opened" >&2
+  exit "$rc"
+fi
+[[ -f "$ENVELOPE" ]] || die "klt exited 0 but wrote no ${ENVELOPE}"
+
+echo "$ENVELOPE"
