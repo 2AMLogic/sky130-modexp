@@ -11,6 +11,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-23
+
+- **PR #756**: Bump Repo Skills 0.29.20 -> 0.29.29
+
 ### 2026-12-22
 
 - **Issue #782** (closed): ci.yml guard-hooks comment is off by one after the guard-loom-workflow.sh pin retirement
@@ -511,13 +515,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #227** (closed): CI red on main: test-merge-pr-feature-branch-close.sh needs a built loom-daemon (blocks docs PRs, e.g. #226)
 - **PR #229**: ci: skip daemon-backed merge-pr feature-branch-close suite in consumer CI
 
-### 2026-10-23
-
-- **Issue #220** (closed): Remove docs/issue-54-decomposition.md: finished, unreferenced process note
-- **Issue #218** (closed): Move the signoff-report klt pin off PyPI 0.7.0 to a git SHA with the item 6 not_applicable grader, unblocking #204
-- **Issue #217** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools PR #3605 so #201 can submit the 18-corner rebuild to the batch fleet
-- **Issue #216** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-- **PR #223**: docs: remove finished issue-54 decomposition note
-- **PR #222**: build: pin signoff-report klt to the SHA with the item 6 not_applicable grader
-- **PR #221**: build: bump evidence-leg klt pin to klayout-tools#3605 merge commit
-- **PR #219**: feat(verification): keep new run evidence bytes in the artifact store, commit manifests
