@@ -7,13 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-23T19:33:05Z (snapshot; compare against live labels)_
+_Generated: 2026-12-24T01:48:43Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#767**: chore: retire worktree-recovery suite pin, restore upstream copy *(held: champion merge-risk hold)*
-- **#780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -45,20 +44,18 @@ Issues currently being built (`loom:building`).
 
 - **#715**: Replace stale CI workflow summaries with pointers to the verification guide and suite runner
 - **#744**: Retire the guard-loom-workflow.sh fork: it has drifted from upstream and leaves 'workspace set-weight' unguarded
-- **#766**: Retire the test-worktree-unclaimed-recovery.sh pin: its retire condition is met upstream and the pinned copy no longer runs the documented check
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#725**: chore(ci): replace stale workflow comment copies with pointers
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#767**: chore: retire worktree-recovery suite pin, restore upstream copy — closes #766 *(held: champion merge-risk hold)*
-- **#780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook — closes #744 *(held: champion merge-risk hold)*
+_None._
 
 ## Proposed
 
@@ -86,14 +83,14 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 2 |
+| Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 2 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 1 |
 | Architect / Hermit proposals | 9 |
 | Active epics | 0 |
