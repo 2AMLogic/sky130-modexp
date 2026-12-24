@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-24
 
+- **PR #780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook
+- **PR #725**: chore(ci): replace stale workflow comment copies with pointers
+- **Issue #744** (closed): Retire the guard-loom-workflow.sh fork: it has drifted from upstream and leaves 'workspace set-weight' unguarded
+- **Issue #715** (closed): Replace stale CI workflow summaries with pointers to the verification guide and suite runner
 - **PR #767**: chore: retire worktree-recovery suite pin, restore upstream copy
 - **Issue #766** (closed): Retire the test-worktree-unclaimed-recovery.sh pin: its retire condition is met upstream and the pinned copy no longer runs the documented check
 
