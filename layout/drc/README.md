@@ -31,6 +31,19 @@ Taken from `modexp-drc-report.json`:
   `sha256:776cd39e5f70e2c6c28de92e8351a2bf2c0ecb1f4e34e362310d156a63b6ffc1`.
 - `klt` `0.7.1.dev1127+gd1dc0fc090d4`, klayout `0.30.12`.
 
+## The PDK's own decks (issue #790)
+
+The two KLayout decks the pinned sky130A PDK ships were run on the same GDS
+through `klt drc --engine klayout`: `sky130A_mr.drc` (FEOL, BEOL, off-grid and
+seal-ring checks on) reports 0 violations in 256 rule categories, and
+`met_min_ca_density.lydrc` reports 0 violations. The second is a
+maximum-density check only and says nothing about a minimum-density or
+CMP-fill requirement. Record
+`verification/records/drc-lvs/records/20261224-111617-aca46a5.md` holds the
+numbers, the negative controls and the bounds; `docs/signoff-claim.md`'s
+"Deck coverage gaps" carries the summary. Nothing here replaces the curated
+report above, which stays the committed artifact of this directory.
+
 ## Deck coverage
 
 The deck is a curated subset of the sky130 design rules, not the full design

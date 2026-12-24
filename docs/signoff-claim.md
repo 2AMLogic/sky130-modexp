@@ -78,6 +78,17 @@ revision.
 the record is
 `verification/records/drc-lvs/records/20261027-013910-98bf55d.md`.
 
+> **Added (issue #790, 2026-12-24) — the PDK's own decks, same GDS
+> (`sha256:cc970173…`).** The pinned sky130A PDK's `sky130A_mr.drc` with the
+> FEOL, BEOL and off-grid groups on reports **0 violations across 256 rule
+> categories** at the pinned `klt` 0.8.0 (`status: clean`), and its
+> `met_min_ca_density.lydrc` reports **0 violations** on every layer it
+> covers. Record
+> `verification/records/drc-lvs/records/20261224-111617-aca46a5.md`. This
+> widens the DRC claim; it does not make it the full design rule manual, and
+> the density deck tests maximum density only. The bounds are in "Deck
+> coverage gaps" below.
+
 ### Deck coverage gaps
 
 The run's own `coverage` block in `layout/drc/modexp-drc-report.json` is
@@ -90,9 +101,25 @@ bounds the JSON does not carry are stated here:
 
 - **A curated subset, not the full sky130 design rule manual.** A `clean`
   verdict means clean against the checked rules above, not "DRC-clean
-  against the sky130 DRM".
-- **Density rules remain outside `klt drc`**, so this verdict carries no
-  CMP-density evidence. **Antenna evidence exists, bounded**, and is a
+  against the sky130 DRM". The PDK's own deck narrows this gap without
+  closing it (issue #790): with FEOL, BEOL, off-grid and the seal-ring
+  checks on, `sky130A_mr.drc` reports 0 violations in 256 rule categories,
+  and a planted met1 spacing error is reported at its location. Three
+  bounds stay: the floating-metal group was **not** run
+  (`floating_met=false`); 71 of the deck's 259 rule calls read only layers
+  this GDS does not draw; and the GDS carries no `areaid:ce`, so 19 rule
+  calls check an empty layer and the rest grade the whole design with the
+  deck's periphery-side thresholds.
+- **Density rules remain outside `klt drc`**, so *this* verdict carries no
+  CMP-density evidence of its own. **The PDK's density deck passes, in one
+  direction** (issue #790): `met_min_ca_density.lydrc` requires each layer's
+  clear area (1 - density) over the whole die to stay at or above 0.40
+  (0.24 on `met5`), and on this GDS it is 0.801 on `li1`, 0.763 on `met1`,
+  0.922 on `met2`, 0.987 on `met3`, 0.902 on `met4` and 0.900 on `met5`.
+  That is a **maximum**-density check only: the deck has no minimum-density
+  rule and takes one number over the 150.87 um die, so it is **not** evidence
+  that a minimum-density or CMP-fill requirement is met, and metal fill is
+  still absent (below). **Antenna evidence exists, bounded**, and is a
   separate claim from the DRC verdict: `klt erc --pdk sky130` at the pinned
   klt passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
   against 400; 18.35 against 75 on `li1`), while `met3` to `met5` are not
@@ -125,7 +152,8 @@ block). **Still absent**:
 - **An IO ring.**
 
 These do not change the DRC/LVS verdict above; they bound what "DRC clean"
-means for this GDS (no density-rule evidence, no pad-ring evidence).
+means for this GDS (maximum-density evidence only, from the PDK's density
+deck -- issue #790; no minimum-density or pad-ring evidence).
 
 ## Reading the spec's Signoff row
 
@@ -139,7 +167,9 @@ there. What this evidence establishes, precisely bounded:
 - **DRC** is clean against a curated subset of the sky130 rules — the
   committed report's own `coverage` block (95 rules checked, 47 skipped as
   inapplicable) is the inventory — not the full design rule manual (see
-  "DRC").
+  "DRC"). It is also clean against the PDK's own `sky130A_mr.drc` and
+  `met_min_ca_density.lydrc` (record `20261224-111617-aca46a5`), with the
+  bounds listed under "Deck coverage gaps".
 - **LVS** is a connectivity / pin-to-net verdict on the as-built netlist, not
   rail continuity or IR drop; the netgen gate-level caveat is in the
   amendment at the top of this page.

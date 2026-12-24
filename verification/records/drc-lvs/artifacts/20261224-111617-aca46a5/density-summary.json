@@ -1,0 +1,166 @@
+{
+ "deck_layers_in_order": [
+  "li1",
+  "m1",
+  "m2",
+  "m3",
+  "m4",
+  "m5"
+ ],
+ "what_the_deck_tests": "minimum clear area (1 - density) per layer over the whole 235/4 boundary: a maximum-density check. The deck has no minimum-density rule.",
+ "boundary_area_um2": 22761.7569,
+ "deck_log_last_line": "Total elapsed: 0.630s  Memory: 428.00M",
+ "layers": {
+  "li1": {
+   "rule": "li1.pd.1d",
+   "deck_rule_message": "0.4 min li1 ca pattern density",
+   "deck_min_clear_area": 0.4,
+   "deck_log_line": "li1_ca_density is 0.8008678088904464",
+   "clear_area": 0.8008678088904464,
+   "density": 0.1991321911095536,
+   "area_um2": 4532.5985,
+   "limit_met": true,
+   "margin": 0.400868,
+   "raw_polygons_flat": 23354,
+   "raw_polygons_hierarchical": 1373,
+   "shapely_union_area_um2": 4532.5985,
+   "shapely_minus_deck_clear_area": 1e-11
+  },
+  "m1": {
+   "rule": "m1.pd.1d",
+   "deck_rule_message": "0.4 min m1 ca pattern density",
+   "deck_min_clear_area": 0.4,
+   "deck_log_line": "m1_ca_density is 0.7629646945223284",
+   "clear_area": 0.7629646945223284,
+   "density": 0.2370353054776716,
+   "area_um2": 5395.34,
+   "limit_met": true,
+   "margin": 0.362965,
+   "raw_polygons_flat": 22309,
+   "raw_polygons_hierarchical": 3632,
+   "shapely_union_area_um2": 5395.34,
+   "shapely_minus_deck_clear_area": -2.2e-11
+  },
+  "m2": {
+   "rule": "m2.pd.1d",
+   "deck_rule_message": "0.4 min m2 ca pattern density",
+   "deck_min_clear_area": 0.4,
+   "deck_log_line": "m2_ca_density is 0.9219181055395597",
+   "clear_area": 0.9219181055395597,
+   "density": 0.07808189446044034,
+   "area_um2": 1777.2811,
+   "limit_met": true,
+   "margin": 0.521918,
+   "raw_polygons_flat": 5862,
+   "raw_polygons_hierarchical": 2451,
+   "shapely_union_area_um2": 1777.2811,
+   "shapely_minus_deck_clear_area": -4e-11
+  },
+  "m3": {
+   "rule": "m3.pd.1d",
+   "deck_rule_message": "0.4 min m3 ca pattern density",
+   "deck_min_clear_area": 0.4,
+   "deck_log_line": "m3_ca_density is 0.9869983114089054",
+   "clear_area": 0.9869983114089054,
+   "density": 0.013001688591094629,
+   "area_um2": 295.9413,
+   "limit_met": true,
+   "margin": 0.586998,
+   "raw_polygons_flat": 946,
+   "raw_polygons_hierarchical": 332,
+   "shapely_union_area_um2": 295.9413,
+   "shapely_minus_deck_clear_area": -9e-12
+  },
+  "m4": {
+   "rule": "m4.pd.1d",
+   "deck_rule_message": "0.4 min m4 ca pattern density, m4 ca density is #{m4_ca_density}",
+   "deck_min_clear_area": 0.4,
+   "deck_log_line": "m4_ca_density is 0.9018391765707682",
+   "clear_area": 0.9018391765707682,
+   "density": 0.09816082342923182,
+   "area_um2": 2234.3128,
+   "limit_met": true,
+   "margin": 0.501839,
+   "raw_polygons_flat": 340,
+   "raw_polygons_hierarchical": 21,
+   "shapely_union_area_um2": 2234.3128,
+   "shapely_minus_deck_clear_area": 2.9e-11
+  },
+  "m5": {
+   "rule": "m5.pd.1d",
+   "deck_rule_message": "0.24 min m5 ca pattern density",
+   "deck_min_clear_area": 0.24,
+   "deck_log_line": "m5_ca_density is 0.8997616919456688",
+   "clear_area": 0.8997616919456688,
+   "density": 0.1002383080543312,
+   "area_um2": 2281.6,
+   "limit_met": true,
+   "margin": 0.659762,
+   "raw_polygons_flat": 80,
+   "raw_polygons_hierarchical": 31,
+   "shapely_union_area_um2": 2281.6,
+   "shapely_minus_deck_clear_area": -4.6e-11
+  }
+ },
+ "reports": {
+  "klt-0.10.10-committed-gds": {
+   "klt_version": "0.10.10",
+   "klayout_version": "0.30.12",
+   "status": "coverage_unknown",
+   "violation_count": 0,
+   "rule_categories_declared": [],
+   "coverage_unknown": [
+    "unmeasured_rule_execution"
+   ],
+   "negative_control": {
+    "file": ".artifact-staging/issue-790/modexp-planted-li1-density.gds",
+    "status": "passed",
+    "violation_count": 1,
+    "rules_found": [
+     "li1.pd.1d"
+    ],
+    "expected_categories": [
+     "li1.pd.1d"
+    ]
+   },
+   "violations": []
+  },
+  "klt-0.8.0-committed-gds": {
+   "klt_version": "0.8.0",
+   "klayout_version": "0.30.14",
+   "status": "coverage_unknown",
+   "violation_count": 0,
+   "rule_categories_declared": [],
+   "coverage_unknown": [
+    "unmeasured_rule_execution"
+   ],
+   "negative_control": null,
+   "violations": []
+  },
+  "klt-0.10.10-planted-control": {
+   "klt_version": "0.10.10",
+   "klayout_version": "0.30.12",
+   "status": "violations",
+   "violation_count": 1,
+   "rule_categories_declared": [
+    "li1.pd.1d"
+   ],
+   "coverage_unknown": [
+    "unmeasured_rule_execution"
+   ],
+   "negative_control": null,
+   "violations": [
+    {
+     "rule": "li1.pd.1d",
+     "cell": "modexp",
+     "bbox": {
+      "left": 0,
+      "bottom": 0,
+      "right": 150870,
+      "top": 150870
+     }
+    }
+   ]
+  }
+ }
+}
