@@ -11,6 +11,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-24
+
+- **PR #767**: chore: retire worktree-recovery suite pin, restore upstream copy
+- **Issue #766** (closed): Retire the test-worktree-unclaimed-recovery.sh pin: its retire condition is met upstream and the pinned copy no longer runs the documented check
+
 ### 2026-12-23
 
 - **PR #756**: Bump Repo Skills 0.29.20 -> 0.29.29
@@ -509,9 +514,4 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #239**: evidence(lvs): LVS match on the as-built netlist; VPB mismatch was an extraction artifact of the earlier klt build
 - **PR #238**: evidence: candidate study finds no microarchitecture closing ss_n40C_1v28 at 100 MHz
 - **PR #237**: feat(layout): regenerate routed layout with as-built netlist, show P&R reproducible
-
-### 2026-10-24
-
-- **Issue #227** (closed): CI red on main: test-merge-pr-feature-branch-close.sh needs a built loom-daemon (blocks docs PRs, e.g. #226)
-- **PR #229**: ci: skip daemon-backed merge-pr feature-branch-close suite in consumer CI
 
