@@ -13,6 +13,7 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-24
 
+- **PR #789**: chore(loom): resync installed Loom to v0.20.176
 - **PR #780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook
 - **PR #725**: chore(ci): replace stale workflow comment copies with pointers
 - **Issue #744** (closed): Retire the guard-loom-workflow.sh fork: it has drifted from upstream and leaves 'workspace set-weight' unguarded
