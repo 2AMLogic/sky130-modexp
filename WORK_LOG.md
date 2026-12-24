@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-24
 
+- **PR #792**: drc: run the PDK's own sky130 decks on the committed GDS and record it
+- **Issue #790** (closed): Run the PDK's own sky130 DRC and density decks on the committed GDS and record the result
 - **PR #789**: chore(loom): resync installed Loom to v0.20.176
 - **PR #780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook
 - **PR #725**: chore(ci): replace stale workflow comment copies with pointers
