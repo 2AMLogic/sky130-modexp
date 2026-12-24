@@ -7,18 +7,19 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T21:57:58Z (snapshot; compare against live labels)_
+_Generated: 2026-12-23T19:33:05Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#767**: chore: retire worktree-recovery suite pin, restore upstream copy *(held: champion merge-risk hold)*
+- **#780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook *(held: champion merge-risk hold)*
 
 ## Very Important
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#710**: Time the port and reset paths: the 18-corner sweep constrains only the clock, so no input, output or reset-release timing is on record
+_None._
 
 ## Important
 
@@ -42,39 +43,40 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#669**: Pin the DR-0001 interface contract with a regression and correct its false `result`-holds-during-computation claim
-- **#671**: Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
-- **#683**: Time the 18 ratified clock periods with extracted parasitics (SPEF) and record the result
-- **#696**: Include the shared DUT driver in width-cross-check provenance
-- **#709**: Price closing the two recorded side-channel exposures: fixed latency and a held result, as a proposed decision record
-- **#710**: Time the port and reset paths: the 18-corner sweep constrains only the clock, so no input, output or reset-release timing is on record
 - **#715**: Replace stale CI workflow summaries with pointers to the verification guide and suite runner
+- **#744**: Retire the guard-loom-workflow.sh fork: it has drifted from upstream and leaves 'workspace set-weight' unguarded
+- **#766**: Retire the test-worktree-unclaimed-recovery.sh pin: its retire condition is met upstream and the pinned copy no longer runs the documented check
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#699**: docs: record SPEF-annotated timing at 18 corners and propose 0024
-- **#726**: test: price two side-channel closures and propose record 0025
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#690**: test: add modexp interface-contract regression and propose record 0023 — closes #669
-- **#703**: fix: pin the shared DUT driver in minted width-cross-check records — closes #696
+- **#767**: chore: retire worktree-recovery suite pin, restore upstream copy — closes #766 *(held: champion merge-risk hold)*
+- **#780**: chore: retire guard-loom-workflow.sh fork, adopt upstream hook — closes #744 *(held: champion merge-risk hold)*
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#671**: Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#684**: Promote WIDTH=32 to the verified set: the spec's Decision 1 trigger passes on an unrecorded run *(architect)* *(held)*
-- **#697**: Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg *(architect)*
+- **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete *(hermit)* *(held)*
+- **#763**: Retire the guard-destructive-generic.sh fork: it lacks an upstream write-confinement fix and denies the documented scratch cleanup *(hermit)* *(held)*
+- **#770**: Drop six tooling self-tests from the T1 item 9 inventory: they forced 24 of 44 envelope re-attestations and the attestation never runs them *(hermit)* *(held)*
+- **#776**: Make spec/decision-records/ its own index: the row per record in spec/README.md mirrors each header and was the sole conflict in 6 merges *(hermit)* *(held)*
+- **#777**: Attest README.md, docs/environment.md and ci.yml by presence in T1 item 10: their content hashes forced 33 re-attestations and nothing else reads them *(hermit)* *(held)*
+- **#778**: Generate the mint test summaries with run_width and retire the AST key check *(hermit)* *(held)*
+- **#781**: Check the fleet stager's submit command by letting Bash read it against a recorder stand-in: the test's own shell reader took 16 review rounds and passes five argument regressions *(hermit)* *(held)*
+- **#784**: Remove the merge-pr-suites CI job: merge-pr.sh has no local fix left, and the test the job was added to run is one of the 21 it skips *(hermit)* *(held)*
 
 ## Epics
 
@@ -84,15 +86,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
-| Very important | 1 |
+| Operator merge-risk holds | 2 |
+| Very important | 0 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 7 |
-| Held, no other bucket | 3 |
-| PRs awaiting review | 2 |
+| In Progress (`loom:building`) | 3 |
+| Held, no other bucket | 4 |
+| PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 2 |
-| Curated | 2 |
-| Architect / Hermit proposals | 2 |
+| Curated | 1 |
+| Architect / Hermit proposals | 9 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

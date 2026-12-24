@@ -69,7 +69,7 @@ duplicating it.
   release pin read by `scripts/setup-env.sh`, CI, and `flow/stage-par-corners-fleet.py`;
   a `.devN+g<sha>` git build is refused too).
 
-## Current verdict (2026-12-10, this manifest)
+## Current verdict (this manifest)
 
 **10 of 11 T1 items met, 1 not applicable; `tier: "T1"`** (was 9 of 11 before issue #520's DR-0021 re-grade, 8 of 11 before issue #235, 6 of 11 before issue #232, 5 of 11 before issue #205, and 2 of 11 before issue #165). This is the honest graded state —
 an all-`unmet` manifest would have been a correct result too (issue #130);
@@ -80,7 +80,7 @@ nothing here inflates a row to green.
 | 3 DRC clean | **met** | `layout/drc/modexp-drc-report.json`: `status: clean`, 0 violations, input pinned by `content_hash` (freshness verified by the grader). Coverage disclosure below. |
 | 4 LVS clean | **met** | `layout/lvs/modexp_lvs_report.json`: `status: match`, `power_connectivity.status: match` (issue #233, against the as-built netlist). The envelope pins its netlist input by `provenance.input.content_hash`; see "Citation policy" below. |
 | 7 Post-layout verification | **met** | The cited gate-level `klt functional-verification` run (record `20261027-050100-163f791`, issue #236, on the committed layout) passes **with** `environment.sdf.annotated: true` — the SDF-annotated post-layout regression item 7 requires (issue #138). Its own disclosure rides with it: the annotation is `partial`, covering the 1,920 net-delay `INTERCONNECT` entries only (1 antenna-diode entry dropped) — every `IOPATH` cell-arc entry is excluded (annotating `IOPATH` on these models under Icarus kills a timing-clean design; isolation evidence in the record), and Icarus implements SDF `IOPATH`/`INTERCONNECT` but not `TIMINGCHECK`, so the `TIMINGCHECK` sections are dropped and `$setup`/`$hold` run against the cell library's placeholder limits. **This is net-delay back-annotation, not timing-check verification** — the setup/hold question is item 5's. |
-| 5 Corner verification | **met** | **Cited and passing at all 18 ratified corners under DR-0021** (issue #520). `block-manifest.json` cites two envelopes: the DR-0021 propagated-clock STA re-grade run `verification/records/sta-corner-sweep/artifacts/20261214-060400-cf4ab83/sta-dr0021-results.json` (record `20261214-060400-cf4ab83`, produced by klt 0.10.0 in a throwaway environment since the pinned 0.8.0 rejects a per-corner period map) and the existing item 7 functional-verification envelope `verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json`. All 18 corners report `clock_mode: "propagated"`, `timing_status: "constrained"`, non-negative setup and hold slack, and **0 setup and 0 hold violations**. At the seven revised `ss` corners, setup slack is +0.00387 to +0.00869 ns (the round-up remainder only); at `ss_n40C_1v28` it is +0.01511 ns; at the ten 100 MHz corners it is +1.41285 to +6.83826 ns; hold slack is +0.23018 to +2.14828 ns. **Disclosed limitations (DR-0021)**: the margins at the seven revised slow corners are thin and have **no SPEF** and **no clock uncertainty** (see "Item 5's timing disclosure" below). |
+| 5 Corner verification | **met** | **Cited and passing at all 18 ratified corners under DR-0021** (issue #520). `block-manifest.json` cites two envelopes: the DR-0021 propagated-clock STA re-grade run `verification/records/sta-corner-sweep/artifacts/20261214-060400-cf4ab83/sta-dr0021-results.json` (record `20261214-060400-cf4ab83`, produced by klt 0.10.0 in a throwaway environment since the pinned 0.8.0 rejects a per-corner period map) and the existing item 7 functional-verification envelope `verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json`. **The verdict carries disclosed limitations**, and the measured slack is not copied into this row: see "Item 5's timing disclosure" below. |
 | 11 Power delivery (structural) | **met** (issue #235) | Compound entry: `layout/erc/modexp-erc-supply-report.json` (`erc_finding_count: 0`, `VPWR`/`VGND` one island each, the `nwell_tap` tie in `erc_coverage.checked`, input pinned to the current GDS) + the item-4 LVS report (`power_connectivity.status: match`) + the item-2 flow run's P&R envelope `20261027-013900-98bf55d/par-run1-output.json` (`power.pdn: true`, `tapcell_master: sky130_fd_sc_hd__tapvpwrvgnd_1`, straps met1/met4/met5 inside the spec's stackup). **Disclosure:** only the n-well tie is computed; the p-substrate tie is not expressible non-degenerately on this klt (see `layout/erc/README.md`). |
 | 1 Design sources | **met** | Tool-produced attestation `evidence/item-1-design-sources.json` (`attestation.producer: klt signoff --attest`), bound to `inventory-item1.json` (RTL + flow recipe + the two netlists derived from it). Re-attested by `klt signoff --attest 1` over `inventory-item1.json` (issue #266): sources present, and both derived netlists pass `check_netlist_freshness.py` (hash-binding, not re-synthesis; see above). |
 | 2 Layout | **met** | `evidence/item-2-layout.json`, bound to `layout/modexp.gds` (same hash the DRC citation pins). Issue #232 regenerated `layout/modexp.{def,gds,v}` from the committed flow and **observed** reproduction: two sequential `flow/run-par.sh` runs gave byte-identical GDS, DEF and as-built netlist (record `verification/records/place-and-route/records/20261027-013900-98bf55d.md`). The claim is bounded to one host and OpenROAD build; it is not a cross-host claim. The envelope's `status: pass` is the repo's own hand-written attestation of that audit, unlike items 1/9/10's tool-produced `--attest` envelopes (see "Citation policy" below). |
@@ -174,6 +174,12 @@ The grader renders item 5 `met` on the cited STA and functional-verification
 envelopes. What the verdict does **not** carry, and what anything citing this
 row must:
 
+- **The measured result and its limits are stated in the signoff claim and
+  are not hand-copied here.** Read the "Multi-corner timing (T1 item 5)"
+  section of [`docs/signoff-claim.md`](../../docs/signoff-claim.md): it
+  states the cited run's measured setup and hold slack, that run's limits,
+  the SPEF-annotated result on the same layout, and the port and reset timing
+  that later records measure. A new timing record is added there, not here.
 - **The periods are DR-0021's (with eleven carried forward from DR-0020), per
   corner**, and the grader neither echoes nor compares them (tracked as
   klayout-tools#9645; neither the pinned 0.8.0 nor 0.10.0 echoes them). Read
@@ -182,19 +188,8 @@ row must:
   10.22 ns to 27.32 ns at the seven revised slow-silicon corners. The grader
   would render the same corners `met` at a slow enough clock, which is why the
   review reads the request.
-- **The clock is propagated** in the cited run (`clock_mode: "propagated"`,
-  130 clock sinks), so its numbers include the clock tree's insertion delay
-  and skew. All 18 corners close with 0 setup and 0 hold violations; hold
-  slack is non-negative at all 18 (worst +0.23018 ns).
-- **Thin margins, no SPEF, and no clock uncertainty (DR-0021).** At the seven
-  revised slow corners, setup slack is +0.00387 to +0.00869 ns (the round-up
-  remainder only). None of these runs has a SPEF (`spef_path: null`,
-  `parasitics_source: "none"`) or clock uncertainty: they time against
-  LEF/DEF-derived parasitics rather than an extracted or routing-estimated
-  basis, which makes them **optimistic**. They are not SPEF-annotated signoff
-  numbers and leave no allowance for wire parasitics.
-- **17 endpoints are unconstrained at every corner** (`done`,
-  `result[0..15]`: the request carries no I/O delays), so
+- **17 endpoints are unconstrained at every corner of the cited envelope**
+  (`done`, `result[0..15]`: its request carries no I/O delays), so
   `constraint_completeness` is `incomplete` everywhere; the pinned grader
   does not grade it.
 - **Electrical limit checks are reported, not graded**: the cited envelope's
@@ -202,7 +197,7 @@ row must:
   `ss_n40C_1v60` and `ss_n40C_1v60_ccsnoise`. No T1 item grades them and no
   claim is made about them.
 
-Full record: `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`.
+Full record of the cited run: `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`.
 
 ## Running it
 
@@ -222,3 +217,47 @@ with the PDK-heavy legs; it is tracked in `docs/environment.md`.
 Paths inside `block-manifest.json` are relative to the repository root;
 the runner always executes `klt signoff` from the root. `source_doc` in
 the committed report is the root-relative literal for the same reason.
+
+## Guide docs-maintenance PRs: `.loom/docs-post-stage.sh` re-attests item 10
+
+Loom's Guide docs-maintenance tick stages `README.md` whenever it detects
+architectural changes, and `README.md` is one of the five paths item 10
+attests by content hash. Nothing on that path re-attested item 10, so every
+such PR failed the `signoff` job's `Re-attest T1 item 10` step on the stale
+`README.md` hash while `fresh_status` still read `pass` (issue #740; seen on
+PR #738).
+
+The repo now installs Loom's post-stage hook for that tick,
+`.loom/docs-post-stage.sh` (the contract is Loom's, `guide-documents.md`,
+"Post-stage hook"). The tick runs it in the docs worktree after staging its
+files and stages the paths it prints. The hook:
+
+- does nothing (exit 0, no output) unless a staged path is in this item's
+  `hygiene` list. The list is read from the index's copy of
+  `inventory-item10.json`, never
+  mirrored in the hook, so a path added to the inventory is covered without
+  an edit to the hook; of the tick's staging set only `README.md` is in the
+  list today;
+- otherwise re-runs `klt signoff --attest 10` on the pinned klt
+  (`KLT_VERSION` from `scripts/klt-pin.sh`: `$KLT` when it is set and its
+  `--version` answers the pin, else `uvx --from "klayout-tools==$KLT_VERSION"`;
+  never the host's `klt`). On the `uvx` path an unset `UV_TOOL_DIR` becomes a
+  scratch directory, and so does an unset `UV_CACHE_DIR` when the default
+  cache is not writable (a runner with a read-only home). It then prints
+  `verification/signoff/evidence/item-10-repo-hygiene.json` for the tick to
+  stage. The PR then carries its own re-attestation and CI's `--check` reads
+  `status: match` on the first push;
+- refuses, once triggered, the inventory or any `hygiene` path that differs
+  from the index (edited, deleted or untracked), whether or not the tick
+  staged it: klt hashes the worktree copy of all of them, which the PR would
+  not carry;
+- exits non-zero when the attestation fails, so the tick opens no PR. A PR
+  carrying the regenerated envelope leaves the docs-only fast path for a
+  full review, by Loom's design.
+
+Regenerating the envelope changes no manifest pin: `block-manifest.json`
+pins the inventory's hash, not the envelope's, so no re-pin and no
+`tier-report.json` regeneration is needed. The hook's self-test is
+`verification/test_docs_post_stage.py` (stub `klt` and `uvx`, no network).
+A hand-written PR that edits an inventoried file still re-attests by hand,
+as described above.

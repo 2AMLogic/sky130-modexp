@@ -36,7 +36,15 @@ Cases:
 12. the PDK has no such liberty -> exit 1 before any `klt equiv` call;
 13. `--require-pins` against the off-pin stub -> exit 1; without the flag
     the same run passes and the summary says it was off-pin;
-14. `$KLT` names no executable -> exit 1 with a `FATAL:` line, no traceback.
+14. `$KLT` names no executable -> exit 1 with a `FATAL:` line, no traceback;
+15. `klt pdk find` resolves no PDK (exit 1, klt's error document on stderr)
+    -> exit 1 with one `FATAL:` line carrying klt's message, unwrapped, and
+    the `setup-env.sh` hint, before any `klt equiv` call;
+16. `klt pdk find` exits non-zero with a report on stdout -> exit 1 before
+    any `klt equiv` call: the query is judged by the shared
+    `_repo_utils.run_klt_pdk_find()` (issue #764), where an exit status
+    that says the query failed is never read as a resolved PDK. The runner
+    used to ignore the exit status and stage liberties from that report.
 
 Usage: python3 verification/test_run_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -81,9 +89,11 @@ if argv == ["--version"]:
     sys.exit(0)
 
 if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
-    print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
-                      "version": "stub-pdk 1"}))
-    sys.exit(0)
+    if os.environ.get("STUB_PDK_FIND_REPORT", "yes") == "yes":
+        print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
+                          "version": "stub-pdk 1"}))
+    sys.stderr.write(os.environ.get("STUB_PDK_FIND_STDERR", ""))
+    sys.exit(int(os.environ.get("STUB_PDK_FIND_EXIT", "0")))
 
 if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
         and argv[4:] == ["--format", "json"]):
@@ -404,6 +414,39 @@ def case_klt_not_executable(fx: Fixture) -> None:
           "FATAL" in err and "Traceback" not in err, err)
 
 
+NO_PDK_MESSAGE = (
+    "no supported-layout PDK install providing variant 'sky130A' was found. "
+    "Searched, in order: PDK_ROOT environment variable (/nowhere)."
+)
+
+
+def case_no_pdk(fx: Fixture) -> None:
+    # Indented, as klt prints it: the document spans several lines.
+    document = json.dumps(
+        {"schema_version": 1, "error": {"command": "pdk find", "message": NO_PDK_MESSAGE}},
+        indent=2,
+    ) + "\n"
+    rc, _, err = fx.run(STUB_PDK_FIND_REPORT="no", STUB_PDK_FIND_EXIT="1",
+                        STUB_PDK_FIND_STDERR=document)
+    check("15 no PDK: exit 1", rc == 1, f"rc={rc}")
+    check("15 no PDK: one FATAL line carries klt's message and the setup-env hint",
+          err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
+                 f"({NO_PDK_MESSAGE}) -- run ./scripts/setup-env.sh\n", err)
+    check("15 no PDK: no klt equiv call", fx.equiv_runs() == [], repr(fx.equiv_runs()))
+
+
+def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
+    rc, _, err = fx.run(STUB_PDK_FIND_EXIT="6",
+                        STUB_PDK_FIND_STDERR="klt: PDK version expectation mismatch\n")
+    check("16 pdk find exits non-zero beside a report: exit 1", rc == 1, f"rc={rc}")
+    check("16 pdk find exits non-zero beside a report: FATAL names klt's stderr, no traceback",
+          err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
+                 "(klt: PDK version expectation mismatch) -- run ./scripts/setup-env.sh\n", err)
+    check("16 pdk find exits non-zero beside a report: no liberty staged, no klt equiv call",
+          not (fx.req_dir / "pdk-fakelib__tt.lib").exists() and fx.equiv_runs() == [],
+          repr(fx.equiv_runs()))
+
+
 def main() -> int:
     case("1 equivalent", case_equivalent)
     case("2 inconclusive request", case_inconclusive)
@@ -419,6 +462,8 @@ def main() -> int:
     case("12 missing PDK liberty", case_missing_pdk_liberty, pdk_has_liberty=False)
     case("13 --require-pins", case_require_pins)
     case("14 $KLT not executable", case_klt_not_executable)
+    case("15 no PDK", case_no_pdk)
+    case("16 pdk find exits non-zero beside a report", case_pdk_find_exit_beside_a_report)
 
     print()
     if failures:

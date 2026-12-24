@@ -53,9 +53,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
-import json
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -87,24 +85,26 @@ from _repo_utils import (  # noqa: E402
     PINNED_BASE_SEED,
     REPO_ROOT,
     KltInvocationError,
+    KltPdkFindError,
     reexec_into_venv_if_needed,
     resolve_klt,
     run_klt_cross_check,
+    run_klt_pdk_find,
     width_seed,
 )
 
 
-def resolve_pdk_verilog(klt: str) -> tuple[Path, Path, str]:
-    """Return (primitives.v, sky130_fd_sc_hd.v, pdk_version) via `klt pdk find`."""
-    out = subprocess.run(
-        [klt, "pdk", "find", "--pdk", "sky130A", "--format", "json"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    doc = json.loads(out)
-    hd = Path(doc["assets"]["libs_ref"]) / "sky130_fd_sc_hd" / "verilog"
-    return hd / "primitives.v", hd / "sky130_fd_sc_hd.v", doc["version"]
+def resolve_pdk_verilog(klt: str) -> tuple[Path, Path, str | None]:
+    """Return (primitives.v, sky130_fd_sc_hd.v, pdk_version) via `klt pdk find`.
+
+    The query and its decode are `_repo_utils.run_klt_pdk_find()`'s, shared
+    with the equivalence runner and the fleet stager (issue #764). Raises
+    its `KltPdkFindError` when no PDK resolves; `main()` prints that as its
+    own FATAL. The version is `None` for an install klt cannot read one from.
+    """
+    report = run_klt_pdk_find(klt, "sky130A")
+    hd = Path(report["assets"]["libs_ref"]) / "sky130_fd_sc_hd" / "verilog"
+    return hd / "primitives.v", hd / "sky130_fd_sc_hd.v", report["version"]
 
 
 def build_request(primitives_v: Path, cells_v: Path, seed: int) -> dict:
@@ -173,7 +173,11 @@ def main() -> int:
         )
         return 1
 
-    primitives_v, cells_v, pdk_version = resolve_pdk_verilog(klt)
+    try:
+        primitives_v, cells_v, pdk_version = resolve_pdk_verilog(klt)
+    except KltPdkFindError as exc:
+        print(f"FATAL: {exc}\n  -> run ./scripts/setup-env.sh first.", file=sys.stderr)
+        return 1
     for f in (primitives_v, cells_v):
         if not f.is_file():
             print(f"FATAL: PDK Verilog model not found: {f}", file=sys.stderr)

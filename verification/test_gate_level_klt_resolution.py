@@ -43,6 +43,22 @@ Issue #693 adds the zero-case leg. `--cases 0` is driven through the same
 envelope still says `pass`. The driver must print `INCOMPLETE: no vectors
 observed` on stderr, finish `RESULT: FAIL` and exit 1, not `RESULT: PASS`.
 
+Issue #753 adds the non-object leg. With `$STUB_FV_STDOUT` set the stub
+prints that text and exits 3 instead of running anything; for `[]` and
+`null` -- valid JSON that carries no verdict -- the driver must print its
+`FATAL:` from the shared runner's `KltInvocationError`, naming what klt
+printed, and exit 1 without reaching `RESULT:` or a traceback.
+
+Issue #764 adds the unresolved-PDK leg. With `$STUB_PDK_FIND_STDERR` set the
+stub answers `pdk find` the way klt does on a host with no PDK: nothing on
+stdout, that text on stderr, exit 1. `resolve_pdk_verilog()` used to run the
+query with `check=True` and drop the captured stderr, so the documented
+`python3 verification/gate-level/gate_level_cross_check.py` recipe ended in
+a `CalledProcessError` traceback that did not say why. The driver must print
+one `FATAL:` carrying klt's own message -- unwrapped from its JSON error
+document by the shared `_repo_utils.run_klt_pdk_find()` -- with the
+`setup-env.sh` hint, and exit 1 before the run banner.
+
 Any other stub invocation is a hard stub error, and no real `klt` is ever
 invoked.
 
@@ -81,20 +97,28 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 # A `klt` that answers exactly two invocations, each pinned by argv shape,
 # and hard-errors on anything else:
 #   * `pdk find --pdk sky130A --format json` prints a JSON doc with the
-#     given sentinel `version` and `libs_ref`;
+#     given sentinel `version` and `libs_ref`; with `$STUB_PDK_FIND_STDERR`
+#     set it prints nothing, writes that text to stderr and exits 1 instead;
 #   * `functional-verification <request> --format json -o <run_dir>` copies
 #     `$STUB_TRANSCRIPT_SOURCE` to `$CROSS_CHECK_TRANSCRIPT` -- the path the
-#     real testbench writes -- and prints a passing response envelope.
+#     real testbench writes -- and prints a passing response envelope; with
+#     `$STUB_FV_STDOUT` set it prints that text and exits 3 instead.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, shutil, sys
 
 argv = sys.argv[1:]
 if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    if os.environ.get("STUB_PDK_FIND_STDERR") is not None:
+        sys.stderr.write(os.environ["STUB_PDK_FIND_STDERR"])
+        sys.exit(1)
     print(json.dumps({"assets": {"libs_ref": __LIBS_REF__}, "version": __VERSION__}))
     sys.exit(0)
 
 if (len(argv) == 6 and argv[0] == "functional-verification"
         and argv[2:4] == ["--format", "json"] and argv[4] == "-o"):
+    if os.environ.get("STUB_FV_STDOUT") is not None:
+        sys.stdout.write(os.environ["STUB_FV_STDOUT"])
+        sys.exit(3)
     shutil.copyfile(os.environ["STUB_TRANSCRIPT_SOURCE"],
                     os.environ["CROSS_CHECK_TRANSCRIPT"])
     print(json.dumps({
@@ -128,13 +152,20 @@ def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
     )
 
 
-def _drive_main(argv: list[str], stub: Path, stub_bin: Path, source: Path) -> tuple[int, str, str]:
+def _drive_main(
+    argv: list[str],
+    stub: Path,
+    stub_bin: Path,
+    source: Path,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
     """Run `gl.main()` in-process with `argv` and capture its three outputs.
 
     The stub is pinned through `$KLT` (the documented recipe), a stub
     `iverilog` is put first on `$PATH` (the driver only checks that it
     resolves) and `$STUB_TRANSCRIPT_SOURCE` names what the stub writes as
-    this run's gate-level transcript. An exception escaping `main()` is
+    this run's gate-level transcript; `extra_env` overlays further stub
+    controls for one drive. An exception escaping `main()` is
     what the real CLI would print as a traceback before exiting 1, so it is
     rendered into the returned stderr with that exit code rather than
     aborting the test -- the legs assert on it."""
@@ -146,6 +177,7 @@ def _drive_main(argv: list[str], stub: Path, stub_bin: Path, source: Path) -> tu
             "KLT": str(stub),
             "PATH": f"{stub_bin}{os.pathsep}{saved_env['PATH']}",
             "STUB_TRANSCRIPT_SOURCE": str(source),
+            **(extra_env or {}),
         }
     )
     try:
@@ -339,6 +371,66 @@ def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Pat
     check("zero cases: no traceback", "Traceback" not in out + err, err[-400:])
 
 
+def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+    """klt exits 3 with `[]` / `null` on stdout (issue #753): no verdict, so
+    the driver must print its FATAL from the shared runner's
+    `KltInvocationError`, naming what klt printed, and exit 1 -- not crash
+    on `envelope.get`."""
+    for model in (prim, cells):
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text("// stub\n", encoding="utf-8")
+    stub_bin = tmp / "stub-bin"
+    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+    gl_dir = tmp / "gl-non-object"
+
+    for text, printed in (("[]", "list"), ("null", "NoneType")):
+        rc, out, err = _drive_main(
+            ["--cases", "1", "--transcript-dir", str(gl_dir)], stub, stub_bin, gl_dir,
+            extra_env={"STUB_FV_STDOUT": text},
+        )
+        check(f"{printed} stdout: exits 1", rc == 1, f"rc={rc}")
+        check(f"{printed} stdout: the FATAL on stderr names what klt printed",
+              "FATAL: `klt functional-verification` exited 3 without a response "
+              f"envelope on stdout: klt printed {printed}, not a response envelope" in err,
+              err[-400:])
+        check(f"{printed} stdout: no RESULT verdict is printed", "RESULT:" not in out, out[-200:])
+        check(f"{printed} stdout: no traceback", "Traceback" not in out + err, err[-400:])
+
+
+def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path) -> None:
+    """`klt pdk find` exits 1 with its error document on stderr (issue
+    #764): no PDK, so the driver must print one FATAL carrying klt's
+    message and the provisioning hint, and exit 1 -- not die in a
+    `CalledProcessError` traceback that drops the reason."""
+    stub_bin = tmp / "stub-bin"
+    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+    message = (
+        "no supported-layout PDK install providing variant 'sky130A' was found. "
+        "Searched, in order: PDK_ROOT environment variable (/nowhere)."
+    )
+    # Indented, as klt prints it: the document spans several lines.
+    document = json.dumps(
+        {"schema_version": 1, "error": {"command": "pdk find", "message": message}}, indent=2
+    ) + "\n"
+
+    rc, out, err = _drive_main(
+        ["--cases", "1", "--transcript-dir", str(tmp / "gl-no-pdk")], stub, stub_bin, tmp,
+        extra_env={"STUB_PDK_FIND_STDERR": document},
+    )
+    check("no PDK: exits 1", rc == 1, f"rc={rc}")
+    check("no PDK: one FATAL on stderr carries klt's own message",
+          err.count("FATAL:") == 1
+          and f"FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: {message}" in err,
+          err[-600:])
+    check("no PDK: the FATAL points at the provisioning script",
+          "./scripts/setup-env.sh" in err, err[-600:])
+    check("no PDK: klt's JSON error document is unwrapped, not printed raw",
+          '"schema_version"' not in err and '"error"' not in err, err[-600:])
+    check("no PDK: no traceback", "Traceback" not in out + err, err[-600:])
+    check("no PDK: the run banner and RESULT are never reached",
+          "post-route gate-level cross-check" not in out and "RESULT:" not in out, out[-200:])
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="klt-resolution-") as td:
         tmp = Path(td)
@@ -374,6 +466,8 @@ def main() -> int:
 
         _test_compare_rtl_display_path(tmp, stub, prim, cells)
         _test_zero_cases_is_not_a_pass(tmp, stub, prim, cells)
+        _test_non_object_stdout_is_a_handled_failure(tmp, stub, prim, cells)
+        _test_unresolved_pdk_is_a_handled_failure(tmp, stub)
 
     print()
     if failures:

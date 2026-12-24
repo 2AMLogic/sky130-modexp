@@ -11,8 +11,56 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-23
+
+- **PR #756**: Bump Repo Skills 0.29.20 -> 0.29.29
+
+### 2026-12-22
+
+- **Issue #782** (closed): ci.yml guard-hooks comment is off by one after the guard-loom-workflow.sh pin retirement
+- **PR #774**: test: discover mint self-test cases from their test_* functions
+- **Issue #773** (closed): Drop the numbered case list from test_cross_check_mint.py's module docstring: it repeats the per-test docstrings and conflicted in 11 of the file's 13 conflicted merges
+- **PR #772**: docs: point the item 5 timing disclosure at the signoff claim
+- **PR #769**: docs: shrink signoff-claim friction entries to a status list
+- **PR #765**: fix: share one klt pdk find decode across three scripts
+- **PR #762**: docs: shrink eight verification README bullets to role and pointer
+- **PR #758**: chore(loom): resync installed Loom to v0.20.165
+- **Issue #771** (closed): Shrink the item 5 timing disclosure in verification/signoff/README.md to pointer form: three timing records reached only docs/signoff-claim.md
+- **Issue #768** (closed): Shrink "Friction filed upstream" in docs/signoff-claim.md to a status list: it reports a fixed deck approximation as current and points at three removed passages
+- **Issue #764** (closed): Share the klt pdk find decode across three scripts: a missing PDK is reported three ways, one of them a traceback
+- **Issue #760** (closed): Shrink eight verification/README.md "Contents" bullets to pointers: two are stale and the rest restate docstrings in part
+- **PR #757**: fix: validate a stored manifest with the CI checker before writing it
+- **PR #754**: refactor: share klt functional-verification decoding across runners
+- **Issue #755** (closed): Reuse the CI manifest validator before publishing a minted artifact manifest
+- **Issue #753** (closed): Share klt functional-verification response handling across RTL and interface runners
+- **PR #750**: chore(loom): resync installed Loom to v0.20.164
+- **PR #748**: docs: record SPEF-annotated port and reset timing at all 18 corners
+- **Issue #741** (closed): Measure port and reset timing with the extracted SPEF at all 18 corners
+- **PR #745**: fix: re-attest T1 item 10 in Guide docs PRs via post-stage hook
+- **Issue #740** (closed): Guide docs PRs that touch README.md always drift T1 item 10's attestation: no re-attest in the docs-PR path
+- **PR #742**: feat(verification): add the RTL-to-netlist formal-equivalence leg
+- **PR #739**: chore: compose check:all from check:ci
+- **PR #726**: test: price two side-channel closures and propose record 0025
+- **Issue #697** (closed): Prove rtl/modexp.v equivalent to its netlists across the FSM re-encoding and record it as the second formal-equivalence leg
+- **Issue #737** (closed): Define check:all on top of check:ci so it stops skipping the mutation check
+- **Issue #709** (closed): Price closing the two recorded side-channel exposures: fixed latency and a held result, as a proposed decision record
+
 ### 2026-12-21
 
+- **PR #733**: docs: record the port and reset timing of the committed layout at 18 corners and propose DR-0026
+- **PR #699**: docs: record SPEF-annotated timing at 18 corners and propose 0024
+- **Issue #710** (closed): Time the port and reset paths: the 18-corner sweep constrains only the clock, so no input, output or reset-release timing is on record
+- **Issue #683** (closed): Time the 18 ratified clock periods with extracted parasitics (SPEF) and record the result
+- **PR #730**: feat(verification): gate CI on the seeded-mutant check with an exhaustive leg
+- **Issue #671** (closed): Measure the bit-exact gate's detection power with a seeded-mutant check of rtl/modexp.v
+- **PR #703**: fix: pin the shared DUT driver in minted width-cross-check records
+- **PR #690**: test: add modexp interface-contract regression and propose record 0023
+- **PR #708**: feat: add a klt equiv leg proving P&R preserved the netlist
+- **PR #724**: feat: record the synthesis cell count's declaration-order noise band
+- **Issue #696** (closed): Include the shared DUT driver in width-cross-check provenance
+- **Issue #669** (closed): Pin the DR-0001 interface contract with a regression and correct its false `result`-holds-during-computation claim
+- **Issue #691** (closed): Prove the as-built netlist equivalent to the synthesized netlist with klt equiv and record it as the first formal-equivalence evidence
+- **Issue #698** (closed): Measure the cell-count baseline's noise floor: a no-op declaration reorder moves it between 696 and 746 cells
 - **PR #729**: fix: cite one git revision throughout a minted cross-check record
 - **PR #679**: fix: store cross-check mint artifacts through the selected klt
 - **Issue #728** (closed): Reuse one Git revision lookup when minting width-cross-check records
@@ -467,13 +515,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **Issue #227** (closed): CI red on main: test-merge-pr-feature-branch-close.sh needs a built loom-daemon (blocks docs PRs, e.g. #226)
 - **PR #229**: ci: skip daemon-backed merge-pr feature-branch-close suite in consumer CI
 
-### 2026-10-23
-
-- **Issue #220** (closed): Remove docs/issue-54-decomposition.md: finished, unreferenced process note
-- **Issue #218** (closed): Move the signoff-report klt pin off PyPI 0.7.0 to a git SHA with the item 6 not_applicable grader, unblocking #204
-- **Issue #217** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools PR #3605 so #201 can submit the 18-corner rebuild to the batch fleet
-- **Issue #216** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-- **PR #223**: docs: remove finished issue-54 decomposition note
-- **PR #222**: build: pin signoff-report klt to the SHA with the item 6 not_applicable grader
-- **PR #221**: build: bump evidence-leg klt pin to klayout-tools#3605 merge commit
-- **PR #219**: feat(verification): keep new run evidence bytes in the artifact store, commit manifests
