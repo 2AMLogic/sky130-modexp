@@ -110,7 +110,3 @@ commands/loom/curator.md
 #   allowance it tested) and the scripts/tests/test-repo-root-alias.sh pin
 #   (PR #514), whose retire condition -- the hook passing
 #   `role-tool-policy --workspace` -- the upstream hook meets.
-
-# PR #514: the consumer ships the troubleshooting guide without the Rust crate.
-# Retire this pin when the upstream suite covers the installed layout.
-scripts/tests/test-worktree-unclaimed-recovery.sh

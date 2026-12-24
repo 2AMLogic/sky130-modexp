@@ -2,6 +2,16 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-23
+
+- **Issue #220** (closed): Remove docs/issue-54-decomposition.md: finished, unreferenced process note
+- **Issue #218** (closed): Move the signoff-report klt pin off PyPI 0.7.0 to a git SHA with the item 6 not_applicable grader, unblocking #204
+- **Issue #217** (closed): Bump the evidence-leg klt pin (KLT_REV) past klayout-tools PR #3605 so #201 can submit the 18-corner rebuild to the batch fleet
+- **Issue #216** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
+- **PR #223**: docs: remove finished issue-54 decomposition note
+- **PR #222**: build: pin signoff-report klt to the SHA with the item 6 not_applicable grader
+- **PR #221**: build: bump evidence-leg klt pin to klayout-tools#3605 merge commit
+- **PR #219**: feat(verification): keep new run evidence bytes in the artifact store, commit manifests
 ### 2026-10-21
 
 - **Issue #214** (closed): CI red on main: test-guard-installed-file-writes.sh classifies checkout as 'consumer' after v0.19.1201 resync
