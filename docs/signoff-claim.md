@@ -89,6 +89,19 @@ the record is
 > the density deck tests maximum density only. The bounds are in "Deck
 > coverage gaps" below.
 
+> **Added (issue #797, 2026-12-25) — the same deck with its floating-metal
+> group on, same GDS.** `sky130A_mr.drc` with the FEOL, BEOL, off-grid,
+> seal-ring **and floating-metal** checks on reports **0 violations across
+> 261 rule categories** at the pinned `klt` 0.8.0 (`status: clean`); `m1.x`
+> to `m5.x` report 0, a planted floating shape on each metal is reported by
+> its rule at the planted location, and an independent flat check finds all
+> 4,594 merged metal islands overlapping an adjacent cut. Record
+> `verification/records/drc-lvs/records/20261225-190204-47d7390.md`. The 19
+> `areaid:ce` calls were measured on a scratch marked copy as a what-if only
+> (clean when the marker encloses the placed cells); that is a modified
+> stream and is not evidence for this verdict. The remaining bounds are in
+> "Deck coverage gaps" below.
+
 ### Deck coverage gaps
 
 The run's own `coverage` block in `layout/drc/modexp-drc-report.json` is
@@ -102,14 +115,16 @@ bounds the JSON does not carry are stated here:
 - **A curated subset, not the full sky130 design rule manual.** A `clean`
   verdict means clean against the checked rules above, not "DRC-clean
   against the sky130 DRM". The PDK's own deck narrows this gap without
-  closing it (issue #790): with FEOL, BEOL, off-grid and the seal-ring
-  checks on, `sky130A_mr.drc` reports 0 violations in 256 rule categories,
-  and a planted met1 spacing error is reported at its location. Three
-  bounds stay: the floating-metal group was **not** run
-  (`floating_met=false`); 71 of the deck's 259 rule calls read only layers
-  this GDS does not draw; and the GDS carries no `areaid:ce`, so 19 rule
-  calls check an empty layer and the rest grade the whole design with the
-  deck's periphery-side thresholds.
+  closing it (issues #790 and #797): with FEOL, BEOL, off-grid, seal-ring
+  and floating-metal checks on, `sky130A_mr.drc` reports 0 violations in
+  261 rule categories, and planted errors (a met1 spacing error; a floating
+  shape on each metal) are reported at their locations. Two bounds stay:
+  71 of the deck's 264 rule calls read only layers this GDS does not draw;
+  and the GDS carries no `areaid:ce` (81/2), so 19 rule calls check an empty
+  layer and the rest grade the whole design with the deck's periphery-side
+  thresholds. That second bound is the documented state for this block: the
+  PDK defines `areaid:ce` as its memory-core identifier, and standard cells
+  are identified by `areaid.sc` (81/4), which the placed cells draw.
 - **Density rules remain outside `klt drc`**, so *this* verdict carries no
   CMP-density evidence of its own. **The PDK's density deck passes, in one
   direction** (issue #790): `met_min_ca_density.lydrc` requires each layer's
@@ -168,7 +183,8 @@ there. What this evidence establishes, precisely bounded:
   committed report's own `coverage` block (95 rules checked, 47 skipped as
   inapplicable) is the inventory — not the full design rule manual (see
   "DRC"). It is also clean against the PDK's own `sky130A_mr.drc` and
-  `met_min_ca_density.lydrc` (record `20261224-111617-aca46a5`), with the
+  `met_min_ca_density.lydrc` (records `20261224-111617-aca46a5` and
+  `20261225-190204-47d7390`), with the
   bounds listed under "Deck coverage gaps".
 - **LVS** is a connectivity / pin-to-net verdict on the as-built netlist, not
   rail continuity or IR drop; the netgen gate-level caveat is in the
