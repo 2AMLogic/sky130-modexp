@@ -11,6 +11,11 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-25
+
+- **PR #802**: docs: disclose the extracted-SPEF setup misses in README, roadmap and item 8 report
+- **Issue #795** (closed): README, roadmap and characterization report omit that eight corners miss setup with the extracted SPEF
+
 ### 2026-12-24
 
 - **PR #792**: drc: run the PDK's own sky130 decks on the committed GDS and record it
