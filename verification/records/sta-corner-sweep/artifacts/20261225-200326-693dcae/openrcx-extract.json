@@ -1,0 +1,95 @@
+{
+  "schema": "flow.openrcx-extract/1",
+  "design": "modexp",
+  "def": {
+    "path": "layout/modexp.def",
+    "sha256": "9cfbe9ee3774aab9a42ccc2897b8a7b5104c52548e583d034f80769af1b85377"
+  },
+  "openroad": {
+    "wrapper": "scripts/openroad-docker.sh",
+    "image": "openroad/orfs:26Q3-296-gda37dce1c",
+    "digest": "sha256:ebc8142da6d65d1a1e9a528aa2cedcde356243465dd859af8d3ade51075f8cb2",
+    "version": "26Q3-1260-g06a5a02279"
+  },
+  "pdk": {
+    "name": "sky130A",
+    "root": "/home/ubuntu/.ciel",
+    "sources": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+  },
+  "lef": [
+    {
+      "path": "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef",
+      "sha256": "5de46c6f7c2cf82599b93d30a6459465f770f63c85b36182c672782219938519"
+    },
+    {
+      "path": "/home/ubuntu/.ciel/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef",
+      "sha256": "3a3ea4e9d0973402702764d897659e52fe3d413eb48c306cd811de40a75264fa"
+    }
+  ],
+  "rules_family": "calibre",
+  "corners": {
+    "min": {
+      "rules": {
+        "path": "/home/ubuntu/.ciel/sky130A/libs.tech/librelane/rules.openrcx.sky130A.min.calibre",
+        "sha256": "b11177d33b33878c080a0c1db6c6dd022e89c64ebf21cc87e0ac4d9c68378a63"
+      },
+      "spef": {
+        "path": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_min.spef",
+        "sha256": "16e4c057f25d11cb1c466152d45240a220202d119c252dea4949033a701b3b0e",
+        "size": 758891,
+        "d_nets": 752,
+        "version": "26Q3-1260-g06a5a02279"
+      },
+      "rcx": {
+        "nets": 756,
+        "rsegs": 3827,
+        "caps": 3827,
+        "ccs": 6235
+      },
+      "tcl": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_min.tcl",
+      "log": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_min.log"
+    },
+    "nom": {
+      "rules": {
+        "path": "/home/ubuntu/.ciel/sky130A/libs.tech/librelane/rules.openrcx.sky130A.nom.calibre",
+        "sha256": "0b0678968a3d8665ee1ac882df2b0eb31e3896ac05130b9de6bd67ef2027c757"
+      },
+      "spef": {
+        "path": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_nom.spef",
+        "sha256": "6116d0666dcb257e0f378e037eb3a17deebf4a593ff635bdd31db130d349ad43",
+        "size": 761915,
+        "d_nets": 752,
+        "version": "26Q3-1260-g06a5a02279"
+      },
+      "rcx": {
+        "nets": 756,
+        "rsegs": 3889,
+        "caps": 3889,
+        "ccs": 6270
+      },
+      "tcl": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_nom.tcl",
+      "log": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_nom.log"
+    },
+    "max": {
+      "rules": {
+        "path": "/home/ubuntu/.ciel/sky130A/libs.tech/librelane/rules.openrcx.sky130A.max.calibre",
+        "sha256": "008ce6e4867fa9a68b16dbc50df596967d503f6c29b317354689f61f4c249220"
+      },
+      "spef": {
+        "path": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_max.spef",
+        "sha256": "6c507c68708891dacdbe280dd8166aa71b4e3b5f4ee2d49657c61b822514e7de",
+        "size": 768121,
+        "d_nets": 752,
+        "version": "26Q3-1260-g06a5a02279"
+      },
+      "rcx": {
+        "nets": 756,
+        "rsegs": 3987,
+        "caps": 3987,
+        "ccs": 6331
+      },
+      "tcl": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_max.tcl",
+      "log": ".artifact-staging/20261225-200326-693dcae/modexp_openrcx_max.log"
+    }
+  }
+}

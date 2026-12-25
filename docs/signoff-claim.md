@@ -317,7 +317,16 @@ Against the committed `layout/modexp.def` / `layout/modexp.gds`
   slack falls 0.05 to 1.27 ns and recovery slack rises 0.06 to 0.96 ns. The
   permitted reset release interval nevertheless narrows at all 18 corners
   (by 0.009 to 0.103 ns), and no grade above changes; the SPEF-annotated windows are the numbers proposed
-  decision record `0026` leaves to the operator.
+  decision record `0026` leaves to the operator. Record
+  `verification/records/sta-corner-sweep/records/20261225-200326-693dcae.md`
+  cross-checks that SPEF with a second extractor, OpenROAD's OpenRCX at the
+  pinned PDK's `min`, `nom` and `max` rule files, over the same 18 corners
+  and periods (54 entries): both extractors give the eight misses the same
+  sign, OpenRCX reads the shortfall larger (binding corner **-7.20 ns** at
+  `nom`, **-8.05 ns** at `max`, against -6.07 ns), and `ss_n40C_1v76` is
+  **-0.13 ns short of 100 MHz at `max` RC**, so nine corners miss on the
+  worst RC reading; the choice is still proposed decision record `0024`'s,
+  with `0027` stating the new fact, and no grade above changes.
 - **The critical path is named, not inferred.** Worst setup path
   `_1271_/Q` → `_1241_/D` or `_1244_/D` — the single-cycle `S_MM_RUN`
   datapath of `rtl/modexp.v` (decision record 0004).
