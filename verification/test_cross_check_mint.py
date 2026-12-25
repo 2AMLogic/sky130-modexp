@@ -11,7 +11,6 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import datetime
 import hashlib
@@ -45,11 +44,12 @@ sys.exit(0)
 # exactly $CROSS_CHECK_CASES matching vectors to $CROSS_CHECK_TRANSCRIPT and
 # prints a pass envelope) plus a version answer, so the real CLI can run to
 # completion -- and to `--mint-record` -- against a throwaway repo without a
-# simulator (issue #421). The simulated commands are spliced into the plain
-# STUB ahead of its `artifact put` handling: one fake store command for both
-# mint paths. Each row reports the WIDTH the request asked for, as an honest
-# elaboration does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes
-# the rows report something else (issue #676).
+# simulator (issue #421), and so the offline mint fixture can have the real
+# runner produce its summaries (issue #778). The simulated commands are
+# spliced into the plain STUB ahead of its `artifact put` handling: one fake
+# store command for both mint paths. Each row reports the WIDTH the request
+# asked for, as an honest elaboration does; $STUB_ROW_WIDTHS (a JSON list,
+# one entry per row) makes the rows report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
@@ -94,9 +94,12 @@ LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
-# Cases per WIDTH the offline mint fixture reports; the minted record's
-# **Statistical convention** bullet must state this count.
+# Cases per WIDTH the offline mint fixture draws, and the WIDTHs and seed it
+# draws them at; the minted record's **Statistical convention** bullet must
+# state this count.
 FIXTURE_CASES = 500
+FIXTURE_WIDTHS = (4, 16)
+FIXTURE_SEED = 1
 
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
@@ -145,39 +148,40 @@ def _init_repo(root: Path) -> None:
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
 
 
-def _run_width_keys() -> set[str]:
-    """Keys `run_width()` returns, extracted statically from `cross_check.py`
-    so the check costs no simulation run."""
-    tree = ast.parse((SCRIPT_DIR / "cross_check.py").read_text(encoding="utf-8"))
-    keys: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "run_width":
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Return) and isinstance(sub.value, ast.Dict):
-                    keys |= {k.value for k in sub.value.keys if isinstance(k, ast.Constant)}
-    if not keys:
-        raise AssertionError("no returned dict literal found in run_width()")
-    return keys
-
-
 def _summaries(root: Path) -> list[dict]:
-    """Two passing `run_width()` summaries with transcripts under `root`."""
+    """Two passing `run_width()` summaries with transcripts under `root`.
+
+    The real runner produces them (issue #778): `run_width()` is driven
+    through the offline simulator stub at WIDTH 4 and 16, so each summary is
+    what it returns for the complete bit-exact transcript beside it. Nothing
+    here restates the runner's summary, so there is no second copy to repair
+    when the runner changes, and `run_width()`'s return statement is not
+    this test's to keep parseable.
+
+    The simulator is an executable of its own, outside the directory the
+    mint's `klt` writes its call log to: the collision tests (issue #677)
+    count a mint's store calls, and a fixture run must not land among them.
+    """
     transcripts = root / "transcripts"
     transcripts.mkdir(exist_ok=True)
-    summaries = []
-    for width in (4, 16):
-        t = transcripts / f"width-{width}.jsonl"
-        t.write_text(json.dumps({"width": width, "got": 1, "want": 1}) + "\n")
-        summaries.append(
-            {"width": width, "cases": FIXTURE_CASES, "seed": 1, "mismatches": 0,
-             "observed": 500, "transcript_error": None, "width_error": None,
-             "klt_pass": True, "klt_status": "pass", "transcript_path": t,
-             "klt_run_dir": t.parent / f"klt-width{width}",
-             "klt_failing_tests": [], "klt_stderr_tail": ""}
+    sim_bin = root / "simulator-bin"
+    sim_bin.mkdir(exist_ok=True)
+    simulator = _write_exec(sim_bin / "klt", SIM_KLT_STUB)
+    summaries = [
+        cross_check.run_width(
+            width, FIXTURE_CASES, FIXTURE_SEED, transcripts, klt=str(simulator),
         )
-    missing = _run_width_keys() - set(summaries[0])
-    check("mint fixture keys cover run_width() keys", not missing,
-          f"fixture is missing {sorted(missing)}")
+        for width in FIXTURE_WIDTHS
+    ]
+    for s in summaries:
+        check(
+            f"mint fixture WIDTH={s['width']}: a clean pass at the requested "
+            f"row count and width",
+            s["klt_pass"] and s["mismatches"] == 0
+            and s["observed"] == FIXTURE_CASES and s["transcript_error"] is None
+            and s["width_error"] is None,
+            repr(s),
+        )
     return summaries
 
 
