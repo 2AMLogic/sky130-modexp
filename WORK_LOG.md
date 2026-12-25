@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-25
 
+- **PR #812**: test: produce the mint fixture's summaries with run_width()
+- **Issue #778** (closed): Generate the mint test summaries with run_width and retire the AST key check
 - **PR #807**: verification: let Bash read the fleet stager's submit command against a stand-in submitter
 - **PR #805**: docs: make spec/decision-records/ its own index; drop the per-record rows from spec/README.md
 - **Issue #781** (closed): Check the fleet stager's submit command by letting Bash read it against a recorder stand-in: the test's own shell reader took 16 review rounds and passes five argument regressions
