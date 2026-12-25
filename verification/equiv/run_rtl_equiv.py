@@ -70,12 +70,26 @@ established" and fails the run.
 The reset checks of the last three must find a model, which shows the reset
 check can fail.
 
+Other netlists, liberty and control sites
+-----------------------------------------
+`--netlist LABEL=PATH` (repeatable) replaces both committed netlists,
+`--liberty PATH` replaces the PDK corner and resolves no PDK, and
+`--control-sites FILE` replaces the three `gate-*` sites, which name
+instances and cells of the as-built netlist. The file is
+`{"sites": [{"name", "netlist", "find", "replace", "reset_must_fail"}]}`:
+`netlist` is a label, `find` must occur exactly once in that netlist, and
+`reset_must_fail` is optional (false). The RTL and map controls run against
+the netlist labelled `synth`, or the first one given. A control that cannot
+be built fails the run. The run without `-undef` happens only for a site
+named `gate-two-hot`. A run with `--liberty` never meets the PDK pin.
+
 Scratch and inputs
 ------------------
 The pinned Yosys is a WASI build. It cannot read the host temp directory or
 a link with an absolute target (klayout-tools#10195), so everything it
-reads is a regular file under `--out`: the liberty is copied there from the
-PDK `klt pdk find` resolves and hashed as read, the map is generated there
+reads apart from the RTL and the committed netlists is a regular file under
+`--out`: a caller's netlists and liberty are copied there, as is the liberty
+from the PDK `klt pdk find` resolves, and hashed as read; the map is generated there
 by `synth -encfile`, and each script and its log is kept there. The map is
 `fsm_recode`'s export from the `fsm` pass that `synth` runs; the runner
 stops `synth` after its `coarse` stage (`-run begin:fine`), the stage that
@@ -83,8 +97,9 @@ calls `fsm`, since no later stage re-encodes. A missing or malformed map is
 fatal before any proof runs.
 
 Usage:
-    run_rtl_equiv.py [--negative-control] [--require-pins] [--timeout-s N]
-                     [--out DIR]
+    run_rtl_equiv.py [--netlist LABEL=PATH ...] [--liberty PATH]
+                     [--negative-control] [--control-sites FILE]
+                     [--require-pins] [--timeout-s N] [--out DIR]
 
 `klt` is `$KLT`, else `<repo root>/.venv/bin/klt`, else the one on `$PATH`.
 `yosys` is `$YOSYS`, else the one beside that `klt`, else the one on `$PATH`.
@@ -96,6 +111,7 @@ asked for, is detected); 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -176,6 +192,7 @@ CONTROL_SITES = {
     "map-swapped": Site("map-swapped", "synth", "map", "", "", reset_must_fail=True),
 }
 
+NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 MAP_LINE = re.compile(r"^\.map ([01-]+) ([01-]+)$")
 PAIR = re.compile(
     r"^Presumably equivalent wires: (\S+) \(.*?\), (\S+) \(.*?\) -> (\S+)$", re.M
@@ -191,6 +208,72 @@ MODEL_ROW = re.compile(r"^\s*\d+ \\\S+\s+\d+\s+\S+\s+[01xz]+\s*$")
 SUCCESS = "Equivalence successfully proven!"
 SAT_SUCCESS = "SAT proof finished - no model found: SUCCESS!"
 SAT_FAIL = "SAT proof finished - model found: FAIL!"
+
+
+class Netlist(NamedTuple):
+    """A netlist under test: the file the caller named, and the regular file
+    Yosys reads (the same one for the committed netlists)."""
+
+    source: Path
+    path: Path
+
+
+def netlist_entry(netlist: Netlist) -> dict:
+    return {"path": display(netlist.source), "sha256": sha256_of(netlist.path)}
+
+
+def parse_netlists(values: list[str]) -> dict[str, Path]:
+    """`--netlist LABEL=PATH` values as {label: absolute path}."""
+    netlists: dict[str, Path] = {}
+    for value in values:
+        label, separator, path = value.partition("=")
+        if not separator or not path or not NAME.match(label):
+            raise EquivRunError(f"--netlist wants LABEL=PATH, got {value!r}")
+        if label in netlists:
+            raise EquivRunError(f"--netlist label {label!r} is given twice")
+        netlists[label] = Path(path).absolute()
+    return netlists
+
+
+def load_control_sites(path: Path) -> dict[str, Site]:
+    """The control table with the `gate-*` sites replaced by the file's."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise EquivRunError(f"cannot read control sites {path}: {exc}") from None
+    entries = document.get("sites") if isinstance(document, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise EquivRunError(f"{display(path)}: `sites` must be a non-empty list")
+    kept = {name: site for name, site in CONTROL_SITES.items() if site.side != "gate"}
+    sites: dict[str, Site] = {}
+    for entry in entries:
+        entry = entry if isinstance(entry, dict) else {}
+        texts = [entry.get(key) for key in ("name", "netlist", "find", "replace")]
+        must_fail = entry.get("reset_must_fail", False)
+        if not all(isinstance(t, str) and t for t in texts) or not isinstance(must_fail, bool):
+            raise EquivRunError(
+                f"{display(path)}: each site needs non-empty strings `name`, `netlist`, `find` "
+                f"and `replace`, and a boolean `reset_must_fail` if given: {entry!r}"
+            )
+        name, netlist, find, replace = texts
+        if not NAME.match(name) or name in sites or name in kept:
+            raise EquivRunError(f"{display(path)}: unusable or repeated site name {name!r}")
+        if find == replace:
+            raise EquivRunError(f"{display(path)}: site {name!r} changes nothing")
+        sites[name] = Site(name, netlist, "gate", find, replace, must_fail)
+    return {**kept, **sites}
+
+
+def control_netlist(site: Site, netlists: dict[str, Netlist]) -> str:
+    """The label a control runs against. An RTL or map control edits no
+    netlist, so it takes the first one when its own label is not given."""
+    if site.netlist in netlists:
+        return site.netlist
+    if site.side != "gate":
+        return next(iter(netlists))
+    raise EquivRunError(
+        f"no netlist is labelled {site.netlist!r}, so the control cannot be built"
+    )
 
 
 def resolve_yosys(klt: str) -> str | None:
@@ -607,13 +690,13 @@ def reset_failure(prefix: str, reset: dict, paired: int) -> str | None:
     return f"{prefix}: the reset check gave no verdict ({state})"
 
 
-def run_pair(yosys: str, out_dir: Path, label: str, gate: Path, liberty: Path, map_path: Path,
-             env: dict, timeout_s: float) -> tuple[dict, list[str]]:
+def run_pair(yosys: str, out_dir: Path, label: str, netlist: Netlist, liberty: Path,
+             map_path: Path, env: dict, timeout_s: float) -> tuple[dict, list[str]]:
     run_dir = out_dir / label
     run_dir.mkdir(parents=True, exist_ok=True)
-    block: dict = {"label": label, "gate": file_entry(gate)}
+    block: dict = {"label": label, "gate": netlist_entry(netlist)}
     proof, reset, files = prove(
-        yosys, lambda stem: out_dir / f"{label}-{stem}", RTL_PATH, gate, liberty, map_path,
+        yosys, lambda stem: out_dir / f"{label}-{stem}", RTL_PATH, netlist.path, liberty, map_path,
         label, env, timeout_s,
     )
     block.update(proof=proof, reset=reset, files=files)
@@ -622,14 +705,13 @@ def run_pair(yosys: str, out_dir: Path, label: str, gate: Path, liberty: Path, m
 
 
 def build_control(
-    out_dir: Path, site: Site, map_path: Path, map_text: str
+    out_dir: Path, site: Site, gate: Path, map_path: Path, map_text: str
 ) -> tuple[Path, Path, Path, Path, dict]:
     """Write a control's one scratch input. Returns (gold, gate, map, the
     mutant, the mutation record); the other two inputs stay the committed
     files, which are only ever read."""
     control_dir = out_dir / "controls" / site.name
     control_dir.mkdir(parents=True, exist_ok=True)
-    gate = NETLIST_PATHS[site.netlist]
     gold, gold_gate, control_map = RTL_PATH, gate, map_path
     if site.side == "gold":
         text, mutation = mutate(read_source(RTL_PATH), site, RTL_PATH)
@@ -646,9 +728,9 @@ def build_control(
 
 
 def run_control(
-    yosys: str, out_dir: Path, site: Site, liberty: Path, map_path: Path, map_text: str,
-    env: dict, timeout_s: float,
-) -> tuple[dict, tuple[Path, Path, Path], list[str]]:
+    yosys: str, out_dir: Path, site: Site, netlists: dict[str, Netlist], liberty: Path,
+    map_path: Path, map_text: str, env: dict, timeout_s: float,
+) -> tuple[dict, tuple[Path, Path, Path] | None, list[str]]:
     """Build a control's scratch input and prove it. Detection is unproven
     obligations; a run that crashes, times out or is cut short establishes
     nothing and fails. Returns (the summary block, the gold, gate and map it
@@ -657,18 +739,20 @@ def run_control(
     block: dict = {
         "name": site.name,
         "netlist": site.netlist,
-        "gate": file_entry(NETLIST_PATHS[site.netlist]),
+        "gate": None,
         "reset_must_fail": site.reset_must_fail,
         "detected": False,
     }
     prefix = f"negative control {site.name}"
     try:
+        label = control_netlist(site, netlists)
+        block.update(netlist=label, gate=netlist_entry(netlists[label]))
         gold, gold_gate, control_map, mutant, block["mutation"] = build_control(
-            out_dir, site, map_path, map_text
+            out_dir, site, netlists[label].path, map_path, map_text
         )
     except EquivRunError as exc:
         block["failure"] = str(exc)
-        return block, (RTL_PATH, NETLIST_PATHS[site.netlist], map_path), [f"{prefix}: {exc}"]
+        return block, None, [f"{prefix}: {exc}"]
     block["mutant"] = file_entry(mutant)
     proof, reset, files = prove(
         yosys, lambda stem: control_dir / stem, gold, gold_gate, liberty, control_map,
@@ -707,6 +791,20 @@ def main(argv: list[str] | None = None) -> int:
         description="Prove the RTL equivalent to its netlists across the FSM re-encoding."
     )
     parser.add_argument(
+        "--netlist", action="append", metavar="LABEL=PATH",
+        help="netlist to prove the RTL against (repeatable); replaces the committed "
+        f"ones ({', '.join(NETLIST_PATHS)})",
+    )
+    parser.add_argument(
+        "--liberty", type=Path, metavar="PATH",
+        help="liberty that models the cells; no PDK is resolved (default: the "
+        f"{LIBERTY} corner of {PDK})",
+    )
+    parser.add_argument(
+        "--control-sites", type=Path, metavar="FILE",
+        help="with --negative-control: JSON sites that replace the gate-* controls",
+    )
+    parser.add_argument(
         "--negative-control", action="store_true",
         help="also prove the scratch mutants and require each to leave obligations unproven",
     )
@@ -724,6 +822,8 @@ def main(argv: list[str] | None = None) -> int:
         "live (default: %(default)s)",
     )
     args = parser.parse_args(argv)
+    if args.control_sites and not args.negative_control:
+        parser.error("--control-sites configures --negative-control; pass both")
 
     env = dict(os.environ)
     try:
@@ -737,23 +837,49 @@ def main(argv: list[str] | None = None) -> int:
             )
         version = klt_leg.run_klt(klt, ["--version"], env)
         klt_version = version.stdout.strip().removeprefix("klt ").strip()
-        libs_ref, pdk_version = klt_leg.resolve_pdk(klt, env)
+        libs_ref, pdk_version = None, None
+        if args.liberty is None:
+            libs_ref, pdk_version = klt_leg.resolve_pdk(klt, env)
+        sites = CONTROL_SITES
+        if args.control_sites:
+            sites = load_control_sites(args.control_sites.absolute())
         identity = klt_leg.yosys_identity(yosys)
         if identity["version"] is None:
             raise EquivRunError(f"cannot run yosys ({yosys}): `yosys -V` gave no version")
-        for path in (RTL_PATH, *NETLIST_PATHS.values()):
+        given = parse_netlists(args.netlist or [])
+        for path in (RTL_PATH, *([] if given else NETLIST_PATHS.values())):
             if not path.is_file():
                 raise EquivRunError(f"missing design input {display(path)}")
         out_dir = args.out.resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
-        liberty = stage_liberty(out_dir, libs_ref)
+        netlists = {label: Netlist(path, path) for label, path in NETLIST_PATHS.items()}
+        if given:
+            netlists = {
+                label: Netlist(
+                    path,
+                    klt_leg.stage_input(
+                        path, out_dir / "inputs" / f"netlist-{label}.v", "netlist"
+                    ),
+                )
+                for label, path in given.items()
+            }
+        if args.liberty is None:
+            liberty = stage_liberty(out_dir, libs_ref)
+            liberty_entry = file_entry(liberty)
+        else:
+            source = args.liberty.absolute()
+            liberty = klt_leg.stage_input(source, out_dir / "inputs" / "liberty.lib", "liberty")
+            liberty_entry = {"path": display(source), "sha256": sha256_of(liberty)}
     except EquivRunError as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return 1
 
     print(f"klt:   {klt} ({klt_version}) -- environment and PDK resolution only")
     print(f"yosys: {yosys} ({identity['version']})")
-    print(f"pdk:   {PDK} ({pdk_version})")
+    if libs_ref is None:
+        print(f"pdk:   none (liberty {liberty_entry['path']})")
+    else:
+        print(f"pdk:   {PDK} ({pdk_version})")
 
     try:
         map_info = generate_map(yosys, out_dir, out_dir / "fsm.map", env, args.timeout_s)
@@ -765,9 +891,9 @@ def main(argv: list[str] | None = None) -> int:
 
     failures: list[str] = []
     pairs = []
-    for label, gate in NETLIST_PATHS.items():
+    for label, netlist in netlists.items():
         block, failed = run_pair(
-            yosys, out_dir, label, gate, liberty, out_dir / "fsm.map", env, args.timeout_s
+            yosys, out_dir, label, netlist, liberty, out_dir / "fsm.map", env, args.timeout_s
         )
         pairs.append(block)
         tally = block["proof"]["tally"]
@@ -782,13 +908,14 @@ def main(argv: list[str] | None = None) -> int:
     control_inputs: dict[str, tuple[Path, Path, Path]] = {}
     undef_off = None
     if args.negative_control:
-        for site in CONTROL_SITES.values():
+        for site in sites.values():
             block, inputs, failed = run_control(
-                yosys, out_dir, site, liberty, out_dir / "fsm.map", map_info["text"], env,
+                yosys, out_dir, site, netlists, liberty, out_dir / "fsm.map", map_info["text"], env,
                 args.timeout_s,
             )
             controls.append(block)
-            control_inputs[site.name] = inputs
+            if inputs is not None:
+                control_inputs[site.name] = inputs
             proof = block.get("proof")
             if proof is None:
                 shown, reset = block["failure"], "not run"
@@ -805,7 +932,7 @@ def main(argv: list[str] | None = None) -> int:
         if UNDEF_OFF_CONTROL in control_inputs:
             # Informational: the same mutant without undef modelling. On the
             # pinned build it proves, which is why the leg requires -undef.
-            site = CONTROL_SITES[UNDEF_OFF_CONTROL]
+            site = sites[UNDEF_OFF_CONTROL]
             gold, gate, control_map = control_inputs[UNDEF_OFF_CONTROL]
             control_dir = out_dir / "controls" / site.name
             proof, _, files = prove(
@@ -823,13 +950,11 @@ def main(argv: list[str] | None = None) -> int:
                   f"({'false pass' if false_pass else 'not a false pass'}; recorded, not gated)")
 
     pins = klt_leg.compare_pins(klt_version, identity, pdk_version)
+    if args.liberty is not None:
+        klt_leg.disqualify_pdk_pin(pins, "a liberty was supplied by path")
     on_pins = all(entry["match"] for entry in pins.values())
     if not on_pins:
-        off = ", ".join(
-            f"{name} is {entry['observed']!r}, pinned {entry['pinned']!r}"
-            for name, entry in pins.items()
-            if not entry["match"]
-        )
+        off = klt_leg.describe_off_pin(pins)
         print(
             f"{'  off-pin toolchain' if args.require_pins else 'note: off-pin toolchain'}: {off}",
             file=sys.stderr,
@@ -844,7 +969,7 @@ def main(argv: list[str] | None = None) -> int:
             "yosys_binary": display(Path(yosys)),
             "yosys_version": identity["version"],
             "yosys_wasm_sha256": identity["wasm_sha256"],
-            "pdk": {"name": PDK, "version": pdk_version},
+            "pdk": None if libs_ref is None else {"name": PDK, "version": pdk_version},
         },
         "pins": pins,
         "on_pins": on_pins,
@@ -863,12 +988,13 @@ def main(argv: list[str] | None = None) -> int:
         },
         "inputs": {
             "rtl": file_entry(RTL_PATH),
-            "netlists": {label: file_entry(path) for label, path in NETLIST_PATHS.items()},
-            "liberty": file_entry(liberty),
+            "netlists": {label: netlist_entry(n) for label, n in netlists.items()},
+            "liberty": liberty_entry,
             "map": map_info,
         },
         "map_files": ["map.ys", "map.log"],
         "negative_control_requested": args.negative_control,
+        "control_sites": file_entry(args.control_sites.absolute()) if args.control_sites else None,
         "pairs": pairs,
         "controls": controls,
         "undef_off_check": undef_off,

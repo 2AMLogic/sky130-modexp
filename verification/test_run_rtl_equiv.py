@@ -53,7 +53,18 @@ Cases:
 22. a genuine induction closes past the reset depth -> exit 1;
 23. a genuine reset check imports no asserts, or too few -> exit 1;
 24. a control has no unproven cell and no success phrase -> exit 1;
-25. a control's reset check gives no verdict -> exit 1.
+25. a control's reset check gives no verdict -> exit 1;
+26. netlists and a liberty given by path, with PDK resolution failing if
+    called -> exit 0; Yosys reads regular copies under `--out`; the summary
+    names the caller's files and hashes, no PDK, and is off-pin;
+27. `--control-sites` replaces the `gate-*` sites, and they run against the
+    caller's netlists;
+28. caller netlists with no label a built-in `gate-*` site names -> those
+    controls cannot be built and fail the run; the RTL and map controls
+    still run, against the first netlist;
+29. a caller's netlist or liberty that cannot be read, a bad `--netlist`
+    value or control-sites file, or `--control-sites` without
+    `--negative-control` -> refused, naming it, before any proof.
 
 Usage: python3 verification/test_run_rtl_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -94,6 +105,8 @@ if argv == ["--version"]:
     print("klt 9.9-stub")
     sys.exit(0)
 if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+    if os.environ.get("STUB_PDK_FORBIDDEN"):
+        sys.exit("stub klt: PDK resolution was called")
     print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
                       "version": "stub-pdk 1"}))
     sys.exit(0)
@@ -720,6 +733,117 @@ def case_rtl_site_missing(fx: Fixture) -> None:
     check("21 nothing to mutate in the RTL: names the site", GE_FIND in err, err)
 
 
+def _caller_files(fx: Fixture) -> tuple[Path, Path, Path]:
+    """Two netlists and a liberty in a caller's own directory."""
+    mine = fx.root / "mine"
+    mine.mkdir()
+    first, second, lib = mine / "first.v", mine / "second.v", mine / "cells.lib"
+    first.write_text(GATE_SYNTH, encoding="utf-8")
+    second.write_text(GATE_AS_BUILT, encoding="utf-8")
+    lib.write_bytes(LIBERTY_BYTES)
+    return first, second, lib
+
+
+def case_caller_inputs(fx: Fixture) -> None:
+    first, second, lib = _caller_files(fx)
+    flags = ("--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib))
+    rc, out, err = fx.run(*flags, STUB_PDK_FORBIDDEN="1")
+    check("26 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    check("26 caller inputs: PDK resolution not called",
+          not any(c[:2] == ["pdk", "find"] for c in fx.calls()), repr(fx.calls()))
+    staged = [fx.out / "inputs" / n for n in ("netlist-a.v", "netlist-b.v", "liberty.lib")]
+    check("26 caller inputs: staged as regular copies under --out",
+          all(p.is_file() and not p.is_symlink() for p in staged))
+    text = fx.scripts("proof")[1].read_text(encoding="utf-8")
+    check("26 caller inputs: the proof reads the copies",
+          f"read_verilog {staged[1]}" in text
+          and f"read_liberty -ignore_miss_func {staged[2]}" in text
+          and str(first.parent) not in text, text)
+    summary = fx.summary()
+    check("26 caller inputs: summary names the caller's netlists and hashes",
+          summary["inputs"]["netlists"] == {
+              "a": {"path": str(first), "sha256": _sha(first)},
+              "b": {"path": str(second), "sha256": _sha(second)}},
+          repr(summary["inputs"]["netlists"]))
+    check("26 caller inputs: summary carries the liberty's path and sha256",
+          summary["inputs"]["liberty"] == {"path": str(lib), "sha256": _sha(lib)},
+          repr(summary["inputs"]["liberty"]))
+    check("26 caller inputs: no PDK reported, and off-pin for it",
+          summary["toolchain"]["pdk"] is None and summary["on_pins"] is False
+          and summary["pins"]["pdk"]["match"] is False
+          and summary["pins"]["pdk"]["observed"] is None, repr(summary["pins"]))
+
+
+def _sites(fx: Fixture, sites: object) -> str:
+    path = fx.root / "sites.json"
+    path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
+    return str(path)
+
+
+def case_caller_control_sites(fx: Fixture) -> None:
+    first, second, lib = _caller_files(fx)
+    path = _sites(fx, [{"name": "gate-mine", "netlist": "b",
+                        "find": GATE_FIND, "replace": GATE_REPLACE}])
+    rc, out, err = fx.run(
+        "--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib),
+        "--negative-control", "--control-sites", path, STUB_PDK_FORBIDDEN="1")
+    check("27 control sites: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    summary = fx.summary()
+    check("27 control sites: replace the gate-* controls",
+          [c["name"] for c in summary["controls"]] == [
+              "rtl-ge-to-gt", "rtl-exp-bit-inverted", "map-swapped", "gate-mine"]
+          and all(c["detected"] for c in summary["controls"]), repr(summary["controls"]))
+    mine = summary["controls"][-1]
+    check("27 control sites: the mutant is the caller's netlist with the edit",
+          (fx.out / "controls" / "gate-mine" / "gate.v").read_text(encoding="utf-8")
+          == GATE_AS_BUILT.replace(GATE_FIND, GATE_REPLACE)
+          and mine["gate"] == {"path": str(second), "sha256": _sha(second)}, repr(mine))
+    check("27 control sites: the file's hash recorded",
+          summary["control_sites"]["sha256"] == _sha(Path(path)))
+
+
+def case_unbuildable_controls(fx: Fixture) -> None:
+    first, _, lib = _caller_files(fx)
+    rc, out, err = fx.run("--netlist", f"mine={first}", "--liberty", str(lib),
+                          "--negative-control")
+    check("28 gate sites with no netlist for them: exit 1", rc == 1, f"rc={rc}")
+    check("28 each unbuildable control is named",
+          all(f"negative control {n}: no netlist is labelled 'as-built'" in err
+              for n in ("gate-two-hot", "gate-reset-zero-hot", "gate-reset-two-hot")), err)
+    controls = {c["name"]: c for c in fx.summary()["controls"]}
+    check("28 the RTL and map controls still run, against the first netlist",
+          all(controls[n]["detected"] and controls[n]["netlist"] == "mine"
+              for n in ("rtl-ge-to-gt", "rtl-exp-bit-inverted", "map-swapped")),
+          repr(controls))
+
+
+def case_refused_inputs(fx: Fixture) -> None:
+    first, _, lib = _caller_files(fx)
+    good = {"name": "x", "netlist": "a", "find": "p", "replace": "q"}
+    absent = str(fx.root / "absent.v")
+    bad = [
+        (("--netlist", f"a={absent}"), "absent.v"),
+        (("--liberty", str(fx.root / "absent.lib")), "absent.lib"),
+        (("--netlist", str(first)), "LABEL=PATH"),
+        (("--netlist", f"../a={first}"), "LABEL=PATH"),
+        (("--netlist", f"a={first}", "--netlist", f"a={first}"), "given twice"),
+        (("--control-sites", str(lib)), "--negative-control"),
+    ]
+    for sites, word in (
+        ([], "non-empty"), ([{**good, "replace": "p"}], "changes nothing"),
+        ([good, good], "repeated"), ([{**good, "name": "map-swapped"}], "repeated"),
+        ([{**good, "find": ""}], "non-empty strings"),
+    ):
+        path = fx.root / f"sites{len(bad)}.json"
+        path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
+        bad.append((("--negative-control", "--control-sites", str(path)), word))
+    for flags, word in bad:
+        rc, _, err = fx.run(*flags)
+        check(f"29 refused ({word}): non-zero, names it, no traceback",
+              rc != 0 and word in err and "Traceback" not in err, f"rc={rc} {err}")
+    check("29 refused inputs: no proof script run", fx.scripts("proof") == [])
+
+
 def main() -> int:
     for body in (
         case_default, case_controls, case_map_none, case_map_empty, case_map_garbage,
@@ -728,7 +852,8 @@ def main() -> int:
         case_control_proven, case_control_crash, case_control_timeout,
         case_swapped_reset_passes, case_no_undef_not_proven, case_require_pins,
         case_genuine_deep_induction, case_reset_asserts_missing, case_control_no_phrase,
-        case_control_reset_crash,
+        case_control_reset_crash, case_caller_inputs, case_caller_control_sites,
+        case_unbuildable_controls, case_refused_inputs,
     ):
         case(body.__name__, body)
     case(case_bad_yosys.__name__, case_bad_yosys)

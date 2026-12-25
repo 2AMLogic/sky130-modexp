@@ -18,7 +18,9 @@ Cases:
 
 1.  a request the stub proves `equivalent` -> exit 0, `RESULT: PASS`, the
     envelope, its proof log and a summary carrying the hashes of both
-    netlists and the staged liberty, and a `--check` of that envelope;
+    netlists and the staged liberty, and a `--check` of that envelope (the
+    fixture stands in for the committed layout: its request sits beside the
+    runner, so it is run in place);
 2.  the request ends `inconclusive` -> exit 1;
 3.  the envelope's `--check` reports `drifted` -> exit 1;
 4.  `klt equiv` exits without a verdict -> exit 1, klt's message on stderr;
@@ -31,8 +33,8 @@ Cases:
     (a timeout says nothing about the mutant);
 9.  `--negative-control`, mutant run exits without a verdict -> exit 1;
 10. `--negative-control` on a gate netlist with no cell to mutate -> exit 1;
-11. a request whose liberty is not a bare `pdk-<name>.lib` -> exit 1 before
-    any `klt equiv` call;
+11. a request whose liberty is not a string, or is a path naming no file ->
+    exit 1 before any `klt equiv` call, naming it;
 12. the PDK has no such liberty -> exit 1 before any `klt equiv` call;
 13. `--require-pins` against the off-pin stub -> exit 1; without the flag
     the same run passes and the summary says it was off-pin;
@@ -44,7 +46,22 @@ Cases:
     any `klt equiv` call: the query is judged by the shared
     `_repo_utils.run_klt_pdk_find()` (issue #764), where an exit status
     that says the query failed is never read as a resolved PDK. The runner
-    used to ignore the exit status and stage liberties from that report.
+    used to ignore the exit status and stage liberties from that report;
+17. a caller's request whose netlists and path liberty lie outside its
+    directory, with PDK resolution failing if called -> exit 0, run from
+    regular copies under `.klt/staged/`, the negative control included; the
+    summary names the caller's files and hashes, no PDK, and is off-pin
+    (so `--require-pins` fails it); the caller's directory is not written;
+18. a request beside the runner with a symlinked netlist is staged too;
+19. a caller's netlist or liberty that cannot be read -> exit 1, `FATAL:`
+    naming it, before any `klt equiv` call;
+20. `--pdk` names the PDK to resolve and is what the summary reports; a PDK
+    other than the pinned one is off-pin;
+21. `--mutate-cells` swaps the given pair; a cell the netlist does not
+    instantiate fails the run; without `--negative-control`, or with one
+    cell twice, the run is refused;
+22. two requests in one run with `--negative-control` -> each gets its own
+    control.
 
 Usage: python3 verification/test_run_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -88,7 +105,9 @@ if argv == ["--version"]:
     print("klt 9.9-stub")
     sys.exit(0)
 
-if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
+if argv == ["pdk", "find", "--pdk", os.environ.get("STUB_PDK", "sky130A"), "--format", "json"]:
+    if os.environ.get("STUB_PDK_FORBIDDEN"):
+        sys.exit("stub klt: PDK resolution was called")
     if os.environ.get("STUB_PDK_FIND_REPORT", "yes") == "yes":
         print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
                           "version": "stub-pdk 1"}))
@@ -204,7 +223,8 @@ class Fixture:
         self.stub.write_text(STUB_KLT, encoding="utf-8")
         self.stub.chmod(0o755)
 
-    def run(self, *flags: str, klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
+    def run(self, *flags: str, request: Path | None = None, here: Path | None = None,
+            klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr)."""
         saved_env = dict(os.environ)
         out, err = io.StringIO(), io.StringIO()
@@ -216,7 +236,9 @@ class Fixture:
                 **stub_env,
             }
         )
-        argv = ["--request", str(self.request), "--out", str(self.out), *flags]
+        argv = ["--request", str(request or self.request), "--out", str(self.out), *flags]
+        saved = run_equiv.HERE, run_equiv.INPUT_ROOT
+        run_equiv.HERE, run_equiv.INPUT_ROOT = here or self.req_dir, self.root
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = run_equiv.main(argv)
@@ -228,6 +250,7 @@ class Fixture:
             rc = 1
             traceback.print_exc(file=err)
         finally:
+            run_equiv.HERE, run_equiv.INPUT_ROOT = saved
             os.environ.clear()
             os.environ.update(saved_env)
         return rc, out.getvalue(), err.getvalue()
@@ -379,11 +402,131 @@ def case_control_nothing_to_mutate(fx: Fixture) -> None:
 
 def case_bad_liberty_name(fx: Fixture) -> None:
     rc, _, err = fx.run()
-    check("11 liberty not a bare pdk-<name>.lib: exit 1", rc == 1, f"rc={rc}")
-    check("11 liberty not a bare pdk-<name>.lib: FATAL names the field",
-          "FATAL" in err and "liberty" in err, err)
-    check("11 liberty not a bare pdk-<name>.lib: no klt equiv call",
+    check("11 unusable liberty: exit 1", rc == 1, f"rc={rc}")
+    check("11 unusable liberty: FATAL names the liberty, no traceback",
+          "FATAL" in err and "liberty" in err and "Traceback" not in err, err)
+    check("11 unusable liberty: no klt equiv call",
           fx.equiv_runs() == [], repr(fx.equiv_runs()))
+
+
+def _caller_request(fx: Fixture, liberty: str = "../lib/mine.lib",
+                    gate: str = "../netlists/gate.v") -> Path:
+    """A request in a caller's own directory, naming inputs elsewhere."""
+    netlists, lib_dir, req_dir = (fx.root / n for n in ("netlists", "lib", "caller"))
+    for path in (netlists, lib_dir, req_dir):
+        path.mkdir()
+    (netlists / "gold.v").write_text(GOLD, encoding="utf-8")
+    (netlists / "gate.v").write_text(GATE, encoding="utf-8")
+    (lib_dir / "mine.lib").write_bytes(LIBERTY_BYTES)
+    request = req_dir / "request-mine.json"
+    request.write_text(json.dumps({
+        "engine": "yosys-sequential",
+        "gold": {"top": "t", "sources": [str(netlists / "gold.v")], "liberty": liberty},
+        "gate": {"top": "t", "sources": [gate], "liberty": liberty},
+    }), encoding="utf-8")
+    return request
+
+
+def case_caller_inputs(fx: Fixture) -> None:
+    request = _caller_request(fx)
+    rc, out, err = fx.run("--negative-control", request=request,
+                          STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
+    check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    check("17 caller inputs, no PDK: PDK resolution not called",
+          not any(c[:2] == ["pdk", "find"] for c in fx.calls()), repr(fx.calls()))
+    runs = fx.equiv_runs()
+    staged_root = fx.req_dir / ".klt" / "staged"
+    check("17 caller inputs: the run and the mutant use requests under .klt/staged/",
+          len(runs) == 2 and all(staged_root in Path(r[1]).parents for r in runs), repr(runs))
+    staged = json.loads(Path(runs[0][1]).read_text(encoding="utf-8"))
+    stage_dir = Path(runs[0][1]).parent
+    named = [staged[s]["sources"][0] for s in ("gold", "gate")] + [
+        staged[s]["liberty"] for s in ("gold", "gate")]
+    check("17 caller inputs: the staged request names only regular copies beside it",
+          all(Path(n).name == n and (stage_dir / n).is_file()
+              and not (stage_dir / n).is_symlink() for n in named), repr(named))
+    check("17 caller inputs: the caller's directory is not written",
+          sorted(p.name for p in request.parent.iterdir()) == [request.name])
+    summary = fx.summary()
+    run = summary["runs"][0]
+    netlists, lib = fx.root / "netlists", fx.root / "lib" / "mine.lib"
+    check("17 caller inputs: summary names the caller's request and netlists",
+          run["request"] == str(request) and run["gold"] == [
+              {"path": str(netlists / "gold.v"), "sha256": _sha(netlists / "gold.v")}]
+          and run["gate"] == [
+              {"path": str(netlists / "gate.v"), "sha256": _sha(netlists / "gate.v")}],
+          repr(run))
+    check("17 caller inputs: summary carries the liberty's path and sha256",
+          run["liberty"] == [{"path": str(request.parent / "../lib/mine.lib"),
+                              "sha256": _sha(lib)}], repr(run["liberty"]))
+    check("17 caller inputs: no PDK reported, and off-pin for it",
+          summary["toolchain"]["pdk"] is None and summary["on_pins"] is False
+          and summary["pins"]["pdk"]["match"] is False
+          and summary["pins"]["pdk"]["observed"] is None, repr(summary["pins"]))
+    check("17 caller inputs: negative control ran on the caller's gate netlist",
+          run["negative_control"]["mutation"]["instance"] == "_1_",
+          repr(run["negative_control"]))
+    rc, _, err = fx.run("--require-pins", request=request, STUB_PDK_FORBIDDEN="1")
+    check("17 caller liberty under --require-pins: exit 1, says why",
+          rc == 1 and "a liberty was supplied by path" in err, err)
+
+
+def case_symlinked_netlist(fx: Fixture) -> None:
+    real = fx.root / "real-gate.v"
+    real.write_text(GATE, encoding="utf-8")
+    fx.gate.unlink()
+    fx.gate.symlink_to(real)
+    rc, _, err = fx.run()
+    staged = Path(fx.equiv_runs()[0][1])
+    check("18 symlinked netlist: exit 0, staged as a regular file",
+          rc == 0 and fx.req_dir / ".klt" / "staged" in staged.parents
+          and (staged.parent / "gate-0.v").is_file()
+          and not (staged.parent / "gate-0.v").is_symlink(), f"rc={rc} {err}")
+
+
+def case_unreadable_inputs(fx: Fixture) -> None:
+    request = _caller_request(fx, gate="../netlists/absent.v")
+    rc, _, err = fx.run(request=request)
+    check("19 missing netlist: exit 1, FATAL names the file",
+          rc == 1 and "FATAL" in err and "absent.v" in err and "Traceback" not in err, err)
+    document = json.loads(request.read_text(encoding="utf-8"))
+    document["gate"]["sources"] = ["../netlists/gate.v"]
+    document["gate"]["liberty"] = "../lib/absent.lib"
+    request.write_text(json.dumps(document), encoding="utf-8")
+    rc, _, err = fx.run(request=request)
+    check("19 missing liberty: exit 1, FATAL names the file",
+          rc == 1 and "FATAL" in err and "absent.lib" in err and "Traceback" not in err, err)
+    check("19 missing inputs: no klt equiv call", fx.equiv_runs() == [], repr(fx.equiv_runs()))
+
+
+def case_pdk_option(fx: Fixture) -> None:
+    rc, out, err = fx.run("--pdk", "otherpdk", STUB_PDK="otherpdk")
+    summary = fx.summary()
+    check("20 --pdk: exit 0, resolves and reports that PDK",
+          rc == 0 and summary["toolchain"]["pdk"] == {"name": "otherpdk",
+                                                      "version": "stub-pdk 1"},
+          f"rc={rc} {err}")
+    check("20 --pdk: off-pin for the PDK",
+          summary["pins"]["pdk"]["match"] is False and "otherpdk" in
+          summary["pins"]["pdk"]["reason"] and summary["on_pins"] is False,
+          repr(summary["pins"]))
+
+
+def case_mutate_cells(fx: Fixture) -> None:
+    pair = ("sky130_fd_sc_hd__and2_1", "other__or2")
+    rc, _, err = fx.run("--negative-control", "--mutate-cells", *pair,
+                        STUB_MUTANT_STATUS="inconclusive")
+    control = fx.summary()["runs"][0]["negative_control"]
+    check("21 --mutate-cells: swaps the given pair",
+          rc == 0 and (control["mutation"]["from"], control["mutation"]["to"]) == pair,
+          f"rc={rc} {err} {control}")
+    rc, _, err = fx.run("--negative-control", "--mutate-cells", "other__absent", "other__or2")
+    check("21 --mutate-cells on an absent cell: the run fails and names it",
+          rc == 1 and "other__absent" in err, err)
+    for flags in (("--mutate-cells", *pair),
+                  ("--negative-control", "--mutate-cells", pair[0], pair[0])):
+        rc, _, err = fx.run(*flags)
+        check(f"21 {' '.join(flags)}: refused", rc != 0 and "--mutate-cells" in err, err)
 
 
 def case_missing_pdk_liberty(fx: Fixture) -> None:
@@ -447,6 +590,18 @@ def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
           repr(fx.equiv_runs()))
 
 
+def case_two_requests(fx: Fixture) -> None:
+    second = fx.req_dir / "request-second.json"
+    second.write_bytes(fx.request.read_bytes())
+    rc, _, err = fx.run("--request", str(second), "--negative-control",
+                        STUB_MUTANT_STATUS="inconclusive")
+    runs = fx.summary()["runs"]
+    check("22 two requests: exit 0, each with its own control",
+          rc == 0 and len(runs) == 2
+          and all(r["negative_control"]["status"] == "inconclusive" for r in runs),
+          f"rc={rc} {err}")
+
+
 def main() -> int:
     case("1 equivalent", case_equivalent)
     case("2 inconclusive request", case_inconclusive)
@@ -458,12 +613,19 @@ def main() -> int:
     case("8 control timeout", case_control_timeout)
     case("9 control no verdict", case_control_no_verdict)
     case("10 nothing to mutate", case_control_nothing_to_mutate, gate_text=GATE_NO_NAND)
-    case("11 bad liberty name", case_bad_liberty_name, liberty="../pdk/fakelib__tt.lib")
+    case("11 liberty not a string", case_bad_liberty_name, liberty=7)
+    case("11 liberty path names no file", case_bad_liberty_name, liberty="../absent.lib")
     case("12 missing PDK liberty", case_missing_pdk_liberty, pdk_has_liberty=False)
     case("13 --require-pins", case_require_pins)
     case("14 $KLT not executable", case_klt_not_executable)
     case("15 no PDK", case_no_pdk)
     case("16 pdk find exits non-zero beside a report", case_pdk_find_exit_beside_a_report)
+    case("17 caller inputs", case_caller_inputs, gate_text=GATE)
+    case("18 symlinked netlist", case_symlinked_netlist)
+    case("19 unreadable inputs", case_unreadable_inputs)
+    case("20 --pdk", case_pdk_option)
+    case("21 --mutate-cells", case_mutate_cells, gate_text=GATE + GATE_NO_NAND)
+    case("22 two requests", case_two_requests)
 
     print()
     if failures:
