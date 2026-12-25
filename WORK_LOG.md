@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-25
 
+- **PR #814**: signoff: drop six tooling self-tests from the T1 item 9 inventory
+- **Issue #770** (closed): Drop six tooling self-tests from the T1 item 9 inventory: they forced 24 of 44 envelope re-attestations and the attestation never runs them
 - **PR #812**: test: produce the mint fixture's summaries with run_width()
 - **Issue #778** (closed): Generate the mint test summaries with run_width and retire the AST key check
 - **PR #807**: verification: let Bash read the fleet stager's submit command against a stand-in submitter
