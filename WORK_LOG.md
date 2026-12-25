@@ -13,6 +13,10 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-25
 
+- **PR #807**: verification: let Bash read the fleet stager's submit command against a stand-in submitter
+- **PR #805**: docs: make spec/decision-records/ its own index; drop the per-record rows from spec/README.md
+- **Issue #781** (closed): Check the fleet stager's submit command by letting Bash read it against a recorder stand-in: the test's own shell reader took 16 review rounds and passes five argument regressions
+- **Issue #776** (closed): Make spec/decision-records/ its own index: the row per record in spec/README.md mirrors each header and was the sole conflict in 6 merges
 - **PR #802**: docs: disclose the extracted-SPEF setup misses in README, roadmap and item 8 report
 - **Issue #795** (closed): README, roadmap and characterization report omit that eight corners miss setup with the extracted SPEF
 
