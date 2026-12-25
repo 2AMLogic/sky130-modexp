@@ -99,6 +99,16 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
+- `test_spef_net_compare.py` — the per-net SPEF comparison's self-test
+  (`flow/spef-net-compare.py`, issue #796): two hand-written SPEFs, one in
+  the `klt extract` shape and one in OpenROAD's name-mapped shape, compared
+  through the real functions against hand-computed totals; one negative case
+  per file the module refuses.
+- `test_sta_matrix_report.py` — the STA matrix report's self-test
+  (`flow/sta-matrix-report.py`, issue #796): synthetic `klt sta` envelopes
+  checked against hand-computed counts, then one negative case per envelope
+  property the report must name (a drifted control, a missing, unannotated or
+  failed entry, a shared SPEF hash, another build or period map).
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;

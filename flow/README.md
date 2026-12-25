@@ -273,6 +273,70 @@ records measure, are stated in the "Multi-corner timing (T1 item 5)" section
 of [`docs/signoff-claim.md`](../docs/signoff-claim.md); this page does not
 restate them.
 
+## A second parasitic extraction of the committed layout (`extract-openrcx.sh`)
+
+**Added by issue #796.** The SPEF behind the SPEF-annotated timing records
+was written by `klt extract` at one interconnect corner, `nom`. Record
+[`20261221-170000-977d117`](../verification/records/sta-corner-sweep/records/20261221-170000-977d117.md)
+named that as a limit twice over: no `min` or `max` RC reading, and no second
+extractor. `flow/extract-openrcx.sh` closes both with one command:
+
+```bash
+./flow/extract-openrcx.sh <out-dir>                              # min, nom and max
+./flow/extract-openrcx.sh <out-dir> --corner nom --family magic   # one corner, another family
+```
+
+It runs OpenROAD's OpenRCX — the repository's pinned OpenROAD through
+`scripts/openroad-docker.sh`, not a host install — on the committed
+`layout/<design>.def`, once per corner in a fresh session, with the pinned
+PDK's own OpenRCX rule files (`rules.openrcx.sky130A.<corner>.<family>` under
+`libs.tech/librelane/`). `flow/extract-openrcx.tcl` is the script it runs:
+the two LEFs `klt sta` links, the DEF, `set_extraction_rules_file`, then
+`extract_parasitics` and `write_spef` with every option at its default, so
+the rule file is the only thing that differs between corners. The default
+family is `calibre`, the set the pinned PDK's `libs.tech/librelane/config.tcl`
+selects whenever its files exist (it replaces the `.spef_extractor` set with
+them; `.magic` is never selected there). `<out-dir>` must be under the
+repository root, the tree the wrapper mounts; the wrapper also checks the PDK
+root against the open_pdks pin in `scripts/setup-env.sh`.
+
+What lands in `<out-dir>`: `<design>_openrcx_<corner>.spef`, the `.tcl` OpenROAD
+ran and its `.log`, and `openrcx-extract.json`, which records the DEF, LEF and
+rule-file hashes, the OpenROAD build and image digest, and each SPEF's hash.
+Commit that summary with the record that uses it and keep the SPEFs
+themselves in the artifact store (`verification/README.md`, "Artifact store").
+OpenRCX does not write the DEF's power and ground nets, so `klt sta` reports
+`design_nets_annotated` two short of `design_nets_total` on these SPEFs and
+`annotation_complete: false`; a record that uses them says so. `write_spef`
+stamps the time in `*DATE`, so a re-run gives new SPEF hashes.
+
+Two derivations turn the outputs into a record's numbers, so the record is
+not transcribed by hand:
+
+- `flow/spef-net-compare.py A.spef B.spef` -- per-net total capacitance
+  (every `*CAP` of the net, grounded and coupling) and total resistance (every
+  `*RES`), each read in its file's own units, with the largest differences
+  listed and a writer-neutral count of how each file builds its RC network.
+  It is what showed that the `klt extract` default puts every pin at 0 ohm
+  from its net's capacitance and leaves its non-zero resistors on dangling
+  stubs (klayout-tools#11265), so a "total resistance per net" comparison
+  across the two writers is not a wire-resistance comparison.
+- `flow/sta-matrix-report.py --reference R.json --control C.json --matrix M.json`
+  -- reduces three `klt sta` envelopes (the stored run, its re-timed
+  control, and the map-form `spef` matrix over the OpenRCX corners) to the
+  per-corner table, after checking that the control reproduces the reference,
+  that every matrix entry is annotated and constrained, that one SPEF hash
+  belongs to each interconnect corner, and that all three ran on the same
+  builds. It exits 1 and names every check that failed.
+
+Both have a self-test under `verification/` that `npm run lint` runs
+(`test_spef_net_compare.py`, `test_sta_matrix_report.py`). The measurement
+itself is record
+[`20261225-200326-693dcae`](../verification/records/sta-corner-sweep/records/20261225-200326-693dcae.md)
+and proposed decision record
+[`0027`](../spec/decision-records/0027-the-openrcx-cross-check-confirms-the-eight-slow-corner-misses-and-finds-a-ninth-at-max-rc-the-choice-stays-the-operators.md);
+this page does not restate them.
+
 ## What this flow does *not* produce
 
 `flow/par-modexp.json` carries a `power` block (tapcell + PDN + filler-cell
