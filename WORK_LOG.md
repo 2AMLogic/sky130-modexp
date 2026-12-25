@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-25
 
+- **PR #819**: Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
+- **Issue #817** (closed): Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
 - **PR #814**: signoff: drop six tooling self-tests from the T1 item 9 inventory
 - **Issue #770** (closed): Drop six tooling self-tests from the T1 item 9 inventory: they forced 24 of 44 envelope re-attestations and the attestation never runs them
 - **PR #812**: test: produce the mint fixture's summaries with run_width()
