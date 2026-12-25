@@ -641,7 +641,54 @@ condition:** once a pinned klt release supports FSM maps and sound
 equivalence, with an illegal-state negative control, rerun this leg through
 `klt` with a committed request, record the replacement evidence as a new
 record, and retire `run_rtl_equiv.py`. Historical evidence stays. Leg 1's
-entry point, `run_equiv.py`, is unchanged and remains usable throughout.
+entry point, `run_equiv.py`, does not depend on this stopgap and remains
+usable throughout.
+
+### Trying the method on other netlists or another library
+
+Both runners default to the committed netlists and the sky130A PDK. Neither
+needs a PDK when the liberty is given by path; both still need `klt`. The
+RTL, the top module, the reset signal and `WIDTH` are fixed.
+
+Leg 1 takes everything from the request. Write one anywhere, with `liberty`
+as a path (absolute, or relative to the request) instead of a bare
+`pdk-<name>.lib`; `--pdk NAME` picks another PDK for the bare form, and
+`--mutate-cells FROM TO` names the control's cell pair for another library:
+
+```bash
+python3 verification/equiv/run_equiv.py --request /path/to/request-mine.json \
+    --negative-control --mutate-cells <nand cell> <nor cell>
+```
+
+Leg 2 takes options. `--netlist LABEL=PATH` (repeatable) replaces both
+committed netlists and `--liberty PATH` the PDK corner:
+
+```bash
+python3 verification/equiv/run_rtl_equiv.py \
+    --netlist synth=/path/to/synth.v --netlist as-built=/path/to/routed.v \
+    --liberty /path/to/cells.lib \
+    --negative-control --control-sites /path/to/sites.json
+```
+
+The three `gate-*` controls name instances of `layout/modexp.v` and sky130
+cells, so for another netlist `--control-sites` supplies them:
+
+```json
+{"sites": [{"name": "gate-two-hot", "netlist": "as-built",
+            "find": "<cell> <instance> (", "replace": "<other cell> <instance> (",
+            "reset_must_fail": false}]}
+```
+
+`find` must occur exactly once. The RTL and map controls run against the
+netlist labelled `synth`, or the first one given, and the informational run
+without `-undef` happens for a site named `gate-two-hot`. A control that
+cannot be built for the netlist or library fails the run.
+
+Caller-supplied files are copied to where the WASI Yosys can read them, so
+they may live outside the repository; the summary names the originals with
+the hashes of the bytes read. With a liberty by path the summary reports no
+PDK for it and the PDK pin unmet, so `--require-pins` fails: such a run is
+an experiment, not evidence for the records below.
 
 The records are under `verification/records/formal-equivalence/`. Each
 record pins its inputs in `provenance.inputs`: leg 1 both requests and all
