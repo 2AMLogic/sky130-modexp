@@ -17,11 +17,6 @@ source .venv/bin/activate` (cocotb 2.1.0, Icarus Verilog), per
 | Each asserting interface test fails on a one-line RTL mutant written for it | `verification/interface-mutants.json`, applied by `verification/interface_check.py --mutants` through `klt functional-verification --mutations` | `python3 verification/interface_check.py --mutants` (`npm run test:interface:mutants`; run by CI job `cross-check`) |
 | The interface driver's verdicts, and the mutant list against the RTL and the test module | `verification/test_interface_check.py` | `python3 verification/test_interface_check.py` (in `npm run lint`) |
 | Same suite, unmodified, against the gate-level netlist derived from the routed layout, with net-delay SDF back-annotation | `verification/test_modexp.py` via `verification/gate-level/` (`gate_level_cross_check.py`, `request-modexp-gate-level.json`) | `./verification/gate-level/run-gate-level-sim.sh` (local; needs the sky130A PDK) |
-| The gate-level netlist converter | `verification/gate-level/test_spice_to_verilog.py` | `python3 verification/gate-level/test_spice_to_verilog.py` (in `npm run lint`) |
-| Evidence-record linter and pin-sync checker | `verification/test_check_records.py`, `verification/test_check_pins.py` | `npm run lint` (CI job `records`) |
-| Shared `klt` plumbing: `$KLT`/interpreter-adjacent/`$PATH` resolution and the stderr error-envelope unwrap used by both cross-check drivers | `verification/test_repo_utils.py` (self-test of `verification/_repo_utils.py`) | `npm run lint` (CI job `records`) |
-| No-`klt` FATAL in the RTL cross-check gate (the documented pin-check recipe reaching `npm run test`) | `verification/test_cross_check_klt_resolution.py` | `npm run lint` (CI job `records`) |
-| `klt pdk find` driven through the resolved binary in the gate-level cross-check | `verification/test_gate_level_klt_resolution.py` | `npm run lint` (CI job `records`) |
 
 ## Claimed measurements with no testbench in the cocotb sense
 
