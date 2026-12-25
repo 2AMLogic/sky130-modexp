@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-24T11:41:45Z (snapshot; compare against live labels)_
+_Generated: 2026-12-25T01:13:14Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -25,12 +25,15 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#224**: Run a real cross_check --mint-record on a fleet worker and verify the manifest *(held)*
+- **#795**: README, roadmap and characterization report omit that eight corners miss setup with the extracted SPEF
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#796**: Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **#797**: Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped
+- **#798**: Estimate block power from gate-level switching activity with the post-route SPEF annotated
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -61,6 +64,9 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
+- **#796**: Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners *(curated)*
+- **#797**: Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped *(curated)*
+- **#798**: Estimate block power from gate-level switching activity with the post-route SPEF annotated *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -73,6 +79,8 @@ Issues carrying `loom:curated`.
 - **#778**: Generate the mint test summaries with run_width and retire the AST key check *(hermit)* *(held)*
 - **#781**: Check the fleet stager's submit command by letting Bash read it against a recorder stand-in: the test's own shell reader took 16 review rounds and passes five argument regressions *(hermit)* *(held)*
 - **#784**: Remove the merge-pr-suites CI job: merge-pr.sh has no local fix left, and the test the job was added to run is one of the 21 it skips *(hermit)* *(held)*
+- **#794**: Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh *(hermit)* *(held)*
+- **#799**: Remove the OpenROAD toolchain smoke test: nothing runs it and real place-and-route has since covered its purpose *(hermit)* *(held)*
 
 ## Epics
 
@@ -84,13 +92,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| Important | 2 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
 | In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 1 |
-| Architect / Hermit proposals | 9 |
+| Curated | 4 |
+| Architect / Hermit proposals | 11 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
