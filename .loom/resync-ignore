@@ -8,26 +8,11 @@
 # tests): scripts/resync-installed.sh (local-fix detection guard, loom#7870 /
 # loom#9141) and scripts/tests/test-resync-installed.sh.
 #
-# hooks/guard-destructive-generic.sh: STILL pinned, for two fixes upstream
-# does not carry (verified: the local sweep-checkpoint and one-hop-chain
-# suites FAIL against the upstream guard, 13 of 23 resp. 9 of 13 cases pass):
-#   - the `.loom/sweep-checkpoint/` carve-out from the base
-#     worktree-write-confinement check (sky130-modexp #146 -- the guard denied
-#     the sweep orchestrator's own main-clean baseline snapshot), and
-#   - the one-hop literal variable chain in rm_scope_literal_same_command_
-#     resolve() (sky130-modexp #151 -- `R=<literal>; W="$R/lit"; rm -rf "$W"`
-#     denied at the catastrophic tier despite both hops being static text).
-# The mkdir write-target physical_abs_path() resolution and mkdir-as-write-
-# idiom recognition (originally #116/#123) ARE upstream (loom#7978; the local
-# mkdir-confinement, resolve-var and cp-mv-continuation suites pass against
-# the upstream guard), so they no longer justify the pin.
-# Upstream PR: none yet -- needs a rjwalters/loom PR against
-# defaults/hooks/guard-destructive-generic.sh carrying only the two items
-# above (tracked in sky130-modexp#172). The installed copy is also months
-# behind upstream, so the pin is currently masking unrelated upstream guard
-# changes too; rebasing the two patches onto current upstream is the way out.
-# Also carries the hand-ported upstream #16873 CDPATH='' cd -- fix (3 sites), v0.20.108.
-hooks/guard-destructive-generic.sh
+# The generic guard tracks upstream again (#763, operator ruling 2026-12-24).
+# Use check-main-clean.sh --snapshot and sweep-checkpoint.sh for checkpoint
+# writes (#146), and a literal path for cleanup instead of a variable chain
+# (#151). The regression suite below belongs to this repo. Loom does not ship it.
+hooks/tests/test-sky130-guard-scope.sh
 
 # ---------------------------------------------------------------------------
 # sky130-modexp #154: the Curator heartbeat-idempotency fix. Root-caused live
