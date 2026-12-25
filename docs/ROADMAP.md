@@ -75,8 +75,8 @@ See the [work plan](../WORK_PLAN.md) for the latest queue snapshot.
 
 1. **Ratify or decline DR-0018, DR-0019, DR-0022, DR-0024 and DR-0026.** 17
    records are `proposed` on `e02ef08` (DR-0007 to DR-0016, DR-0018, DR-0019,
-   DR-0022 to DR-0026; index in `spec/README.md`). These five are the subset
-   this page's open questions depend on: DR-0018 and DR-0019 gate the
+   DR-0022 to DR-0026; index in `spec/decision-records/`). These five are the
+   subset this page's open questions depend on: DR-0018 and DR-0019 gate the
    entry-constant and pipelined-halves work under Later, DR-0022 is the live
    evidence for the 18-corner sweep, DR-0024 decides what the block is held
    to at the eight corners that miss setup with the extracted SPEF (the
