@@ -91,16 +91,27 @@ fixture that reaches `tech.lyt` through a symlink and a hardlink as well:
 the stager copies both as regular files, so the count covers them.
 
 And the submit command is held to the shell an operator pastes it into,
-as printed (issue #560). Every numbered case stages into a directory of
-its own under a shell-safe root, so the committed-pin case's own command
-is the one held to printing both paths unquoted. The committed checkout
-is then staged once more into each of five directories whose names need
-quoting (a space; a single quote and a `$`; a newline; a backslash before
-a newline; a carriage return), and each `--tarball` and `--out` value of
-the command the CLI printed must come back as ONE word, read both as
-shlex reads it and as bash itself tokenizes it (they disagree on a `$`
-inside double quotes). Only the printed command is parsed; nothing is
-executed.
+as printed (issue #560): Bash reads it (issue #781). Every numbered case
+stages into a directory of its own under a shell-safe root, so the
+committed-pin case's own command is the one held to printing both paths
+unquoted. The committed checkout is then staged once more into each of
+five directories under the same root whose names need quoting (a space;
+a single quote and a `$`; a newline; a backslash before a newline; a
+carriage return). Each printed command is run by `bash --noprofile
+--norc -c` from a fresh, sealed directory holding one executable, a
+stand-in at the submitter's relative path (the real
+`repo-script-submit.py` is 2AMLogic/2am's), with a `$PATH` naming no
+existing directory, so nothing in the text can start another program by
+name. The command is right when Bash exits 0 with nothing of its own on
+stdout or stderr and the stand-in, launched exactly once, records the
+arguments the stager owes the submitter -- every flag and value, built
+here from the committed request, the `KLT_VERSION` pin and the staging
+directory through none of the stager's code. Bash does execute the
+printed text, builtins and redirections included; that is the trade
+issue #781 made for a check that holds every argument, and the text is
+the stager's own constants and a path whose only shell characters are
+the fixture's own names. Hand-written commands built from the same
+arguments show the check able to fail.
 
 Usage: python3 verification/test_stage_par_corners_fleet.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -138,6 +149,9 @@ KLT_PIN_REL = Path("scripts/klt-pin.sh")
 VARIANT = "sky130A"
 ARCHIVE = Path("source.tar.gz")
 SUBMITTER = "infra/aws/repo-script-submit.py"
+# What every case asks the stager for, and the printed command must carry.
+SHARDS = 2
+ISSUE = "211"
 
 REQUEST_DOC: dict = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
 NETLIST_REL = (REPO_ROOT / REQUEST).parent.joinpath(REQUEST_DOC["netlist"]).resolve().relative_to(REPO_ROOT)
@@ -185,6 +199,20 @@ if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
     }))
 else:
     sys.exit(f"stub klt: unexpected argv {argv}")
+"""
+
+# The stand-in for the submitter the printed command invokes. The real
+# `infra/aws/repo-script-submit.py` belongs to 2AMLogic/2am and is not in
+# this repository (flow/README.md). It records the arguments Bash handed
+# it, one JSON list per launch, and prints nothing, so whatever appears
+# on stdout or stderr is the printed text's own doing.
+STUB_SUBMITTER = """\
+import json
+import os
+import sys
+
+with open(os.environ["STUB_SUBMITTER_RECORD"], "a", encoding="utf-8") as record:
+    record.write(json.dumps(sys.argv[1:]) + "\\n")
 """
 
 failures: list[str] = []
@@ -404,6 +432,9 @@ class Staged:
     printed_command: str = ""
     command: str = ""
     archive_path: Path | None = None
+    # The sealed directory the printed command runs in (`seal`), for a
+    # case that staged.
+    shell_dir: Path | None = None
     # The `$KLT` the stager was given, when it was given one.
     override: str = ""
     # Whether a second, working `klt` candidate was started, and whether `--out` was created.
@@ -486,7 +517,9 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with the stub the
     only `klt` on `$PATH` and a copy without its execute bit at the
     checkout's `.venv/bin/klt`; `none` is the same without the stub on
-    `$PATH`, so nothing resolves."""
+    `$PATH`, so nothing resolves. A case that stages also gets `shell_dir`
+    under `case_dir`: the sealed directory its printed command runs in
+    (`seal`)."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -566,9 +599,9 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
             "--expect-netlist-sha256",
             NETLIST_SHA,
             "--shards",
-            "2",
+            str(SHARDS),
             "--issue",
-            "211",
+            ISSUE,
         ],
         cwd=checkout,
         env=env,
@@ -602,6 +635,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         # that is missing from stdout is left empty, which fails the checks.
         staged.printed_command = printed_command_of(stdout)
         staged.command = staged.printed_command.replace(str(staged.stage_dir), "<stage>")
+        staged.shell_dir = seal(case_dir / "shell")
     return staged
 
 
@@ -617,16 +651,12 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
 
 
 # The submit command is pasted into a shell as printed (the flow/README.md
-# runbook), so a staging directory with a space must reach
-# repo-script-submit.py as ONE argument per path instead of being split by
-# shell tokenization (issue #560). Each path word is read as shlex
-# reads it AND as bash itself tokenizes it -- they disagree on a `$` inside
-# double quotes. Bash only ever sees one path word at a time, and only after
-# the word is checked to be plain quoting (single-quoted runs, escaped
-# quotes, shell-safe characters): `eval "set -- <word>"` then only assigns a
-# positional parameter and nothing the printed text carries can be executed.
-BASH_WORD = ["bash", "-c", 'eval "set -- $1" && [ "$#" -eq 1 ] && printf "%s" "$1"', "bash"]
-SAFE_WORD = re.compile(r"(?:'[^']*'|\"'\"|\"[^\"$`\\!]*\"|\\[ '\"$`]|[A-Za-z0-9_@%+=:,./-])+")
+# runbook), so it is held to the shell that reads it: Bash (issue #560).
+# The test used to carry its own reader for the two path words; five
+# regressions in other arguments passed it (issue #781). Now Bash reads
+# and runs the command, from a sealed directory and against a stand-in
+# for the submitter, and the arguments the stand-in is handed are compared
+# to the ones the stager owes it.
 
 # Directories the command must quote its two paths for, by what they carry.
 QUOTED_DIRS = {
@@ -637,211 +667,154 @@ QUOTED_DIRS = {
     "a carriage return": "corner\rrun",
 }
 
-
-def raw_words(text: str) -> list[str]:
-    """Split one logical command line into its shell words, each kept as the
-    raw text it was written as (quotes and escapes intact). Parse-only: a word
-    that starts with an unquoted `#` begins a comment, which ends the line. An
-    unquoted command separator, redirection, grouping or backtick raises."""
-    words: list[str] = []
-    cur = ""
-    quote = ""
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if quote == "'":
-            cur += c
-            quote = "" if c == "'" else quote
-        elif quote == '"':
-            cur += c
-            if c == "\\" and i + 1 < len(text):
-                i += 1
-                cur += text[i]
-            elif c == '"':
-                quote = ""
-        elif c == "\\":
-            if i + 1 >= len(text):
-                raise ValueError("a backslash ends the command")
-            cur += c + text[i + 1]
-            i += 1
-        elif c in "'\"":
-            quote = c
-            cur += c
-        elif c in "|&;<>()`\n":
-            # An unquoted separator, redirection, grouping or substitution
-            # would hand the flags to another command (`| tee --out ...`) or
-            # change where they go, so the words after it prove nothing.
-            raise ValueError(f"unquoted {c!r} in the command (flags could reach another command)")
-        elif c in " \t":
-            # Only a space or tab separates words in Bash; a carriage return
-            # stays in its word, where the word check rejects it.
-            if cur:
-                words.append(cur)
-            cur = ""
-        elif c == "#" and not cur:
-            break
-        else:
-            cur += c
-        i += 1
-    if quote:
-        raise ValueError(f"unterminated {quote} quote")
-    if cur:
-        words.append(cur)
-    return words
+# What the sealed directory holds besides the stand-in: a `$PATH` that
+# names no existing directory, a `$HOME` inside the directory, and the
+# record the stand-in appends to. Bash itself is launched by the path this
+# test's `$PATH` resolves it to: a bare name would be searched on the
+# sealed `$PATH` the run gets (`os.get_exec_path`), where nothing is.
+SEALED_PATH = Path("no-bin")
+SEALED_HOME = Path("home")
+LAUNCHES = Path("launches.jsonl")
+BASH = shutil.which("bash")
+if BASH is None:
+    raise RuntimeError("no bash on $PATH; self-test fixture cannot be built")
 
 
-def join_continuations(text: str) -> tuple[str, list[int]]:
-    """Join `text` the way Bash reads its lines. Returns the joined text and the
-    numbers of the lines that end the command without continuing.
+def seal(directory: Path) -> Path:
+    """Make `directory`, which must not exist, the sealed home of one printed command, and return it.
 
-    A backslash-newline outside single quotes is a continuation: Bash removes
-    both characters (the next line's indentation separates the arguments). Inside
-    single quotes a backslash and a newline are both literal and stay. A newline
-    outside quotes that no backslash continues ends the command and is kept, so
-    the word splitter rejects it."""
-    out: list[str] = []
-    ends: list[int] = []
-    quote = ""
-    line = 1
-    i = 0
-    while i < len(text):
-        c = text[i]
-        if quote == "'":
-            out.append(c)
-            quote = "" if c == "'" else quote
-            line += c == "\n"
-        elif c == "\\" and i + 1 < len(text):
-            if text[i + 1] == "\n":
-                line += 1
-            else:
-                out.append(c + text[i + 1])
-            i += 1
-        else:
-            if c in "'\"" and not (quote == '"' and c == "'"):
-                quote = "" if quote == c else (quote or c)
-            if c == "\n":
-                line += 1
-                if not quote:
-                    ends.append(line - 1)
-            out.append(c)
-        i += 1
-    return "".join(out), ends
+    It holds one executable, the stand-in submitter at its relative path, written the way `install_klt` writes the stub `klt`. The run's environment (`submitter_problems`) names a `$PATH` that does not exist, so Bash can start nothing but its builtins, the stand-in, and a program the text spells out by path."""
+    directory.mkdir()
+    submitter = directory / SUBMITTER
+    submitter.parent.mkdir(parents=True)
+    submitter.write_text(f"#!{sys.executable}\n" + STUB_SUBMITTER, encoding="utf-8")
+    submitter.chmod(0o755)
+    return directory
 
 
-def check_path_arguments(label: str, staged: Staged, plain: bool = False) -> None:
-    """The printed command carries the staged tarball and the run directory to
-    `--tarball` and `--out` as one shell word each."""
-    if not staged.printed_command:
+def recorded_launches(shell_dir: Path) -> list[list[str]]:
+    """What the stand-in in `shell_dir` was handed: one argument list per launch."""
+    record = shell_dir / LAUNCHES
+    if not record.exists():
+        return []
+    return [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+
+
+def expected_argv(stage_dir: Path) -> list[str]:
+    """The arguments the stager owes the submitter for `stage_dir`, assembled through none of the stager's code from the committed request, the `KLT_VERSION` pin and the staging directory: the staged tarball, the runner the fleet job runs, the worker's `--pip`, the heavy image, the committed corners as `SHARDS` contiguous slices as equal as possible, and the issue, repository, run directory and capacity wait of the runbook (flow/README.md)."""
+    size, extra = divmod(len(CORNERS), SHARDS)
+    argv = [
+        "--tarball",
+        str(stage_dir / ARCHIVE),
+        "--script",
+        RUNNER.as_posix(),
+        "--output",
+        "build/par-corners",
+        "--pip",
+        f"klayout-tools=={KLT_VER}",
+        "--image-profile",
+        "heavy",
+    ]
+    start = 0
+    for index in range(SHARDS):
+        end = start + size + (1 if index < extra else 0)
+        argv += ["--shard", " ".join(CORNERS[start:end])]
+        start = end
+    return argv + [
+        "--issue",
+        ISSUE,
+        "--repo",
+        "2AMLogic/sky130-modexp",
+        "--out",
+        str(stage_dir / "run"),
+        "--wait-for-capacity",
+        "600",
+    ]
+
+
+def argument_difference(got: list[str], want: list[str]) -> str:
+    """How the arguments the submitter received differ from the ones it is owed."""
+    for index, (received, owed) in enumerate(zip(got, want), 1):
+        if received != owed:
+            return f"{len(got)} arguments, wanted {len(want)}: argument {index} is {received!r}, wanted {owed!r}"
+    return f"{len(got)} arguments, wanted {len(want)}"
+
+
+def submitter_problems(command: str, stage_dir: Path, shell_dir: Path) -> list[str]:
+    """What is wrong with a printed submit command once Bash has read and run it (empty if nothing).
+
+    `command` is the command as the shell would receive it and `stage_dir` the stager's `--out`, whose tarball and run directory its two paths must name; a hand-written command may name a directory that was never staged. `shell_dir` is a directory `seal` made. Bash runs the text from there as an operator's shell reads a pasted line, and nothing is parsed here: the command is right when Bash exits 0 having printed nothing of its own, and the stand-in was launched exactly once with the arguments `expected_argv` builds. Bash executes the text -- its builtins and redirections included, with this test's permissions -- the trade issue #781 made for a check that holds every argument; the text is the stager's own constants and a path whose only shell characters are the fixture's own names."""
+    done = subprocess.run(
+        [BASH, "--noprofile", "--norc", "-c", command],
+        cwd=shell_dir,
+        env={
+            "PATH": str(shell_dir / SEALED_PATH),
+            "HOME": str(shell_dir / SEALED_HOME),
+            "STUB_SUBMITTER_RECORD": str(shell_dir / LAUNCHES),
+        },
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=300,
+    )
+    problems: list[str] = []
+    if done.returncode:
+        problems.append(f"bash exits {done.returncode}")
+    for stream, text in (("stdout", done.stdout), ("stderr", done.stderr)):
+        if text:
+            problems.append(f"{stream} carries {decode(text).strip()[-300:]!r}")
+    launches = recorded_launches(shell_dir)
+    want = expected_argv(stage_dir)
+    if len(launches) != 1:
+        problems.append(f"the submitter is launched {len(launches)} times, wanted once")
+    elif launches[0] != want:
+        problems.append("the submitter receives " + argument_difference(launches[0], want))
+    return problems
+
+
+def bare_path_problems(command: str, stage_dir: Path) -> list[str]:
+    """Where a command spells a shell-safe path other than bare (empty if nowhere).
+
+    A staging directory that needs no quoting has its two paths printed unquoted (issue #560): the one rule held to the printed text rather than to what Bash hands over. The flag's own spelling is Bash's to read."""
+    problems: list[str] = []
+    for flag, path in (("--tarball", stage_dir / ARCHIVE), ("--out", stage_dir / "run")):
+        if re.search(rf"{flag}'?\s+{re.escape(str(path))}(?=\s|$)", command) is None:
+            problems.append(f"{flag} does not print its shell-safe path bare")
+    return problems
+
+
+def check_submit_command(label: str, staged: Staged, plain: bool = False) -> None:
+    """The command the stager printed, run by Bash in the directory `stage` sealed, hands the stand-in submitter the arguments the stager owes it; `plain` also holds each shell-safe path to printing bare."""
+    if not staged.printed_command or staged.shell_dir is None:
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
-    problems = path_problems(staged.printed_command, staged.stage_dir, plain)
+    problems = submitter_problems(staged.printed_command, staged.stage_dir, staged.shell_dir)
+    if plain:
+        problems += bare_path_problems(staged.printed_command, staged.stage_dir)
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
 
 
-def read_word(word: str) -> str | None:
-    """One raw shell word as the shell reads it, or None when it is not one word.
-
-    Only space, tab and newline separate words, as in Bash: `shlex.split`
-    would treat a carriage return as a separator and drop it from the name, so
-    `--out\\r` would read as `--out` and the submitter would still be handed
-    an option it does not recognise."""
-    lexer = shlex.shlex(word, posix=True)
-    lexer.whitespace_split = True
-    lexer.whitespace = " \t\n"
-    lexer.commenters = ""
-    try:
-        got = list(lexer)
-    except ValueError:
-        return None
-    return got[0] if len(got) == 1 else None
-
-
-def is_submitter(name: str | None) -> bool:
-    """Whether `name` is the documented submitter, with or without a leading `./`.
-
-    Run from the checkout (flow/README.md), `./infra/aws/repo-script-submit.py`
-    and `infra/aws/repo-script-submit.py` are the same file."""
-    return name in (SUBMITTER, "./" + SUBMITTER)
-
-
-def path_problems(command: str, stage_dir: Path, plain: bool = False) -> list[str]:
-    """What is wrong with a printed command's two path arguments (empty if none).
-
-    `command` is the command as the shell would receive it and `stage_dir` the
-    stager's `--out`, whose tarball and run directory its two paths must name;
-    a hand-written command may name a directory that was never staged."""
-    wants = {"--tarball": str(stage_dir / ARCHIVE), "--out": str(stage_dir / "run")}
-    problems: list[str] = []
-    # The whole logical command, parsed and never executed: every line but the
-    # last must continue onto the next (else the shell ends the command early),
-    # and each path must be the value of its own flag, exactly once and with no
-    # further copy of it anywhere in the command.
-    joined, ends = join_continuations(command)
-    for number in ends:
-        problems.append(f"line {number} does not continue onto the next, so the shell ends the command there")
-    syntax = subprocess.run(["bash", "-n"], input=command.encode(), capture_output=True, check=False, timeout=300)
-    if syntax.returncode:
-        problems.append(f"bash -n rejects the command: {decode(syntax.stderr).strip()}")
-    try:
-        raw = raw_words(joined)
-    except ValueError as exc:
-        raw = []
-        problems.append(f"the command's shell words cannot be split: {exc}")
-    # One word list carries every argument rule, each word read as the shell
-    # reads it. A `#` begins a comment only where a word begins, as in Bash,
-    # so a hash inside a word (`--issue 211#2`) hides none of the flags after
-    # it. Executable and flags are matched by what the shell reads them as, so
-    # `'infra/aws/repo-script-submit.py'` or `'--tarball'` are the same words;
-    # only the path values keep their raw spelling for the checks below.
-    decoded = [read_word(word) for word in raw]
-    # The documented submitter invocation (flow/README.md: "run the command the
-    # stager printed ... it invokes infra/aws/repo-script-submit.py") must be
-    # the command word itself: a stdout that starts at a flag would have bash
-    # launch a program named `--tarball`, so no path would reach the submitter.
-    if not decoded or not is_submitter(decoded[0]):
-        problems.append(f"the first shell word is {raw[0] if raw else None!r}, not the submitter {SUBMITTER!r}")
-    for flag, want in wants.items():
-        # Required even when the shell would read no words at all (a command
-        # commented out whole): the path must be an argument once, and no more.
-        if decoded.count(want) != 1:
-            problems.append(f"{want!r} appears {decoded.count(want)} times as an argument")
-        # One raw shell word after the flag, cut at shell word boundaries, so
-        # an option placed after the path never joins the path's word.
-        at = [i for i, name in enumerate(decoded) if name == flag]
-        if len(at) != 1 or at[0] + 1 >= len(raw):
-            problems.append(f"{flag} appears {len(at)} times as a shell word with a value after it")
-            continue
-        word = raw[at[0] + 1]
-        got = decoded[at[0] + 1]
-        if got != want:
-            problems.append(f"shlex reads the {flag} word as {got!r}, not {want!r}")
-        if not SAFE_WORD.fullmatch(word):
-            problems.append(f"the {flag} word {word!r} is not plain shell quoting, so bash is not asked to read it")
-            continue
-        bash = subprocess.run(BASH_WORD + [word], capture_output=True, check=False, timeout=300)
-        got_word = decode(bash.stdout)
-        if bash.returncode:
-            problems.append(f"bash cannot read the {flag} word as one argument: {decode(bash.stderr).strip()}")
-        elif got_word != want:
-            problems.append(f"bash reads {flag} as {got_word!r}")
-        if plain and word != want:
-            problems.append(f"{flag} prints its plain path quoted")
-    return problems
+def hand_built(stage_dir: Path, spell: Callable[[str], str] = shlex.quote) -> str:
+    """The arguments owed for `stage_dir` as one command line, the submitter first and each word spelled by `spell`."""
+    return " ".join(spell(word) for word in [SUBMITTER, *expected_argv(stage_dir)])
 
 
 @contextmanager
 def plain_base() -> Iterator[Path]:
-    """A directory whose path needs no shell quoting, whatever `TMPDIR` is, for the numbered cases' staging output.
+    """A directory whose path needs no shell quoting, whatever `TMPDIR` is, for the staging output.
 
     The committed-pin case's printed command is asserted to print its two
-    paths unquoted, so every numbered case stages into a directory of its
-    own here, and the root must be genuinely shell-safe; the caller's
-    temporary directory may not be (a `TMPDIR` with a space). A directory
-    per case keeps `--out was created` meaningful for the cases that must
-    fail before creating one. Only the staging output goes here, never the
-    executable fixture (stub `klt`, checkout copy), which stays on the
-    caller's temporary filesystem. The writable checkout comes first
-    because it can hold the archive; `/dev/shm` may be small."""
+    paths unquoted, so every case stages into a directory of its own here,
+    and the root must be genuinely shell-safe; the caller's temporary
+    directory may not be (a `TMPDIR` with a space). The five quoted
+    directories and the hand-written commands' directory are named under
+    it for the same reason: the text Bash runs then carries no shell
+    character the fixture did not put there itself. A directory per case
+    keeps `--out was created` meaningful for the cases that must fail
+    before creating one. Only the staging output goes here, never the
+    executable fixture (stub `klt`, the sealed directory, checkout copy),
+    which stays on the caller's temporary filesystem. The writable
+    checkout comes first because it can hold the archive; `/dev/shm` may
+    be small."""
     for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
             base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
@@ -972,163 +945,46 @@ def main() -> int:
             " / ".join(line for line in base.out.splitlines() if "deck" in line),
         )
 
-        check_path_arguments(
-            "the submit command for a plain staging directory prints both paths unquoted",
+        check_submit_command(
+            "the submit command for a plain staging directory hands the submitter its arguments, both paths bare",
             base,
             plain=True,
         )
+        # The quoted directories sit under the shell-safe root as well, so
+        # the text Bash runs carries no shell character the fixture did not
+        # put there itself, whatever `TMPDIR` is named.
         for number, (carries, name) in enumerate(QUOTED_DIRS.items(), 1):
             case_dir = Path(tmp) / f"quoted-{number}"
-            check_path_arguments(
-                f"the submit command for a staging directory with {carries} carries one shell word per path",
-                stage(case_dir, unlinted, pdk, case_dir / name),
+            check_submit_command(
+                f"the submit command for a staging directory with {carries} hands the submitter its arguments",
+                stage(case_dir, unlinted, pdk, plain_root / f"quoted-{number}" / name),
             )
-        # A command printed with CRLF line endings reads to Bash as ending
-        # after the first line (the backslash escapes the carriage return and
-        # the newline ends the command). The stdout is a fixed multiline sample
-        # fed through the same extraction and validation as the real CLI's
-        # output, so it does not depend on how the stager lays its command out.
-        # Its staging directory is only named, never created: no stager runs.
-        crlf_dir = Path(tmp) / "crlf" / "stage"
-        flags = {"--tarball": str(crlf_dir / ARCHIVE), "--out": str(crlf_dir / "run")}
-        sample = (
-            "[stage] done\r\n\r\nSubmit it with:\r\n\r\n"
-            f"klt submit \\\r\n  --tarball {shlex.quote(flags['--tarball'])} \\\r\n  --out {shlex.quote(flags['--out'])}\r\n"
-        )
-        crlf = printed_command_of(sample)
-        crlf_problems = path_problems(crlf, crlf_dir)
-        check(
-            "a command the stager prints with CRLF line endings is flagged, not read as continued",
-            "\r\n" in crlf and any("does not continue" in p for p in crlf_problems),
-            f"{crlf_problems}",
-        )
-        # The final argument keeps a carriage return the stager prints before
-        # its closing LF: Bash reads it as part of the path.
-        tail = printed_command_of("Submit it with:\n\nklt submit --out /stage/run\r\n")
-        check(
-            "extraction drops only the final LF, keeping a carriage return on the last argument",
-            tail == "klt submit --out /stage/run\r",
-            f"{tail!r}",
-        )
-        # A backslash-newline inside single quotes is part of the path, not a
-        # continuation: dropping it names another file. The same text, with the
-        # characters moved out of the quotes, is an ordinary continuation.
-        # The words are built here, not cut out of the CLI's output, so the
-        # fixture does not depend on how the stager chooses to quote or space
-        # its arguments, and its staging directory is only named, never
-        # created: no stager runs for it.
-        newline_dir = Path(tmp) / "malformed" / "corner\nrun"
-        wants = {"--tarball": str(newline_dir / ARCHIVE), "--out": str(newline_dir / "run")}
+        # The check is shown able to fail, on hand-written commands built
+        # from the arguments owed for a directory that is only named, never
+        # created: no stager runs for it. Spelled another way, on one line,
+        # the same arguments pass; each defect after it has to be flagged,
+        # and the first is one the reader this replaced passed.
+        control_dir = plain_root / "hand-written" / "corner\nrun"
 
-        def hand_built(smuggle: str = "") -> str:
-            words = {}
-            for flag, want in wants.items():
-                word = shlex.quote(want)
-                if flag == smuggle:
-                    cut = word.index("corner") + len("corner")
-                    word = word[:cut] + "\\\n" + word[cut:]
-                words[flag] = word
-            return f"{SUBMITTER} \\\n  --tarball {words['--tarball']} \\\n  --out {words['--out']}"
+        def smuggle(word: str) -> str:
+            return shlex.quote(word).replace("/corner", "/corner\\\n", 1)
 
-        problems = path_problems(hand_built(), newline_dir)
-        check(
-            "a hand-built single-quoted command for a newline-bearing directory passes",
-            not problems,
-            f"{problems}",
-        )
-        for flag in ("--tarball", "--out"):
-            broken = hand_built(flag)
-            problems = path_problems(broken, newline_dir)
-            check(
-                f"a backslash-newline smuggled inside the single-quoted {flag} path is flagged",
-                any(flag in p for p in problems),
-                f"no problem named {flag}: {problems}",
-            )
-        # The printed command must begin at the submitter: a stdout that starts
-        # at `--tarball` (first word dropped) or at another program is flagged.
-        full = hand_built()
-        for label, command in (
-            ("starts at --tarball (submitter word dropped)", full.split(" ", 1)[1]),
-            ("starts with another program", full.replace(SUBMITTER, "klt submit", 1)),
-        ):
-            problems = path_problems(command, newline_dir)
-            check(
-                f"a command that {label} is flagged",
-                any("submitter" in p for p in problems),
-                f"no submitter problem: {problems}",
-            )
-        # A carriage return is not a word separator in Bash: on the executable
-        # or either flag it makes a different word, which the submitter would
-        # not recognise, so the command must be flagged.
-        for label, command in (
-            ("the submitter", full.replace(SUBMITTER, SUBMITTER + "\r", 1)),
-            ("--tarball", full.replace("--tarball ", "--tarball\r ", 1)),
-            ("--out", full.replace("--out ", "--out\r ", 1)),
-        ):
-            check(
-                f"a carriage return after {label} is flagged",
-                command != full and bool(path_problems(command, newline_dir)),
-                f"no problem for {command!r}",
-            )
-        lead = printed_command_of("Submit it:\n\n  \r" + full + "\n")
-        check(
-            "a carriage return before the executable survives the extraction and is flagged",
-            lead.startswith("\r" + SUBMITTER) and bool(path_problems(lead, newline_dir)),
-            repr(lead[:60]),
-        )
-        # Run from the checkout, `./infra/...` names the same submitter.
-        dotted = full.replace(SUBMITTER, "./" + SUBMITTER, 1)
-        problems = path_problems(dotted, newline_dir)
-        check(
-            "the submitter with a leading ./ is accepted",
-            not problems,
-            f"{problems}",
-        )
-        # The arguments are read from one word list, split as Bash splits a
-        # line: a `#` begins a comment only at the start of a word. Inside a
-        # word it is an ordinary character, so the flags after it are still
-        # seen; a whole-line `shlex.split` with comments would end the line
-        # at that hash and report every later flag missing. The staging
-        # directory is only named, never created: no stager runs for it.
-        argument_dir = Path(tmp) / "arguments"
-        tarball = shlex.quote(str(argument_dir / ARCHIVE))
-        run_dir = shlex.quote(str(argument_dir / "run"))
-        flags = f"--tarball {tarball} --out {run_dir}"
-        problems = path_problems(f"{SUBMITTER} --issue 211#2 {flags}", argument_dir)
-        check(
-            "a hash inside an unrelated word does not hide the flags after it",
-            not problems,
-            f"{problems}",
-        )
-        problems = path_problems(f"{SUBMITTER} # {flags}", argument_dir)
-        check(
-            "a hash that begins a word comments out the flags after it",
-            any("--tarball appears 0 times" in p for p in problems) and any("--out appears 0 times" in p for p in problems),
-            f"{problems}",
-        )
-        # A second copy of a path is a second argument, flagged, though its
-        # flag is still followed by the right word.
-        doubled = f"{SUBMITTER} --tarball {tarball} {tarball} --out {run_dir}"
-        problems = path_problems(doubled, argument_dir)
-        check(
-            "a second copy of a path is flagged as appearing twice",
-            any("appears 2 times" in p for p in problems),
-            f"{problems}",
-        )
-        # Each flag once: a second --tarball is flagged, whatever follows it.
-        repeated = f"{SUBMITTER} --tarball {tarball} --tarball /elsewhere/source.tar.gz --out {run_dir}"
-        problems = path_problems(repeated, argument_dir)
-        check(
-            "a repeated flag is flagged as appearing twice",
-            any("--tarball appears 2 times" in p for p in problems),
-            f"{problems}",
-        )
-        check(
-            "a continuation outside quotes joins and one inside single quotes stays",
-            join_continuations("a \\\n b '\\\n' c") == ("a  b '\\\n' c", [])
-            and join_continuations("a\nb") == ("a\nb", [1]),
-            repr((join_continuations("a \\\n b '\\\n' c"), join_continuations("a\nb"))),
-        )
+        controls = [
+            ("spells the same arguments on one line", hand_built(control_dir), ""),
+            ("drops --wait-for-capacity", hand_built(control_dir).replace(" --wait-for-capacity 600", ""), "the submitter receives"),
+            ("smuggles a backslash-newline into each single-quoted path", hand_built(control_dir, smuggle), "the submitter receives"),
+            ("launches the submitter a second time", "\n".join([hand_built(control_dir)] * 2), "launched 2 times"),
+        ]
+        for number, (defect, command, problem) in enumerate(controls, 1):
+            found = submitter_problems(command, control_dir, seal(Path(tmp) / f"control-{number}"))
+            if problem:
+                check(
+                    f"a hand-written command that {defect} is flagged",
+                    any(problem in p for p in found),
+                    f"no problem naming {problem!r}: {found}",
+                )
+            else:
+                check(f"a hand-written command that {defect} is accepted", not found, " / ".join(found))
     total = checks_run
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
