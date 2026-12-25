@@ -37,7 +37,7 @@
     "7": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
     "8": {
       "file": "verification/signoff/evidence/item-8-characterization.json",
-      "content_hash": "sha256:a879c927436dcb1b260b9f42b127941a9fad8c9bc7d521f1954079cd0ef6391a"
+      "content_hash": "sha256:7f2385e99b59023b026ea99cf1e08b86ef5dbe7154e619e550658435bcfa3fa2"
     },
     "9": {
       "file": "verification/signoff/evidence/item-9-testbenches.json",

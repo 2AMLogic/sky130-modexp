@@ -6,11 +6,9 @@ The audited artifact for T1 item 8. `klt signoff` binds the sibling
 without the envelope and the manifest pin being regenerated. Paths are
 repo-root-relative.
 
-This report **aggregates committed evidence; it measures nothing itself**
-except the power estimate in section 4, whose own record is appended under
-`verification/records/power-estimate/`. Every verdict names the record it
-rests on. It compares no figure with any external design's numbers
-(`docs/baseline.md`).
+This report aggregates the records under `verification/records/`. Each
+verdict names its source. The report makes no comparison with external
+designs (`docs/baseline.md`).
 
 Design under test: `modexp`, `WIDTH=16` primary, sky130A
 (`open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`), routed layout
@@ -173,31 +171,32 @@ they are not interchangeable. No area bound is ratified (Decision 4).
 
 ## 4. Power
 
-One new measurement, recorded as
-`verification/records/power-estimate/records/20261027-014000-98bf55d.md`.
+At `tt_025C_1v80`, the estimated block power for 40 randomized
+exponentiations at 100 MHz is **1.1598 mW** with post-route wire capacitance.
+[Power record `20261225-231406-0b39126`](../../records/power-estimate/records/20261225-231406-0b39126.md)
+compares four `klt sta` runs on `layout/modexp.def` with a propagated 10 ns clock.
 
-| Item | Value |
-|---|---|
-| Method | OpenROAD `report_power` (`flow/report-power.tcl`) on the routed `layout/modexp.def`, `openroad 26Q3-1510-g6cb3f2b704` |
-| Corner | `tt_025C_1v80` only |
-| Clock | 100 MHz (10 ns) on `clk` |
-| Activity | stated default: `set_power_activity -global -activity 0.1 -duty 0.5` on every non-clock pin; no VCD, no workload |
-| Parasitics | none annotated (no SPEF, no `estimate_parasitics`) |
-| Total | **0.979 mW** (internal 0.764 mW, switching 0.215 mW, leakage 3.3 nW) |
-| Split | sequential 0.583 mW (59.5 %), clock network 0.298 mW (30.4 %), combinational 0.0986 mW (10.1 %) |
+| Activity | Nominal SPEF | Internal (mW) | Switching (mW) | Leakage (nW) | Total (mW) |
+|---|---|---:|---:|---:|---:|
+| Global 0.1, duty 0.5 | No | 0.744075 | 0.215099 | 3.28593 | 0.9592 |
+| Global 0.1, duty 0.5 | Yes | 0.744289 | 0.322869 | 3.28593 | 1.0672 |
+| Workload | No | 0.782539 | 0.254870 | 3.30296 | 1.0374 |
+| Workload | Yes | 0.783169 | 0.376576 | 3.30296 | **1.1598** |
 
-Limits: this is an estimate under an assumed activity, not the power of a
-real workload and not a signoff number. Wire capacitance is absent from the
-switching term, so switching power is understated. One corner only; power at
-the other 17 corners is out of scope here. There is no ratified power bound,
-so the figure is **reported, no ratified bound**.
+The SPEF adds 0.121706 mW to the workload's switching term. With the SPEF
+held fixed, using the workload increases total power by 0.0926 mW over the
+global assumption. The previous 0.979 mW estimate used an ideal clock.
+Changing only the first row's clock to ideal reproduces it (0.9791 mW).
 
-For reference, the item 5 `klt sta` envelope carries `estimated_power_mw`
-at every corner under OpenSTA's default activity, at that corner's
-decision-record-0021 period with a propagated clock (0.8156 mW at
-`tt_025C_1v80`, 0.0616 mW to 1.0045 mW across the 18 corners). Those values
-use a different, unstated-to-the-user activity default and are not the
-figure above.
+The bit-exact run on `layout/modexp.v` passed both tests. Activity covers
+the 18,043 cycles of the random workload (seed 0), excluding reset and
+directed cases. The converter supplies transitions per cycle and high-time
+fraction for all 2,430 connected signal pins. OpenSTA handles clock activity.
+The functional models use `UNIT_DELAY #1`, so glitch activity does not
+represent silicon. The SPEF models lumped wire capacitance (see
+[the extraction comparison](../../records/sta-corner-sweep/records/20261225-200326-693dcae.md)).
+This single-corner estimate is specific to the workload. It provides
+neither a bound nor a silicon measurement. The spec sets no power target.
 
 ## 5. What this report does not cover
 
