@@ -44,6 +44,12 @@ numbers, the negative controls and the bounds; `docs/signoff-claim.md`'s
 "Deck coverage gaps" carries the summary. Nothing here replaces the curated
 report above, which stays the committed artifact of this directory.
 
+Issue #797 then turned the deck's floating-metal group on as well
+(`floating_met=true`): 0 violations in 261 rule categories on the same GDS,
+`m1.x` to `m5.x` reporting 0 with a planted floating shape on each metal
+reported at its location. Record
+`verification/records/drc-lvs/records/20261225-190204-47d7390.md`.
+
 ## Deck coverage
 
 The deck is a curated subset of the sky130 design rules, not the full design
