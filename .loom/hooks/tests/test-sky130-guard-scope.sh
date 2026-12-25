@@ -92,11 +92,23 @@ for cmd in \
     check "$main" "$cmd" deny 'rm target .* is an unexpanded shell variable'
 done
 
-# The worktree and /tmp have independent allowances. Use the private scratch
-# volume on dispatched workers whose home is read-only.
-scratch_parent=$HOME
-if [[ ! -w "$scratch_parent" ]]; then
-    scratch_parent=${TMPDIR:?need a writable home or private scratch volume}
+# The identity cases need a fixture that only session ownership can admit. The
+# guard allows ordinary temporary paths before it consults ownership, so a
+# fixture there would test that rule instead. Dispatched workers whose home is
+# read-only need TMPDIR on a private scratch volume.
+scratch_parent=
+for candidate in "${HOME:-}" "${TMPDIR:-}"; do
+    [[ -n "$candidate" && -d "$candidate" && -w "$candidate" ]] || continue
+    candidate=$(CDPATH='' cd -- "$candidate" && pwd -P)
+    case "$candidate/" in
+        /tmp/*|/private/tmp/*|/var/tmp/*|/private/var/tmp/*) ;;
+        /var/folders/*|/private/var/folders/*|*/claude-*/*/scratchpad/*) ;;
+        *) scratch_parent=$candidate; break ;;
+    esac
+done
+if [[ -z "$scratch_parent" ]]; then
+    echo 'ERROR: the session-identity checks need a writable HOME or TMPDIR outside the temporary paths the guard always allows' >&2
+    exit 1
 fi
 scratch=$(mktemp -d "$scratch_parent/.sky130-guard.XXXXXXXX")
 trap 'rm -rf "$main" "$scratch"' EXIT
