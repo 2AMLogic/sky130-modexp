@@ -10,7 +10,12 @@ synthesis, OpenROAD for place-and-route.
 **Status: T1 sim-validated.** The routed GDS is DRC clean and LVS `match`
 against its as-built netlist. Gate-level verification passes, and the
 committed layout meets the ratified per-corner timing targets at all 18
-corners. The design has yet to tape out or be measured in silicon.
+corners in a run without parasitics. Timed with its extracted SPEF, the same
+layout misses setup at eight slow-silicon corners ([record
+`20261221-170000-977d117`](verification/records/sta-corner-sweep/records/20261221-170000-977d117.md)),
+and what the block is held to at those corners is left to the operator by
+[DR-0024](spec/decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md)
+(`proposed`). The design has yet to tape out or be measured in silicon.
 
 **Built agent-native.** Every line of RTL, every testbench, every decision
 record and line of documentation in this repo was produced by AI agents
@@ -79,7 +84,15 @@ measured silicon. **Current position: T1 sim-validated.** The
 met and one not applicable. Propagated-clock STA reports zero setup and hold
 violations at all 18 ratified DR-0021 per-corner targets. Setup margins at the
 seven revised slow corners are thin. The sweep used no SPEF or clock
-uncertainty. The delay-annotated gate-level regression passes
+uncertainty, so that result is for a run without parasitics. A later run of
+the same layout with its extracted SPEF ([record
+`20261221-170000-977d117`](verification/records/sta-corner-sweep/records/20261221-170000-977d117.md))
+shows setup slack of -1.44350 ns to -6.06777 ns at eight slow-silicon
+corners (worst at the binding corner `ss_n40C_1v28`), and the other ten
+corners still meet their periods; what the block is held to at the eight is
+the operator's choice
+([DR-0024](spec/decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md),
+`proposed`). The delay-annotated gate-level regression passes
 with partial SDF annotation. Icarus back-annotates net delays and drops the
 `TIMINGCHECK` sections. See the [signoff claim](docs/signoff-claim.md)
 and [gate-level verification guide](verification/gate-level/README.md).

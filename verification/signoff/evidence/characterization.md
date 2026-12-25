@@ -92,6 +92,64 @@ numbers and leave no allowance for wire parasitics. For reference 100 MHz
 (10.0 ns) closes at 10 of the 18 corners. The binding (slowest) corner is
 `ss_n40C_1v28`.
 
+### 2.1 The same layout timed with its extracted SPEF (record `20261221-170000-977d117`)
+
+**A separate measurement, kept apart from the table above. It changes no
+verdict in this report.** Record
+`verification/records/sta-corner-sweep/records/20261221-170000-977d117.md`
+times the same routed DEF over the same 18 corners, at the same DR-0021
+periods and with the same propagated clock, with one field added: the
+layout's own post-route SPEF (`klt extract`, interconnect corner `nom`; 754
+of 754 nets annotated at every corner). Its no-SPEF control reproduces record
+`20261214-060400-cf4ab83` at every corner (largest setup or hold slack
+difference 0.0 ns), so the differences below are the wire RC.
+
+| Corner | DR-0021 period (ns) | Setup slack, extracted SPEF (ns) | Hold slack, extracted SPEF (ns) | Setup violators | DR-0021 period, extracted SPEF |
+|---|---|---|---|---|---|
+| ff_100C_1v65 | 10.00 | 5.32407 | 0.32384 | 0 | meets |
+| ff_100C_1v95 | 10.00 | 6.35464 | 0.25823 | 0 | meets |
+| ff_n40C_1v56 | 10.00 | 3.98877 | 0.37244 | 0 | meets |
+| ff_n40C_1v65 | 10.00 | 4.81906 | 0.33162 | 0 | meets |
+| ff_n40C_1v76 | 10.00 | 5.53117 | 0.29265 | 0 | meets |
+| ff_n40C_1v95 | 10.00 | 6.33843 | 0.24664 | 0 | meets |
+| ff_n40C_1v95_ccsnoise | 10.00 | 6.33843 | 0.24664 | 0 | meets |
+| tt_025C_1v80 | 10.00 | 4.04055 | 0.38813 | 0 | meets |
+| tt_100C_1v80 | 10.00 | 4.14173 | 0.39440 | 0 | meets |
+| ss_100C_1v40 | 14.87 | -2.11231 | 1.12810 | 16 | **misses** |
+| ss_100C_1v60 | 10.22 | -1.44350 | 0.78554 | 16 | **misses** |
+| **ss_n40C_1v28 (binding)** | 40.34 | -6.06777 | 2.29126 | 16 | **misses** |
+| ss_n40C_1v35 | 27.32 | -4.07510 | 1.69388 | 16 | **misses** |
+| ss_n40C_1v40 | 22.05 | -3.25914 | 1.40381 | 16 | **misses** |
+| ss_n40C_1v44 | 18.98 | -2.79387 | 1.22516 | 16 | **misses** |
+| ss_n40C_1v60 | 11.95 | -1.70644 | 0.81604 | 16 | **misses** |
+| ss_n40C_1v60_ccsnoise | 11.95 | -1.70644 | 0.81604 | 16 | **misses** |
+| ss_n40C_1v76 | 10.00 | 0.20954 | 0.60212 | 0 | meets |
+
+With its extracted SPEF the layout **misses setup at 8 of the 18 corners**.
+All eight are slow-silicon corners whose DR-0021 period was set to the
+measured no-SPEF critical-path delay; their setup slack ends at **-1.44350
+ns** (`ss_100C_1v60`) to **-6.06777 ns** (`ss_n40C_1v28`), with 16 setup
+violators at each. The ten corners held to 100 MHz still meet 10.0 ns;
+`ss_n40C_1v76` meets it by the least (+0.20954 ns). Hold slack is
+non-negative at all 18 (smallest +0.24664 ns).
+
+Limits on this measurement, from the record: one SPEF, extracted at
+interconnect corner `nom`, annotates all 18 Liberty corners, and a `max` RC
+reading was not run and could be worse; there is no clock uncertainty, no
+timing derate and no I/O delay, with the same 17 unconstrained endpoints as
+the no-SPEF run; and the extractor is the repository's own `klt extract`,
+not cross-checked against a second extractor, so this is not a signoff-grade
+parasitic result.
+
+**No grade changes.** T1 item 5 stays graded on record
+`20261214-060400-cf4ab83`, the no-SPEF run, as
+`verification/signoff/block-manifest.json` cites it, and the Clock row keeps
+its `pass (per-corner, no SPEF)` verdict. What the block is held to at the
+eight corners is the operator's choice: the `proposed` decision record
+`spec/decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md`
+sets out the choices and picks none. `docs/signoff-claim.md` carries the same
+disclosure.
+
 The item 5 disclosure is carried in `verification/signoff/README.md`, not
 restated. The decisions behind the Clock row are
 `spec/decision-records/0004-slow-corner-closure-is-cell-selection-bound-and-the-disclosed-t1-item-5-exception.md`
