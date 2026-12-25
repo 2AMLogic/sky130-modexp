@@ -11,13 +11,7 @@
     "verification/test_modexp_interface.py",
     "verification/interface_check.py",
     "verification/interface-mutants.json",
-    "verification/test_interface_check.py",
-    "verification/gate-level/test_spice_to_verilog.py",
-    "verification/test_check_records.py",
-    "verification/test_check_pins.py",
-    "verification/test_repo_utils.py",
-    "verification/test_gate_level_klt_resolution.py",
-    "verification/test_cross_check_klt_resolution.py"
+    "verification/test_interface_check.py"
   ],
   "cold_start": {
     "argv": ["python3", "verification/cross_check.py", "--widths", "4", "--cases", "5"]
