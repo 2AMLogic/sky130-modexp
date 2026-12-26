@@ -645,12 +645,12 @@ fi
 # #582, #596): setup-env.sh and the two shared CI installers,
 # scripts/install-cocotb.sh and scripts/install-klt.sh, run against a sandbox
 # copy of the pin files and of the one pin helper they source,
-# scripts/pin-env.sh, with stubbed python3/pip/sudo/klt that install
-# nothing and only echo their arguments. Bumping the sandbox's copy of one
-# pin file alone must move every recorded spec that names that package.
-# setup-env.sh reuses the sandbox's fake .venv, whose pip refuses the
-# klayout-tools install so the script stops right after both specs were
-# passed.
+# scripts/pin-env.sh, with stubbed python3/sudo/klt that install nothing and
+# only echo their arguments. Bumping the sandbox's copy of one pin file alone
+# must move every recorded spec that names that package. The sandbox's fake
+# .venv, which setup-env.sh reuses, holds nothing but its interpreter: pip is
+# reached through that (`-m pip`), never through a launcher, and it refuses the
+# klayout-tools install so the script stops right after both specs were passed.
 #
 # The workflow is read as text only -- never rebuilt into shell or executed:
 # each required CI job must invoke each shared installer exactly once (the
@@ -678,9 +678,11 @@ printf 'python3'
 printf ' %s' "$@"
 printf '\n'
 EOF
-cat > "${PIN_SB}/.venv/bin/pip" <<'EOF'
+cat > "${PIN_SB}/.venv/bin/python3" <<'EOF'
 #!/bin/sh
-printf 'venv-pip'
+# The sandbox venv's interpreter, and the only executable in its bin/: there
+# is no pip launcher for setup-env.sh to reach for instead of `-m pip`.
+printf 'venv-python3'
 printf ' %s' "$@"
 printf '\n'
 case " $* " in *" klayout-tools=="*) exit 1 ;; esac
@@ -688,8 +690,7 @@ exit 0
 EOF
 printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
-chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
-cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
+chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/python3"
 # The same stubs with pip refusing the install: this python3 records its
 # arguments, then exits 3 (a status no FATAL path uses) for any command.
 cp -R "${PIN_SB}/stub-bin" "${PIN_SB}/pipfail-bin"
@@ -779,7 +780,7 @@ run_signoff_check() { # run-signoff.sh --check on the pin sandbox, under a confl
     "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
-  printf '%s\n' "$2" | grep -E '^(python3|venv-pip) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
+  printf '%s\n' "$2" | grep -E '^(python3|venv-python3) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
 }
 ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
   printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
@@ -998,66 +999,113 @@ done
 
 echo "-- setup-env.sh pip retry hint --"
 
-# When setup-env.sh's package install fails it prints a command to re-run for
-# pip's own diagnostics (issue #692). That command has to reproduce the failed
-# install: the same venv pip, the same exact requirements, only `--quiet`
-# dropped. The hint is executed here rather than pattern-matched, so what is
-# compared is what an operator pasting it would actually run. The sandbox path
-# contains a space, so an unescaped pip path cannot pass, and a backslash, so
-# neither can an escaped one that is printed through something that expands
-# backslashes again (the xpg_echo case below). This sandbox's stub pip reports
-# its own path, so some other pip cannot stand in for the venv's, and its
-# argument count, so the requirements cannot arrive joined into one argument:
-# the space-joined line it prints would read the same either way.
+# When one of setup-env.sh's package installs fails it prints a command to
+# re-run for pip's own diagnostics (issue #692). That command has to reproduce
+# the failed install: the venv's own interpreter (`VENV_PY -m pip`), the same
+# exact requirements, only `--quiet` dropped (issue #884). The hint is executed
+# here rather than pattern-matched, so what is compared is what an operator
+# pasting it would actually run. The sandbox path contains a space, so an
+# unescaped interpreter path cannot pass, and a backslash, so neither can an
+# escaped one that is printed through something that expands backslashes again
+# (the xpg_echo case below). The sandbox venv's interpreter is the only
+# executable in its bin: a setup-env.sh that reached for a pip launcher would
+# stop on a missing file instead. The stub reports its own path, so some other
+# interpreter cannot stand in for the venv's, and its argument count, so the
+# requirements cannot arrive joined into one argument: the space-joined line it
+# prints would read the same either way.
 RETRY_SB="${SANDBOX}/retry\\path repo"
-RETRY_PIP="${RETRY_SB}/.venv/bin/pip"
+RETRY_PY="${RETRY_SB}/.venv/bin/python3"
 PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
 mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
 cp -R "${PIN_SB}/stub-bin" "${RETRY_SB}/"
-cat > "${RETRY_PIP}" <<'EOF'
+retry_python_stub() { # $1 = the package whose pip install the stub refuses (exit 1); every other invocation is transcribed and succeeds
+  sed "s/@REFUSED@/$1/" <<'EOF' > "${RETRY_PY}"
 #!/bin/sh
-printf 'pip[%s] %d args:' "$0" "$#"
+printf 'python3[%s] %d args:' "$0" "$#"
 printf ' %s' "$@"
 printf '\n'
-case " $* " in *" klayout-tools=="*) exit 1 ;; esac
+case " $* " in *" @REFUSED@=="*) exit 1 ;; esac
 exit 0
 EOF
-chmod +x "${RETRY_PIP}"
-cp "${RETRY_PIP}" "${RETRY_SB}/.venv/bin/python3"
-check_retry_hint() { # $1 = case label, $2 = klt release, $3 = cocotb release the sandbox's pin files declare, $4... = run_setup_env's extra `env` words
-  local label="$1" reqs out rc install_line retry_cmd retry_out retry_rc
-  reqs="klayout-tools==$2 cocotb==$3 ciel==${PINNED_CIEL_VER}"
-  shift 3
-  out="$(run_setup_env "${RETRY_SB}" "$@")"; rc=$?
-  install_line="$(printf '%s\n' "${out}" | grep -F -- "pip[${RETRY_PIP}] " | grep -F -- 'klayout-tools==')"
-  if [ "${rc}" -eq 1 ] && [ "${install_line}" = "pip[${RETRY_PIP}] 5 args: install --quiet ${reqs}" ]; then
-    ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails"
+  chmod +x "${RETRY_PY}"
+}
+venv_python_call() { # $... = one invocation of the venv's interpreter; the line the stub prints for it
+  printf 'python3[%s] %d args:' "${RETRY_PY}" "$#"
+  printf ' %s' "$@"
+  printf '\n'
+}
+venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of the venv's interpreter it shows, in order -- the lines that are the stub's transcript, not a message quoting one
+  local line
+  while IFS= read -r line; do
+    case "${line}" in "python3[${RETRY_PY}] "*) printf '%s\n' "${line}" ;; esac
+  done <<< "$1"
+}
+check_venv_python_calls() { # $1 = case label, $2... = the invocations of the venv's interpreter setup-env.sh must make, in order and no others, each as the stub transcribes it
+  local label="$1" got want; shift
+  want="$(printf '%s\n' "$@")"
+  got="$(venv_python_calls "$(run_setup_env "${RETRY_SB}")")"
+  if [ "${got}" = "${want}" ]; then
+    ok "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher"
   else
-    no "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails" \
+    no "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher" \
+      "got: $(printf '%s' "${got}" | tr '\n' '|') | want: $(printf '%s' "${want}" | tr '\n' '|')"
+  fi
+}
+check_retry_hint() { # $1 = case label, $2 = the package whose install the sandbox stub refuses (the install under test), $3 = xpg to run the script with bash's xpg_echo on, anything else plain, $4... = that install's exact requirements, one per argument
+  local label="$1" refused="$2" mode="$3" reqs quiet_line retry_line out rc install_line retry_cmd retry_out retry_rc
+  shift 3
+  reqs="$*"
+  # What the stub transcribes when setup-env.sh runs the install (--quiet, so
+  # pip's diagnostics are hidden) and when the printed retry re-runs it.
+  quiet_line="$(venv_python_call -m pip install --quiet "$@")"
+  retry_line="$(venv_python_call -m pip install "$@")"
+  if [ "${mode}" = xpg ]; then out="$(run_setup_env "${RETRY_SB}" bash -O xpg_echo)"; else out="$(run_setup_env "${RETRY_SB}")"; fi; rc=$?
+  install_line="$(venv_python_calls "${out}" | grep -F -- "${refused}==")"
+  if [ "${rc}" -eq 1 ] && [ "${install_line}" = "${quiet_line}" ]; then
+    ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails"
+  else
+    no "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails" \
       "exit ${rc}, install: ${install_line:-<none>}"
   fi
   # The command is the line the script prints right after its "re-run" pointer.
   retry_cmd="$(printf '%s\n' "${out}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
   retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
-  if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "pip[${RETRY_PIP}] 4 args: install ${reqs}" ]; then
-    ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet"
+  if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
+    ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
   else
-    no "setup-env.sh (${label}) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet" \
+    no "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet" \
       "printed: ${retry_cmd:-<none>} | ran as (exit ${retry_rc}): ${retry_out:-<no output>}"
   fi
 }
 cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
-check_retry_hint "pinned releases" "${PINNED_KLT_VER}" "${PINNED_COCOTB_VER}"
+retry_python_stub klayout-tools
+klt_reqs=("klayout-tools==${PINNED_KLT_VER}" "cocotb==${PINNED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}")
+check_venv_python_calls "pinned releases" \
+  "$(venv_python_call -m pip install --quiet --upgrade pip)" \
+  "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")"
+check_retry_hint "pinned releases" klayout-tools plain "${klt_reqs[@]}"
 # The same install with the script's `echo` expanding backslash escapes
 # (bash's `xpg_echo`: on by an exported BASHOPTS, or in a bash built with it as
 # the default). %q's escaping has to reach the terminal as %q produced it; an
-# `echo` that halves the path's doubled backslash prints a command naming a
-# pip that does not exist.
-check_retry_hint "pinned releases, xpg_echo on" "${PINNED_KLT_VER}" "${PINNED_COCOTB_VER}" bash -O xpg_echo
+# `echo` that halves the path's doubled backslash prints a command naming an
+# interpreter that does not exist.
+check_retry_hint "pinned releases, xpg_echo on" klayout-tools xpg "${klt_reqs[@]}"
+# The second install, the pinned Yosys wheel, prints its retry the same way.
+retry_python_stub yowasp-yosys
+yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
+check_venv_python_calls "pinned Yosys wheel" \
+  "$(venv_python_call -m pip install --quiet --upgrade pip)" \
+  "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
+  "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
+check_retry_hint "pinned Yosys wheel" yowasp-yosys plain "${yowasp_reqs[@]}"
+check_retry_hint "pinned Yosys wheel, xpg_echo on" yowasp-yosys xpg "${yowasp_reqs[@]}"
+retry_python_stub klayout-tools
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
-check_retry_hint "both pin files bumped" "${BUMPED_KLT_VER}" "${BUMPED_COCOTB_VER}"
+check_retry_hint "both pin files bumped" klayout-tools plain \
+  "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
 
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
