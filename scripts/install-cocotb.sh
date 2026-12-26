@@ -6,7 +6,9 @@
 # The one executable form of the CI cocotb install (issues #558, #582): the
 # `cross-check` and `signoff` jobs in .github/workflows/ci.yml both invoke
 # this script instead of each carrying its own copy of the "clear the
-# ambient version, read the pin, pip install" shell body. The release is
+# ambient version, read the pin, pip install" shell body. All three steps
+# are `pin_env_ci_install`, the one CI pip line that scripts/pin-env.sh
+# also runs for scripts/install-klt.sh (issue #856). The release is
 # whatever scripts/cocotb-pin.sh declares (`COCOTB_VERSION`); an inherited
 # COCOTB_VERSION is ignored, so an ambient value cannot pick the release.
 #
@@ -33,6 +35,4 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   echo "FATAL: cannot source ${REPO_ROOT}/scripts/pin-env.sh -- it must travel with this script." >&2
   exit 1
 }
-pin_env_require_version cocotb "${REPO_ROOT}/scripts/cocotb-pin.sh" COCOTB_VERSION
-
-python3 -m pip install --disable-pip-version-check "cocotb==${COCOTB_VERSION}"
+pin_env_ci_install cocotb "${REPO_ROOT}/scripts/cocotb-pin.sh" COCOTB_VERSION cocotb

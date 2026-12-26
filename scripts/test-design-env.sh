@@ -547,6 +547,17 @@ printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
 cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
+# The same stubs with pip refusing the install: this python3 records its
+# arguments, then exits 3 (a status no FATAL path uses) for any command.
+cp -R "${PIN_SB}/stub-bin" "${PIN_SB}/pipfail-bin"
+cat > "${PIN_SB}/pipfail-bin/python3" <<'EOF'
+#!/bin/sh
+printf 'python3'
+printf ' %s' "$@"
+printf '\n'
+exit 3
+EOF
+chmod +x "${PIN_SB}/pipfail-bin/python3"
 # Wiring: every required CI job invokes each shared installer exactly once,
 # as a command of its own inside a step's `run` value (inline or block scalar).
 # Only `run` values are scanned: block scalars under any other key (an `env`
@@ -603,8 +614,8 @@ wiring_failures() { # $1 = workflow file, $2 = installer; prints each required j
     fi
   done
 }
-run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables
-  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" \
+run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables; $2 = the stub directory under PIN_SB that goes first on PATH (default: stub-bin)
+  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/${2:-stub-bin}:/usr/bin:/bin" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
@@ -620,6 +631,9 @@ run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs 
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
   printf '%s\n' "$2" | grep -E '^(python3|venv-pip) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
+}
+ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
+  printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
 }
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
@@ -685,6 +699,11 @@ if [ "${rc}" -eq 0 ] && [ "$(pip_args cocotb "${out}")" = "cocotb==${PINNED_COCO
 else
   no "${COCOTB_INSTALLER} records exactly cocotb==COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
 fi
+if [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
+  ok "${COCOTB_INSTALLER} hands python3 exactly one command, python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}, the requirement as one argument"
+else
+  no "${COCOTB_INSTALLER} hands python3 exactly one command with the requirement as one argument" "got: $(printf '%s' "${out}" | tr '\n' '|')"
+fi
 
 # One run on the unmodified sandbox is the setup-env.sh baseline for both
 # pins, so each of the two assertions on it -- the cocotb one here and the
@@ -736,6 +755,11 @@ else
   no "${KLT_INSTALLER} records exactly klayout-tools==KLT_VERSION from scripts/klt-pin.sh, then prints klt --version" \
     "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
 fi
+if [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
+  ok "${KLT_INSTALLER} hands python3 exactly one command, python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, the requirement as one argument, and then runs nothing but klt"
+else
+  no "${KLT_INSTALLER} hands python3 exactly one command with the requirement as one argument, and then runs nothing but klt" "got: $(printf '%s' "${out}" | tr '\n' '|')"
+fi
 
 if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args klayout-tools "${baseline_setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
   ok "setup-env.sh installs klt at KLT_VERSION=${PINNED_KLT_VER} from scripts/klt-pin.sh"
@@ -745,6 +769,23 @@ fi
 
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
 pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER}" "${BUMPED_KLT_VER}"
+
+# Both installers install through pin_env_ci_install, the one CI pip step in
+# scripts/pin-env.sh (issue #856), so pip's failure is the installer's: when
+# pip refuses the install, each exits with pip's status -- 3 here, not the
+# FATAL 1 of a broken pin -- after that one command and before anything else,
+# klt's version probe included, runs.
+for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
+             "scripts/install-klt.sh klayout-tools==${PINNED_KLT_VER}"; do
+  read -r installer requirement <<< "${entry}"
+  out="$(run_installer "${installer}" pipfail-bin)"; rc=$?
+  if [ "${rc}" -eq 3 ] && [ "${out}" = "$(ci_pip_cmd "${requirement}")" ]; then
+    ok "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  else
+    no "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it" \
+      "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  fi
+done
 
 # The same proof for the installers and setup-env.sh as for the signoff driver
 # above: each stops at a broken pin before any stubbed tool runs. Each entry
