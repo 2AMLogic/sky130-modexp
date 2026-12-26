@@ -9,7 +9,9 @@ Before the completed manifest is copied into the checkout it must pass
 runs on every committed manifest -- so a mint cannot leave behind a record
 beside a manifest the repository then rejects. The JSON, v1 schema,
 `artifact:` URI and storage-location rules live in that one check, at this
-boundary and at CI's.
+boundary and at CI's, and so does the knowledge of where the entries sit in
+the document: the entries `store_files()` returns are the ones that check
+accepted. This module does not decode the manifest itself.
 
 Fail closed: if `$KLT_ARTIFACT_BROKER` is unset, `klt` lacks `artifact put`,
 the broker refuses / is unreachable, or the stored manifest fails that
@@ -21,7 +23,6 @@ anywhere by this module.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -89,15 +90,14 @@ def store_files(
                     f"`klt artifact put` failed for {name} (exit {proc.returncode}): {detail[0]}"
                 )
         text = work.read_text(encoding="utf-8")
-        errors = check_manifest(text)
+        errors, stored = check_manifest(text)
         if errors:
             raise ArtifactStoreError(
                 "`klt artifact put` wrote a manifest that `check_artifact_manifests.py` "
                 f"rejects; nothing was written to the checkout: {'; '.join(errors)}"
             )
-        manifest = json.loads(text)
         wanted = {name for _, name in files}
-        entries = [e for e in manifest["entries"] if e.get("name") in wanted]
+        entries = [e for e in stored if e.get("name") in wanted]
         if len(entries) < len(wanted):
             raise ArtifactStoreError("manifest is missing entries for stored files")
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
