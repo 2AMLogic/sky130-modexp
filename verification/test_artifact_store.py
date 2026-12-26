@@ -149,16 +149,21 @@ def test_rejected_manifest() -> None:
         base = {"PATH": os.environ["PATH"], "KLT_ARTIFACT_BROKER": "stub-broker"}
         first, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
+        seed = tmp_p / "seed" / "x.manifest.json"
+        store_files(first, seed, klt=str(klt), env=base)
+        valid = seed.read_bytes()
+
         for mode, finding in REJECTED.items():
             refused = {**base, "STUB_MODE": mode}
             fresh = tmp_p / mode / "fresh" / "x.manifest.json"
             expect_rejected(f"{mode}: fresh destination", fresh, first, str(klt), refused, finding)
 
             merged = tmp_p / mode / "merged" / "x.manifest.json"
-            store_files(first, merged, klt=str(klt), env=base)
+            merged.parent.mkdir(parents=True)
+            merged.write_bytes(valid)
             expect_rejected(
                 f"{mode}: merge into a valid manifest", merged, second, str(klt),
-                refused, finding, before=merged.read_bytes(),
+                refused, finding, before=valid,
             )
 
         stale = tmp_p / "stale" / "x.manifest.json"
