@@ -30,6 +30,11 @@
 #   <design>_openrcx_<corner>.log    OpenROAD's stdout and stderr
 #   openrcx-extract.json             versions, input hashes, per-corner result
 #
+# The summary's `openroad.image` and `openroad.digest` are the reference the
+# wrapper passed to Docker for every run above, overrides included: the
+# wrapper resolves it and prints it for `--print-image-reference` (alone),
+# which needs no Docker. The runtime version is still `openroad -version`.
+#
 # <design> is $DESIGN, else the stem of the repo's single rtl/*.v file; the
 # repo root is $REPO_ROOT, else `git rev-parse --show-toplevel`. Both come
 # through scripts/design-env.sh, which must travel with this script. The PDK
@@ -140,6 +145,14 @@ if ! OPENROAD_VERSION="$(cd "${REPO_ROOT}" && "${WRAPPER}" -version 2>&1)"; then
   exit 1
 fi
 OPENROAD_VERSION="$(printf '%s\n' "${OPENROAD_VERSION}" | tail -1 | tr -d '[:space:]')"
+# The image reference the wrapper resolved -- the one it gives Docker for the
+# version call above and every corner below, $OPENROAD_DOCKER_IMAGE and
+# $OPENROAD_DOCKER_DIGEST included -- read from the wrapper itself so the
+# summary cannot name an image that did not run. The summary splits it.
+if ! IMAGE_REF="$("${WRAPPER}" --print-image-reference)"; then
+  echo "FATAL: could not read the image reference from ${WRAPPER} (--print-image-reference)." >&2
+  exit 1
+fi
 
 RULES_DIR="${PDK_DIR}/libs.tech/librelane"
 UNIQUE_CORNERS=()
@@ -192,14 +205,14 @@ PYEOF
 done
 
 python3 - "${OUT_DIR}" "${DESIGN}" "${REPO_ROOT}" "${PDK}" "${PDK_DIR}" "${FAMILY}" \
-    "${OPENROAD_VERSION}" "${WRAPPER}" "${UNIQUE_CORNERS[@]}" <<'PYEOF'
+    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${UNIQUE_CORNERS[@]}" <<'PYEOF'
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 
-out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, wrapper, *corners = sys.argv[1:]
+out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, *corners = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
@@ -217,13 +230,12 @@ def rel(path):
         return path.as_posix()
 
 
-wrapper_text = Path(wrapper).read_text(encoding="utf-8")
-
-
-def wrapper_default(name):
-    match = re.search(r'^%s="\$\{%s:-([^}]*)\}"$' % (name, name), wrapper_text, re.M)
-    return match.group(1) if match else None
-
+# The reference is <image>@<digest>; a repository name holds no `@`, so the
+# last one separates the two fields the summary has always recorded. Anything
+# else is refused rather than written as an empty field.
+image, at, digest = image_ref.rpartition("@")
+if not (image and at and digest):
+    sys.exit(f"FATAL: {wrapper} --print-image-reference gave {image_ref!r}, not <image>@<digest>.")
 
 libs_ref = pdk_dir / "libs.ref" / "sky130_fd_sc_hd"
 summary = {
@@ -233,8 +245,8 @@ summary = {
             "sha256": sha256_of(Path(repo_root) / "layout" / f"{design}.def")},
     "openroad": {
         "wrapper": rel(wrapper),
-        "image": wrapper_default("OPENROAD_DOCKER_IMAGE"),
-        "digest": wrapper_default("OPENROAD_DOCKER_DIGEST"),
+        "image": image,
+        "digest": digest,
         "version": openroad_version,
     },
     "pdk": {

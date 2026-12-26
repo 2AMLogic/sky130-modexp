@@ -324,6 +324,14 @@ Tcl scripts — an earlier revision mounted at a fixed container `/workspace`,
 which broke those. It also forwards a small allowlist of ORFS-relevant env
 vars (`PLATFORM_DIR`, `PDK_ROOT`) if set on the host.
 
+The image and digest it runs are the pin above unless `OPENROAD_DOCKER_IMAGE`
+or `OPENROAD_DOCKER_DIGEST` is set. The wrapper resolves the two once into the
+one `<image>@<digest>` reference it passes to Docker, and
+`./scripts/openroad-docker.sh --print-image-reference` — alone; no Docker
+needed — prints that reference. `flow/extract-openrcx.sh` records it in
+`openrcx-extract.json`, so a summary names the image that ran even when an
+override was set.
+
 ### Smoke test
 
 `scripts/openroad-smoke-test.sh` proves the toolchain actually executes,
