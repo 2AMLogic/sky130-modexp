@@ -51,7 +51,7 @@
 #   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
 #      that is not a git work tree, a repo with no tracked test_*.py, and a
 #      `git ls-files` that fails -- reported as that failure, never read as
-#      an empty index
+#      an empty index, and nothing it listed before failing is run
 #   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
 #      inherited one, exported empty included, still does (issue #842)
 #
@@ -281,19 +281,20 @@ run_runner
 assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
 
 new_sandbox
-git -C "$SANDBOX" add -f -- verification 2>/dev/null
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
 
-new_sandbox
+# The same index, now holding a guarded self-test.
 guarded verification/test_hidden.py hidden
 git -C "$SANDBOX" add -f -- verification
-# A `git` first on $PATH whose `ls-files` fails; every other subcommand is
-# the real one, so the run gets as far as the listing.
+# A `git` first on $PATH whose `ls-files` lists the index for real and then
+# fails; every other subcommand is the real one, so the run gets as far as
+# the listing. The listing names the staged file, so a runner that dispatched
+# from it before reading Git's status would run it here.
 mkdir -p "$SANDBOX/bin"
 # shellcheck disable=SC2016  # $1 and $@ are the shim's own, not this suite's
-printf '#!/usr/bin/env bash\n[ "$1" != ls-files ] || { echo "simulated: index unreadable" >&2; exit 128; }\nexec "%s" "$@"\n' \
-    "$REAL_GIT" >"$SANDBOX/bin/git"
+printf '#!/usr/bin/env bash\n[ "$1" != ls-files ] || { "%s" "$@"; echo "simulated: index unreadable" >&2; exit 128; }\nexec "%s" "$@"\n' \
+    "$REAL_GIT" "$REAL_GIT" >"$SANDBOX/bin/git"
 chmod +x "$SANDBOX/bin/git"
 out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
 rc=$?
