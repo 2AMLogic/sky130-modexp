@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-25T14:03:55Z (snapshot; compare against live labels)_
+_Generated: 2026-12-26T15:21:31Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -25,17 +25,13 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#224**: Run a real cross_check --mint-record on a fleet worker and verify the manifest *(held)*
-- **#796**: Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(held)*
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#763**: Retire the guard-destructive-generic.sh fork: it lacks an upstream write-confinement fix and denies the documented scratch cleanup
-- **#796**: Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
-- **#797**: Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped
-- **#798**: Estimate block power from gate-level switching activity with the post-route SPEF annotated
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -47,13 +43,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
 
 ## Approved (Awaiting Merge)
 
@@ -66,9 +62,6 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#796**: Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners *(curated)*
-- **#797**: Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped *(curated)*
-- **#798**: Estimate block power from gate-level switching activity with the post-route SPEF annotated *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -79,6 +72,13 @@ Issues carrying `loom:curated`.
 - **#799**: Remove the OpenROAD toolchain smoke test: nothing runs it and real place-and-route has since covered its purpose *(hermit)* *(held)*
 - **#801**: Remove the antenna report summarizer and its self-test: they served one recorded run and refuse a newer klt's report format *(hermit)* *(held)*
 - **#804**: Trim the four no-verdict legs from the cross-check runner's self-test once #770 lands: the shared klt helper's own case already checks them *(hermit)* *(held)*
+- **#824**: Remove flow/run-sta-corner-sweep.sh: document the single klt sta command it wraps *(hermit)* *(held)*
+- **#830**: Retire the unused consumer skip manifest from the Loom CI suite runner *(hermit)* *(held)*
+- **#832**: Use KltInvocationError directly in both interface regression paths and retire NoVerdict *(hermit)* *(held)*
+- **#834**: Retire the unused VENV_PYTHON override from the shared venv re-exec helper *(hermit)* *(held)*
+- **#836**: Retire the one-off out-of-domain mismatch harness: decision record 0001 already holds its result *(hermit)* *(held)*
+- **#837**: Remove OpenRCX’s parser for the Docker wrapper’s image defaults *(hermit)* *(held)*
+- **#851**: Run the pin-check fixture matrix in one Python process *(hermit)* *(held)*
 
 ## Epics
 
@@ -91,12 +91,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 2 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 5 |
-| In Progress (`loom:building`) | 0 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 4 |
-| Architect / Hermit proposals | 7 |
+| Curated | 1 |
+| Architect / Hermit proposals | 14 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
