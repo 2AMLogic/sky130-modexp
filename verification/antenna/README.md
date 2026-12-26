@@ -15,23 +15,24 @@ does not mean.
 
 ## Contents
 
-- `summarize_erc_antenna.py` — reduces a full `klt erc --pdk ... --format
-  json` report to the committed per-level summary (verdict counts, worst
-  ratio and its limit, gates with conductor on the level, coverage counts and
-  skip reasons per level, the GDS and spec content hashes, and every
-  violating gate verbatim). `--check` byte-compares a committed summary
-  against a report.
-- `test_summarize_erc_antenna.py` — its self-test, run by `npm run lint`.
+This README is the directory's only file. The record's committed summary was
+reduced from the stored full report by `summarize_erc_antenna.py`, which
+reads the klt 0.8.0 report format only and refuses a later klt's compacted
+one; it served that one recorded run, so it and its self-test are not on
+`main` (issue #801). Commit `695a3dd` holds both:
+`git show 695a3dd:verification/antenna/summarize_erc_antenna.py` and
+`git show 695a3dd:verification/antenna/test_summarize_erc_antenna.py`. To run
+either, check out that commit: the summarizer imports `verification/_repo_utils`
+from next to its own location, so a copy written elsewhere does not run.
 
 Why a summary: `--pdk` is the only `klt erc` form that grades antenna ratios
 and the only one that cannot be made small (`--omit-antenna-tables` is refused
 once a level is graded), so the graded report is 5.9 MB of mostly passing
 rows. Per `verification/README.md` ("Artifact store") those bytes live in the
-artifact store, git keeps a 6 kB summary, and the summarizer is the committed
-definition of how one comes from the other. It refuses a report that is not a
-`--pdk` run or is not internally consistent (`gate_count` vs `gates[]`, one
-layer order, a level graded exactly when it has a limit, coverage counts equal
-to the graded verdicts) rather than summarizing it.
+artifact store and git keeps a 6 kB summary. Nothing on `main` re-derives
+that summary: a new antenna record (after a layout rebuild or a klt pin bump)
+needs the summarizer restored from `695a3dd` (extended first if the pin has
+moved past 0.8.0), or a new summary method.
 
 ## Where the evidence lives
 
@@ -47,16 +48,16 @@ With the pinned klt (`scripts/klt-pin.sh`) as `$KLT`, from the repository
 root. The spec is the T1 item 11 one, unmodified; `--pdk sky130` is klt's
 built-in limit table, so no PDK install is consulted.
 
-A fresh run, checked against the committed summary (3 s; two runs at the pin
-produced byte-identical reports):
+A fresh run (3 s). The report carries no path or timestamp, and every run at
+the pin has produced the same bytes, so the fresh report is checked against
+the record by digest: it must hash to the `source_report.sha256` the
+committed summary records.
 
 ```bash
 mkdir -p .artifact-staging/20261221-182512-1c952ca        # gitignored
 $KLT erc layout/modexp.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
   > .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json       # exit 0
-python3 verification/antenna/summarize_erc_antenna.py \
-  .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json \
-  --check verification/records/antenna/artifacts/20261221-182512-1c952ca/antenna-summary.json
+sha256sum .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json # be4fe1f0... == source_report.sha256
 ```
 
 The stored report, re-graded from itself (`--force` lets it replace the copy
@@ -96,11 +97,17 @@ Then:
 ```bash
 $KLT erc /tmp/modexp-antenna-control.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
   > /tmp/erc-control.json                              # exit 3
-python3 verification/antenna/summarize_erc_antenna.py /tmp/erc-control.json
+jq '{status,
+    antenna_verdicts: ([.gates[].antenna_verdict] | group_by(.) | map({(.[0]): length}) | add),
+    violating: [.gates[] | select(.antenna_verdict == "violate")
+                | {net, levels: [.levels[] | select(.verdict == "violate")
+                                 | {layer, antenna_ratio, antenna_ratio_max}]}]}' \
+  /tmp/erc-control.json
 ```
 
-Expect `status: violations`, `gate_verdicts: {"pass_partial": 1841,
-"violate": 1}`, and one `violating_gates` entry: net `A0`, `met2` ratio
-580.317071 against 400. Gate ids are assigned in iteration order, so compare
-gates as a multiset when diffing against the committed report: exactly one
-differs. (GDS timestamps make each write's bytes differ; the report does not.)
+Expect `status: violations`, `antenna_verdicts: {"pass_partial": 1841,
+"violate": 1}`, and one `violating` entry: net `A0`, `met2` `antenna_ratio`
+580.317071 against `antenna_ratio_max` 400. Gate ids are assigned in iteration
+order, so compare gates as a multiset when diffing against the committed
+report: exactly one differs. (GDS timestamps make each write's bytes differ;
+the report does not.)
