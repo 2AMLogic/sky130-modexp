@@ -19,30 +19,35 @@
 #
 #   A. the happy path: every guarded test_*.py runs, at any depth under
 #      verification/, in sorted order, each one printed before it runs; a
-#      guard outranks a cocotb import; a non-test_*.py is never matched
-#   B. a cocotb testbench module (no guard, imports cocotb) is skipped
+#      guard outranks a cocotb import, single-quoted or reversed alike; a
+#      non-test_*.py is never matched
+#   B. a cocotb testbench module (no guard, imports cocotb, as `import
+#      cocotb, sys` or `from cocotb.x import y`) is skipped
 #   C. a guarded self-test that fails stops the run with that exit code and
 #      the ones after it do not run -- the `&&` semantics the hand list had;
 #      one killed by a signal stops it with 128 + the signal, the status the
 #      shell loop reported (issue #829 moved that loop into Python)
 #   D. THE #712 INVARIANT: a tracked test_*.py with neither the guard nor a
 #      cocotb import fails the step, naming the file -- every such file in
-#      one pass, whatever its shape, none of them run or skipped
+#      one pass, whatever its shape (a lookalike `import cocotbext` is one),
+#      none of them run or skipped
 #   E. only tracked files are found: an untracked test_*.py does not run,
 #      and runs once added
 #   F. verification/records/ is excluded both ways: not run, and not held to
 #      the guard-or-cocotb rule
 #   I. a checkout path containing spaces, in the directory and in a file
-#      name, is one path end to end (issue #829)
+#      name, is one path end to end (issue #829); A's sandbox is such a
+#      checkout
 #   J. what a self-test sees of the repo root, as the shell loop left it: its
 #      working directory and $PWD naming it, and an inherited $REPO_ROOT
 #      handed on resolved to the top level (issue #829; a plain os.chdir and
 #      a pass-through environ both silently changed this)
 #   H. classification is by parsing, not grepping (the Judge's #716 finding):
 #      a main guard or a cocotb import shown inside a docstring does not
-#      classify a file, a real `import cocotb, sys` does, and a guard nested
-#      under a function or an `if` is not module-level; the negative shapes
-#      sit in D's sandbox, where one run names them all
+#      classify a file, and a guard nested under a function or an `if` is
+#      not module-level; the negative shapes sit in D's sandbox, where one
+#      run names them all, and a file that does not parse is run, so the
+#      interpreter's own SyntaxError fails the step
 #   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
 #      that is not a git work tree, a repo with no tracked test_*.py, and a
 #      `git ls-files` that fails -- reported as that failure, never read as
@@ -113,8 +118,8 @@ new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1" (default repo-<n>); its 
 }
 
 # ---------------------------------------------------------------------------
-echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/"
-new_sandbox
+echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path"
+new_sandbox "repo with spaces"
 guarded verification/test_zeta.py zeta
 guarded verification/test_alpha.py alpha
 guarded verification/gate-level/test_mid.py mid
@@ -127,6 +132,11 @@ write_py verification/test_cocotb_module.py \
     'raise SystemExit("the cocotb testbench module must not run here")' \
     'import cocotb' \
     'from cocotb.clock import Clock'
+write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
+write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
+write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
+write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
+guarded "verification/test_with space.py" with-space
 guarded verification/check_not_a_test.py not-a-test
 guarded verification/test_untracked.py untracked
 guarded verification/records/drc-lvs/test_frozen.py frozen
@@ -134,6 +144,8 @@ write_py verification/records/drc-lvs/test_frozen_bare.py 'print("RAN frozen-bar
 # `-f`: a global excludes file on the host must not empty the index.
 git -C "$SANDBOX" add -f -- verification/test_zeta.py verification/test_alpha.py \
     verification/gate-level verification/test_both.py verification/test_cocotb_module.py \
+    verification/test_multi_import.py verification/test_from_sub.py \
+    verification/test_single_quote.py verification/test_reversed.py "verification/test_with space.py" \
     verification/check_not_a_test.py verification/records
 run_runner
 
@@ -142,11 +154,17 @@ assert_eq "(b) every guarded self-test ran, in sorted order, nested ones include
     "RAN mid
 RAN alpha
 RAN both
+RAN reversed
+RAN single
+RAN with-space
 RAN zeta" "$(ran_lines)"
 assert_contains "(c) each file is printed before it runs, nested" "== python3 verification/gate-level/test_mid.py" "$out"
 assert_contains "(d) ...and top-level" "== python3 verification/test_zeta.py" "$out"
+assert_contains "(aq) ...and a file whose own name contains a space is launched as one path" "== python3 verification/test_with space.py" "$out"
 assert_contains "(e) a cocotb testbench module is reported as skipped" "skip verification/test_cocotb_module.py" "$out"
 assert_not_contains "(f) ...and it did not run" "must not run here" "$out"
+assert_contains "(ac) \`from cocotb.triggers import Timer\` alone is skipped too" "skip verification/test_from_sub.py" "$out"
+assert_contains "(ad) ...and so is \`import cocotb, sys\` alone" "skip verification/test_multi_import.py" "$out"
 assert_not_contains "(g) a non-test_*.py with a guard is not matched" "not-a-test" "$out"
 assert_not_contains "(h) an untracked test_*.py does not run" "untracked" "$out"
 assert_not_contains "(i) a tracked test_*.py under verification/records/ does not run" "RAN frozen" "$out"
@@ -208,6 +226,7 @@ write_py verification/test_nested_guard.py \
     'def f():' \
     '    if __name__ == "__main__":' \
     '        print("RAN nested")'
+write_py verification/test_lookalike.py 'import cocotbext' 'def test_x():' '    pass'
 git -C "$SANDBOX" add -f -- verification
 run_runner
 
@@ -216,53 +235,19 @@ assert_contains "(r) the bare file is named" "FAIL: verification/test_bare.py" "
 assert_contains "(w) ...and a file whose only guard is inside a docstring" "FAIL: verification/test_doc_guard.py" "$out"
 assert_contains "(z) ...and one whose only cocotb import is inside a docstring" "FAIL: verification/test_doc_cocotb.py" "$out"
 assert_contains "(ag) ...and one whose guard is nested in a function" "FAIL: verification/test_nested_guard.py" "$out"
+assert_contains "(ae) ...and one whose only import is the lookalike \`import cocotbext\`" "FAIL: verification/test_lookalike.py" "$out"
 assert_eq "(s) the runnable self-test alone is launched" "== python3 verification/test_fine.py" "$(launched_lines)"
 assert_eq "(ab) nothing is reported as a cocotb skip" "" "$(skipped_lines)"
 assert_eq "(t) only the runnable self-test ran" "RAN fine" "$(ran_lines)"
 
 # ---------------------------------------------------------------------------
-echo "(H) classification parses the file: a real guard or cocotb import classifies, a lookalike does not, and a file that does not parse is run"
-new_sandbox
-write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
-write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
-write_py verification/test_lookalike.py 'import cocotbext' 'def test_x():' '    pass'
-git -C "$SANDBOX" add -f -- verification/test_multi_import.py verification/test_from_sub.py
-run_runner
-assert_eq "(ac) \`import cocotb, sys\` and \`from cocotb.x import y\` classify as cocotb modules: exit 0" 0 "$rc"
-assert_contains "(ad) ...skipped" "skip verification/test_multi_import.py" "$out"
-git -C "$SANDBOX" add -f -- verification/test_lookalike.py
-run_runner
-assert_eq "(ae) \`import cocotbext\` is not cocotb: exit 1" 1 "$rc"
-assert_contains "(af) ...and the file is named" "FAIL: verification/test_lookalike.py" "$out"
-
-new_sandbox
-write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
-write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(ah) single-quoted and reversed guards classify: exit 0" 0 "$rc"
-assert_contains "(ai) ...the single-quoted one ran" "RAN single" "$out"
-assert_contains "(aj) ...and the reversed one ran" "RAN reversed" "$out"
-
+echo "(H) classification parses the file: a file that does not parse is run"
 new_sandbox
 write_py verification/test_broken.py 'def (:'
 git -C "$SANDBOX" add -f -- verification
 run_runner
 assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1 "$rc"
 assert_contains "(al) ...naming the file" "FAIL: verification/test_broken.py" "$out"
-
-# ---------------------------------------------------------------------------
-echo "(I) a checkout path containing spaces"
-new_sandbox "repo with spaces"
-guarded verification/test_plain.py plain
-guarded "verification/test_with space.py" with-space
-git -C "$SANDBOX" add -f -- verification
-run_runner
-
-assert_eq "(ap) a checkout under a path containing spaces exits 0" 0 "$rc"
-assert_contains "(aq) ...a self-test whose own name contains a space is launched as one path" "== python3 verification/test_with space.py" "$out"
-assert_eq "(ar) ...and they ran, in Git's order" "RAN plain
-RAN with-space" "$(ran_lines)"
 
 # ---------------------------------------------------------------------------
 echo "(J) what a self-test sees of the repo root: its cwd, \$PWD and \$REPO_ROOT"
