@@ -117,6 +117,18 @@ def mutated(fn) -> dict:
     return m
 
 
+def split_size_from_digest(m: dict) -> None:
+    """Entry 0 keeps the blob's digest but under a wrong size; a second entry
+    carries the blob's real size under a different digest."""
+    other = "0" * 64
+    m["entries"][0]["size"] = len(BLOB) + 1
+    m["entries"].append({
+        "sha256": other, "size": len(BLOB), "kind": "evidence",
+        "producer": {"tool": "klt", "version": "0", "loom.repo": "o/r", "commit": None},
+        "uri": f"artifact:evidence/o__r/{other[:2]}/{other}",
+    })
+
+
 def main() -> int:
     run_case("no manifests", 0)
     run_case("good manifest", 0, GOOD)
@@ -131,6 +143,12 @@ def main() -> int:
     run_case("not json", 1, raw="{nope")
     run_case("committed blob matches entry", 1, GOOD, tracked={"leak.jsonl": BLOB})
     run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
+    run_case(
+        "size from one entry admits another entry's digest",
+        1,
+        mutated(split_size_from_digest),
+        tracked={"leak.jsonl": BLOB},
+    )
 
     # Merge-base scoping of the collision check (issue #315).
     legacy = "verification/records/x/artifacts/20260101-aaaaaaa/width-4.jsonl"
