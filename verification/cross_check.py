@@ -738,10 +738,9 @@ def main() -> int:
     if args.transcript_dir is not None:
         build_root = args.transcript_dir.resolve()
         build_root.mkdir(parents=True, exist_ok=True)
-        keep_build = True
     else:
         build_root = Path(tempfile.mkdtemp(prefix="modexp-cross-check-"))
-        keep_build = os.environ.get("CROSS_CHECK_KEEP_BUILD") == "1"
+    keep_build = args.transcript_dir is not None
     summaries = []
     overall_ok = True
     # Run dirs + transcripts of the WIDTHs that did not pass (issue #361):
