@@ -335,6 +335,225 @@ else
   no "setup-env.sh --help prints its full header, without the set -uo line" "exit ${rc}"
 fi
 
+echo "-- gate-level Leg 1 runner: one checked decode of the klt pdk find reply (issue #870) --"
+
+# The actual entry point end to end, with no PDK, simulator or real klt. A
+# `klt` stub answers `pdk find` from a file and records the arguments of the
+# `functional-verification` call it would otherwise run; a regenerator stub
+# records its arguments and writes the netlist; the venv's python3 is a
+# wrapper that logs its first argument before exec'ing the real interpreter,
+# so how many interpreter runs the reply costs is counted, not assumed; the
+# PDK is a tree of empty files. Before issue #870 the runner decoded the
+# reply twice, in two interpreter runs, and checked neither: a reply with a
+# usable path and no `version` printed a traceback, then linked and simulated.
+GL="${SANDBOX}/gatelevel"
+GLV="${GL}/verification/gate-level"
+mkdir -p "${GL}/scripts" "${GL}/rtl" "${GL}/layout/lvs" "${GL}/.venv/bin" "${GL}/bin" "${GLV}"
+git -C "${GL}" init -q
+cp "${HELPER}" "${GL}/scripts/design-env.sh"
+cp "${REPO_ROOT}/verification/gate-level/run-gate-level-sim.sh" "${GLV}/"
+: > "${GL}/rtl/gadget.v"
+cat > "${GL}/.venv/bin/python3" <<STUB
+#!/bin/sh
+printf '%s\n' "\$1" >> "\${STUB_LOG}/python3.first-arg"
+exec "$(command -v python3)" "\$@"
+STUB
+cat > "${GL}/bin/klt" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$1" >> "${STUB_LOG}/klt.first-arg"
+if [ "$1" = pdk ] && [ "$2" = find ] && [ "$3" = --pdk ] && [ "$4" = sky130A ] \
+  && [ "$5" = --format ] && [ "$6" = json ]; then
+  cat "${STUB_REPLY}"
+  [ "${STUB_PDK_RC}" -eq 0 ] || echo "stub klt: no install provides sky130A" >&2
+  exit "${STUB_PDK_RC}"
+fi
+if [ "$1" = functional-verification ] && [ "$3" = --format ]; then
+  printf '%s\n' "$2" "$4" >> "${STUB_LOG}/sim.args"
+  exit "${STUB_SIM_RC}"
+fi
+exit 98
+STUB
+cat > "${GLV}/spice_to_verilog.py" <<'STUB'
+import os
+import sys
+from pathlib import Path
+
+with open(os.path.join(os.environ["STUB_LOG"], "regen.args"), "a") as log:
+    log.write("\n".join(sys.argv[1:]) + "\n")
+Path(sys.argv[3]).write_text("// stub netlist\n")
+STUB
+chmod +x "${GL}/.venv/bin/python3" "${GL}/bin/klt" "${GLV}/run-gate-level-sim.sh"
+
+# make_pdk <libs.ref>: the three PDK files the runner checks, as empty files
+make_pdk() {
+  local hd="$1/sky130_fd_sc_hd"
+  mkdir -p "${hd}/verilog" "${hd}/lef"
+  : > "${hd}/verilog/primitives.v"
+  : > "${hd}/verilog/sky130_fd_sc_hd.v"
+  : > "${hd}/lef/sky130_fd_sc_hd.lef"
+}
+# reply_ok <file> <libs.ref> <version>: a well-formed `klt pdk find` report
+reply_ok() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+report = {"assets": {"libs_ref": sys.argv[2]}, "version": sys.argv[3]}
+Path(sys.argv[1]).write_text(json.dumps(report))
+PY
+}
+# run_gate_level <reply file> <klt pdk find exit> <simulator exit> [runner options...]: the
+# sandbox's run-gate-level-sim.sh against the stubs, on a fresh scratch directory holding its
+# stdout and stderr and the stubs' logs. TMPDIR is a subdirectory of it, so a record file the
+# runner forgot to remove would show up there.
+run_gate_level() {
+  local reply="$1" pdk_rc="$2" sim_rc="$3"; shift 3
+  rm -rf "${GL}/scratch"
+  mkdir -p "${GL}/scratch/tmp"
+  rm -f "${GLV}/pdk-primitives.v" "${GLV}/pdk-sky130_fd_sc_hd.v" "${GLV}/gadget_post_route.v"
+  env -u REPO_ROOT -u DESIGN -u KLT PATH="/usr/bin:/bin" KLT="${GL}/bin/klt" TMPDIR="${GL}/scratch/tmp" \
+    STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" STUB_SIM_RC="${sim_rc}" \
+    "${GLV}/run-gate-level-sim.sh" "$@" > "${GL}/scratch/stdout" 2> "${GL}/scratch/stderr"
+}
+# gl_diff <what> <got> <wanted>: adds "what is <got>, wanted <wanted>" to the caller's why
+# unless the two are equal
+gl_diff() {
+  [ "$2" = "$3" ] || why="${why:+${why}; }$1 is $(printf '%q' "$2"), wanted $(printf '%q' "$3")"
+}
+# expect_gate_level_runs <label> <libs.ref> <format> [runner options...]: a usable reply carries
+# the runner through to the simulator -- exit 7, the simulator stub's own status -- with the
+# path intact, after exactly one decode; the netlist is regenerated unless --no-regen is given
+expect_gate_level_runs() {
+  local label="$1" libs_ref="$2" format="$3" regen=1 arg rc why regen_out=""
+  shift 3
+  for arg in "$@"; do [ "${arg}" = --no-regen ] && regen=0; done
+  make_pdk "${libs_ref}"
+  reply_ok "${GL}/reply.json" "${libs_ref}" "stub v1"
+  run_gate_level "${GL}/reply.json" 0 7 "$@"; rc=$?
+  if [ "${regen}" -eq 1 ]; then
+    regen_out="
+== regenerating gadget_post_route.v from the layout extraction ==
+"
+  fi
+  why=""
+  [ "${rc}" -eq 7 ] || why="exit ${rc}, wanted 7"
+  gl_diff "stdout" "$(cat "${GL}/scratch/stdout")" "== resolving sky130A PDK ==
+  libs.ref: ${libs_ref}
+  version:  stub v1
+  linked pdk-primitives.v, pdk-sky130_fd_sc_hd.v
+${regen_out}
+== klt functional-verification (post-route gate-level) =="
+  gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" ""
+  gl_diff "klt calls" "$(cat "${GL}/scratch/klt.first-arg")" "pdk
+functional-verification"
+  gl_diff "simulator arguments" "$(cat "${GL}/scratch/sim.args" 2>/dev/null)" "${GLV}/request-gadget-gate-level.json
+${format}"
+  gl_diff "pdk-primitives.v" "$(readlink "${GLV}/pdk-primitives.v" 2>/dev/null)" \
+    "${libs_ref}/sky130_fd_sc_hd/verilog/primitives.v"
+  gl_diff "pdk-sky130_fd_sc_hd.v" "$(readlink "${GLV}/pdk-sky130_fd_sc_hd.v" 2>/dev/null)" \
+    "${libs_ref}/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v"
+  if [ "${regen}" -eq 1 ]; then
+    gl_diff "regenerator arguments" "$(cat "${GL}/scratch/regen.args" 2>/dev/null)" \
+      "${GL}/layout/lvs/gadget_layout_abstracted.spice
+${libs_ref}/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef
+${GLV}/gadget_post_route.v
+--report
+${GL}/layout/lvs/gadget_layout_extract_report.json
+--top
+gadget
+--check"
+    gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c
+${GLV}/spice_to_verilog.py"
+  else
+    [ ! -e "${GL}/scratch/regen.args" ] && [ ! -e "${GLV}/gadget_post_route.v" ] \
+      || why="${why:+${why}; }regenerated the netlist under --no-regen"
+    gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c"
+  fi
+  [ -z "$(ls -A "${GL}/scratch/tmp")" ] || why="${why:+${why}; }left a file in TMPDIR"
+  if [ -z "${why}" ]; then
+    ok "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)"
+  else
+    no "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)" "${why}"
+  fi
+}
+# expect_gate_level_stops <label> <reply file> <klt pdk find exit> <stderr>: the runner stops
+# after the lookup with exit 1 and exactly that stderr -- one diagnostic, klt's own line ahead of
+# the FATAL for a failed query -- before the PDK file checks, the links, the regeneration and
+# the simulator
+expect_gate_level_stops() {
+  local label="$1" reply="$2" pdk_rc="$3" want_err="$4" want_py="-c" rc why
+  [ "${pdk_rc}" -eq 0 ] || want_py=""
+  run_gate_level "${reply}" "${pdk_rc}" 7; rc=$?
+  why=""
+  [ "${rc}" -eq 1 ] || why="exit ${rc}, wanted 1"
+  gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" "${want_err}"
+  gl_diff "stdout" "$(cat "${GL}/scratch/stdout")" "== resolving sky130A PDK =="
+  gl_diff "klt calls" "$(cat "${GL}/scratch/klt.first-arg")" "pdk"
+  gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg" 2>/dev/null)" "${want_py}"
+  [ ! -e "${GLV}/pdk-primitives.v" ] && [ ! -e "${GLV}/pdk-sky130_fd_sc_hd.v" ] \
+    || why="${why:+${why}; }linked the cell models"
+  [ ! -e "${GL}/scratch/regen.args" ] && [ ! -e "${GLV}/gadget_post_route.v" ] \
+    || why="${why:+${why}; }regenerated the netlist"
+  [ ! -e "${GL}/scratch/sim.args" ] || why="${why:+${why}; }reached the simulator"
+  [ -z "$(ls -A "${GL}/scratch/tmp")" ] || why="${why:+${why}; }left a file in TMPDIR"
+  if [ -z "${why}" ]; then
+    ok "${label}: exit 1 with one diagnostic, before the links, the regeneration and the simulator"
+  else
+    no "${label}: exit 1 with one diagnostic, before the links, the regeneration and the simulator" "${why}"
+  fi
+}
+
+# The reply the issue found: a usable library path and no version. The PDK
+# tree exists, so only the reply can be what stops the runner.
+make_pdk "${GL}/pdk libs"
+python3 -c 'import json, sys; print(json.dumps({"assets": {"libs_ref": sys.argv[1]}}))' \
+  "${GL}/pdk libs" > "${GL}/reply-no-version.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
+  "${GL}/reply-no-version.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
+printf '{not json' > "${GL}/reply-not-json.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a reply that is not JSON" \
+  "${GL}/reply-not-json.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: klt exited 0 without a JSON report on stdout -- run ./scripts/setup-env.sh.'
+printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-ref-not-a-path.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
+  "${GL}/reply-libs-ref-not-a-path.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report names no `assets.libs_ref` -- run ./scripts/setup-env.sh.'
+# A field Bash cannot be handed intact. The text ahead of each bad character
+# names the installed PDK tree, so a truncated path would be linked.
+for bad in 'libs_ref NUL 0' 'version NUL 0' 'libs_ref surrogate 55296' 'version surrogate 55296'; do
+  read -r field kind code <<< "${bad}"
+  python3 - "${GL}/reply-unhandable.json" "${GL}/pdk libs" "${field}" "${code}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+values = {"libs_ref": sys.argv[2], "version": "stub v1"}
+values[sys.argv[3]] += chr(int(sys.argv[4])) + "suffix"
+report = {"assets": {"libs_ref": values["libs_ref"]}, "version": values["version"]}
+Path(sys.argv[1]).write_text(json.dumps(report))
+PY
+  name="${field}"
+  [ "${field}" = version ] || name="assets.${field}"
+  expect_gate_level_stops "run-gate-level-sim.sh: a reply with a ${kind} in ${name}" \
+    "${GL}/reply-unhandable.json" 0 \
+    'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
+done
+# A failed lookup keeps its own message, with klt's diagnosis passing through.
+: > "${GL}/reply-failed.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a failed klt pdk find" \
+  "${GL}/reply-failed.json" 1 "stub klt: no install provides sky130A
+FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
+
+# A usable reply: the decoded path, spaces and newlines included, is what the
+# file checks, the links and the regeneration use, and the run ends with the
+# simulator's own exit status.
+expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a space" \
+  "${GL}/pdk libs" json
+expect_gate_level_runs "run-gate-level-sim.sh --no-regen --format=text: a reply whose libs.ref has a space and a newline" \
+  "${GL}/pdk libs"$'\n'"ref" text --no-regen --format=text
+
 echo "-- shared klt pin (scripts/klt-pin.sh) --"
 
 KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
