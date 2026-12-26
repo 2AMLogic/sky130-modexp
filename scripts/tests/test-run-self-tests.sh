@@ -218,7 +218,7 @@ assert_contains "(z) ...and one whose only cocotb import is inside a docstring" 
 assert_contains "(ag) ...and one whose guard is nested in a function" "FAIL: verification/test_nested_guard.py" "$out"
 assert_eq "(s) the runnable self-test alone is launched" "== python3 verification/test_fine.py" "$(launched_lines)"
 assert_eq "(ab) nothing is reported as a cocotb skip" "" "$(skipped_lines)"
-assert_contains "(t) the runnable self-tests still ran" "RAN fine" "$out"
+assert_eq "(t) only the runnable self-test ran" "RAN fine" "$(ran_lines)"
 
 # ---------------------------------------------------------------------------
 echo "(H) classification parses the file: a real guard or cocotb import classifies, a lookalike does not, and a file that does not parse is run"
