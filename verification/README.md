@@ -1024,10 +1024,6 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   through the repo-owned runner `scripts/run-loom-suites.sh` and its two
   skip manifests, so a `chore: resync installed Loom surfaces` commit that
   silently reverts a merged fix fails the build (#107, #126, #185).
-- **`curator-idempotency-suites`** — the one hermetic Curator
-  heartbeat-idempotency suite
-  (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
-  directly.
 
 The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
 after the lint, test and interface-contract legs, as CI's `cross-check` job
