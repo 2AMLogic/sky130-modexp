@@ -19,8 +19,8 @@ testing anything checker-specific. So the contracts live here, once:
    (`check_pins.py`, `check_artifact_manifests.py`) depend on the second:
    importing `find_repo_root` must not kill the process before argparse has
    seen the flag.
-4. `REPO_ROOT` / `VENV_PYTHON` resolve lazily, so importing only
-   `find_repo_root` from outside a git work tree succeeds.
+4. `REPO_ROOT` resolves lazily, so importing only `find_repo_root` from
+   outside a git work tree succeeds.
 5. `sha256_of()` hashes file bytes, `sha256:`-prefixed by default and bare
    hex under `prefix=False` -- the two forms the committed pins files and
    artifact manifests compare against, from one implementation -- reading
@@ -31,10 +31,10 @@ testing anything checker-specific. So the contracts live here, once:
 6. The fleet stager (`flow/stage-par-corners-fleet.py`) takes `sha256_of`
    from here and carries no hash loop of its own (issue #587), checked
    statically (AST) the way the cross-check drivers' imports are in 10.
-7. The lazily resolved attributes stay patchable: assigning
-   `_repo_utils.REPO_ROOT` redirects `run_git()` -- the fixture-isolation
-   contract `test_cross_check_mint.py` depends on, and exactly what a
-   cache-only read silently deadened (PR #333 review).
+7. The lazily resolved `REPO_ROOT` stays patchable: assigning it redirects
+   `run_git()` -- the fixture-isolation contract `test_cross_check_mint.py`
+   depends on, and exactly what a cache-only read silently deadened (PR #333
+   review).
 8. `resolve_klt()` implements the documented `klt` precedence (issue #382,
    consolidating the two drivers' private copies, issues #350/#376): `$KLT`
    verbatim when set and non-empty -- even when the path does not exist, so
@@ -106,6 +106,21 @@ testing anything checker-specific. So the contracts live here, once:
     stays an `OSError`: each caller words that itself. The three callers
     are held to the helper statically (AST), like 6 and 12, so a private
     query cannot return.
+ 16. `reexec_into_venv_if_needed()` (issue #834, which retired the separate
+    `VENV_PYTHON` attribute that spelled the venv interpreter path a second
+    time): the four callers take the helper from here, name no such
+    attribute, and pass four distinct guard names -- read from the calls
+    themselves, so the names exercised are the ones in use. With cocotb
+    made unavailable to the probe and `os.execv` replaced by a recorder,
+    the helper launches `<root>/.venv/bin/python3` under a fixture root
+    once, with the caller's arguments, though another script's guard is
+    already set; the first call sets its own guard, so the second launches
+    nothing. The fixture `python3` is a symlink to the very interpreter
+    running the probe, so a comparison by resolved binary would wrongly
+    read as already inside the venv. cocotb importable, or the interpreter
+    already the venv's by directory, launches nothing and leaves the guard
+    unset; outside a git tree nothing resolves the root until cocotb has
+    failed, and the path then follows the root to the same FATAL.
 
 Usage: python3 verification/test_repo_utils.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -282,17 +297,6 @@ def case_strict_modes_outside_a_git_tree() -> None:
         record(
             "importing find_repo_root alone never resolves the root (lazy attributes)",
             rc == 0 and out.strip() == "IMPORTED",
-            f"exit {rc}: {out}",
-        )
-
-        rc, out = run_probe(
-            loose,
-            "import _repo_utils; _repo_utils.VENV_PYTHON",
-            cwd=Path(tmp), repo_root=None,
-        )
-        record(
-            "VENV_PYTHON is lazy too and reports the same FATAL",
-            rc != 0 and "not inside a git work tree" in out,
             f"exit {rc}: {out}",
         )
 
@@ -1427,6 +1431,212 @@ def case_pdk_find_callers_query_through_here() -> None:
                f"at line(s) {private}")
 
 
+REEXEC_CALLERS = (
+    "verification/cross_check.py",
+    "verification/gate-level/gate_level_cross_check.py",
+    "verification/interface_check.py",
+    "verification/mutation_check.py",
+)
+
+REEXEC_RECORDER = (
+    "import os\n"
+    "from pathlib import Path\n"
+    "import _repo_utils\n"
+    "calls = []\n"
+    "os.execv = lambda path, argv: calls.append((path, list(argv)))\n"
+)
+
+
+def _reexec_guards() -> list[tuple[str, str | None]]:
+    """`(caller, guard)` for every `reexec_into_venv_if_needed(...)` call in
+    the re-exec callers, the guard read from the call itself -- positional or
+    by keyword -- so the names exercised below are the ones in use."""
+    found: list[tuple[str, str | None]] = []
+    for rel in REEXEC_CALLERS:
+        tree = ast.parse((MODULE.parent.parent / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "reexec_into_venv_if_needed"):
+                continue
+            arg = node.args[1] if len(node.args) > 1 else next(
+                (kw.value for kw in node.keywords if kw.arg == "no_reexec_env"), None)
+            guard = None
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                guard = arg.value
+            found.append((rel, guard))
+    return found
+
+
+def _cocotb_stand_in(base: Path, importable: bool) -> Path:
+    """A directory whose `cocotb_tools` package either imports or refuses
+    to, to put first on a probe's `sys.path` over whatever cocotb this
+    interpreter really has."""
+    d = base / ("cocotb-importable" if importable else "cocotb-unavailable")
+    pkg = d / "cocotb_tools"
+    pkg.mkdir(parents=True)
+    if importable:
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "runner.py").write_text("", encoding="utf-8")
+    else:
+        (pkg / "__init__.py").write_text(
+            "raise ImportError('fixture: cocotb is not importable here')\n", encoding="utf-8")
+    return d
+
+
+def _probe_field(out: str, key: str) -> str | None:
+    """What a probe printed as `key <repr>`, or `None` when it printed no
+    such line (a probe that died before reaching it)."""
+    for line in out.splitlines():
+        if line.startswith(key + " "):
+            return line[len(key) + 1:]
+    return None
+
+
+def case_reexec_into_venv() -> None:
+    """`reexec_into_venv_if_needed()` builds the venv interpreter path from
+    the memoized root, which is the path's one definition (issue #834).
+
+    cocotb is made unavailable to a probe by a `cocotb_tools` package that
+    raises on import, and `os.execv` is replaced by a recorder, so nothing
+    is launched. The fixture `.venv/bin/python3` is a symlink to the
+    interpreter running the probe: compared by resolved binary it would read
+    as already inside the venv and skip the re-exec, which is the bug the
+    helper's directory comparison prevents."""
+    root = MODULE.parent.parent
+    for rel in REEXEC_CALLERS:
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        imported = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+            for alias in node.names
+        }
+        record(f"{Path(rel).name} imports reexec_into_venv_if_needed from _repo_utils",
+               "reexec_into_venv_if_needed" in imported, f"imported {sorted(imported)}")
+    guards = _reexec_guards()
+    names = [guard for _, guard in guards]
+    record("the four re-exec callers pass four distinct guard names",
+           len(guards) == 4 and None not in names and len(set(names)) == 4,
+           f"calls {guards}")
+    record("_repo_utils.py spells no VENV_PYTHON: the venv interpreter path has one definition",
+           "VENV_PYTHON" not in MODULE.read_text(encoding="utf-8"))
+    spellers = [rel for rel in REEXEC_CALLERS
+                if "VENV_PYTHON" in (root / rel).read_text(encoding="utf-8")]
+    record("no re-exec caller names VENV_PYTHON", not spellers, f"in {spellers}")
+    if None in names or len(set(names)) != len(names):
+        return
+
+    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
+        base = Path(tmp)
+        repo = base / "fixture"
+        script = repo / "verification" / "entry.py"
+        script_arg = repr(str(script))
+        (repo / ".venv" / "bin").mkdir(parents=True)
+        (repo / ".venv" / "bin" / "python3").symlink_to(sys.executable)
+        want_python = str(repo.resolve() / ".venv" / "bin" / "python3")
+        unavailable = _cocotb_stand_in(base, importable=False)
+        importable = _cocotb_stand_in(base, importable=True)
+
+        rc, out = run_probe(
+            MODULE.parent,
+            "from pathlib import Path\n"
+            "print('SAME_BINARY', "
+            f"Path(sys.executable).resolve() == Path({want_python!r}).resolve())\n",
+            cwd=base, repo_root=str(repo),
+        )
+        record("fixture .venv/bin/python3 resolves to the running interpreter (precondition)",
+               rc == 0 and _probe_field(out, "SAME_BINARY") == "True", f"exit {rc}: {out}")
+
+        for index, (rel, guard) in enumerate(guards):
+            other = names[(index + 1) % len(names)]
+            launch = f"_repo_utils.reexec_into_venv_if_needed(Path({script_arg}), {guard!r})"
+            rc, out = run_probe(
+                MODULE.parent,
+                f"sys.path.insert(0, {str(unavailable)!r})\n"
+                + REEXEC_RECORDER
+                + "sys.argv = ['-c', '--cases', '3']\n"
+                + f"os.environ[{other!r}] = '1'\n"
+                + launch + "\n"
+                + "print('FIRST', repr(calls))\n"
+                + launch + "\n"
+                + "print('SECOND', len(calls))\n"
+                + f"print('GUARD', repr(os.environ.get({guard!r})))\n",
+                cwd=base, repo_root=str(repo),
+            )
+            want = repr([(want_python, [want_python, str(script.resolve()), "--cases", "3"])])
+            record(
+                f"{Path(rel).name}: {guard} re-execs under the fixture root's "
+                f".venv/bin/python3 with the caller's arguments, though {other}=1 is set",
+                rc == 0 and _probe_field(out, "FIRST") == want,
+                f"exit {rc}, want {want}: {out}",
+            )
+            record(
+                f"{guard}: the first call sets its own guard, so the second launches nothing",
+                rc == 0 and _probe_field(out, "SECOND") == "1"
+                and _probe_field(out, "GUARD") == "'1'",
+                f"exit {rc}: {out}",
+            )
+
+        guard = names[0]
+        rc, out = run_probe(
+            MODULE.parent,
+            f"sys.path.insert(0, {str(importable)!r})\n"
+            + REEXEC_RECORDER
+            + "import cocotb_tools.runner\n"
+            + f"_repo_utils.reexec_into_venv_if_needed(Path({script_arg}), {guard!r})\n"
+            + "print('CALLS', repr(calls))\n"
+            + f"print('GUARD', repr(os.environ.get({guard!r})))\n",
+            cwd=base, repo_root=str(repo),
+        )
+        record("cocotb importable: no re-exec though the venv exists and the guard is unset",
+               rc == 0 and _probe_field(out, "CALLS") == "[]"
+               and _probe_field(out, "GUARD") == "None",
+               f"exit {rc}: {out}")
+
+        rc, out = run_probe(
+            MODULE.parent,
+            f"sys.path.insert(0, {str(unavailable)!r})\n"
+            + REEXEC_RECORDER
+            + f"sys.executable = {want_python!r}\n"
+            + f"_repo_utils.reexec_into_venv_if_needed(Path({script_arg}), {guard!r})\n"
+            + "print('CALLS', repr(calls))\n"
+            + f"print('GUARD', repr(os.environ.get({guard!r})))\n",
+            cwd=base, repo_root=str(repo),
+        )
+        record("already the venv's interpreter by directory: no re-exec, guard untouched",
+               rc == 0 and _probe_field(out, "CALLS") == "[]"
+               and _probe_field(out, "GUARD") == "None",
+               f"exit {rc}: {out}")
+
+        loose = _nongit_dir(base)
+        if loose is None:
+            record("fixture dir for the lazy-root probes is outside any git work tree (precondition)",
+                   False, "the system temp dir is inside a git repo; cannot test the lazy root")
+            return
+        record("fixture dir for the lazy-root probes is outside any git work tree (precondition)",
+               True)
+        for stand_in, label, fatal in (
+            (importable, "cocotb importable: nothing resolves the root, and nothing launches",
+             False),
+            (unavailable, "cocotb unavailable: the path follows the root, which reports its FATAL",
+             True),
+        ):
+            rc, out = run_probe(
+                loose,
+                f"sys.path.insert(0, {str(stand_in)!r})\n"
+                + REEXEC_RECORDER
+                + f"_repo_utils.reexec_into_venv_if_needed(Path({script_arg}), {guard!r})\n"
+                + "print('CALLS', repr(calls))\n",
+                cwd=base, repo_root=None,
+            )
+            if fatal:
+                record(f"outside a git tree, {label}",
+                       rc != 0 and "not inside a git work tree" in out, f"exit {rc}: {out}")
+            else:
+                record(f"outside a git tree, {label}",
+                       rc == 0 and _probe_field(out, "CALLS") == "[]", f"exit {rc}: {out}")
+
+
 def main() -> int:
     if not MODULE.exists():
         print(f"FATAL: {MODULE} not found", file=sys.stderr)
@@ -1448,6 +1658,7 @@ def main() -> int:
     case_run_klt_cross_check()
     case_run_klt_pdk_find()
     case_pdk_find_callers_query_through_here()
+    case_reexec_into_venv()
     print(f"test_repo_utils: {len(failures)} failure(s)")
     return 1 if failures else 0
 

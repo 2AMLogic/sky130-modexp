@@ -99,7 +99,7 @@ _REPO_ROOT_CACHE: Path | None = None
 
 def _repo_root() -> Path:
     """Memoized `find_repo_root()`, for this module's own use and to back the
-    lazily resolved `REPO_ROOT` / `VENV_PYTHON` module attributes."""
+    lazily resolved `REPO_ROOT` module attribute."""
     global _REPO_ROOT_CACHE
     if _REPO_ROOT_CACHE is None:
         _REPO_ROOT_CACHE = find_repo_root()
@@ -107,7 +107,7 @@ def _repo_root() -> Path:
 
 
 def __getattr__(name: str):
-    """Resolve `REPO_ROOT` / `VENV_PYTHON` on first access (PEP 562).
+    """Resolve `REPO_ROOT` on first access (PEP 562).
 
     `from _repo_utils import REPO_ROOT` behaves exactly as an eager
     module-level constant would, including the `strict` exit above. Deferring
@@ -116,8 +116,6 @@ def __getattr__(name: str):
     a resolution that would exit before argparse has seen the flag."""
     if name == "REPO_ROOT":
         return _repo_root()
-    if name == "VENV_PYTHON":
-        return _repo_root() / ".venv" / "bin" / "python3"
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -180,9 +178,10 @@ def reexec_into_venv_if_needed(script_path: Path, no_reexec_env: str) -> None:
     must pass a name distinct from any other script sharing this helper
     (e.g. `"CROSS_CHECK_NO_REEXEC"`) so each script's guard is independent.
 
-    Like `run_git()`, the venv path reads the module attribute first so a
-    patched `_repo_utils.VENV_PYTHON` override is honoured, falling back to
-    the memoized resolver only when the attribute is unset.
+    The interpreter path comes from the memoized root, which is its only
+    definition (issue #834): the provisioned venv is wherever `_repo_root()`
+    says the checkout is, `$REPO_ROOT` included, and no module attribute
+    exists for pointing it somewhere else.
     """
     try:
         import cocotb_tools.runner  # noqa: F401
@@ -191,7 +190,7 @@ def reexec_into_venv_if_needed(script_path: Path, no_reexec_env: str) -> None:
     except ImportError:
         pass
 
-    venv_python = globals().get("VENV_PYTHON") or _repo_root() / ".venv" / "bin" / "python3"
+    venv_python = _repo_root() / ".venv" / "bin" / "python3"
     if not venv_python.exists():
         return
     # Compare the interpreter *directory*, not the resolved binary: a venv's
