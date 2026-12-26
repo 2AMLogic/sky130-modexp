@@ -1053,9 +1053,8 @@ those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
-pinned environment runs the `klt` entry point (`flow/run-par.sh`,
-`flow/run-sta-corner-sweep.sh`,
-`verification/gate-level/run-gate-level-sim.sh`,
+pinned environment runs the `klt` entry point (`klt sta` directly;
+`flow/run-par.sh`, `verification/gate-level/run-gate-level-sim.sh`,
 `verification/equiv/run_equiv.py` and
 `verification/equiv/run_rtl_equiv.py` wrap the multi-step ones),
 verifies the result, and mints a record with `--mint-record` (or by hand,
