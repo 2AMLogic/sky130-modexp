@@ -22,6 +22,13 @@
 #   ./scripts/openroad-docker.sh -version
 #   ./scripts/openroad-docker.sh -no_init -exit script.tcl
 #
+# One query of the wrapper's own, which needs no Docker:
+#   ./scripts/openroad-docker.sh --print-image-reference
+#     prints the <image>@<digest> reference the commands above give Docker,
+#     overrides included. flow/extract-openrcx.sh records it in its summary.
+#     Recognised only as the sole argument; with any other it is forwarded
+#     to OpenROAD like every other argument.
+#
 # The current working directory is bind-mounted into the container at the
 # *same absolute path* it has on the host (not at a fixed /workspace) --
 # both the mount source and target are ${MOUNT_DIR}, and the container's
@@ -50,6 +57,17 @@ OPENROAD_DOCKER_DIGEST="${OPENROAD_DOCKER_DIGEST:-sha256:ebc8142da6d65d1a1e9a528
 # ------------------------------------------------------------------------------
 
 set -euo pipefail
+
+# The one reference every `docker run` below names, resolved once from the
+# two assignments above (and their overrides), so a caller that records which
+# image ran reads what Docker was given instead of re-deriving it from this
+# file's source.
+IMAGE_REF="${OPENROAD_DOCKER_IMAGE}@${OPENROAD_DOCKER_DIGEST}"
+
+if [ "$#" -eq 1 ] && [ "$1" = "--print-image-reference" ]; then
+  printf '%s\n' "${IMAGE_REF}"
+  exit 0
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "FATAL: docker not found on \$PATH." >&2
@@ -161,5 +179,5 @@ exec docker run --rm --platform linux/amd64 \
   "${VOLUME_ARGS[@]}" \
   -w "${MOUNT_DIR}" \
   "${ENV_ARGS[@]}" \
-  "${OPENROAD_DOCKER_IMAGE}@${OPENROAD_DOCKER_DIGEST}" \
+  "${IMAGE_REF}" \
   bash -lc 'source /OpenROAD-flow-scripts/env.sh >/dev/null 2>&1 && exec openroad "$@"' bash "$@"

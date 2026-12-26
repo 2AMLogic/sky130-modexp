@@ -663,15 +663,11 @@ for installer in "${CI_INSTALLERS[@]}"; do
 done
 
 out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(pip_args cocotb "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
-  ok "${COCOTB_INSTALLER} (both CI jobs' install) records exactly cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
+if [ "${rc}" -eq 0 ] && [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
+  ok "${COCOTB_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
 else
-  no "${COCOTB_INSTALLER} records exactly cocotb==COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
-if [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
-  ok "${COCOTB_INSTALLER} hands python3 exactly one command, python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}, the requirement as one argument"
-else
-  no "${COCOTB_INSTALLER} hands python3 exactly one command with the requirement as one argument" "got: $(printf '%s' "${out}" | tr '\n' '|')"
+  no "${COCOTB_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}" \
+    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
 fi
 
 # One run on the unmodified sandbox is the setup-env.sh baseline for both
@@ -717,17 +713,11 @@ pin_bump_case "${COCOTB_INSTALLER}" cocotb cocotb COCOTB_VERSION "${PINNED_COCOT
 echo "-- shared klt CI installer (scripts/install-klt.sh) --"
 
 out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(pip_args klayout-tools "${out}")" = "klayout-tools==${PINNED_KLT_VER}" ] \
-  && [ "$(printf '%s\n' "${out}" | grep -E '^klt ')" = "klt 0.0.0-stub" ]; then
-  ok "${KLT_INSTALLER} (both CI jobs' install) records exactly klayout-tools==${PINNED_KLT_VER} (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored), then prints klt --version"
+if [ "${rc}" -eq 0 ] && [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
+  ok "${KLT_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored)"
 else
-  no "${KLT_INSTALLER} records exactly klayout-tools==KLT_VERSION from scripts/klt-pin.sh, then prints klt --version" \
-    "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
-if [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
-  ok "${KLT_INSTALLER} hands python3 exactly one command, python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, the requirement as one argument, and then runs nothing but klt"
-else
-  no "${KLT_INSTALLER} hands python3 exactly one command with the requirement as one argument, and then runs nothing but klt" "got: $(printf '%s' "${out}" | tr '\n' '|')"
+  no "${KLT_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub" \
+    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
 fi
 
 if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args klayout-tools "${baseline_setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
