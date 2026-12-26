@@ -236,6 +236,17 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     notes: list[str] = []
 
+    def check_table_pin(source: Path, name: str, value: str) -> None:
+        if not value:
+            errors.append(f"{source}: pin {name} is empty")
+        elif not _contains_token(table, value):
+            errors.append(
+                f"{name}={value!r} (from {source}) does not appear in "
+                f"{DOC_REL}'s '## Pinned versions' table"
+            )
+        else:
+            notes.append(f"ok: {name} = {value}")
+
     shared: dict[str, str | None] = {}
     for rel, name, exact_release in SHARED_PINS:
         value = parse_pin_file((repo_root / rel).read_bytes().decode("utf-8"), rel, name)
@@ -244,15 +255,8 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             errors.append(f"{rel}: required pin {name} is not defined")
         elif exact_release and not KLT_RELEASE.match(value):
             errors.append(f"{rel}: {name}={value!r} is not an exact PyPI release version")
-        elif not value:
-            errors.append(f"{rel}: pin {name} is empty")
-        elif not _contains_token(table, value):
-            errors.append(
-                f"{name}={value!r} (from {rel}) does not appear in "
-                f"{DOC_REL}'s '## Pinned versions' table"
-            )
         else:
-            notes.append(f"ok: {name} = {value}")
+            check_table_pin(rel, name, value)
         if name in setup_pins:
             errors.append(
                 f"{SCRIPT_REL}: {name} must be declared only in {rel}, "
@@ -271,15 +275,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     for name, value in setup_pins.items():
         if name in shared:
             continue
-        if not value:
-            errors.append(f"{SCRIPT_REL}: pin {name} is empty")
-        elif not _contains_token(table, value):
-            errors.append(
-                f"{name}={value!r} (from {SCRIPT_REL}) does not appear in "
-                f"{DOC_REL}'s '## Pinned versions' table"
-            )
-        else:
-            notes.append(f"ok: {name} = {value}")
+        check_table_pin(SCRIPT_REL, name, value)
 
     ci_text = ci_path.read_text(encoding="utf-8")
     if CI_KLT_GIT_INSTALL.search(ci_text):
