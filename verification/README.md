@@ -103,7 +103,9 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/spef-net-compare.py`, issue #796): two hand-written SPEFs, one in
   the `klt extract` shape and one in OpenROAD's name-mapped shape, compared
   through the real functions against hand-computed totals; one negative case
-  per file the module refuses.
+  per file the module refuses; and each input read once, with its `sha256`
+  and `size` checked to describe the bytes its nets came from while the file
+  is armed to be replaced on a reopen (issue #857).
 - `test_sta_matrix_report.py` — the STA matrix report's self-test
   (`flow/sta-matrix-report.py`, issue #796): synthetic `klt sta` envelopes
   checked against hand-computed counts, then one negative case per envelope

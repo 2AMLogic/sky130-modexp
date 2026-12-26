@@ -12,7 +12,11 @@ like OpenROAD's `write_spef` (pF and kohm, a `*NAME_MAP`, capacitance and
 resistance between the pins) -- compared through the real functions, with
 every aggregate checked against a hand-computed value. Each refusal the
 module claims gets an executable negative case, and the CLI is driven as a
-subprocess for the text, JSON and refusal paths.
+subprocess for the text, JSON and refusal paths. An input is read once, as
+bytes (issue #857): the `sha256` and `size` a report cites are checked to
+describe the bytes its nets were parsed from, with the input armed to be
+replaced should it be reopened, and CRLF and CR line endings and an invalid
+UTF-8 byte are checked to parse as LF does.
 
 Usage: python3 verification/test_spef_net_compare.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -20,8 +24,10 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -154,6 +160,28 @@ def write(directory: Path, name: str, text: str) -> Path:
     return path
 
 
+def replace_on_reopen(path: Path, replacement: bytes) -> list[int]:
+    """Arm `path` (issue #857): its first open reads it as it is, and the next
+    one finds `replacement` in its place -- a writer's atomic replacement
+    landing between two reads of one comparison, made deterministic. Every
+    way of opening a file raises the `open` audit event, so the fixture holds
+    however the module reads. Returns a one-element list that counts the
+    opens of `path` so far."""
+    target = str(path)
+    opens = [0]
+
+    def hook(event, args):
+        if event == "open" and args[0] == target:
+            opens[0] += 1
+            if opens[0] == 2:
+                staging = path.with_name(path.name + ".staging")
+                staging.write_bytes(replacement)
+                os.replace(staging, path)
+
+    sys.addaudithook(hook)
+    return opens
+
+
 def refuses(label: str, path: Path, needle: str) -> None:
     try:
         scc.parse_spef(path)
@@ -175,6 +203,33 @@ def main() -> int:
         record("B: name map resolved", set(b["nets"]) == {"net_a", "bus[0]", "only_b"}, str(set(b["nets"])))
         record("B: mapped instance pins resolved", b["nets"]["net_a"]["pins"] == {"u1:A", "u2:Y"}, str(b["nets"]["net_a"]["pins"]))
         record("A: pins read", a["nets"]["net_a"]["pins"] == {"u1:A", "u2:Y"}, str(a["nets"]["net_a"]["pins"]))
+
+        swapped = directory / "swapped.spef"
+        swapped.write_bytes(SPEF_B.encode())
+        opens = replace_on_reopen(swapped, SPEF_A.encode())
+        once = scc.parse_spef(swapped)
+        record("sha256 and size describe the bytes the nets were parsed from, read once (issue #857)",
+               opens[0] == 1 and once["sha256"] == b["sha256"] and once["size"] == b["size"] and once["nets"] == b["nets"],
+               f"{opens[0]} opens, sha256 {once['sha256'][:12]} (B is {b['sha256'][:12]}, A is {a['sha256'][:12]}), "
+               f"size {once['size']} (B is {b['size']}, A is {a['size']})")
+        reopened = swapped.read_bytes()
+        record("fixture: a reopen of the armed path finds the replacement", reopened == SPEF_A.encode(), f"the reopen read {len(reopened)} B")
+
+        for label, eol in (("CRLF", "\r\n"), ("CR", "\r")):
+            raw = SPEF_A.replace("\n", eol).encode()
+            path = directory / f"a_{label.lower()}.spef"
+            path.write_bytes(raw)
+            variant = scc.parse_spef(path)
+            record(f"{label} line endings parse like LF, digest of the raw bytes",
+                   variant["nets"] == a["nets"] and variant["sha256"] == hashlib.sha256(raw).hexdigest() and variant["size"] == len(raw),
+                   f"sha256 {variant['sha256'][:12]}, size {variant['size']}")
+        raw = SPEF_A.encode().replace(b'*PROGRAM "klt extract"', b'*PROGRAM "klt\xff extract"')
+        path = directory / "a_bad_utf8.spef"
+        path.write_bytes(raw)
+        variant = scc.parse_spef(path)
+        record("an invalid UTF-8 byte is replaced, and the digest is still of the raw bytes",
+               variant["program"] == "klt\ufffd extract" and variant["sha256"] == hashlib.sha256(raw).hexdigest()
+               and variant["size"] == len(raw), f"program {variant['program']!r}, sha256 {variant['sha256'][:12]}")
 
         na = a["nets"]["net_a"]
         record("A: capacitance split", approx(na["cap_total"], 3.5) and approx(na["cap_ground"], 3.0) and approx(na["cap_coupling"], 0.5))
