@@ -11,8 +11,9 @@
 #
 # Everything runs in `mktemp -d` sandboxes, each a throwaway `git init` repo
 # of synthetic test_*.py files, with the real runner pointed at it through
-# $REPO_ROOT. Nothing touches the real repo and no real self-test runs; `git
-# add` is all a sandbox needs, since the runner reads the index.
+# $REPO_ROOT (or, for the default path, a copy of the runner living in it).
+# Nothing touches the real repo and no real self-test runs; `git add` is all a
+# sandbox needs, since the runner reads the index.
 #
 # What is pinned here, and why each one matters:
 #
@@ -44,6 +45,8 @@
 #      that is not a git work tree, a repo with no tracked test_*.py, and a
 #      `git ls-files` that fails -- reported as that failure, never read as
 #      an empty index
+#   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
+#      inherited one, exported empty included, still does (issue #842)
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -324,6 +327,37 @@ assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
 assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
 assert_not_contains "(au) ...not as a repo holding no self-test" "no tracked test_*.py" "$out"
 assert_not_contains "(av) ...and nothing ran from the failed listing" "RAN hidden" "$out"
+
+# ---------------------------------------------------------------------------
+echo "(K) with \$REPO_ROOT unset, Git is not asked for the top level"
+new_sandbox
+guarded verification/test_default.py default
+git -C "$SANDBOX" add -f -- verification
+# The default path enters the repo the runner lives in, so the copy that runs
+# lives in the sandbox; the real runner would enter the real repo. A `git`
+# first on $PATH whose `rev-parse` fails stands in for the lookup: consulting
+# the top level fails the run.
+mkdir -p "$SANDBOX/scripts" "$SANDBOX/bin"
+cp "$REPO_ROOT/scripts/run-self-tests.py" "$REPO_ROOT/scripts/run-self-tests.sh" "$SANDBOX/scripts/"
+# shellcheck disable=SC2016  # $1 and $@ are the shim's own, not this suite's
+printf '#!/usr/bin/env bash\n[ "$1" != rev-parse ] || { echo "simulated: no top level" >&2; exit 128; }\nexec "%s" "$@"\n' \
+    "$REAL_GIT" >"$SANDBOX/bin/git"
+chmod +x "$SANDBOX/bin/git"
+out="$(PATH="$SANDBOX/bin:$PATH" env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+rc=$?
+assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
+assert_contains "(bb) ...and the self-test ran" "RAN default" "$out"
+
+out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="$SANDBOX" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+rc=$?
+assert_eq "(bc) an inherited \$REPO_ROOT still goes through the top-level lookup: exit 1" 1 "$rc"
+assert_contains "(bd) ...reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
+assert_not_contains "(be) ...and nothing ran" "RAN default" "$out"
+
+out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+rc=$?
+assert_eq "(bf) an exported empty \$REPO_ROOT is inherited too: exit 1" 1 "$rc"
+assert_contains "(bg) ...with the same diagnostic" "FAIL: not inside a git work tree" "$out"
 
 # ---------------------------------------------------------------------------
 echo
