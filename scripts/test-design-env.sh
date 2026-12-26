@@ -545,18 +545,25 @@ else
   no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "missing ${KLT_PIN_FILE}"
 fi
 
+# One sandbox copy of the repo for every consumer of the shared pins -- the
+# signoff driver here, the CI installers and setup-env.sh further down -- so
+# the pin files and their helper are set up once, and a case that leaves a pin
+# changed is seen by the cases after it. Each consumer keeps its own stubs.
+PIN_SB="${SANDBOX}/pin-repo"
+mkdir -p "${PIN_SB}/scripts"
+for shared in klt-pin.sh cocotb-pin.sh pin-env.sh; do
+  [ -r "${REPO_ROOT}/scripts/${shared}" ] && cp "${REPO_ROOT}/scripts/${shared}" "${PIN_SB}/scripts/"
+done
+
 # Sandbox signoff check: no PDK, no simulator; klt stub returns the committed
 # report with exit 3 so the version gate and byte comparison run end to end.
-SIGNOFF_SB="${SANDBOX}/signoff-repo"
-mkdir -p "${SIGNOFF_SB}/scripts" "${SIGNOFF_SB}/spec" "${SIGNOFF_SB}/verification/signoff/evidence"
-[ -r "${KLT_PIN_FILE}" ] && cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
-cp "${REPO_ROOT}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh"
-cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
-chmod +x "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
-cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${SIGNOFF_SB}/verification/signoff/tier-report.json"
-cp "${REPO_ROOT}/spec/modexp.md" "${SIGNOFF_SB}/spec/modexp.md"
+mkdir -p "${PIN_SB}/spec" "${PIN_SB}/verification/signoff/evidence"
+cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${PIN_SB}/verification/signoff/run-signoff.sh"
+chmod +x "${PIN_SB}/verification/signoff/run-signoff.sh"
+cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${PIN_SB}/verification/signoff/tier-report.json"
+cp "${REPO_ROOT}/spec/modexp.md" "${PIN_SB}/spec/modexp.md"
 for ev in modexp-spec-rows.json item-6-na-statement.json item-6-no-statistical-rows.md; do
-  cp "${REPO_ROOT}/verification/signoff/evidence/${ev}" "${SIGNOFF_SB}/verification/signoff/evidence/${ev}"
+  cp "${REPO_ROOT}/verification/signoff/evidence/${ev}" "${PIN_SB}/verification/signoff/evidence/${ev}"
 done
 
 STUB_KLT="${SANDBOX}/signoff-klt"
@@ -575,8 +582,8 @@ CHECK_VER="${PINNED_KLT_VER:-0.8.0}"
 
 out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
   KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
 rc=$?
 if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'OK: committed tier-report.json matches'; then
   ok "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator"
@@ -586,8 +593,8 @@ fi
 
 out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
   KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}.dev1+gdeadbeef" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
 rc=$?
 if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${CHECK_VER}"; then
   ok "run-signoff.sh --check rejects a dev build"
@@ -597,71 +604,20 @@ fi
 
 # Synthetic release guaranteed to differ from the active pin (never a real bump target).
 BUMP_VER="99.${CHECK_VER}"
-printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${SIGNOFF_SB}/scripts/klt-pin.sh"
+printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
 out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
   KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
 rc=$?
+# Put the repo's pin back as soon as the run returns, pass or fail, so no
+# later case starts from a leftover bump.
+cp "${KLT_PIN_FILE}" "${PIN_SB}/scripts/klt-pin.sh"
 if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${BUMP_VER}"; then
   ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})"
 else
   no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
 fi
-
-# Every entry point that reads a shared pin goes through one sourced helper,
-# scripts/pin-env.sh (issue #636), so a broken pin file stops each of them the
-# same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
-# runs -- even under a conflicting inherited version, which must be cleared
-# rather than stand in for the pin.
-# break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
-# the sandbox copy of that pin file that way, and print how to describe it
-break_pin() {
-  local file="$1/$2-pin.sh"
-  case "$4" in
-    missing)
-      rm -f "${file}"
-      printf 'is missing' ;;
-    unset)
-      grep -v "^$3=" "${REPO_ROOT}/scripts/$2-pin.sh" > "${file}"
-      printf 'declares no %s' "$3" ;;
-    empty)
-      printf '%s=""\n' "$3" > "${file}"
-      printf 'declares an empty %s' "$3" ;;
-  esac
-}
-# pin_fatal <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: the one
-# line an entry point prints, and nothing else, for that broken pin
-pin_fatal() {
-  case "$4" in
-    missing) printf 'FATAL: missing shared %s pin file %s' "$2" "$1/$2-pin.sh" ;;
-    *)       printf 'FATAL: %s did not define %s' "$1/$2-pin.sh" "$3" ;;
-  esac
-}
-run_signoff_check() { # run-signoff.sh --check on the sandbox, under a conflicting ambient KLT_VERSION
-  env PATH="/usr/bin:/bin" KLT_VERSION="0.0.0-ambient" KLT="${STUB_KLT}" \
-    STUB_KLT_VER="${CHECK_VER}" STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-    "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1
-}
-for fault in missing unset empty; do
-  what="$(break_pin "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")"
-  out="$(run_signoff_check)"; rc=$?
-  if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")" ]; then
-    ok "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line (ambient KLT_VERSION ignored)"
-  else
-    no "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line" "exit ${rc}: ${out}"
-  fi
-  cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
-done
-
-mv "${SIGNOFF_SB}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh.away"
-out="$(run_signoff_check)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
-  ok "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why"
-else
-  no "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: ${out}"
-fi
-mv "${SIGNOFF_SB}/scripts/pin-env.sh.away" "${SIGNOFF_SB}/scripts/pin-env.sh"
 
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
@@ -699,15 +655,14 @@ fi
 # The workflow is read as text only -- never rebuilt into shell or executed:
 # each required CI job must invoke each shared installer exactly once (the
 # wiring), and it is the installers themselves the stubs exercise (the pin).
-PIN_SB="${SANDBOX}/pin-repo"
 COCOTB_INSTALLER="scripts/install-cocotb.sh"
 KLT_INSTALLER="scripts/install-klt.sh"
 CI_INSTALLERS=("${COCOTB_INSTALLER}" "${KLT_INSTALLER}")
 CI_JOBS=(cross-check signoff)
-PIN_ENTRY_POINTS=("${CI_INSTALLERS[@]}" "scripts/setup-env.sh")
-mkdir -p "${PIN_SB}/scripts" "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
-cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/klt-pin.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${PIN_SB}/scripts/"
-[ -r "${COCOTB_PIN_FILE}" ] && cp "${COCOTB_PIN_FILE}" "${PIN_SB}/scripts/"
+SIGNOFF_ENTRY_POINT="verification/signoff/run-signoff.sh"
+PIN_ENTRY_POINTS=("${SIGNOFF_ENTRY_POINT}" "${CI_INSTALLERS[@]}" "scripts/setup-env.sh")
+mkdir -p "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
+cp "${REPO_ROOT}/scripts/setup-env.sh" "${PIN_SB}/scripts/"
 for installer in "${CI_INSTALLERS[@]}"; do
   [ -r "${REPO_ROOT}/${installer}" ] && cp "${REPO_ROOT}/${installer}" "${PIN_SB}/scripts/"
 done
@@ -814,8 +769,10 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
 }
-run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs under conflicting ambient pin variables
-  if [ "$1" = "scripts/setup-env.sh" ]; then run_setup_env; else run_installer "$1"; fi
+run_signoff_check() { # run-signoff.sh --check on the pin sandbox, under a conflicting ambient KLT_VERSION
+  env PATH="/usr/bin:/bin" KLT_VERSION="0.0.0-ambient" KLT="${STUB_KLT}" \
+    STUB_KLT_VER="${CHECK_VER}" STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+    "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
   printf '%s\n' "$2" | grep -E '^(python3|venv-pip) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
@@ -965,10 +922,47 @@ for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
   fi
 done
 
-# The same proof for the installers and setup-env.sh as for the signoff driver
-# above: each stops at a broken pin before any stubbed tool runs. Each entry
+# Every entry point that reads a shared pin goes through one sourced helper,
+# scripts/pin-env.sh (issue #636), so a broken pin file stops each of them the
+# same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
+# runs -- even under a conflicting inherited version, which must be cleared
+# rather than stand in for the pin. The signoff driver, the installers and
+# setup-env.sh share the pin sandbox and keep their own stubs; the break, the
+# expected line and the restoration are written here once for all of them. Each entry
 # names "<entry point> <pin> <variable>" for every pin that entry point reads.
-for entry in "scripts/install-klt.sh klt KLT_VERSION" \
+# break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
+# the sandbox copy of that pin file that way, and print how to describe it
+break_pin() {
+  local file="$1/$2-pin.sh"
+  case "$4" in
+    missing)
+      rm -f "${file}"
+      printf 'is missing' ;;
+    unset)
+      grep -v "^$3=" "${REPO_ROOT}/scripts/$2-pin.sh" > "${file}"
+      printf 'declares no %s' "$3" ;;
+    empty)
+      printf '%s=""\n' "$3" > "${file}"
+      printf 'declares an empty %s' "$3" ;;
+  esac
+}
+# pin_fatal <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: the one
+# line an entry point prints, and nothing else, for that broken pin
+pin_fatal() {
+  case "$4" in
+    missing) printf 'FATAL: missing shared %s pin file %s' "$2" "$1/$2-pin.sh" ;;
+    *)       printf 'FATAL: %s did not define %s' "$1/$2-pin.sh" "$3" ;;
+  esac
+}
+run_entry_point() { # $1 = a pin consumer, run through its own stubs under conflicting ambient pin variables
+  case "$1" in
+    "${SIGNOFF_ENTRY_POINT}") run_signoff_check ;;
+    scripts/setup-env.sh)    run_setup_env ;;
+    *)                       run_installer "$1" ;;
+  esac
+}
+for entry in "${SIGNOFF_ENTRY_POINT} klt KLT_VERSION" \
+             "scripts/install-klt.sh klt KLT_VERSION" \
              "scripts/install-cocotb.sh cocotb COCOTB_VERSION" \
              "scripts/setup-env.sh klt KLT_VERSION" \
              "scripts/setup-env.sh cocotb COCOTB_VERSION"; do
@@ -985,16 +979,18 @@ for entry in "scripts/install-klt.sh klt KLT_VERSION" \
   done
 done
 
-mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
+# The helper itself must travel with each of them: with scripts/pin-env.sh
+# gone from the sandbox, each stops with exit 1 and says why.
 for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
+  mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
   out="$(run_entry_point "${entry_point}")"; rc=$?
+  mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
   if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
     ok "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why"
   else
     no "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
   fi
 done
-mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 
 echo "-- setup-env.sh pip retry hint --"
 
