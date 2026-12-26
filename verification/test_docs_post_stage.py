@@ -37,7 +37,11 @@ fixture-only environment: a `$PATH` of symlinks to `bash`, `env`, `git`,
 unset, so no host `klt` or `uvx` can be reached. The stub `klt` answers
 `--version` and the one `signoff --attest` argv and hard-errors on anything
 else; like the pinned klt it prints its report to stdout and writes the
-envelope only on a pass (exit 3 on a failing check). Each case stages a
+envelope only on a pass (exit 3 on a failing check). The expected release is
+the one `check_pins.parse_pin_file` reads from `scripts/klt-pin.sh`, the
+parser pin lint uses, so a pin lint would reject (a duplicate assignment, a
+carriage return, a non-canonical line) fails this self-test's setup rather
+than handing the stub a release the hook would not run. Each case stages a
 mutation and asserts the exit status, stdout, stderr, what the stubs were
 asked and what became of the envelope:
 
@@ -81,21 +85,21 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
 import traceback
 from pathlib import Path
 
+from check_pins import KLT_PIN_REL, parse_pin_file
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 HOOK_REL = Path(".loom/docs-post-stage.sh")
-PIN_REL = Path("scripts/klt-pin.sh")
 INVENTORY_REL = Path("verification/signoff/inventory-item10.json")
 ENVELOPE_REL = Path("verification/signoff/evidence/item-10-repo-hygiene.json")
 # Copied byte-for-byte, mode included, into every fixture checkout.
-FIXTURE_FILES = (HOOK_REL, Path("scripts/pin-env.sh"), PIN_REL, INVENTORY_REL)
+FIXTURE_FILES = (HOOK_REL, Path("scripts/pin-env.sh"), KLT_PIN_REL, INVENTORY_REL)
 # The only host tools the hook may reach: its `$PATH` holds symlinks to these.
 TOOLS = ("bash", "env", "git", "python3", "dirname", "mkdir", "mktemp", "rm")
 # The envelope as the fixture commits it; a passing stub rewrites it.
@@ -172,16 +176,6 @@ def _read_json(rel: Path) -> dict:
     if not path.is_file():
         raise RuntimeError(f"missing {rel}; self-test fixture cannot be built")
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _pin(name: str) -> str:
-    path = REPO_ROOT / PIN_REL
-    if not path.is_file():
-        raise RuntimeError(f"missing {PIN_REL}; self-test fixture cannot be built")
-    m = re.search(rf'^{name}="([^"]*)"', path.read_text(encoding="utf-8"), re.MULTILINE)
-    if not m:
-        raise RuntimeError(f"{PIN_REL} has no {name}=; self-test fixture cannot be built")
-    return m.group(1)
 
 
 class Fixture:
@@ -510,7 +504,13 @@ def main() -> int:
         return 1
     try:
         hygiene = list(_read_json(INVENTORY_REL)["hygiene"])
-        klt_ver = _pin("KLT_VERSION")
+        klt_ver = parse_pin_file(
+            (REPO_ROOT / KLT_PIN_REL).read_bytes().decode("utf-8"), KLT_PIN_REL, "KLT_VERSION"
+        )
+        if not klt_ver:
+            raise RuntimeError(
+                f"{KLT_PIN_REL} does not define KLT_VERSION; self-test fixture cannot be built"
+            )
     except Exception:
         check("the real inventory and pin file can be read", False, traceback.format_exc(limit=3))
         print()
