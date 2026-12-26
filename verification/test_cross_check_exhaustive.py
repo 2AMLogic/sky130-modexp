@@ -47,12 +47,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
     STUB_IVERILOG,
     STUB_KLT,
     _build_root,
     _cli,
-    _write_exec,
 )
 
 TB_MODULE = "cross_check_exhaustive_tb"
@@ -80,8 +80,8 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
     stub_bin = tmp / "stub-bin"
     stub_bin.mkdir()
-    _write_exec(stub_bin / "klt", klt)
-    _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+    write_executable(stub_bin / "klt", klt)
+    write_executable(stub_bin / "iverilog", STUB_IVERILOG)
     return stub_bin
 
 

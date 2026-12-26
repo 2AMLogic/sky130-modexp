@@ -28,12 +28,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import stat
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _exec_stub import write_executable  # noqa: E402
 from artifact_store import ArtifactStoreError, store_files  # noqa: E402
 from check_artifact_manifests import check_manifest  # noqa: E402
 
@@ -90,14 +90,6 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
 
 
-def _stub_klt(tmp_p: Path) -> Path:
-    """The stubbed `klt` executable, written into `tmp_p`."""
-    klt = tmp_p / "klt"
-    klt.write_text(STUB)
-    klt.chmod(klt.stat().st_mode | stat.S_IXUSR)
-    return klt
-
-
 def expect_error(label: str, manifest: Path, files, klt: str, env: dict) -> None:
     try:
         store_files(files, manifest, klt=klt, env=env)
@@ -142,7 +134,7 @@ def expect_rejected(
 def test_rejected_manifest() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
-        klt = _stub_klt(tmp_p)
+        klt = write_executable(tmp_p / "klt", STUB)
         f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")
@@ -189,7 +181,7 @@ def test_rejected_manifest() -> None:
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
-        klt = _stub_klt(tmp_p)
+        klt = write_executable(tmp_p / "klt", STUB)
         f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")

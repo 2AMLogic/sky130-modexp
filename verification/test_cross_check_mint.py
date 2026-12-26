@@ -18,7 +18,6 @@ import inspect
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
 
 # A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
@@ -120,12 +120,6 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
 
 
-def _write_exec(path: Path, text: str) -> Path:
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
 def _with_call_log(stub: str, log: Path) -> str:
     """A STUB-derived script with a call log spliced in behind its imports:
     every invocation appends its argv to `log`. The log path is baked into
@@ -166,7 +160,7 @@ def _summaries(root: Path) -> list[dict]:
     transcripts.mkdir(exist_ok=True)
     sim_bin = root / "simulator-bin"
     sim_bin.mkdir(exist_ok=True)
-    simulator = _write_exec(sim_bin / "klt", SIM_KLT_STUB)
+    simulator = write_executable(sim_bin / "klt", SIM_KLT_STUB)
     summaries = [
         cross_check.run_width(
             width, FIXTURE_CASES, FIXTURE_SEED, transcripts, klt=str(simulator),
@@ -286,7 +280,7 @@ def test_mint_statistical_convention() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
         record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
         text = record.read_text(encoding="utf-8")
@@ -314,7 +308,7 @@ def test_mint_with_supersedes() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
         record = _mint(root, klt, now=_tick(0), author="test-author (issue #315)")
         meta = _meta(record)
@@ -409,7 +403,7 @@ def test_mint_refuses_taken_record_id() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
+        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         log = bin_dir / "calls.log"
         sha = _short_sha(root)
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
@@ -492,7 +486,7 @@ def test_overlapping_mints_claim_one_id() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
+        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
         summaries = _summaries(root)
@@ -579,7 +573,7 @@ def test_mint_cites_one_revision() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
         before = _head_revision(root)
         real_store, real_revision = cross_check.store_files, cross_check._git_revision
@@ -691,7 +685,7 @@ def test_mint_pins_shared_dut_driver() -> None:
 
         bin_dir = root / "stub-bin"
         bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
         with _offline_checkout(root, klt, _tick(0)):
             # This checkout's own testbench and driver, not the real ones.
@@ -815,7 +809,7 @@ def test_cli_rejects_bad_record_args() -> None:
     manifests = repo_root / "manifests" / "artifacts"
     with tempfile.TemporaryDirectory() as tmp:
         klt_dir = Path(tmp)
-        _write_exec(klt_dir / "klt", RECORDING_STUB)
+        write_executable(klt_dir / "klt", RECORDING_STUB)
         log = klt_dir / "calls.log"
 
         before_records = {p.name for p in real_records.glob("*.md")} if real_records.exists() else set()
@@ -887,7 +881,7 @@ def test_cli_mints_repeated_supersedes() -> None:
         selected_dir = root / "selected-bin"
         selected_dir.mkdir()
         selected_log = selected_dir / "calls.log"
-        selected = _write_exec(
+        selected = write_executable(
             selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
         )
         # The decoy: store-capable but with no simulation behind it, first
@@ -897,8 +891,8 @@ def test_cli_mints_repeated_supersedes() -> None:
         path_dir = root / "path-bin"
         path_dir.mkdir()
         path_log = path_dir / "calls.log"
-        _write_exec(path_dir / "klt", _with_call_log(STUB, path_log))
-        _write_exec(path_dir / "iverilog", IVERILOG_STUB)
+        write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
+        write_executable(path_dir / "iverilog", IVERILOG_STUB)
         env = {
             **os.environ,
             "PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}",
@@ -991,8 +985,8 @@ def _fresh_repo_cli(
     _init_repo(root)
     klt_dir = root / "stub-bin"
     klt_dir.mkdir()
-    klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
-    _write_exec(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
+    klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+    write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
     env = {
         **os.environ,
@@ -1237,8 +1231,8 @@ def test_cli_reports_taken_record_id() -> None:
 
         klt_dir = root / "stub-bin"
         klt_dir.mkdir()
-        klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
-        _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
+        klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+        write_executable(klt_dir / "iverilog", IVERILOG_STUB)
         log = klt_dir / "calls.log"
         env = {
             **os.environ,

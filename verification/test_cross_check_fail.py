@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -60,6 +59,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 failures: list[str] = []
 
@@ -68,12 +68,6 @@ def check(label: str, ok: bool, detail: str = "") -> None:
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
-
-
-def _write_exec(path: Path, text: str) -> Path:
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
@@ -215,8 +209,8 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
         scratch.mkdir()
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        write_executable(stub_bin / "klt", STUB_KLT)
+        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
 
         proc = _cli(
             ["--widths", "4", "8", "--cases", "40"],
@@ -278,8 +272,8 @@ def test_all_pass_cleans_up_unchanged() -> None:
         scratch.mkdir()
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        write_executable(stub_bin / "klt", STUB_KLT)
+        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
 
         proc = _cli(["--widths", "4", "--cases", "5"], stub_bin, scratch)
         check("all-pass run exits 0", proc.returncode == 0, f"rc={proc.returncode}")
@@ -297,8 +291,8 @@ def test_incomplete_transcripts_fail() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        write_executable(stub_bin / "klt", STUB_KLT)
+        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
         for mode, needle in (
             ("none", "no transcript written"),
             ("short", "transcript has 1 vectors, expected 3"),
@@ -340,8 +334,8 @@ def test_zero_cases_is_not_a_pass() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        write_executable(stub_bin / "klt", STUB_KLT)
+        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
 
         scratch = Path(tmp) / "scratch-zero"
         scratch.mkdir()
@@ -388,8 +382,8 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        write_executable(stub_bin / "klt", STUB_KLT)
+        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
         for mode, printed in (("list", "list"), ("null", "NoneType")):
             scratch = Path(tmp) / f"scratch-{mode}"
             scratch.mkdir()
@@ -436,7 +430,7 @@ def test_first_mismatch_is_opt_in() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = Path(tmp) / "stub-bin"
         stub_bin.mkdir()
-        klt = str(_write_exec(stub_bin / "klt", STUB_KLT))
+        klt = str(write_executable(stub_bin / "klt", STUB_KLT))
         build_root = Path(tmp) / "build"
 
         def run(*, include: bool = False, **env: str) -> dict:

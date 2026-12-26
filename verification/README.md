@@ -80,6 +80,9 @@ need a concrete schema to be checkable rather than aspirational:
   `test_cross_check_exhaustive.py` / `test_cross_check_klt_resolution.py` —
   `cross_check.py`'s self-tests (record minting, failing-`WIDTH`
   diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
+- `_exec_stub.py` — the executable-stub writer the offline self-tests share
+  (issue #885): one place that writes a stub `klt` / `iverilog` and sets
+  its owner execute bit. Its module docstring describes it.
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
