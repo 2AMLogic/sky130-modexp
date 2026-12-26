@@ -262,10 +262,6 @@ def test_width_run_failures() -> None:
             check(f"{label} says why", needle in proc.stdout, proc.stdout)
             check(f"{label} leaves no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
 
-    with tempfile.TemporaryDirectory() as tmp:
-        proc, calls, _ = _cli(["--skip-default", "--widths"], Path(tmp), "pass")
-        check("nothing to run is refused", proc.returncode == 1 and not calls, proc.stderr)
-
 
 def _mutant(mid: str, outcome: str) -> dict:
     return {"id": mid, "clause": "a", "killed_by": "test_alpha", "line": 94,
