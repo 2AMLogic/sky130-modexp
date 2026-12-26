@@ -57,12 +57,13 @@ testing anything checker-specific. So the contracts live here, once:
 11. `run_klt_cross_check()` (same issue, the last duplicated block): writes
     the request, removes a stale transcript, forwards `CROSS_CHECK_*` over
     an inherited value, returns klt's decoded envelope / raw stderr /
-    transcript verdict, treats klt's exit 3 (a *failing* verdict, envelope
-    on stdout) as a result rather than an error, and raises
-    `KltInvocationError` -- carrying the exit code and the unwrapped stderr
-    -- when stdout is not the envelope. Its transcript verdict is never
-    clean for a transcript with no rows, even at 0 of 0 (issue #693): a
-    run that observed nothing compared nothing, however klt voted.
+    transcript verdict, and treats klt's exit 3 (a *failing* verdict,
+    envelope on stdout) as a result rather than an error. Its transcript
+    verdict is never clean for a transcript with no rows, even at 0 of 0
+    (issue #693): a run that observed nothing compared nothing, however
+    klt voted. A stdout that is not the envelope raises
+    `KltInvocationError` in the helper it calls (14), whose own case
+    checks that.
     12. The fleet stager also resolves `klt` through `resolve_klt()`
     (issue #574), checked statically like 6, so its private candidate
     loop -- which passed over a missing `$KLT` to the checkout venv --
@@ -862,9 +863,9 @@ def case_pinned_constants_and_width_seed() -> None:
 # case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
 # response envelope on stdout. Like the real testbench it opens the
 # transcript before its loop, so a zero-case run leaves an empty file rather
-# than none. `no-verdict` / `crash` leave stdout empty, the way klt does for
-# a request that never produced a verdict; `list` / `null` put valid JSON
-# that is not an object on stdout and exit 3 (issue #753).
+# than none. Every mode prints an envelope: a stdout that is not one is
+# refused inside `run_klt_functional_verification()`, whose own case below
+# checks that (issue #753).
 RUN_STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -874,21 +875,10 @@ if argv[0] != "functional-verification" or argv[2:5] != ["--format", "json", "-o
     sys.exit(99)
 request_path, run_dir = argv[1], argv[5]
 width = json.load(open(request_path))["parameters"]["WIDTH"]
-mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript|no-verdict|crash|list|null
+mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript
 cases = int(os.environ["CROSS_CHECK_CASES"])
 seed = os.environ["CROSS_CHECK_SEED"]
 transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
-
-if mode in ("list", "null"):
-    print("[]" if mode == "list" else "null")
-    sys.exit(3)
-if mode == "no-verdict":
-    sys.stderr.write(json.dumps({"schema_version": 1, "error": {
-        "command": "functional-verification", "message": "boom: no simulator"}}))
-    sys.exit(2)
-if mode == "crash":
-    sys.stderr.write("Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure")
-    sys.exit(1)
 
 rows = {"pass": cases, "fail": cases, "short": cases - 1, "no-transcript": 0}[mode]
 if mode != "no-transcript":
@@ -911,12 +901,13 @@ def case_run_klt_cross_check() -> None:
     """`run_klt_cross_check()` (issue #491) against a stub `klt`: request
     write, stale-transcript removal, `CROSS_CHECK_*` forwarding over an
     inherited value, envelope / raw stderr / transcript verdict returned,
-    exit 3 (a *failing* verdict) as a result, and `KltInvocationError` with
-    the exit code and unwrapped stderr when stdout is not the envelope. A
-    zero-case run (issue #693) passes in klt's own verdict and leaves an
-    empty transcript, yet comes back incomplete."""
+    and exit 3 (a *failing* verdict) as a result. A zero-case run (issue
+    #693) passes in klt's own verdict and leaves an empty transcript, yet
+    comes back incomplete. A stdout that is not the envelope raises
+    `KltInvocationError` in the helper this runner calls; refusing it is
+    `case_run_klt_functional_verification()`'s to check (issue #804)."""
     sys.path.insert(0, str(MODULE.parent))
-    from _repo_utils import KltInvocationError, run_klt_cross_check, tail
+    from _repo_utils import KltInvocationError, run_klt_cross_check
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-run-klt-") as td:
         tmp = Path(td)
@@ -1010,49 +1001,6 @@ def case_run_klt_cross_check() -> None:
                isinstance(outcome, tuple) and outcome[2] is None
                and outcome[3] == f"no transcript written (expected {cases} vectors)",
                repr(outcome))
-
-        # No verdict: stdout is not the envelope.
-        outcome, run_dir, _ = run("no-verdict")
-        record("[no-verdict] non-JSON stdout raises KltInvocationError",
-               isinstance(outcome, KltInvocationError), repr(outcome))
-        if isinstance(outcome, KltInvocationError):
-            record("[no-verdict] carries klt's exit code", outcome.returncode == 2,
-                   str(outcome.returncode))
-            record("[no-verdict] detail is klt's stderr error envelope, unwrapped",
-                   outcome.detail == "boom: no simulator", repr(outcome.detail))
-            record("[no-verdict] str() names the command, exit and diagnostic",
-                   str(outcome) == "`klt functional-verification` exited 2 "
-                                   "without a response envelope on stdout: boom: no simulator",
-                   str(outcome))
-        record("[no-verdict] the request was still written (kept for diagnosis)",
-               (run_dir / "request.json").is_file())
-
-        # A crash before any envelope: the traceback passes through
-        # tail-truncated, keeping the end where the failure text is.
-        outcome, _, _ = run("crash")
-        traceback = "Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure"
-        record("[crash] non-envelope stderr is tail-truncated via klt_error_message",
-               isinstance(outcome, KltInvocationError) and outcome.returncode == 1
-               and outcome.detail == tail(traceback, 600)
-               and outcome.detail.endswith("the-actual-failure"),
-               repr(getattr(outcome, "detail", outcome)))
-
-        # Valid JSON that is not an object carries no verdict either, and
-        # klt exits 3 on it: the shared runner must refuse it by name here,
-        # where both cross-check drivers come through, rather than hand it
-        # back for a caller to crash on `envelope.get` (issue #753).
-        for mode, printed in (("list", "list"), ("null", "NoneType")):
-            outcome, run_dir, _ = run(mode)
-            record(f"[{mode}] a JSON {printed} on stdout raises KltInvocationError",
-                   isinstance(outcome, KltInvocationError), repr(outcome))
-            if isinstance(outcome, KltInvocationError):
-                record(f"[{mode}] carries klt's exit code 3", outcome.returncode == 3,
-                       str(outcome.returncode))
-                record(f"[{mode}] names what klt printed",
-                       outcome.detail == f"klt printed {printed}, not a response envelope",
-                       repr(outcome.detail))
-            record(f"[{mode}] the request was still written (kept for diagnosis)",
-                    (run_dir / "request.json").is_file())
 
         # A zero-case run is the one shape klt's own verdict cannot catch:
         # the testbench's loop never runs, so it passes and the transcript

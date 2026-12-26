@@ -12,7 +12,9 @@ Method: build a throwaway git repo in a temp dir, copy the *real*
 its repo root from `__file__`, so the copy lints the fixture repo), and run
 it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
 monkeypatched, so this exercises the shipped entry point rather than a
-stand-in.
+stand-in. The case matrix builds that repo once and gives every case a
+private copy of it (`.git` included), since each case starts from the same
+seed commit and base ref.
 
 Two checks look inside that black box: to prove each record is read, its
 metadata parsed and -- whenever that metadata parses -- its `supersedes`
@@ -157,7 +159,8 @@ def make_record(
 
 def build_fixture_repo(tmp: Path) -> Path:
     """A minimal repo with one valid record committed, and `BASE_REF`
-    pointing at that commit so the append-only check has a base to diff."""
+    pointing at that commit so the append-only check has a base to diff.
+    Built once per run; `copy_fixture_repo` hands each case its own."""
     repo = tmp / "fixture"
     (repo / "rtl").mkdir(parents=True)
     (repo / "verification" / "records" / "demo" / "records").mkdir(parents=True)
@@ -179,6 +182,16 @@ def build_fixture_repo(tmp: Path) -> Path:
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: initial record")
     _git(repo, "update-ref", BASE_REF, "HEAD")
+    return repo
+
+
+def copy_fixture_repo(base: Path, tmp: Path) -> Path:
+    """A private copy of `base` at the path `build_fixture_repo` would have
+    created under `tmp`, `.git` included: the case gets its own worktree,
+    index, `HEAD` and `BASE_REF`, so its mutation, commit and append-only
+    diff against the base never touch the shared seed."""
+    repo = tmp / "fixture"
+    shutil.copytree(base, repo, symlinks=True)
     return repo
 
 
@@ -1184,33 +1197,35 @@ def main() -> int:
 
     print(f"== check_records.py self-test ({len(CASES)} cases) ==")
     failures = 0
-    for name, mutate, expected_exit, expected_substring, *base_selector in CASES:
-        with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
-            repo = build_fixture_repo(Path(tmpdir))
-            mutate(repo)
-            base_ref = base_selector[0](repo) if base_selector else BASE_REF
-            exit_code, output = run_linter(repo, base_ref)
+    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as basedir:
+        base_repo = build_fixture_repo(Path(basedir))
+        for name, mutate, expected_exit, expected_substring, *base_selector in CASES:
+            with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
+                repo = copy_fixture_repo(base_repo, Path(tmpdir))
+                mutate(repo)
+                base_ref = base_selector[0](repo) if base_selector else BASE_REF
+                exit_code, output = run_linter(repo, base_ref)
 
-            problems = []
-            if exit_code != expected_exit:
-                problems.append(f"exit {exit_code}, expected {expected_exit}")
-            substrings = (
-                (expected_substring,) if isinstance(expected_substring, str) else expected_substring
-            )
-            for substring in substrings:
-                if substring not in output:
-                    problems.append(f"output missing {substring!r}")
+                problems = []
+                if exit_code != expected_exit:
+                    problems.append(f"exit {exit_code}, expected {expected_exit}")
+                substrings = (
+                    (expected_substring,) if isinstance(expected_substring, str) else expected_substring
+                )
+                for substring in substrings:
+                    if substring not in output:
+                        problems.append(f"output missing {substring!r}")
 
-            if problems:
-                failures += 1
-                print(f"FAIL: {name}")
-                for problem in problems:
-                    print(f"  - {problem}")
-                print("  --- linter output ---")
-                for line in output.splitlines():
-                    print(f"  | {line}")
-            else:
-                print(f"OK:   {name}")
+                if problems:
+                    failures += 1
+                    print(f"FAIL: {name}")
+                    for problem in problems:
+                        print(f"  - {problem}")
+                    print("  --- linter output ---")
+                    for line in output.splitlines():
+                        print(f"  | {line}")
+                else:
+                    print(f"OK:   {name}")
 
     for name, check in EXTRA_CHECKS:
         problems = check()
