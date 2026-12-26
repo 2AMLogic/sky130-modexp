@@ -342,7 +342,7 @@ under `verification/` or `layout/`. Run it with:
 ### Reusing the scripts from another depth (`common/` copies)
 
 The flow and verification scripts (`flow/run-par.sh`, `flow/run-corner-sweep.sh`,
-`flow/run-sta-corner-sweep.sh`, `verification/gate-level/run-gate-level-sim.sh`,
+`verification/gate-level/run-gate-level-sim.sh`,
 `verification/gate-level/spice_to_verilog.py`,
 `verification/_repo_utils.py`,
 `verification/check_pins.py`, `verification/check_records.py`,
@@ -377,7 +377,7 @@ counterpart of `verification/_repo_utils.py` and carries the same constraint
 -- the pair travels together, so a vendored `common/` copy of any of those
 runners needs `scripts/design-env.sh` alongside it (issue #337).
 
-In this repo the single RTL source is `rtl/modexp.v`, so all four runners
+In this repo the single RTL source is `rtl/modexp.v`, so all three runners
 default to `DESIGN=modexp`.
 
 ### Alternative: build from source

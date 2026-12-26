@@ -63,7 +63,6 @@ make_sandbox() {
   cp "${HELPER}" "${dir}/scripts/design-env.sh"
   : > "${dir}/rtl/${design}.v"
   : > "${dir}/layout/${design}.def"
-  : > "${dir}/flow/sta-${design}.json"
   local tag
   for tag in pinned venv path; do
     printf '#!/bin/sh\necho "STUB-%s"\nexit 0\n' "${tag}" > "${dir}/bin/klt-${tag}"
@@ -131,7 +130,7 @@ echo "-- the runners agree (the drift issue #337 found) --"
 # consolidation, run-gate-level-sim.sh said 1 while the other two said 2.
 mkdir -p "${SANDBOX}/nodesign/rtl" "${SANDBOX}/nodesign/scripts"
 cp "${HELPER}" "${SANDBOX}/nodesign/scripts/design-env.sh"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
+for runner in flow/run-par.sh flow/run-corner-sweep.sh \
               verification/gate-level/run-gate-level-sim.sh; do
   env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch >/dev/null 2>&1
@@ -147,7 +146,7 @@ done
 # than failing with a bare bash "No such file or directory".
 mkdir -p "${SANDBOX}/nohelper/rtl"
 : > "${SANDBOX}/nohelper/rtl/widget.v"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
+for runner in flow/run-par.sh flow/run-corner-sweep.sh \
               verification/gate-level/run-gate-level-sim.sh; do
   out="$(env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nohelper" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch 2>&1)"
@@ -276,36 +275,6 @@ else
     "a request differs from the one the frozen run-corner-sweep.sh issues"
 fi
 
-# `--help` must not require a resolvable klt: the STA sweep's own documented
-# smoke check is `./flow/run-sta-corner-sweep.sh --help`, and it has to work on
-# a host with no klt installed. This is why the helper exposes functions rather
-# than resolving at source time.
-out="$(env -u KLT PATH="/usr/bin:/bin" "${REPO_ROOT}/flow/run-sta-corner-sweep.sh" --help 2>&1)"
-rc=$?
-if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'run-sta-corner-sweep.sh'; then
-  ok "run-sta-corner-sweep.sh --help works with no klt present"
-else
-  no "run-sta-corner-sweep.sh --help works with no klt present" "exit ${rc}"
-fi
-
-# The STA sweep's --help slices its header by the same sentinel (up to
-# `set -euo pipefail`) as the gate-level wrapper below, so the slice stops
-# BEFORE the shell setup line instead of printing it (issue #522). As below,
-# assert the slice reaches the END of the header: the flow/README.md pointer
-# ("Multi-corner STA of the committed layout") is its final block. The
-# section title is the anchor because `flow/README.md` is also named earlier,
-# in the -o option's text.
-out="$(env -u KLT PATH="/usr/bin:/bin" \
-  "${REPO_ROOT}/flow/run-sta-corner-sweep.sh" --help 2>&1)"
-rc=$?
-if [ "${rc}" -eq 0 ] \
-  && printf '%s' "${out}" | grep -q 'Multi-corner STA of the committed layout' \
-  && ! printf '%s' "${out}" | grep -q '^set -euo pipefail'; then
-  ok "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line"
-else
-  no "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line" "exit ${rc}"
-fi
-
 # The gate-level Leg 1 wrapper's --help slices its header by sentinel (up to
 # `set -uo pipefail`), not by a hardcoded line range, so header edits cannot
 # silently truncate it again (issue #407). Assert the slice reaches the END of
@@ -321,7 +290,7 @@ else
 fi
 
 # The environment bootstrap's --help slices its header by the same sentinel
-# (up to `set -uo pipefail`) as the two runners above, not by a hardcoded line
+# (up to `set -uo pipefail`) as the runner above, not by a hardcoded line
 # range, so header edits cannot silently truncate it again (issue #526). As
 # above, assert the slice reaches the END of the header: the docs/environment.md
 # pointer is its final sentence.

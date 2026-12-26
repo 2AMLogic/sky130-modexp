@@ -31,14 +31,13 @@
 #
 # Both helpers are deliberately *functions*, not work done at source time, so
 # a caller can resolve each contract at the point it actually needs it. That
-# matters for `klt`: `flow/run-sta-corner-sweep.sh --help` must keep working
-# on a host with no `klt` installed, which it would not if sourcing this file
-# resolved `klt` fatally before argument parsing.
+# matters for `klt`: `verification/gate-level/run-gate-level-sim.sh --help`
+# must keep working on a host with no `klt` installed, which it would not if
+# sourcing this file resolved `klt` fatally before argument parsing.
 #
 # Like the scripts that source it, this file is written so a byte-identical
 # copy works from any directory depth -- but it must TRAVEL WITH THEM. A
-# vendored `common/` copy of `flow/run-par.sh`, `flow/run-corner-sweep.sh`,
-# `flow/run-sta-corner-sweep.sh` or
+# vendored `common/` copy of `flow/run-par.sh`, `flow/run-corner-sweep.sh` or
 # `verification/gate-level/run-gate-level-sim.sh` needs this file at
 # `${REPO_ROOT}/scripts/design-env.sh`; the pair travels together, the same
 # constraint `docs/environment.md` records for `verification/_repo_utils.py`.
