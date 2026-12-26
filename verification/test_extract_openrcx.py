@@ -57,6 +57,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check, failures
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
 EXTRACTOR = REPO_ROOT / "flow" / "extract-openrcx.sh"
@@ -72,15 +74,6 @@ RCX = {"nets": 12, "rsegs": 34, "caps": 56, "ccs": 78}
 KLT_FIND = ["pdk", "find", "--pdk", "sky130A", "--format", "json"]
 OPENROAD_SCRIPT = 'source /OpenROAD-flow-scripts/env.sh >/dev/null 2>&1 && exec openroad "$@"'
 INHERITED = ("PDK_ROOT", "PDK", "DESIGN", "REPO_ROOT", "KLT")
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 # Every argv is logged before anything is answered, so a refused call is
 # still visible to the suite. `docker run ... REF bash -lc SCRIPT bash ARGS`

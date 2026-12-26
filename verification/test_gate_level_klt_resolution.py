@@ -82,17 +82,9 @@ GATE_LEVEL_DIR = SCRIPT_DIR / "gate-level"
 sys.path.insert(0, str(GATE_LEVEL_DIR))
 
 import gate_level_cross_check as gl  # noqa: E402
+from _check import check, failures  # noqa: E402
 
 VERSION_STUB = "9.9-pin-stub"
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 # A `klt` that answers exactly two invocations, each pinned by argv shape,
 # and hard-errors on anything else:

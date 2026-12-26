@@ -59,16 +59,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
+from _check import check, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
 # the request's WIDTH from the `-o` run dir, writes the transcript the real
