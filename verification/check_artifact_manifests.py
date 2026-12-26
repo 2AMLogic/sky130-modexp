@@ -64,21 +64,29 @@ LEAK = re.compile(r"s3://|arn:aws:|https?://", re.IGNORECASE)
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
-def check_manifest(text: str) -> list[str]:
+def check_manifest(text: str) -> tuple[list[str], list[dict]]:
+    """Check one manifest's text: `(diagnostics, entries)`.
+
+    `diagnostics` lists every violation, empty for a valid manifest.
+    `entries` is the manifest's entries as decoded, for callers that need
+    them (the CLI's collision check, the writer's name filter) so that only
+    this check knows where they live in the document. A manifest with any
+    diagnostic yields no entries: none of them is accepted.
+    """
     errors: list[str] = []
     if LEAK.search(text):
         errors.append("contains a storage/broker location (s3://, arn:aws:, http(s)://)")
     try:
         doc = json.loads(text)
     except json.JSONDecodeError as exc:
-        return errors + [f"not valid JSON: {exc}"]
+        return errors + [f"not valid JSON: {exc}"], []
     if not isinstance(doc, dict) or set(doc) != {"schema_version", "entries"}:
-        return errors + ["top level must be exactly {schema_version, entries}"]
+        return errors + ["top level must be exactly {schema_version, entries}"], []
     if doc["schema_version"] != 1:
         errors.append("schema_version must be 1")
     entries = doc["entries"]
     if not isinstance(entries, list) or not entries:
-        return errors + ["entries must be a non-empty list"]
+        return errors + ["entries must be a non-empty list"], []
     for i, e in enumerate(entries):
         where = f"entries[{i}]"
         if not isinstance(e, dict):
@@ -99,7 +107,9 @@ def check_manifest(text: str) -> list[str]:
         prod = e["producer"]
         if not isinstance(prod, dict) or set(prod) != PRODUCER_KEYS:
             errors.append(f"{where}: producer keys must be {sorted(PRODUCER_KEYS)}")
-    return errors
+    if errors:
+        return errors, []
+    return errors, entries
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -198,12 +208,11 @@ def main() -> int:
     manifests = sorted(root.glob(MANIFEST_GLOB))
     for m in manifests:
         text = m.read_text(encoding="utf-8")
-        errs = check_manifest(text)
+        errs, accepted = check_manifest(text)
         for err in errs:
             print(f"FAIL {m.relative_to(root)}: {err}")
         failures += len(errs)
-        if not errs:
-            entries += json.loads(text)["entries"]
+        entries += accepted
     if entries:
         for hit in committed_blob_collisions(root, entries, args.base_ref):
             print(f"FAIL {hit}")

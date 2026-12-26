@@ -15,7 +15,9 @@ location is refused like any other store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
-A manifest the check accepts is stored and merged as before.
+A manifest the check accepts is stored and merged as before, and the
+entries it returns with that verdict are the stored manifest's own; a
+manifest it rejects yields none.
 
 Usage: python3 verification/test_artifact_store.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -167,6 +169,17 @@ def test_rejected_manifest() -> None:
             "schema_version must be 1", before=stale.read_bytes(),
         )
 
+        for label, text in (
+            ("document", '{"schema_version": 2, "entries": []}'),
+            ("entry", '{"schema_version": 1, "entries": [5]}'),
+        ):
+            errors, accepted = check_manifest(text)
+            check(
+                f"checker rejects a bad {label} and yields no entries",
+                bool(errors) and not accepted,
+                repr((errors, accepted)),
+            )
+
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
@@ -188,13 +201,17 @@ def main() -> int:
         check("store returns one entry", len(entries) == 1)
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
-        check("stored manifest passes the checker", not check_manifest(m.read_text()))
+        errors, accepted = check_manifest(m.read_text())
+        check("stored manifest passes the checker", not errors, "; ".join(errors))
+        check("checker returns the stored entries", accepted == entries, repr(accepted))
 
         merged = store_files([(f2, "x/b.jsonl")], m, klt=str(klt), env=base)
         doc = json.loads(m.read_text())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
-        check("merged manifest passes the checker", not check_manifest(m.read_text()))
+        errors, accepted = check_manifest(m.read_text())
+        check("merged manifest passes the checker", not errors, "; ".join(errors))
+        check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
         before = m.read_text()
         try:
