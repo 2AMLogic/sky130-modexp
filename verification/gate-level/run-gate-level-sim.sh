@@ -75,8 +75,9 @@ PDK_JSON="$("${KLT}" pdk find --pdk sky130A --format json)" || {
 # line-based handoff (and `$(...)` drops NUL, hence the file). The record is
 # written only once both fields are known usable; otherwise the decoder
 # prints the one diagnostic itself -- the rule and wording of
-# `_repo_utils.run_klt_pdk_find()`, so the Python runners and this one
-# refuse the same reply the same way (issue #764) -- and the runner stops
+# `_repo_utils.run_klt_pdk_find()` (issue #764), plus a refusal of a field
+# that cannot cross into Bash intact (an embedded NUL would split the record;
+# some lone surrogates have no byte encoding) -- and the runner stops
 # here, before the file checks, the links and the regeneration. Before
 # issue #870 these were two decodes whose failures were never checked: a
 # reply with no `version` printed a KeyError, and the run went on to link
@@ -84,7 +85,7 @@ PDK_JSON="$("${KLT}" pdk find --pdk sky130A --format json)" || {
 PDK_REPLY="$(mktemp)"
 trap 'rm -f "${PDK_REPLY}"' EXIT
 printf '%s' "${PDK_JSON}" | "${PY}" -c '
-import json, sys
+import json, os, sys
 
 
 def fatal(detail):
@@ -107,7 +108,16 @@ assets = report.get("assets")
 libs_ref = assets.get("libs_ref") if isinstance(assets, dict) else None
 if not isinstance(libs_ref, str) or not libs_ref:
     fatal("the report names no `assets.libs_ref`")
-sys.stdout.write(libs_ref + "\0" + str(report["version"]) + "\0")
+record = b""
+for name, value in (("assets.libs_ref", libs_ref), ("version", str(report["version"]))):
+    try:
+        field = os.fsencode(value)
+    except UnicodeEncodeError:
+        field = None
+    if field is None or b"\0" in field:
+        fatal("the report has a `" + name + "` the shell cannot be handed intact")
+    record += field + b"\0"
+sys.stdout.buffer.write(record)
 ' > "${PDK_REPLY}" || exit 1
 {
   IFS= read -r -d '' LIBS_REF

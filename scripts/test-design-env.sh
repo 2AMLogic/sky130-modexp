@@ -507,7 +507,8 @@ expect_gate_level_stops() {
 # The reply the issue found: a usable library path and no version. The PDK
 # tree exists, so only the reply can be what stops the runner.
 make_pdk "${GL}/pdk libs"
-printf '{"assets": {"libs_ref": "%s"}}' "${GL}/pdk libs" > "${GL}/reply-no-version.json"
+python3 -c 'import json, sys; print(json.dumps({"assets": {"libs_ref": sys.argv[1]}}))' \
+  "${GL}/pdk libs" > "${GL}/reply-no-version.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
   "${GL}/reply-no-version.json" 0 \
   'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
@@ -519,6 +520,26 @@ printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-
 expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
   "${GL}/reply-libs-ref-not-a-path.json" 0 \
   'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report names no `assets.libs_ref` -- run ./scripts/setup-env.sh.'
+# A field Bash cannot be handed intact. The text ahead of each bad character
+# names the installed PDK tree, so a truncated path would be linked.
+for bad in 'libs_ref NUL 0' 'version NUL 0' 'libs_ref surrogate 55296' 'version surrogate 55296'; do
+  read -r field kind code <<< "${bad}"
+  python3 - "${GL}/reply-unhandable.json" "${GL}/pdk libs" "${field}" "${code}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+values = {"libs_ref": sys.argv[2], "version": "stub v1"}
+values[sys.argv[3]] += chr(int(sys.argv[4])) + "suffix"
+report = {"assets": {"libs_ref": values["libs_ref"]}, "version": values["version"]}
+Path(sys.argv[1]).write_text(json.dumps(report))
+PY
+  name="${field}"
+  [ "${field}" = version ] || name="assets.${field}"
+  expect_gate_level_stops "run-gate-level-sim.sh: a reply with a ${kind} in ${name}" \
+    "${GL}/reply-unhandable.json" 0 \
+    'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
+done
 # A failed lookup keeps its own message, with klt's diagnosis passing through.
 : > "${GL}/reply-failed.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a failed klt pdk find" \
