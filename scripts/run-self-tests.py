@@ -112,15 +112,15 @@ def enter(root):
 def main():
     enter(os.environ.get("REPO_ROOT") or Path(__file__).resolve().parent.parent)
 
-    probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE)
-    if probe.returncode != 0:
-        fail("not inside a git work tree")
     if "REPO_ROOT" in os.environ:
         # An inherited $REPO_ROOT stays exported for the self-tests, naming the
         # top level now, as the shell's own
         # `REPO_ROOT="$(git rev-parse --show-toplevel)"` left it: a relative one
         # passed through as given is resolved by each child against its own
         # working directory (verification/_repo_utils.py).
+        probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE)
+        if probe.returncode != 0:
+            fail("not inside a git work tree")
         os.environ["REPO_ROOT"] = os.fsdecode(probe.stdout.rstrip(b"\n"))
 
     listed = subprocess.run(LS_FILES, stdout=subprocess.PIPE)
