@@ -21,19 +21,29 @@
 #      guard outranks a cocotb import; a non-test_*.py is never matched
 #   B. a cocotb testbench module (no guard, imports cocotb) is skipped
 #   C. a guarded self-test that fails stops the run with that exit code and
-#      the ones after it do not run -- the `&&` semantics the hand list had
+#      the ones after it do not run -- the `&&` semantics the hand list had;
+#      one killed by a signal stops it with 128 + the signal, the status the
+#      shell loop reported (issue #829 moved that loop into Python)
 #   D. THE #712 INVARIANT: a tracked test_*.py with neither the guard nor a
 #      cocotb import fails the step, naming the file
 #   E. only tracked files are found: an untracked test_*.py does not run,
 #      and runs once added
 #   F. verification/records/ is excluded both ways: not run, and not held to
 #      the guard-or-cocotb rule
+#   I. a checkout path containing spaces, in the directory and in a file
+#      name, is one path end to end (issue #829)
+#   J. what a self-test sees of the repo root, as the shell loop left it: its
+#      working directory and $PWD naming it, and an inherited $REPO_ROOT
+#      handed on resolved to the top level (issue #829; a plain os.chdir and
+#      a pass-through environ both silently changed this)
 #   H. classification is by parsing, not grepping (the Judge's #716 finding):
 #      a main guard or a cocotb import shown inside a docstring does not
 #      classify a file, a real `import cocotb, sys` does, and a guard nested
 #      under a function or an `if` is not module-level
 #   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
-#      that is not a git work tree, and a repo with no tracked test_*.py
+#      that is not a git work tree, a repo with no tracked test_*.py, and a
+#      `git ls-files` that fails -- reported as that failure, never read as
+#      an empty index
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -66,6 +76,7 @@ ran_lines() { printf '%s\n' "$out" | grep -E '^RAN ' || true; }
 
 [[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
+REAL_GIT="$(command -v git)"
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
@@ -87,9 +98,9 @@ run_runner() { # sets $out and $rc
 }
 
 SANDBOX_SEQ=0
-new_sandbox() { # a fresh empty git repo; its index is the runner's view
+new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1" (default repo-<n>); its index is the runner's view
+    SANDBOX="$TMPROOT/${1:-repo-$((SANDBOX_SEQ + 1))}"
     SANDBOX_SEQ=$((SANDBOX_SEQ + 1))
-    SANDBOX="$TMPROOT/repo-$SANDBOX_SEQ"
     mkdir -p "$SANDBOX"
     git -C "$SANDBOX" init -q
 }
@@ -152,6 +163,20 @@ assert_eq "(m) the run stops with the self-test's own exit code" 3 "$rc"
 assert_contains "(n) the ones before it ran" "RAN first" "$out"
 assert_contains "(o) the failing one is named" "FAIL: verification/test_bbb_broken.py" "$out"
 assert_not_contains "(p) the ones after it did not run" "after" "$out"
+
+new_sandbox
+guarded verification/test_aaa_first.py first
+write_py verification/test_bbb_signal.py \
+    'import os, signal' \
+    'if __name__ == "__main__":' \
+    '    os.kill(os.getpid(), signal.SIGTERM)'
+guarded verification/test_ccc_after.py after
+git -C "$SANDBOX" add -f -- verification
+run_runner
+
+assert_eq "(am) a self-test killed by a signal ends the run with the shell's status for it, 128 + 15" 143 "$rc"
+assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_signal.py exited 143" "$out"
+assert_not_contains "(ao) ...and the ones after it did not run" "after" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module"
@@ -235,6 +260,43 @@ assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1
 assert_contains "(al) ...naming the file" "FAIL: verification/test_broken.py" "$out"
 
 # ---------------------------------------------------------------------------
+echo "(I) a checkout path containing spaces"
+new_sandbox "repo with spaces"
+guarded verification/test_plain.py plain
+guarded "verification/test_with space.py" with-space
+git -C "$SANDBOX" add -f -- verification
+run_runner
+
+assert_eq "(ap) a checkout under a path containing spaces exits 0" 0 "$rc"
+assert_contains "(aq) ...a self-test whose own name contains a space is launched as one path" "== python3 verification/test_with space.py" "$out"
+assert_eq "(ar) ...and they ran, in Git's order" "RAN plain
+RAN with-space" "$(ran_lines)"
+
+# ---------------------------------------------------------------------------
+echo "(J) what a self-test sees of the repo root: its cwd, \$PWD and \$REPO_ROOT"
+new_sandbox
+write_py verification/test_root.py \
+    'import os' \
+    'if __name__ == "__main__":' \
+    '    real = os.path.realpath' \
+    '    root = os.environ["REPO_ROOT"]' \
+    '    print("RAN cwd", real(os.getcwd()) == real(root), real(os.environ["PWD"]) == real(root),' \
+    '        real(os.environ["OLDPWD"]) != real(root))' \
+    '    print("RAN root", root)'
+git -C "$SANDBOX" add -f -- verification
+run_runner
+
+assert_eq "(aw) its working directory and \$PWD name the repo root and \$OLDPWD does not: exit 0" 0 "$rc"
+assert_contains "(ax) ...as the shell cd left them" "RAN cwd True True True" "$out"
+
+# A relative $REPO_ROOT, given from inside the sandbox.
+out="$(cd "$SANDBOX/verification" && REPO_ROOT=.. "$RUNNER" 2>&1)"
+rc=$?
+assert_eq "(ay) a relative \$REPO_ROOT is honoured: exit 0" 0 "$rc"
+assert_eq "(az) ...and the self-tests inherit it resolved, naming the top level" \
+    "$(cd "$SANDBOX" && pwd -P)" "$(printf '%s\n' "$out" | sed -n 's/^RAN root //p')"
+
+# ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
 SANDBOX="$TMPROOT/not-a-repo"
 mkdir -p "$SANDBOX/verification"
@@ -245,6 +307,23 @@ new_sandbox
 git -C "$SANDBOX" add -f -- verification 2>/dev/null
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
+
+new_sandbox
+guarded verification/test_hidden.py hidden
+git -C "$SANDBOX" add -f -- verification
+# A `git` first on $PATH whose `ls-files` fails; every other subcommand is
+# the real one, so the run gets as far as the listing.
+mkdir -p "$SANDBOX/bin"
+# shellcheck disable=SC2016  # $1 and $@ are the shim's own, not this suite's
+printf '#!/usr/bin/env bash\n[ "$1" != ls-files ] || { echo "simulated: index unreadable" >&2; exit 128; }\nexec "%s" "$@"\n' \
+    "$REAL_GIT" >"$SANDBOX/bin/git"
+chmod +x "$SANDBOX/bin/git"
+out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
+rc=$?
+assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
+assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
+assert_not_contains "(au) ...not as a repo holding no self-test" "no tracked test_*.py" "$out"
+assert_not_contains "(av) ...and nothing ran from the failed listing" "RAN hidden" "$out"
 
 # ---------------------------------------------------------------------------
 echo
