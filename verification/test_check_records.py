@@ -14,14 +14,15 @@ it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
 monkeypatched, so this exercises the shipped entry point rather than a
 stand-in.
 
-Two checks look inside that black box: to prove each record is read and its
-metadata parsed exactly once per invocation, a small driver imports the
-copied linter, wraps its file read and metadata parser in pass-through
-counters (they count and delegate, nothing else) and runs the shipped
-`main()` with the flags CI uses. A second driver wraps the content hash the
-same way: an input several live records cite is hashed once per invocation,
-every record is still compared against its own recorded hash, and a later
-`main()` call in the same process hashes the file again.
+Two checks look inside that black box: to prove each record is read, its
+metadata parsed and -- whenever that metadata parses -- its `supersedes`
+field normalized exactly once per invocation, a small driver imports the
+copied linter, wraps its file read, metadata parser and `supersedes`
+normalizer in pass-through counters (they count and delegate, nothing else)
+and runs the shipped `main()` with the flags CI uses. A second driver wraps
+the content hash the same way: an input several live records cite is hashed
+once per invocation, every record is still compared against its own recorded
+hash, and a later `main()` call in the same process hashes the file again.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -452,6 +453,20 @@ def case_list_supersedes_exempts_freshness(repo: Path) -> None:
     )
 
 
+def case_malformed_supersedes_exempts_nothing(repo: Path) -> None:
+    """The negative counterpart of the list exemption: a malformed
+    `supersedes` (`none` inside the list) names a record that has gone
+    stale, but an invalid field is a diagnostic, not an exemption -- the
+    stale record must still fail freshness."""
+    new_rtl = DUMMY_RTL + "// v3\n"
+    (repo / "rtl" / "dut.v").write_text(new_rtl, encoding="utf-8")
+    _add_record(
+        repo, "20260121-000000-abc1234",
+        ["20260101-000000-abc1234", "none"],
+        "fixture: malformed supersedes naming a stale record", rtl=new_rtl,
+    )
+
+
 def case_same_id_superseded_only_in_another_experiment(repo: Path) -> None:
     """Record ids are unique per experiment, not repo-wide (`drc-lvs` and
     `gate-level-sim` both hold a `20260816-174310-5e656e5`). `demo`'s copy of
@@ -778,6 +793,15 @@ CASES = [
         "PASS: all records valid",
     ),
     (
+        "a malformed supersedes names no exemption: the stale record still fails",
+        case_malformed_supersedes_exempts_nothing,
+        1,
+        (
+            "`none` is not valid inside a supersedes list",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, DUMMY_RTL + "// v3\n"),
+        ),
+    ),
+    (
         "a successor in another experiment does not exempt a same-id record",
         case_same_id_superseded_only_in_another_experiment,
         1,
@@ -941,8 +965,9 @@ from pathlib import Path
 
 import check_records as linter
 
-reads, parses = [], []
+reads, parses, normalizes = [], [], []
 read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
+normalize_supersedes = linter.normalize_supersedes
 
 
 def counting_read_text(self, *args, **kwargs):
@@ -956,11 +981,18 @@ def counting_extract_meta_block(text, path):
     return extract_meta_block(text, path)
 
 
+def counting_normalize_supersedes(value):
+    normalizes.append(value)
+    return normalize_supersedes(value)
+
+
 Path.read_text = counting_read_text
 linter._extract_meta_block = counting_extract_meta_block
+linter.normalize_supersedes = counting_normalize_supersedes
 status = linter.main()
 print("RECORD_READS=" + ",".join(sorted(reads)))
 print("META_PARSES=" + ",".join(sorted(parses)))
+print("SUPERSEDES_NORMALIZES=" + str(len(normalizes)))
 sys.exit(status)
 """
 
@@ -970,14 +1002,27 @@ MALFORMED_RECORDS = (
     ("20260104-000000-abc1234", _break_meta_json, "record-meta block is not valid JSON"),
 )
 
+# (record id, its malformed `supersedes` value, the diagnostic the linter reports)
+MALFORMED_SUPERSEDES = (
+    (
+        "20260105-000000-abc1234",
+        ["20260101-000000-abc1234", "none"],
+        "`none` is not valid inside a supersedes list",
+    ),
+)
 
-def check_each_record_read_and_parsed_once() -> list[str]:
+
+def check_each_record_read_parsed_normalized_once() -> list[str]:
     """Every tracked record is read and its metadata parsed exactly once per
     invocation -- including a record whose metadata fails to parse: its
     diagnostic is kept from that one attempt and reused, not re-derived by
-    each later pass reading and parsing the file again. `COUNTING_DRIVER` is
-    written beside the copied linter so its `import check_records` resolves
-    to that copy, then run with the linter's own flags."""
+    each later pass reading and parsing the file again -- and `supersedes`
+    is normalized exactly once per record whose metadata did parse, the
+    record with a malformed field included: its diagnostic is kept from that
+    one attempt and reused by the schema check and the freshness-exemption
+    index alike. `COUNTING_DRIVER` is written beside the copied linter so
+    its `import check_records` resolves to that copy, then run with the
+    linter's own flags."""
     problems = []
     with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
         repo = build_fixture_repo(Path(tmpdir))
@@ -987,6 +1032,8 @@ def check_each_record_read_and_parsed_once() -> list[str]:
         )
         for rid, corrupt, _ in MALFORMED_RECORDS:
             _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+        for rid, value, _ in MALFORMED_SUPERSEDES:
+            _add_record(repo, rid, value, "fixture: malformed supersedes field")
 
         driver = repo / "verification" / "count_record_reads.py"
         driver.write_text(COUNTING_DRIVER, encoding="utf-8")
@@ -994,16 +1041,16 @@ def check_each_record_read_and_parsed_once() -> list[str]:
         if exit_code != 1:
             problems.append(
                 f"instrumented run exited {exit_code}, expected 1 "
-                f"(two malformed records): {output.strip()}"
+                f"(three malformed records): {output.strip()}"
             )
-        for _, _, diagnostic in MALFORMED_RECORDS:
+        for _, _, diagnostic in MALFORMED_RECORDS + MALFORMED_SUPERSEDES:
             if diagnostic not in output:
                 problems.append(f"output missing {diagnostic!r}")
 
         counted = dict(
             line.split("=", 1)
             for line in output.splitlines()
-            if line.startswith(("RECORD_READS=", "META_PARSES="))
+            if line.startswith(("RECORD_READS=", "META_PARSES=", "SUPERSEDES_NORMALIZES="))
         )
         records_dir = repo / "verification" / "records" / "demo" / "records"
         expected = sorted(path.name for path in records_dir.glob("*.md"))
@@ -1014,6 +1061,15 @@ def check_each_record_read_and_parsed_once() -> list[str]:
                     f"{key.replace('_', ' ').lower()}: {seen}; "
                     f"expected each of {expected} exactly once"
                 )
+        # Metadata that does not parse has no `supersedes` to normalize;
+        # every record whose metadata did parse has exactly one.
+        readable = len(expected) - len(MALFORMED_RECORDS)
+        if counted.get("SUPERSEDES_NORMALIZES") != str(readable):
+            problems.append(
+                f"supersedes normalizations: {counted.get('SUPERSEDES_NORMALIZES')}; "
+                f"expected exactly one for each of the {readable} record(s) "
+                f"with readable metadata"
+            )
     return problems
 
 
@@ -1108,8 +1164,8 @@ EXTRA_CHECKS = [
         check_nested_copy_resolves_toplevel,
     ),
     (
-        "each record is read and its metadata parsed once per run",
-        check_each_record_read_and_parsed_once,
+        "each record is read, parsed and its supersedes normalized once per run",
+        check_each_record_read_parsed_normalized_once,
     ),
     (
         "an input shared by several live records is hashed once per run",
