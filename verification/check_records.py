@@ -155,21 +155,33 @@ def _extract_meta_block(text: str, path: Path) -> dict:
 class _LoadedRecord(NamedTuple):
     """One tracked record, read and metadata-parsed once: its text plus
     either the parsed record-meta (`meta`) or, when that block is missing or
-    malformed, the diagnostic (`meta_error`) in its place. Every later pass
-    reuses this result rather than reading and parsing the file again."""
+    malformed, the diagnostic (`meta_error`) in its place; and, given parsed
+    metadata, either the normalized `supersedes` ids (`supersedes`) or, when
+    that field is malformed, the diagnostic (`supersedes_error`) in its
+    place. Every later pass reuses these results rather than reading,
+    parsing and normalizing the file again."""
 
     path: Path
     text: str
     meta: dict | None
     meta_error: str | None
+    supersedes: list[str] | None
+    supersedes_error: str | None
 
 
 def _load_record(path: Path) -> _LoadedRecord:
     text = path.read_text(encoding="utf-8")
     try:
-        return _LoadedRecord(path, text, _extract_meta_block(text, path), None)
+        meta = _extract_meta_block(text, path)
     except LintError as exc:
-        return _LoadedRecord(path, text, None, str(exc))
+        return _LoadedRecord(path, text, None, str(exc), None, None)
+    try:
+        supersedes = normalize_supersedes(meta.get("supersedes"))
+    except ValueError as exc:
+        return _LoadedRecord(
+            path, text, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
+        )
+    return _LoadedRecord(path, text, meta, None, supersedes, None)
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -323,12 +335,10 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
         elif value.strip().lower() in _PLACEHOLDER_VALUES:
             errors.append(f"{path}: required field `{field}` is empty/placeholder")
 
-    try:
-        supersedes = normalize_supersedes(meta.get("supersedes"))
-    except ValueError as exc:
-        errors.append(f"{path}: invalid `supersedes`: {exc}")
-        supersedes = []
+    if record.supersedes_error is not None:
+        errors.append(record.supersedes_error)
     else:
+        supersedes = record.supersedes
         known_ids = all_record_ids_by_experiment.get(experiment, set())
         seen: set[str] = set()
         for target in supersedes:
@@ -481,25 +491,19 @@ def main() -> int:
 
     records = [_load_record(path) for path in record_files]
 
+    # Both indexes in one traversal, each keyed by the record's own
+    # experiment directory (the same identity `lint_record` resolves its
+    # targets against): an id a record supersedes freezes that record there,
+    # not a same-id record in another experiment. A record with malformed
+    # metadata or `supersedes` has `supersedes` unset -- its diagnostic is
+    # reported by lint_record -- so a malformed value freezes nothing.
     all_ids_by_experiment: dict[str, set] = {}
+    superseded_ids_by_experiment: dict[str, set[str]] = {}
     for record in records:
         experiment = record.path.parent.parent.name
         all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
-
-    superseded_ids_by_experiment: dict[str, set[str]] = {}
-    for record in records:
-        if record.meta_error is not None:
-            continue  # reported by lint_record
-        try:
-            superseded = normalize_supersedes(record.meta.get("supersedes"))
-        except ValueError:
-            continue  # reported by lint_record
-        # Keyed by the successor's own experiment directory (the same
-        # identity `lint_record` resolves its targets against): an id a
-        # record supersedes freezes that record there, not a same-id record
-        # in another experiment.
-        experiment = record.path.parent.parent.name
-        superseded_ids_by_experiment.setdefault(experiment, set()).update(superseded)
+        if record.supersedes:
+            superseded_ids_by_experiment.setdefault(experiment, set()).update(record.supersedes)
 
     # Created inside main() so every invocation -- including a second call
     # in one process -- hashes the tree it actually sees (issue #591).
