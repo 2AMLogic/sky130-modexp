@@ -165,11 +165,14 @@ def _split_z(raw: bytes) -> list[str]:
 
 
 def committed_blob_collisions(
-    root: Path, entries: list[dict], base_ref: str
+    root: Path, shas: set[str], sizes: set[int], base_ref: str
 ) -> list[str]:
-    """Added/modified tracked files whose sha256 matches a manifest entry."""
-    by_sha = {e["sha256"]: e for e in entries}
-    sizes = {e["size"] for e in entries}
+    """Added/modified tracked files whose sha256 matches a manifest entry.
+
+    `shas` and `sizes` are the accepted entries' digests and sizes, checked
+    independently: a file is hashed when its size is in `sizes` and reported
+    when its digest is in `shas`, whichever entries each came from.
+    """
     hits = []
     for rel in candidate_paths(root, base_ref):
         p = root / rel
@@ -179,7 +182,7 @@ def committed_blob_collisions(
             digest = sha256_of(p, prefix=False)
         except OSError:
             continue
-        if digest in by_sha:
+        if digest in shas:
             hits.append(
                 f"{rel} is committed but its bytes belong in the artifact store"
             )
@@ -204,7 +207,8 @@ def main() -> int:
     root = args.repo_root.resolve()
 
     failures = 0
-    entries: list[dict] = []
+    shas: set[str] = set()
+    sizes: set[int] = set()
     manifests = sorted(root.glob(MANIFEST_GLOB))
     for m in manifests:
         text = m.read_text(encoding="utf-8")
@@ -212,9 +216,11 @@ def main() -> int:
         for err in errs:
             print(f"FAIL {m.relative_to(root)}: {err}")
         failures += len(errs)
-        entries += accepted
-    if entries:
-        for hit in committed_blob_collisions(root, entries, args.base_ref):
+        for e in accepted:
+            shas.add(e["sha256"])
+            sizes.add(e["size"])
+    if shas:
+        for hit in committed_blob_collisions(root, shas, sizes, args.base_ref):
             print(f"FAIL {hit}")
             failures += 1
     if failures:
