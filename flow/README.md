@@ -302,7 +302,9 @@ root against the open_pdks pin in `scripts/setup-env.sh`.
 
 What lands in `<out-dir>`: `<design>_openrcx_<corner>.spef`, the `.tcl` OpenROAD
 ran and its `.log`, and `openrcx-extract.json`, which records the DEF, LEF and
-rule-file hashes, the OpenROAD build and image digest, and each SPEF's hash.
+rule-file hashes, the OpenROAD build and the image and digest the wrapper
+passed to Docker (`OPENROAD_DOCKER_IMAGE` / `OPENROAD_DOCKER_DIGEST` overrides
+included; see `docs/environment.md`, "How it's wired up"), and each SPEF's hash.
 Commit that summary with the record that uses it and keep the SPEFs
 themselves in the artifact store (`verification/README.md`, "Artifact store").
 OpenRCX does not write the DEF's power and ground nets, so `klt sta` reports

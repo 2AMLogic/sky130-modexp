@@ -111,6 +111,14 @@ need a concrete schema to be checkable rather than aspirational:
   checked against hand-computed counts, then one negative case per envelope
   property the report must name (a drifted control, a missing, unannotated or
   failed entry, a shared SPEF hash, another build or period map).
+- `test_extract_openrcx.py` — the OpenRCX extractor's self-test
+  (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
+  `--print-image-reference`, issue #837): the real extractor and wrapper in a
+  scratch checkout against a stub `docker` that logs its argv, over the five
+  override environments, checking that the summary's image and digest are the
+  reference every `docker run` named; plus the whole `docker run` argv, the
+  `openroad` symlink route, a query that is forwarded and a malformed
+  reference refused. Its module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;
