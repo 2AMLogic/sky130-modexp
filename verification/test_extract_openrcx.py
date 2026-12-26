@@ -151,7 +151,7 @@ if argv == ["--print-image-reference"]:
     sys.exit(0)
 if len(argv) == 3 and argv[:2] == ["-no_init", "-exit"]:
     spef = re.search(r'^set spef "(.*)"$', Path(argv[2]).read_text(encoding="utf-8"), re.M)
-    shutil.copyfile(os.environ["STUB_SPEF"], spef.group(1))
+    shutil.copyfile(os.environ["STUB_SPEF"], re.sub(r"\\(.)", r"\1", spef.group(1)))
     print("Extract 12 nets, 34 rsegs, 56 caps, 78 ccs")
     sys.exit(0)
 sys.exit(f"stub wrapper: unexpected argv {argv}")
@@ -428,16 +428,26 @@ def main() -> int:
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
 
-        # 6. A malformed reference is refused, and no summary is written.
-        for index, bad in enumerate(("openroad/orfs:no-at-sign", "@sha256:only", "openroad/orfs:tag@")):
-            write_executable(wrapper, STUB_WRAPPER)
-            out_dir = repo / "out" / f"bad{index}"
+        # 6. A malformed reply is refused before a previous run's artifacts in
+        # the same directory are touched.
+        write_executable(wrapper, STUB_WRAPPER)
+        out_dir = repo / "out" / "rerun"
+        rc, _, err = run([str(extractor), str(out_dir)],
+                         env({}, [stubs], STUB_IMAGE_REF=default_ref), cwd=str(repo))
+        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        check("malformed reference: the previous run it must preserve succeeds",
+              rc == 0 and "openrcx-extract.json" in previous, f"rc={rc} stderr={err[-300:]}")
+        newer_spef = root / "newer.spef"
+        newer_spef.write_text(SPEF.replace("*DESIGN", '*DATE "later"\n*DESIGN'), encoding="utf-8")
+        for bad in ("openroad/orfs:no-at-sign", "@sha256:only", "openroad/orfs:tag@",
+                    "openroad/orfs:tag@sha256:a@b", "openroad/orfs:tag@sha256:a b",
+                    f"Loaded EDA environment\n{default_ref}"):
             rc, _, err = run([str(extractor), str(out_dir)],
-                             env({}, [stubs], STUB_IMAGE_REF=bad), cwd=str(repo))
-            check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, no summary, corners still run",
-                  rc == 1 and f"FATAL:" in err and bad in err
-                  and not (out_dir / "openrcx-extract.json").exists()
-                  and all((out_dir / f"widget_openrcx_{c}.spef").exists() for c in CORNERS),
+                             env({}, [stubs], STUB_IMAGE_REF=bad, STUB_SPEF=str(newer_spef)),
+                             cwd=str(repo))
+            check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, previous artifacts unchanged",
+                  rc == 1 and "FATAL:" in err and bad in err
+                  and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
                   f"rc={rc} stderr={err[-300:]}")
 
     # 7. Syntax of both entry points.

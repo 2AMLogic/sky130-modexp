@@ -149,8 +149,16 @@ OPENROAD_VERSION="$(printf '%s\n' "${OPENROAD_VERSION}" | tail -1 | tr -d '[:spa
 # version call above and every corner below, $OPENROAD_DOCKER_IMAGE and
 # $OPENROAD_DOCKER_DIGEST included -- read from the wrapper itself so the
 # summary cannot name an image that did not run. The summary splits it.
+# Checked here, before any corner output of a previous run is replaced: it
+# must be exactly <image>@<digest>, with no whitespace (so no banner line a
+# shell startup file printed ahead of the reply).
 if ! IMAGE_REF="$("${WRAPPER}" --print-image-reference)"; then
   echo "FATAL: could not read the image reference from ${WRAPPER} (--print-image-reference)." >&2
+  exit 1
+fi
+if ! [[ "${IMAGE_REF}" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
+  echo "FATAL: ${WRAPPER} --print-image-reference did not give <image>@<digest>:" >&2
+  printf '%s\n' "${IMAGE_REF}" >&2
   exit 1
 fi
 
@@ -230,12 +238,7 @@ def rel(path):
         return path.as_posix()
 
 
-# The reference is <image>@<digest>; a repository name holds no `@`, so the
-# last one separates the two fields the summary has always recorded. Anything
-# else is refused rather than written as an empty field.
-image, at, digest = image_ref.rpartition("@")
-if not (image and at and digest):
-    sys.exit(f"FATAL: {wrapper} --print-image-reference gave {image_ref!r}, not <image>@<digest>.")
+image, digest = image_ref.split("@")
 
 libs_ref = pdk_dir / "libs.ref" / "sky130_fd_sc_hd"
 summary = {
