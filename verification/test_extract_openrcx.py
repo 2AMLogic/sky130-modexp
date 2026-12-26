@@ -260,7 +260,7 @@ def docker_runs(entries: list[list[str]]) -> list[tuple[str, list[str]]]:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         repo, pdk = build_scratch(root)
         stubs, tripwire = root / "stubs", root / "tripwire"
         stubs.mkdir()
