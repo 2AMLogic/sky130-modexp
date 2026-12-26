@@ -129,6 +129,9 @@ from pathlib import Path
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 
+sys.path.insert(0, str(MODULE.parent))
+from _exec_stub import write_executable  # noqa: E402
+
 failures: list[str] = []
 
 
@@ -155,13 +158,6 @@ def _env(**overrides: str) -> Iterator[None]:
     finally:
         os.environ.clear()
         os.environ.update(saved)
-
-
-def _write_exec(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) -> tuple[int, str]:
@@ -534,10 +530,7 @@ def case_resolve_klt_precedence() -> None:
     from _repo_utils import resolve_klt
 
     def _write_exec_stub(path: Path) -> Path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("#!/bin/sh\nexit 111  # stub klt; never meant to run\n")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-        return path
+        return write_executable(path, "#!/bin/sh\nexit 111  # stub klt; never meant to run\n")
 
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
@@ -911,7 +904,7 @@ def case_run_klt_cross_check() -> None:
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-run-klt-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", RUN_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", RUN_STUB_KLT)
         request = {
             "schema": "klt.functional_verification.request/1",
             "engine": "icarus",
@@ -1053,7 +1046,7 @@ def case_run_klt_functional_verification() -> None:
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-invoke-klt-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
         log = tmp / "stub.log"
         run_dir = tmp / "run" / "out"
         run_dir.parent.mkdir()
@@ -1183,7 +1176,7 @@ def case_run_klt_pdk_find() -> None:
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-pdk-find-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
         log = tmp / "stub.log"
         report = {
             "schema_version": 1,
