@@ -83,6 +83,12 @@ need a concrete schema to be checkable rather than aspirational:
 - `_exec_stub.py` — the executable-stub writer the offline self-tests share
   (issue #885): one place that writes a stub `klt` / `iverilog` and sets
   its owner execute bit. Its module docstring describes it.
+- `_check.py` — the `check()` helper and `failures` list thirteen of the
+  self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
+  line and records a failing check's label, where each suite once carried
+  its own copy. Each suite keeps its own final summary and exit code.
+  `test_stage_par_corners_fleet.py` and `test_interface_check.py` keep
+  private copies; its module docstring says why.
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the

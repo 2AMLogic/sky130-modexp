@@ -91,6 +91,7 @@ import tempfile
 import traceback
 from pathlib import Path
 
+from _check import check, failures
 from check_pins import KLT_PIN_REL, parse_pin_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -161,15 +162,6 @@ with open(os.environ["STUB_UVX_LOG"], "a", encoding="utf-8") as log:
 stub = os.environ["STUB_KLT"]
 os.execv(stub, [stub, *argv[3:]])
 '''
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 def _read_json(rel: Path) -> dict:
     path = REPO_ROOT / rel

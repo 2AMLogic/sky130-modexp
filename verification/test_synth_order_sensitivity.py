@@ -52,16 +52,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
+from _check import check, failures  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
 REAL_RTL = SCRIPT_DIR.parent / "rtl" / "modexp.v"
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
 
 
 def refused(label: str, call, needle: str) -> None:

@@ -86,15 +86,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 
 import run_rtl_equiv  # noqa: E402
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
+from _check import check, failures  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys

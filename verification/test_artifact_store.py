@@ -33,6 +33,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _check import check, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from artifact_store import ArtifactStoreError, store_files  # noqa: E402
 from check_artifact_manifests import check_manifest  # noqa: E402
@@ -80,15 +81,6 @@ REJECTED = {
     "fileuri": "uri must start with 'artifact:'",
     "brokerurl": "contains a storage/broker location",
 }
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 def expect_error(label: str, manifest: Path, files, klt: str, env: dict) -> None:
     try:

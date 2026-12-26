@@ -29,6 +29,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
+from _check import check, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
 
@@ -110,15 +111,6 @@ CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 
 def _tick(seconds: int) -> datetime.datetime:
     return CLOCK + datetime.timedelta(seconds=seconds)
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 def _with_call_log(stub: str, log: Path) -> str:
     """A STUB-derived script with a call log spliced in behind its imports:

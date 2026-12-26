@@ -155,6 +155,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check, failures
 from _path_standins import launches, standins_on_parent_path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -273,15 +274,6 @@ if sys.argv[0].endswith("run-par-corners-fleet.py"):
 
     atexit.register(report)
 '''
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 def stage(source_root: Path, probe: bool = False) -> Path:
     """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, the stub `klt` ahead of any installed one, and an empty directory for the child's `$PATH`; with `probe`, the walk-counting probe too."""
