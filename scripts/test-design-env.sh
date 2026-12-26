@@ -567,9 +567,13 @@ chmod +x "${PIN_SB}/pipfail-bin/python3"
 # installer path and nothing else; any other line naming it (`echo <path>`,
 # `<path> && <path>`, ...) is reported as unsupported, so it can neither hide a
 # missing call nor pass as one. Quoting, `run:` spacing and block reindentation
-# do not matter.
-installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for each `run` command line naming that installer
-  awk -v inst="$2" '
+# do not matter. The required jobs ($CI_JOBS, in that order) are tallied in the
+# same pass and reported from the END block. awk exits non-zero without running
+# END when it cannot open the workflow, so that is reported too rather than
+# read as "no failures".
+wiring_failures() { # $1 = workflow file, $2 = installer; prints each required job whose installer call is not exactly one plain command
+  local out rc
+  out="$(awk -v inst="$2" -v jobs="${CI_JOBS[*]}" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function emit(line) {
       sub(/[[:space:]]#.*$/, "", line)
@@ -577,7 +581,7 @@ installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for e
       gsub(/["\x27]/, "", line)
       sub(/^[[:space:]]+/, "", line)
       sub(/[[:space:]]+$/, "", line)
-      print job, ((line == inst || line == "./" inst) ? "ok" : "bad")
+      if (line == inst || line == "./" inst) plain[job]++; else bad[job]++
     }
     /^[^ #]/ { injobs = ($0 ~ /^jobs:/); job = ""; blk = 0; next }
     !injobs { next }
@@ -599,20 +603,20 @@ installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for e
       if (rest ~ /:[[:space:]]*[|>][-+0-9]*$/) { blk = 1; blkcol = kc; blkrun = isrun; next }
       if (isrun) { v = rest; sub(/^run:[[:space:]]*/, "", v); emit(v) }
     }
-  ' "$1"
-}
-wiring_failures() { # $1 = workflow file, $2 = installer; prints each required job whose installer call is not exactly one plain command
-  local job callers n bad
-  callers="$(installer_callers "$1" "$2")"
-  for job in "${CI_JOBS[@]}"; do
-    n="$(printf '%s\n' "${callers}" | grep -cx -- "${job} ok")"
-    bad="$(printf '%s\n' "${callers}" | grep -cx -- "${job} bad")"
-    if [ "${bad}" -ne 0 ]; then
-      printf '%s has %s line(s) naming %s that are not a plain invocation\n' "${job}" "${bad}" "$2"
-    elif [ "${n}" -ne 1 ]; then
-      printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "$2" "${n}"
-    fi
-  done
+    END {
+      n = split(jobs, required, " ")
+      for (i = 1; i <= n; i++) {
+        j = required[i]
+        if (bad[j]) printf "%s has %d line(s) naming %s that are not a plain invocation\n", j, bad[j], inst
+        else if (plain[j] != 1) printf "%s invokes %s %d times (want exactly 1)\n", j, inst, plain[j]
+      }
+    }
+  ' "$1")"; rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    printf 'cannot read workflow %s (awk exit %s)\n' "$1" "${rc}"
+  elif [ -n "${out}" ]; then
+    printf '%s\n' "${out}"
+  fi
 }
 run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables; $2 = the stub directory under PIN_SB that goes first on PATH (default: stub-bin)
   ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/${2:-stub-bin}:/usr/bin:/bin" \
