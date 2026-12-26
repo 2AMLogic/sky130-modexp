@@ -115,9 +115,9 @@ def test_names(envelope: dict) -> list[str]:
     return sorted(str(t.get("name")) for t in envelope.get("tests") or [])
 
 
-def run_widths(klt: str, widths: list[int], include_default: bool, root: Path) -> bool:
+def run_widths(klt: str, widths: list[int], root: Path) -> bool:
     """Run the default request and each width; print one line per run."""
-    runs: list[tuple[str, int | None]] = [("default WIDTH", None)] if include_default else []
+    runs: list[tuple[str, int | None]] = [("default WIDTH", None)]
     runs += [(f"WIDTH={w}", w) for w in widths]
     ok = True
     reference: tuple[str, list[str]] | None = None
@@ -259,20 +259,9 @@ def main() -> int:
         help=f"WIDTH values to elaborate (default: {list(DEFAULT_WIDTHS)})",
     )
     parser.add_argument(
-        "--skip-default",
-        action="store_true",
-        help="do not run the committed request as it stands (default WIDTH)",
-    )
-    parser.add_argument(
         "--mutants",
         action="store_true",
         help="run the mutant check instead of the width runs",
-    )
-    parser.add_argument(
-        "--mutant-width",
-        type=int,
-        default=DEFAULT_MUTANT_WIDTH,
-        help=f"WIDTH the mutant check elaborates (default: {DEFAULT_MUTANT_WIDTH})",
     )
     parser.add_argument(
         "--out-dir",
@@ -300,9 +289,6 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    if not args.mutants and args.skip_default and not args.widths:
-        print("FATAL: --skip-default with no --widths runs nothing", file=sys.stderr)
-        return 1
 
     keep = args.out_dir is not None
     root = args.out_dir.resolve() if keep else Path(tempfile.mkdtemp(prefix="modexp-interface-"))
@@ -311,10 +297,10 @@ def main() -> int:
     ok = False
     try:
         if args.mutants:
-            print(f"mutants at WIDTH={args.mutant_width}", flush=True)
-            ok = run_mutants(klt, args.mutant_width, root, load_mutants())
+            print(f"mutants at WIDTH={DEFAULT_MUTANT_WIDTH}", flush=True)
+            ok = run_mutants(klt, DEFAULT_MUTANT_WIDTH, root, load_mutants())
         else:
-            ok = run_widths(klt, args.widths, not args.skip_default, root)
+            ok = run_widths(klt, args.widths, root)
         print("RESULT:", "PASS" if ok else "FAIL", flush=True)
     finally:
         # A temp root is deleted only after a green run: a red one keeps the
