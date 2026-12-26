@@ -776,7 +776,12 @@ def test_mint_pins_shared_dut_driver() -> None:
             )
 
 
-def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
+def _cli(args: list[str], tmp: Path, klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
+    """The real CLI as a subprocess against the real repo, `klt_dir/klt` the
+    recording stub and `log` its call log. The child's `TMPDIR` is `tmp`, the
+    owning test's own directory: the runner keeps a red run's build root
+    there (issue #361), and it must go with the fixture instead of staying
+    in the caller's `TMPDIR` (issue #897)."""
     # `$KLT` pins the stub: `resolve_klt()` prefers the `klt` beside the
     # running interpreter (an in-checkout `.venv`) over `$PATH`, which would
     # silently drive the real klt and leave the call log unwritten (issue #580).
@@ -787,6 +792,7 @@ def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProce
         "KLT_CALL_LOG": str(log),
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "CROSS_CHECK_NO_REEXEC": "1",
+        "TMPDIR": str(tmp),
     }
     return subprocess.run(
         [sys.executable, str(SCRIPT_DIR / "cross_check.py"), *args],
@@ -808,7 +814,8 @@ def test_cli_rejects_bad_record_args() -> None:
     real_records = repo_root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
     manifests = repo_root / "manifests" / "artifacts"
     with tempfile.TemporaryDirectory() as tmp:
-        klt_dir = Path(tmp)
+        tmp_p = Path(tmp)
+        klt_dir = tmp_p
         write_executable(klt_dir / "klt", RECORDING_STUB)
         log = klt_dir / "calls.log"
 
@@ -817,20 +824,20 @@ def test_cli_rejects_bad_record_args() -> None:
 
         unknown = _cli(
             ["--mint-record", "--author", "x", "--supersedes", "20991231-235959-0000000"],
-            klt_dir, log,
+            tmp_p, klt_dir, log,
         )
         check("unknown --supersedes exits nonzero", unknown.returncode != 0,
               f"rc={unknown.returncode}")
         check("unknown --supersedes names the id in stderr",
               "20991231-235959-0000000" in unknown.stderr, unknown.stderr[-300:])
 
-        no_author = _cli(["--mint-record"], klt_dir, log)
+        no_author = _cli(["--mint-record"], tmp_p, klt_dir, log)
         check("--mint-record without --author exits nonzero", no_author.returncode != 0,
               f"rc={no_author.returncode}")
         check("--mint-record without --author names --author",
               "--author" in (no_author.stderr + no_author.stdout))
 
-        orphan = _cli(["--supersedes", "whatever"], klt_dir, log)
+        orphan = _cli(["--supersedes", "whatever"], tmp_p, klt_dir, log)
         check("--supersedes without --mint-record exits nonzero", orphan.returncode != 0,
               f"rc={orphan.returncode}")
 
@@ -840,7 +847,7 @@ def test_cli_rejects_bad_record_args() -> None:
                 "--supersedes", "20991231-235959-0000000",
                 "--supersedes", "20991231-235959-0000000",
             ],
-            klt_dir, log,
+            tmp_p, klt_dir, log,
         )
         check("repeated --supersedes id exits nonzero", dup.returncode != 0,
               f"rc={dup.returncode}")
@@ -976,6 +983,11 @@ def _fresh_repo_cli(
     call-logging stubs. Returns the completed process, the repo root and the
     tools' call log. `extra_env` is laid over the child's environment.
 
+    The child's `TMPDIR` is `tmp/name-tmp` unless `extra_env` replaces it: the
+    runner keeps a red run's build root under it (issue #361), so it is a
+    directory inside the owning test's own, deleted with the fixture rather
+    than left behind in the caller's `TMPDIR` (issue #897).
+
     A fresh repo per call: a record id is second-resolution, so two mints
     into one repo inside the same second derive the same id and the second
     is refused (issue #677).
@@ -988,6 +1000,8 @@ def _fresh_repo_cli(
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
+    run_tmp = tmp / f"{name}-tmp"
+    run_tmp.mkdir()
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
@@ -997,6 +1011,7 @@ def _fresh_repo_cli(
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
+        "TMPDIR": str(run_tmp),
         **(extra_env or {}),
     }
     proc = subprocess.run(
