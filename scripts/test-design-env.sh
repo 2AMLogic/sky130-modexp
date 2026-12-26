@@ -618,11 +618,8 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
 run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs under conflicting ambient pin variables
   if [ "$1" = "scripts/setup-env.sh" ]; then run_setup_env; else run_installer "$1"; fi
 }
-cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per line
-  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
-}
-klt_args() { # the klayout-tools pip argument(s) the stubs recorded in $1, one per line
-  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*klayout-tools[^ ]*' | sort
+pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
+  printf '%s\n' "$2" | grep -E '^(python3|venv-pip) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
 }
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
@@ -683,35 +680,56 @@ for installer in "${CI_INSTALLERS[@]}"; do
 done
 
 out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
+if [ "${rc}" -eq 0 ] && [ "$(pip_args cocotb "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
   ok "${COCOTB_INSTALLER} (both CI jobs' install) records exactly cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
 else
   no "${COCOTB_INSTALLER} records exactly cocotb==COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
 fi
 
-out="$(run_setup_env)"; rc=$?
-if [ "${rc}" -eq 1 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
+# One run on the unmodified sandbox is the setup-env.sh baseline for both
+# pins, so each of the two assertions on it -- the cocotb one here and the
+# klt one after the cocotb bump case -- is made against the repo's pin files
+# rather than against whatever a bump case left behind.
+baseline_setup_out="$(run_setup_env)"; baseline_setup_rc=$?
+if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args cocotb "${baseline_setup_out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
   ok "setup-env.sh installs cocotb at COCOTB_VERSION=${PINNED_COCOTB_VER} from scripts/cocotb-pin.sh"
 else
-  no "setup-env.sh installs cocotb at COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  no "setup-env.sh installs cocotb at COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${baseline_setup_rc}: $(printf '%s' "${baseline_setup_out}" | tail -3 | tr '\n' '|')"
 fi
 
+# One bump case (issue #849). With every other sandbox pin file still the
+# repo's copy after the bump -- checked, not assumed -- it is the one
+# rewritten pin that the installer and setup-env.sh see moved, so the "only
+# scripts/<pin>-pin.sh edited" the case reports is a verified finding. The
+# pin file is put back as soon as both runs return, pass or fail, so no
+# later case starts from a leftover bump and neither bump case depends on
+# the other having run first.
+pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip package, $4 = variable, $5 = pinned release, $6 = bumped release
+  local installer="$1" pin="$2" package="$3" var="$4" pinned="$5" bumped="$6"
+  local other stale="" install_out install_rc setup_out setup_rc
+  printf '%s="%s"\n' "${var}" "${bumped}" > "${PIN_SB}/scripts/${pin}-pin.sh"
+  for other in "${PIN_SB}/scripts/"*-pin.sh; do
+    [ "${other}" = "${PIN_SB}/scripts/${pin}-pin.sh" ] || cmp -s "${other}" "${REPO_ROOT}/scripts/${other##*/}" || stale="${stale} scripts/${other##*/}"
+  done
+  install_out="$(run_installer "${installer}")"; install_rc=$?
+  setup_out="$(run_setup_env)"; setup_rc=$?
+  cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+  if [ -z "${stale}" ] && [ "${install_rc}" -eq 0 ] && [ "$(pip_args "${package}" "${install_out}")" = "${package}==${bumped}" ] \
+    && [ "${setup_rc}" -eq 1 ] && [ "$(pip_args "${package}" "${setup_out}")" = "${package}==${bumped}" ]; then
+    ok "setup-env.sh and ${installer} track a ${var} bump (${pinned} -> ${bumped}, only scripts/${pin}-pin.sh edited)"
+  else
+    no "setup-env.sh and ${installer} track a ${var} bump" \
+      "installer exit ${install_rc}, setup exit ${setup_rc}, other pin files not at baseline:${stale:- none}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
+  fi
+}
+
 BUMPED_COCOTB_VER="99.${PINNED_COCOTB_VER}"
-printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${PIN_SB}/scripts/cocotb-pin.sh"
-install_out="$(run_installer "${COCOTB_INSTALLER}")"; install_rc=$?
-setup_out="$(run_setup_env)"; setup_rc=$?
-if [ "${install_rc}" -eq 0 ] && [ "$(cocotb_args "${install_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ] \
-  && [ "${setup_rc}" -eq 1 ] && [ "$(cocotb_args "${setup_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ]; then
-  ok "setup-env.sh and ${COCOTB_INSTALLER} track a COCOTB_VERSION bump (${PINNED_COCOTB_VER} -> ${BUMPED_COCOTB_VER}, only scripts/cocotb-pin.sh edited)"
-else
-  no "setup-env.sh and the shared CI installer track a COCOTB_VERSION bump" \
-    "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
-fi
+pin_bump_case "${COCOTB_INSTALLER}" cocotb cocotb COCOTB_VERSION "${PINNED_COCOTB_VER}" "${BUMPED_COCOTB_VER}"
 
 echo "-- shared klt CI installer (scripts/install-klt.sh) --"
 
 out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(klt_args "${out}")" = "klayout-tools==${PINNED_KLT_VER}" ] \
+if [ "${rc}" -eq 0 ] && [ "$(pip_args klayout-tools "${out}")" = "klayout-tools==${PINNED_KLT_VER}" ] \
   && [ "$(printf '%s\n' "${out}" | grep -E '^klt ')" = "klt 0.0.0-stub" ]; then
   ok "${KLT_INSTALLER} (both CI jobs' install) records exactly klayout-tools==${PINNED_KLT_VER} (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored), then prints klt --version"
 else
@@ -719,23 +737,14 @@ else
     "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
 fi
 
-if [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
+if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args klayout-tools "${baseline_setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
   ok "setup-env.sh installs klt at KLT_VERSION=${PINNED_KLT_VER} from scripts/klt-pin.sh"
 else
-  no "setup-env.sh installs klt at KLT_VERSION from scripts/klt-pin.sh" "exit ${setup_rc}: $(printf '%s' "${setup_out}" | tail -3 | tr '\n' '|')"
+  no "setup-env.sh installs klt at KLT_VERSION from scripts/klt-pin.sh" "exit ${baseline_setup_rc}: $(printf '%s' "${baseline_setup_out}" | tail -3 | tr '\n' '|')"
 fi
 
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
-printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
-install_out="$(run_installer "${KLT_INSTALLER}")"; install_rc=$?
-setup_out="$(run_setup_env)"; setup_rc=$?
-if [ "${install_rc}" -eq 0 ] && [ "$(klt_args "${install_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ] \
-  && [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ]; then
-  ok "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump (${PINNED_KLT_VER} -> ${BUMPED_KLT_VER}, only scripts/klt-pin.sh edited)"
-else
-  no "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump" \
-    "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
-fi
+pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER}" "${BUMPED_KLT_VER}"
 
 # The same proof for the installers and setup-env.sh as for the signoff driver
 # above: each stops at a broken pin before any stubbed tool runs. Each entry
