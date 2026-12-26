@@ -35,7 +35,6 @@ from _repo_utils import (  # noqa: E402
     DEFAULT_CASES,
     PINNED_BASE_SEED,
     REPO_ROOT,
-    read_transcript,
     reexec_into_venv_if_needed,
     resolve_klt,
     sha256_of,
@@ -345,6 +344,7 @@ def _run_copy(
                 klt,
                 cross_check.EXHAUSTIVE_TESTBENCH_SOURCE.stem if exhaustive else None,
                 rtl_source=copy,
+                include_first_mismatch=True,
             )
         except cross_check.CrossCheckError as exc:
             results.append(
@@ -357,7 +357,7 @@ def _run_copy(
         if summary["width_error"] is not None:
             result.update(state=INCONCLUSIVE, detail=[f"WRONG WIDTH: {summary['width_error']}"])
         elif summary["mismatches"] > 0:
-            first = read_transcript(summary["transcript_path"], example_limit=1)["examples"][0]
+            first = summary["first_mismatch"]
             result.update(
                 state=WRONG,
                 mismatches=summary["mismatches"],

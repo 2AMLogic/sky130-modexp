@@ -66,6 +66,11 @@ the mutated copy, never at the original.
     exhaustive testbench, or the same leg twice, is a usage error.
     `--skip-exhaustive-after-kill` opts in to leaving the exhaustive legs out
     for a killed mutant, and the output says they did not run.
+15. Each leg's transcript is read once (issue #840): the first wrong vector a
+    kill report names is the one the counting scan kept
+    (`run_width(..., include_first_mismatch=True)`), not a second pass over
+    the file. The reader is counted on a copy wrong on every leg, and the
+    runner is read statically: it imports no reader and calls none.
 
 Usage: python3 verification/test_mutation_check.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -73,6 +78,7 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -80,11 +86,13 @@ import os
 import stat
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 import mutation_check  # noqa: E402
 from mutation_check import Mutant  # noqa: E402
@@ -888,6 +896,52 @@ def test_nonpositive_case_count_is_refused() -> None:
               f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" in out, out[-900:])
 
 
+def test_each_transcript_is_read_once() -> None:
+    tree = ast.parse(Path(mutation_check.__file__).read_text(encoding="utf-8"))
+    from_repo_utils = {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+    check("one read: the runner takes no transcript reader from _repo_utils",
+          "read_transcript" not in from_repo_utils, str(sorted(from_repo_utils)))
+    called = {
+        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
+    }
+    check("one read: the runner calls no transcript reader",
+          "read_transcript" not in called,
+          str(sorted(name for name in called if "transcript" in name)))
+
+    real_reader = _repo_utils.read_transcript
+    reads: list[Path] = []
+
+    def counting_reader(path, **kwargs):
+        reads.append(Path(path))
+        return real_reader(path, **kwargs)
+
+    _repo_utils.read_transcript = counting_reader
+    try:
+        with fixture() as fx:
+            rc, out = fx.run(ARGS, (KILL_BOTH,))
+            reqs = fx.requests()
+    finally:
+        _repo_utils.read_transcript = real_reader
+
+    check("one read: the run is an ordinary all-killed run",
+          rc == 0 and "RESULT: PASS" in out, out[-600:])
+    transcripts = [Path(r["run_dir"]).parent / f"width-{r['width']}.jsonl" for r in reqs]
+    check("one read: the unmodified copy and the mutant ran all three legs",
+          len(transcripts) == 6, str(reqs))
+    check("one read: the reader ran exactly once per transcript",
+          Counter(reads) == Counter(transcripts), str(Counter(reads)))
+    check("one read: every killed leg still names its first wrong vector",
+          out.count("first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5") == 3,
+          out[-1500:])
+
+
 def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
     test_committed_table_applies_to_committed_rtl()
@@ -903,6 +957,7 @@ def main() -> int:
     test_only_list_and_work_dir()
     test_write_locations_inside_the_design_are_refused()
     test_nonpositive_case_count_is_refused()
+    test_each_transcript_is_read_once()
     if failures:
         print(f"\n{len(failures)} check(s) failed")
     return 1 if failures else 0

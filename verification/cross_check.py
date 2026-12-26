@@ -270,6 +270,7 @@ def run_width(
     testbench_module: str | None = None,
     *,
     rtl_source: Path | None = None,
+    include_first_mismatch: bool = False,
 ) -> dict:
     """Elaborate `rtl/modexp.v` at `WIDTH=width` through `klt
     functional-verification` and run the cross-check testbench against it.
@@ -282,6 +283,13 @@ def run_width(
     no verdict at all; a run that produced a *failing* verdict comes back in
     the summary with `klt_pass` false. `rtl_source` is `build_request()`'s:
     the copy of the design to elaborate in place of `rtl/modexp.v`.
+
+    With `include_first_mismatch` the summary also carries
+    `first_mismatch`: the first transcript row whose result differs from
+    Python's, taken from the scan that counted the mismatches -- never a
+    second read of the file -- or `None` when the run recorded none
+    (issue #840). Off by default, so a summary the gate prints, a mint
+    stores or a candidate runner serializes keeps its keys.
     """
     run_dir = build_root / f"klt-width{width}"
     transcript_path = build_root / f"width-{width}.jsonl"
@@ -309,7 +317,7 @@ def run_width(
     # evidence instead of deleting it with the build root. On a pass these
     # are empty -- the gate's output for a green run is unchanged.
     not_pass = envelope.get("status") != "pass"
-    return {
+    summary: dict = {
         "width": width,
         "cases": cases,
         "seed": seed,
@@ -329,6 +337,9 @@ def run_width(
         "klt_failing_tests": _failing_test_entries(envelope) if not_pass else [],
         "klt_stderr_tail": klt_error_message(stderr) if not_pass else "",
     }
+    if include_first_mismatch:
+        summary["first_mismatch"] = observed["examples"][0] if mismatches > 0 else None
+    return summary
 
 
 def _utc_now() -> datetime.datetime:
