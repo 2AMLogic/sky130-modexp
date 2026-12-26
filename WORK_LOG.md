@@ -11,8 +11,37 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-26
+
+- **PR #850**: test(scripts): share the pin-bump case and restore each bumped pin after it
+- **PR #848**: refactor: normalize each evidence record's supersedes once per lint run
+- **PR #846**: flow: remove report-power.tcl, superseded by the klt sta power estimate
+- **PR #844**: verification: reuse run_width's first mismatch instead of rereading each failing mutant transcript
+- **PR #845**: self-tests: skip the unused Git top-level lookup when REPO_ROOT is absent
+- **PR #841**: refactor(verification): reuse the manifest entries the artifact check decoded
+- **PR #838**: chore(loom): resync installed Loom to v0.20.186
+- **PR #827**: feat: estimate routed power from gate-level switching activity
+- **PR #835**: refactor(pins): share the pin-table check for setup and standalone pins
+- **PR #831**: self-tests: run the discovery loop in one Python process (#829)
+- **PR #826**: fix: restore upstream Loom guard for checkout writes and scratch cleanup
+- **Issue #849** (closed): Share the pin-bump test and restore each fixture pin before the next case
+- **Issue #847** (closed): Normalize each evidence record’s supersedes field once
+- **Issue #843** (closed): Remove flow/report-power.tcl: the klt sta power estimate replaced it
+- **Issue #840** (closed): Reuse the first mismatch from run_width instead of rereading each failing mutant transcript
+- **Issue #842** (closed): Skip the unused Git top-level lookup when REPO_ROOT is absent in the self-test runner
+- **Issue #839** (closed): Reuse parsed artifact manifest entries after validation
+- **Issue #798** (closed): Estimate block power from gate-level switching activity with the post-route SPEF annotated
+- **Issue #833** (closed): Share the pin-table check for setup and standalone pins
+- **Issue #829** (closed): Run verification self-test discovery in one Python process
+- **Issue #763** (closed): Retire the guard-destructive-generic.sh fork: it lacks an upstream write-confinement fix and denies the documented scratch cleanup
+
 ### 2026-12-25
 
+- **PR #825**: sta: cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **PR #823**: drc: run the floating-metal group of the native deck and measure the areaid:ce rules
+- **PR #822**: chore(loom): resync installed Loom to v0.20.184
+- **Issue #796** (closed): Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **Issue #797** (closed): Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped
 - **PR #819**: Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
 - **Issue #817** (closed): Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
 - **PR #814**: signoff: drop six tooling self-tests from the T1 item 9 inventory
