@@ -26,7 +26,8 @@
 #      one killed by a signal stops it with 128 + the signal, the status the
 #      shell loop reported (issue #829 moved that loop into Python)
 #   D. THE #712 INVARIANT: a tracked test_*.py with neither the guard nor a
-#      cocotb import fails the step, naming the file
+#      cocotb import fails the step, naming the file -- every such file in
+#      one pass, whatever its shape, none of them run or skipped
 #   E. only tracked files are found: an untracked test_*.py does not run,
 #      and runs once added
 #   F. verification/records/ is excluded both ways: not run, and not held to
@@ -40,7 +41,8 @@
 #   H. classification is by parsing, not grepping (the Judge's #716 finding):
 #      a main guard or a cocotb import shown inside a docstring does not
 #      classify a file, a real `import cocotb, sys` does, and a guard nested
-#      under a function or an `if` is not module-level
+#      under a function or an `if` is not module-level; the negative shapes
+#      sit in D's sandbox, where one run names them all
 #   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
 #      that is not a git work tree, a repo with no tracked test_*.py, and a
 #      `git ls-files` that fails -- reported as that failure, never read as
@@ -76,6 +78,8 @@ assert_not_contains() { # <label> <needle> <haystack>
     if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
 }
 ran_lines() { printf '%s\n' "$out" | grep -E '^RAN ' || true; }
+launched_lines() { printf '%s\n' "$out" | grep -E '^== python3 ' || true; }
+skipped_lines() { printf '%s\n' "$out" | grep -E '^-- skip ' || true; }
 
 [[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
@@ -182,21 +186,10 @@ assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_signal.py
 assert_not_contains "(ao) ...and the ones after it did not run" "after" "$out"
 
 # ---------------------------------------------------------------------------
-echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module"
+echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
 new_sandbox
 guarded verification/test_fine.py fine
 write_py verification/test_bare.py 'print("RAN bare")'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-
-assert_eq "(q) exit 1" 1 "$rc"
-assert_contains "(r) the file is named" "FAIL: verification/test_bare.py" "$out"
-assert_not_contains "(s) it is not run" "RAN bare" "$out"
-assert_contains "(t) the runnable self-tests still ran" "RAN fine" "$out"
-
-# ---------------------------------------------------------------------------
-echo "(H) classification parses the file; text inside a string classifies nothing"
-new_sandbox
 write_py verification/test_doc_guard.py \
     '"""Usage:' \
     '' \
@@ -205,25 +198,30 @@ write_py verification/test_doc_guard.py \
     '"""' \
     'def test_x():' \
     '    print("RAN doc-guard")'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(w) a column-zero guard inside a docstring does not classify the file: exit 1" 1 "$rc"
-assert_contains "(x) ...and the file is named" "FAIL: verification/test_doc_guard.py" "$out"
-assert_not_contains "(y) ...and it is not run" "== python3" "$out"
-
-new_sandbox
 write_py verification/test_doc_cocotb.py \
     '"""A testbench module would say:' \
     '    import cocotb' \
     '"""' \
     'def test_x():' \
     '    pass'
+write_py verification/test_nested_guard.py \
+    'def f():' \
+    '    if __name__ == "__main__":' \
+    '        print("RAN nested")'
 git -C "$SANDBOX" add -f -- verification
 run_runner
-assert_eq "(z) an indented cocotb import inside a docstring does not classify the file: exit 1" 1 "$rc"
-assert_contains "(aa) ...and the file is named" "FAIL: verification/test_doc_cocotb.py" "$out"
-assert_not_contains "(ab) ...and it is not reported as skipped" "skip verification" "$out"
 
+assert_eq "(q) exit 1" 1 "$rc"
+assert_contains "(r) the bare file is named" "FAIL: verification/test_bare.py" "$out"
+assert_contains "(w) ...and a file whose only guard is inside a docstring" "FAIL: verification/test_doc_guard.py" "$out"
+assert_contains "(z) ...and one whose only cocotb import is inside a docstring" "FAIL: verification/test_doc_cocotb.py" "$out"
+assert_contains "(ag) ...and one whose guard is nested in a function" "FAIL: verification/test_nested_guard.py" "$out"
+assert_eq "(s) the runnable self-test alone is launched" "== python3 verification/test_fine.py" "$(launched_lines)"
+assert_eq "(ab) nothing is reported as a cocotb skip" "" "$(skipped_lines)"
+assert_contains "(t) the runnable self-tests still ran" "RAN fine" "$out"
+
+# ---------------------------------------------------------------------------
+echo "(H) classification parses the file: a real guard or cocotb import classifies, a lookalike does not, and a file that does not parse is run"
 new_sandbox
 write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
 write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
@@ -236,15 +234,6 @@ git -C "$SANDBOX" add -f -- verification/test_lookalike.py
 run_runner
 assert_eq "(ae) \`import cocotbext\` is not cocotb: exit 1" 1 "$rc"
 assert_contains "(af) ...and the file is named" "FAIL: verification/test_lookalike.py" "$out"
-
-new_sandbox
-write_py verification/test_nested_guard.py \
-    'def f():' \
-    '    if __name__ == "__main__":' \
-    '        print("RAN nested")'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(ag) a guard nested in a function is not module-level: exit 1" 1 "$rc"
 
 new_sandbox
 write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
