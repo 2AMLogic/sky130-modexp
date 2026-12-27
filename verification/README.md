@@ -88,7 +88,9 @@ need a concrete schema to be checkable rather than aspirational:
   line and records a failing check's label, where each suite once carried
   its own copy. Each suite keeps its own final summary and exit code.
   `test_stage_par_corners_fleet.py` and `test_interface_check.py` keep
-  private copies; its module docstring says why.
+  private copies; its module docstring says why. It also holds
+  `capture_main()`, the in-process CLI capture that `test_run_equiv.py` and
+  `test_run_rtl_equiv.py` share (issue #910).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
