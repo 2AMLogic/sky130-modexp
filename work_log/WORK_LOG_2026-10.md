@@ -2,6 +2,33 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-27
+
+- **PR #259**: docs: update signoff-claim Leg 2 bullet to current PASS
+- **Issue #258** (closed): docs: update stale Leg 2 FAIL text in docs/signoff-claim.md (follow-on from PR #257)
+- **PR #257**: docs: replace stale Leg 2 FAIL status in baseline.md with current PASS pointer
+- **PR #254**: docs: condense layout/lvs/README.md into a current-state page
+- **Issue #253** (closed): Condense docs/baseline.md Leg 2 section: stale 'still FAIL' contradicts gate-level README
+- **Issue #228** (closed): Condense layout/lvs/README.md: six stacked 'Update — read this first' sections
+- **Issue #249** (closed): layout/README.md pin table cites removed KLT_REV constant
+- **Issue #248** (closed): Condense verification/gate-level/README.md: superseded Leg 2 history sections
+- **PR #252**: docs: mark layout README klt revision as historical KLT_REV pin
+- **PR #251**: docs: condense superseded Leg 2 history in gate-level README
+- **Issue #246** (closed): Bump klayout-tools pin 7755612adb51, d1dc0fc090d4 → 0.8.0
+- **PR #247**: chore(env): pin klayout-tools==0.8.0 from PyPI for all legs
+- **Issue #243** (closed): Condense layout/drc/README.md: superseded result sections and a stale evidence-record pointer
+- **Issue #236** (closed): Re-run the SDF-annotated gate-level replay (T1 item 7) against the regenerated layout
+- **Issue #235** (closed): T1 item 11 (power delivery): re-cite the power-delivery row once LVS power_connectivity reads match
+- **Issue #234** (closed): T1 item 5 (corner verification): find a microarchitecture that closes ss_n40C_1v28 at the ratified 100 MHz without the bit-serial throughput loss
+- **Issue #233** (closed): T1 item 4 (LVS clean): LVS match against the committed as-built netlist, and root-cause the VPB power_connectivity mismatch
+- **Issue #232** (closed): T1 item 2 (layout): reproducible P&R re-run of layout/modexp.gds with its as-built netlist committed, so the item-2 envelope can pass
+- **PR #244**: docs(drc): condense layout/drc README to current result and record pointer
+- **PR #241**: evidence(gate-level): replay SDF on the committed layout and re-point T1 item 7
+- **PR #240**: evidence(erc): declare a checked n-well tie and re-grade T1 item 11 as met
+- **PR #239**: evidence(lvs): LVS match on the as-built netlist; VPB mismatch was an extraction artifact of the earlier klt build
+- **PR #238**: evidence: candidate study finds no microarchitecture closing ss_n40C_1v28 at 100 MHz
+- **PR #237**: feat(layout): regenerate routed layout with as-built netlist, show P&R reproducible
+
 ### 2026-10-24
 
 - **Issue #227** (closed): CI red on main: test-merge-pr-feature-branch-close.sh needs a built loom-daemon (blocks docs PRs, e.g. #226)
