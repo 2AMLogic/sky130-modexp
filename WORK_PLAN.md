@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-26T15:21:31Z (snapshot; compare against live labels)_
+_Generated: 2026-12-27T16:07:09Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -69,16 +69,18 @@ Issues carrying `loom:curated`.
 - **#777**: Attest README.md, docs/environment.md and ci.yml by presence in T1 item 10: their content hashes forced 33 re-attestations and nothing else reads them *(hermit)* *(held)*
 - **#784**: Remove the merge-pr-suites CI job: merge-pr.sh has no local fix left, and the test the job was added to run is one of the 21 it skips *(hermit)* *(held)*
 - **#794**: Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh *(hermit)* *(held)*
-- **#799**: Remove the OpenROAD toolchain smoke test: nothing runs it and real place-and-route has since covered its purpose *(hermit)* *(held)*
-- **#801**: Remove the antenna report summarizer and its self-test: they served one recorded run and refuse a newer klt's report format *(hermit)* *(held)*
-- **#804**: Trim the four no-verdict legs from the cross-check runner's self-test once #770 lands: the shared klt helper's own case already checks them *(hermit)* *(held)*
-- **#824**: Remove flow/run-sta-corner-sweep.sh: document the single klt sta command it wraps *(hermit)* *(held)*
 - **#830**: Retire the unused consumer skip manifest from the Loom CI suite runner *(hermit)* *(held)*
-- **#832**: Use KltInvocationError directly in both interface regression paths and retire NoVerdict *(hermit)* *(held)*
-- **#834**: Retire the unused VENV_PYTHON override from the shared venv re-exec helper *(hermit)* *(held)*
-- **#836**: Retire the one-off out-of-domain mismatch harness: decision record 0001 already holds its result *(hermit)* *(held)*
-- **#837**: Remove OpenRCX’s parser for the Docker wrapper’s image defaults *(hermit)* *(held)*
 - **#851**: Run the pin-check fixture matrix in one Python process *(hermit)* *(held)*
+- **#860**: Batch invalid artifact manifests in one CLI fixture *(hermit)* *(held)*
+- **#865**: Retire the two one-off reducers of the OpenRCX cross-check (spef-net-compare.py, sta-matrix-report.py) and their self-tests *(hermit)* *(held)*
+- **#871**: Remove the live-checkout launcher from the bad mint argument test *(hermit)* *(held)*
+- **#887**: Remove the uncalled --no-regen switch from the gate-level runner and correct its --format usage line *(hermit)* *(held)*
+- **#894**: Remove the --dry-run switch from the CI suite runner: the inline runners it was compared against are gone *(hermit)* *(held)*
+- **#899**: Check all seven invalid supersedes diagnostics in one record-linter run *(hermit)* *(held)*
+- **#900**: Remove the unset OPENROAD_PIN_FILE override from the OpenROAD Docker wrapper *(hermit)* *(held)*
+- **#904**: Extend the shared stub installer to seven remaining offline verification fixtures *(hermit)* *(held)*
+- **#905**: Remove the second origin/main fetch from the evidence-records CI job *(hermit)* *(held)*
+- **#906**: Remove the uncalled --pdk-root option from setup-env.sh: PDK_ROOT already does it and the documented form exits 1 *(hermit)* *(held)*
 
 ## Epics
 
@@ -93,10 +95,10 @@ _None._
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 4 |
+| Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 1 |
-| Architect / Hermit proposals | 14 |
+| Architect / Hermit proposals | 16 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
