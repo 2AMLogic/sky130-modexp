@@ -72,9 +72,7 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import io
 import json
 import os
 import sys
@@ -86,7 +84,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 
 import run_rtl_equiv  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import capture_main, check, failures  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -325,7 +323,6 @@ class Fixture:
     def run(self, *flags: str, yosys: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_rtl_equiv.main()` in-process; return (exit code, stdout, stderr)."""
         saved_env = dict(os.environ)
-        out, err = io.StringIO(), io.StringIO()
         os.environ.update(
             {
                 "KLT": str(self.klt),
@@ -338,19 +335,10 @@ class Fixture:
         )
         argv = ["--out", str(self.out), *flags]
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = run_rtl_equiv.main(argv)
-        except SystemExit as exc:
-            rc = exc.code if isinstance(exc.code, int) else 1
-            if exc.code is not None and not isinstance(exc.code, int):
-                err.write(str(exc.code) + "\n")
-        except Exception:
-            rc = 1
-            traceback.print_exc(file=err)
+            return capture_main(run_rtl_equiv.main, argv)
         finally:
             os.environ.clear()
             os.environ.update(saved_env)
-        return rc, out.getvalue(), err.getvalue()
 
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
