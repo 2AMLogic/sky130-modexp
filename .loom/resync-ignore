@@ -11,7 +11,9 @@
 # The generic guard tracks upstream again (#763, operator ruling 2026-12-24).
 # Use check-main-clean.sh --snapshot and sweep-checkpoint.sh for checkpoint
 # writes (#146), and a literal path for cleanup instead of a variable chain
-# (#151). The regression suite below belongs to this repo. Loom does not ship it.
+# (#151). Those rules live in the bash guard, so .loom/config.json sets
+# guards.engine to "bash" (PR #908); the default Rust guard only logs them.
+# The regression suite below belongs to this repo. Loom does not ship it.
 hooks/tests/test-sky130-guard-scope.sh
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,10 @@ set -euo pipefail
 
 # The fixture has its own worktree under the default root.
 unset LOOM_WORKTREE_ROOT LOOM_WORKTREE_PATH
-guard="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)/guard-destructive-generic.sh"
+# Go through the installed dispatcher, so that engine selection is covered too.
+hooks=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
+guard="$hooks/guard-destructive.sh"
+unset LOOM_GUARD_ENGINE REPO_GUARD_ENGINE
 main=$(mktemp -d)
 trap 'rm -rf "$main"' EXIT
 main=$(CDPATH='' cd -- "$main" && pwd -P)
@@ -14,6 +17,15 @@ git -C "$main" -c user.name=test -c user.email=test@example.com commit -qm init 
 wt="$main/.loom/worktrees/issue-2"
 git -C "$main" worktree add -q -b feature/issue-2 "$wt"
 touch "$wt/.loom-managed"
+
+# The fixture carries this repository's guard settings. The stand-in daemon
+# reports "decided: allow" (exit 10, no output), so every deny below fails if
+# those settings stop selecting the bash guard, with or without a real daemon.
+cp "$hooks/../config.json" "$main/.loom/config.json"
+printf '#!/bin/sh\nexit 10\n' > "$main/.loom/rust-allows"
+chmod +x "$main/.loom/rust-allows"
+export LOOM_PROJECT_ROOT="$main"
+export LOOM_DAEMON_SELF_BIN="${SKY130_GUARD_DAEMON:-$main/.loom/rust-allows}"
 
 total=0
 failed=0
