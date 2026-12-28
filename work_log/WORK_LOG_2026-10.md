@@ -2,6 +2,22 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-28
+
+- **PR #277**: docs: record depth-lever kernel probes P10-P11c; quotient recurrence binds, no kernel closes
+- **PR #275**: docs: remove stale LVS-mismatch and no-PDN claims from baseline
+- **PR #274**: docs: record registered-quotient kernel probes and DR-0014 (no re-timing closes 100 MHz)
+- **Issue #268** (closed): docs/baseline.md: stale 'LVS not clean' and 'no PDN' claims contradict the current verdict
+- **PR #272**: docs: record P1 kernel re-measure (best 85.95 MHz, misses 100 MHz); gate complete build
+- **PR #265**: docs: update signoff-claim Signoff-row and missing-stages sections to current verdict
+- **Issue #263** (closed): docs: update remaining stale 'still not met' wording in signoff-claim.md
+- **PR #269**: feat: attest T1 items 1, 9, 10 with klt signoff --attest and refresh tiers doc to v0.8.0
+- **PR #264**: docs: condense stale signoff-claim sections to the current verdict
+- **Issue #266** (closed): T1 grading: re-grade items 1, 9, 10 against the current tiers doc with klt signoff --attest envelopes
+- **Issue #262** (closed): docs/signoff-claim.md: 'Reading the spec's Signoff row' and 'What this GDS has not been through' still say 'still not met'
+- **PR #261**: docs: condense signoff-claim.md to the current DRC/LVS verdict
+- **Issue #242** (closed): Condense docs/signoff-claim.md: superseded verdict and history sections still read 'not met'
+
 ### 2026-10-27
 
 - **PR #259**: docs: update signoff-claim Leg 2 bullet to current PASS

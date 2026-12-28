@@ -11,8 +11,71 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-28
+
+- **PR #914**: chore(loom): resync installed Loom to v0.20.196
+
+### 2026-12-27
+
+- **PR #913**: refactor(scripts): share the Bash assertion helpers across both runner self-tests
+- **PR #908**: chore(loom): resync installed Loom to v0.20.192
+- **PR #911**: test(verification): share the in-process CLI capture in the two equivalence self-tests
+- **Issue #912** (closed): Share the five Bash assertion helpers across both runner self-tests
+- **Issue #910** (closed): Share the in-process CLI capture logic in the two equivalence self-tests
+
 ### 2026-12-26
 
+- **PR #903**: test(verification): share one check() helper across the thirteen self-tests that copy it
+- **PR #902**: test(scripts): make the failed git ls-files fixture list a path before failing
+- **PR #901**: test(verification): keep the cross-check CLI launchers' build roots out of the caller's $TMPDIR
+- **PR #896**: verification: remove the uncalled --skip-default and --mutant-width switches from interface_check
+- **PR #893**: refactor(verification): drop the unused CROSS_CHECK_KEEP_BUILD switch from the cross-check runner
+- **PR #892**: fix(scripts): run every setup pip command through the venv's Python
+- **PR #890**: refactor(scripts): tally CI installer calls per job inside the workflow reader's awk
+- **PR #882**: test(scripts): share the broken-pin failure matrix with the signoff check
+- **PR #889**: test(verification): share one executable-stub writer across the offline self-tests
+- **PR #886**: refactor(verification): build the artifact collision sets as each manifest passes validation
+- **PR #883**: test(verification): read the docs hook self-test's pin with the shared pin parser
+- **PR #869**: flow: remove run-sta-corner-sweep.sh for the direct klt sta command
+- **PR #877**: fix(gate-level): decode the klt pdk find reply once and stop on an incomplete one
+- **PR #876**: test(scripts): check each CI installer's exit and exact transcript together
+- **PR #875**: test(scripts): fold the import, guard and path variants into two existing discovery fixtures
+- **PR #867**: flow: record in the OpenRCX summary the image reference the wrapper gave Docker
+- **PR #872**: test(verification): generate the valid manifest once in the artifact-store rejection self-test
+- **PR #862**: test(verification): build the record-linter self-test fixture once and copy it per case
+- **PR #863**: chore(scripts): remove the OpenROAD toolchain smoke test
+- **PR #864**: verification: drop the cross-check runner's duplicate no-verdict legs from its self-test
+- **PR #866**: verification: remove the antenna report summarizer and its self-test
+- **PR #854**: test(scripts): batch the unclassified-file cases into one self-test sandbox
+- **PR #859**: flow: read each SPEF once so its digest and size describe the parsed bytes
+- **PR #858**: refactor(scripts): share the pinned CI pip install step across both installers
+- **PR #855**: chore(loom): resync installed Loom to v0.20.187
+- **Issue #895** (closed): Share one check() helper across the thirteen verification self-tests that copy it
+- **Issue #898** (closed): Reuse the empty-index sandbox to test a failed Git listing that returns paths
+- **Issue #897** (closed): test_cross_check_mint.py leaves a kept-evidence build root in the ambient $TMPDIR on every run
+- **Issue #888** (closed): Remove the uncalled --skip-default and --mutant-width switches from the interface-contract runner
+- **Issue #891** (closed): Remove the unused CROSS_CHECK_KEEP_BUILD environment switch from the cross-check runner
+- **Issue #884** (closed): Use the virtualenv’s Python for every setup pip command
+- **Issue #879** (closed): Tally workflow command matches in awk
+- **Issue #878** (closed): Share the broken-pin fixture matrix with the signoff check
+- **Issue #885** (closed): Share the executable stub writer across the offline verification tests
+- **Issue #881** (closed): Build the artifact collision sets as each manifest passes validation
+- **Issue #880** (closed): Reuse the canonical KLT pin parser in the docs hook self-test
+- **Issue #824** (closed): Remove flow/run-sta-corner-sweep.sh: document the single klt sta command it wraps
+- **Issue #870** (closed): Decode the gate-level PDK reply once and stop on an incomplete response
+- **Issue #874** (closed): Check each CI installer exit and exact transcript together in test-design-env.sh
+- **Issue #873** (closed): Fold classification and path variants into two existing discovery fixtures
+- **Issue #837** (closed): Remove OpenRCX’s parser for the Docker wrapper’s image defaults
+- **Issue #868** (closed): Generate the valid manifest once in the artifact-store rejection self-test
+- **Issue #861** (closed): Initialize the record-linter test matrix base history once
+- **Issue #799** (closed): Remove the OpenROAD toolchain smoke test: nothing runs it and real place-and-route has since covered its purpose
+- **Issue #804** (closed): Trim the four no-verdict legs from the cross-check runner's self-test once #770 lands: the shared klt helper's own case already checks them
+- **Issue #801** (closed): Remove the antenna report summarizer and its self-test: they served one recorded run and refuse a newer klt's report format
+- **Issue #836** (closed): Retire the one-off out-of-domain mismatch harness: decision record 0001 already holds its result
+- **Issue #832** (closed): Use KltInvocationError directly in both interface regression paths and retire NoVerdict
+- **Issue #853** (closed): Batch unclassified-file cases in the self-test discovery suite
+- **Issue #857** (closed): Read each SPEF once so comparison metadata matches the parsed bytes
+- **Issue #856** (closed): Share the pinned pip install step across both CI installers
 - **PR #850**: test(scripts): share the pin-bump case and restore each bumped pin after it
 - **PR #848**: refactor: normalize each evidence record's supersedes once per lint run
 - **PR #846**: flow: remove report-power.tcl, superseded by the klt sta power estimate
@@ -522,20 +585,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #279**: docs: condense layout/README to current state and fix stale no-PDN citation
 - **Issue #278** (closed): Condense layout/README.md: stale 'LVS mismatch / signoff not met' and superseded-layout history contradict the current verdict
 - **Issue #135** (closed): README: embed the fleet burndown chart (one line)
-
-### 2026-10-28
-
-- **PR #277**: docs: record depth-lever kernel probes P10-P11c; quotient recurrence binds, no kernel closes
-- **PR #275**: docs: remove stale LVS-mismatch and no-PDN claims from baseline
-- **PR #274**: docs: record registered-quotient kernel probes and DR-0014 (no re-timing closes 100 MHz)
-- **Issue #268** (closed): docs/baseline.md: stale 'LVS not clean' and 'no PDN' claims contradict the current verdict
-- **PR #272**: docs: record P1 kernel re-measure (best 85.95 MHz, misses 100 MHz); gate complete build
-- **PR #265**: docs: update signoff-claim Signoff-row and missing-stages sections to current verdict
-- **Issue #263** (closed): docs: update remaining stale 'still not met' wording in signoff-claim.md
-- **PR #269**: feat: attest T1 items 1, 9, 10 with klt signoff --attest and refresh tiers doc to v0.8.0
-- **PR #264**: docs: condense stale signoff-claim sections to the current verdict
-- **Issue #266** (closed): T1 grading: re-grade items 1, 9, 10 against the current tiers doc with klt signoff --attest envelopes
-- **Issue #262** (closed): docs/signoff-claim.md: 'Reading the spec's Signoff row' and 'What this GDS has not been through' still say 'still not met'
-- **PR #261**: docs: condense signoff-claim.md to the current DRC/LVS verdict
-- **Issue #242** (closed): Condense docs/signoff-claim.md: superseded verdict and history sections still read 'not met'
-
