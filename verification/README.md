@@ -538,11 +538,27 @@ requests name).
 a scratch copy of its gate netlist in which the first
 `sky130_fd_sc_hd__nand2_1` instance has become a `sky130_fd_sc_hd__nor2_1`.
 The run fails if that mutant is reported `equivalent`, and also if the
-mutant run only timed out. On the committed netlists both mutants end
+mutant run only timed out. An `inconclusive` mutant passes the control only
+if its proof reached a `$equiv` tally with at least one cell unproven, which
+shows the engine examined it. On the committed netlists both mutants end
 `inconclusive`: induction cannot prove them, and the engine's bounded search
 (4 cycles from an all-zero register state) finds no counterexample trace.
 That shows the check does not pass a one-cell mutant. It is not a refutation
 of the mutant, and the records do not call it one.
+
+**Leaving the checkout untouched.** By default the runner writes inside
+`verification/equiv/` (gitignored). `--work-dir DIR` runs every request from a
+copy under `DIR`, which then also receives the staged liberty, the negative
+control's mutant and klt's scratch; `--out` moves the envelopes and
+`run-summary.json`. With both outside the checkout, a run writes nothing in it
+(Python's `__pycache__` aside). The pinned WASI Yosys must be able to read
+`DIR`, so it cannot be under the host temp directory
+([`docs/environment.md`](../docs/environment.md), "one sharp edge"):
+
+```bash
+python3 verification/equiv/run_equiv.py --negative-control --require-pins \
+    --work-dir "$HOME/equiv-run/work" --out "$HOME/equiv-run/out"
+```
 
 **Why a wrapper and not a bare `klt equiv`.** A `klt equiv` request names
 its liberty by path only; it has no PDK block

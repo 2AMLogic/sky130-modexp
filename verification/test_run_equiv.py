@@ -30,7 +30,9 @@ Cases:
 6.  `--negative-control`, mutant ends `counterexample` -> exit 0;
 7.  `--negative-control`, mutant is reported `equivalent` -> exit 1;
 8.  `--negative-control`, mutant ends `inconclusive` on a timeout -> exit 1
-    (a timeout says nothing about the mutant);
+    (a timeout says nothing about the mutant); likewise with no `$equiv`
+    tally, or one with 0 cells unproven (the engine is not known to have
+    examined the mutant);
 9.  `--negative-control`, mutant run exits without a verdict -> exit 1;
 10. `--negative-control` on a gate netlist with no cell to mutate -> exit 1;
 11. a request whose liberty is not a string, or is a path naming no file ->
@@ -61,7 +63,13 @@ Cases:
     instantiate fails the run; without `--negative-control`, or with one
     cell twice, the run is refused;
 22. two requests in one run with `--negative-control` -> each gets its own
-    control.
+    control;
+23. `--work-dir` and `--out` outside the fixture tree, with
+    `--negative-control`: for a request beside the runner and for a caller's
+    request -> exit 0, nothing in the tree created or modified, the summary
+    naming the source files;
+24. two requests sharing a file stem under one `--work-dir` get their own
+    staged copies and mutants.
 
 Usage: python3 verification/test_run_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -127,8 +135,12 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     out = request_path.parent / ".klt" / "equiv"
     out.mkdir(parents=True, exist_ok=True)
     unproven = 0 if status == "equivalent" else 2
+    tally = os.environ.get("STUB_MUTANT_TALLY") if mutant else None
+    if tally == "proven":
+        unproven = 0
     log_path = out / "equiv_seq_stage1.log"
     log_path.write_text(
+        "stub: stopped early\n" if tally == "none" else
         "Found 7 $equiv cells in equiv:\n"
         f"  Of those cells {7 - unproven} are proven and {unproven} are unproven.\n",
         encoding="utf-8",
@@ -366,6 +378,14 @@ def case_control_timeout(fx: Fixture) -> None:
     check("8 control timeout: names the timeout", "timeout" in err, err)
 
 
+def case_control_unexamined(fx: Fixture) -> None:
+    for tally, says in (("none", "no `$equiv` tally"), ("proven", "0 cells unproven")):
+        rc, out, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
+                              STUB_MUTANT_TALLY=tally)
+        check(f"8 control tally {tally}: exit 1, says why",
+              rc == 1 and says in err and "RESULT: FAIL" in out, f"rc={rc} {err!r}")
+
+
 def case_control_no_verdict(fx: Fixture) -> None:
     rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="error")
     check("9 control no verdict: exit 1", rc == 1, f"rc={rc}")
@@ -582,6 +602,59 @@ def case_two_requests(fx: Fixture) -> None:
           f"rc={rc} {err}")
 
 
+def _tree(root: Path, skip: Path) -> dict:
+    """Every entry under `root` but `skip`, with what a write would change."""
+    return {
+        str(p.relative_to(root)): (p.lstat().st_mtime_ns,
+                                   p.read_bytes() if p.is_file() else None)
+        for p in [root, *root.rglob("*")] if p != skip
+    }
+
+
+def case_work_dir(fx: Fixture) -> None:
+    request = _caller_request(fx)
+    with tempfile.TemporaryDirectory(prefix="run-equiv-work-") as tmp:
+        outside = Path(tmp).resolve()
+        work, fx.out = outside / "work", outside / "out"
+        for label, source in (("committed", fx.request), ("caller", request)):
+            before = _tree(fx.root, fx.log)
+            rc, _, err = fx.run("--work-dir", str(work), "--negative-control",
+                                request=source, STUB_MUTANT_STATUS="inconclusive")
+            check(f"23 --work-dir, {label} request: exit 0", rc == 0, f"rc={rc} {err}")
+            after = _tree(fx.root, fx.log)
+            changed = sorted(k for k in before.keys() | after.keys()
+                             if before.get(k) != after.get(k))
+            check(f"23 --work-dir, {label} request: the tree is untouched",
+                  changed == [], repr(changed))
+            runs = fx.equiv_runs()[-2:]
+            check(f"23 --work-dir, {label} request: request and mutant run under it",
+                  all(work / "staged" in Path(r[1]).parents for r in runs), repr(runs))
+            run = fx.summary()["runs"][0]
+            named = [run["request"], run["gold"][0]["path"], run["gate"][0]["path"],
+                     run["negative_control"]["mutated_source"],
+                     *(lib["path"] for lib in run["liberty"])]
+            check(f"23 --work-dir, {label} request: summary names no staged copy",
+                  not any(str(work) in n for n in named), repr(named))
+            if label == "committed":
+                check("23 --work-dir, committed request: summary names the sources",
+                      named == [str(fx.request), str(fx.gold), str(fx.gate), str(fx.gate),
+                                "pdk-fakelib__tt.lib"], repr(named))
+
+
+def case_work_dir_shared_stem(fx: Fixture) -> None:
+    other = fx.root / "other"
+    other.mkdir()
+    for name in ("gold.v", "gate.v", fx.request.name):
+        (other / name).write_bytes((fx.req_dir / name).read_bytes())
+    work = fx.root / "work"
+    rc, _, err = fx.run("--work-dir", str(work), "--request", str(other / fx.request.name),
+                        "--negative-control", STUB_MUTANT_STATUS="inconclusive")
+    runs = [Path(r[1]) for r in fx.equiv_runs()]
+    check("24 shared stem: exit 0, two requests and two mutants in distinct directories",
+          rc == 0 and len(runs) == 4 and len({r.parent for r in runs}) == 4,
+          f"rc={rc} {err} {runs}")
+
+
 def main() -> int:
     case("1 equivalent", case_equivalent)
     case("2 inconclusive request", case_inconclusive)
@@ -591,6 +664,7 @@ def main() -> int:
     case("6 control counterexample", case_control_counterexample)
     case("7 control missed", case_control_missed)
     case("8 control timeout", case_control_timeout)
+    case("8 control unexamined", case_control_unexamined)
     case("9 control no verdict", case_control_no_verdict)
     case("10 nothing to mutate", case_control_nothing_to_mutate, gate_text=GATE_NO_NAND)
     case("11 liberty not a string", case_bad_liberty_name, liberty=7)
@@ -606,6 +680,8 @@ def main() -> int:
     case("20 --pdk", case_pdk_option)
     case("21 --mutate-cells", case_mutate_cells, gate_text=GATE + GATE_NO_NAND)
     case("22 two requests", case_two_requests)
+    case("23 --work-dir", case_work_dir)
+    case("24 --work-dir shared stem", case_work_dir_shared_stem)
 
     print()
     if failures:
