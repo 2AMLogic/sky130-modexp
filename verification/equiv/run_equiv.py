@@ -42,8 +42,10 @@ What this wrapper adds to a bare `klt equiv`
    re-run against a scratch copy of the gate netlist with one cell type
    changed. A check that still answers `equivalent` fails the run, and so
    does one that only timed out: a timeout says nothing about the mutant.
-   An `inconclusive` control is reported as `inconclusive`. It shows the
-   mutant did not earn an equivalence verdict; it is not a refutation.
+   An `inconclusive` control must also have reached a `$equiv` tally with at
+   least one cell unproven, so that the engine is known to have examined the
+   mutant. It is reported as `inconclusive`: the mutant did not earn an
+   equivalence verdict, which is not a refutation.
 4. **The record's inputs.** `run-summary.json` carries the sha256 of both
    netlists and of the liberty bytes Yosys read (the pinned klt's envelope
    hashes the netlists only), the `$equiv` proof tally from the Yosys log,
@@ -55,7 +57,7 @@ What this wrapper adds to a bare `klt equiv`
 The mutant, the staged liberty and klt's own scratch all live under this
 directory's gitignored `.klt/` or `pdk-*.lib`, never under the host temp
 directory, which the WASI Yosys cannot read (`docs/environment.md`, "one
-sharp edge").
+sharp edge"). `--work-dir` moves them elsewhere.
 
 Caller-supplied inputs
 ----------------------
@@ -67,9 +69,20 @@ summary still names the caller's files, with the hashes of the bytes read.
 A run with a liberty given by path, or with `--pdk` other than the default,
 never meets the PDK pin.
 
+Leaving the checkout untouched
+------------------------------
+`--work-dir DIR` runs every request, the committed ones included, from a copy
+under `DIR/staged/`. The staged netlists and liberties, the negative control's
+mutant and klt's own scratch then all land under `DIR`; with `--out` also
+outside the checkout, a run writes nothing inside it (Python's `__pycache__`
+aside). The WASI Yosys must be able to read `DIR`, so it cannot be under the
+host temp directory. The summary names the source request and netlists as
+before, and a PDK liberty by the bare name the request gives it.
+
 Usage:
     run_equiv.py [--request FILE ...] [--pdk NAME] [--negative-control]
                  [--mutate-cells FROM TO] [--require-pins] [--out DIR]
+                 [--work-dir DIR]
 
 `klt` is `$KLT`, else `<repo root>/.venv/bin/klt`, else the one on `$PATH`.
 The directory holding it is put first on the `klt` subprocess's `$PATH`, so
@@ -276,14 +289,19 @@ def needs_staging(request: dict, request_path: Path) -> bool:
 
 
 def prepare_request(
-    request_path: Path, request: dict, libs_ref: Path | None, pdk: str
+    request_path: Path, request: dict, libs_ref: Path | None, pdk: str,
+    work_dir: Path | None = None,
 ) -> Prepared:
-    """Stage a request's inputs and say what the summary reports for them."""
-    staging = needs_staging(request, request_path)
+    """Stage a request's inputs and say what the summary reports for them.
+
+    Given `work_dir`, every request is staged, under it.
+    """
+    staging = work_dir is not None or needs_staging(request, request_path)
     run_path = request_path
     if staging:
         key = hashlib.sha256(str(request_path).encode()).hexdigest()[:12]
-        run_path = HERE / ".klt" / "staged" / f"{request_path.stem}-{key}" / request_path.name
+        root = work_dir if work_dir is not None else HERE / ".klt"
+        run_path = root / "staged" / f"{request_path.stem}-{key}" / request_path.name
     staged = copy.deepcopy(request)
     inputs: dict = {"gold": [], "gate": [], "liberty": []}
     path_liberty = False
@@ -319,7 +337,8 @@ def prepare_request(
         write_json(run_path, staged)
     if libs_ref is not None:
         inputs["liberty"] += [
-            {"path": display(p), "sha256": sha256_of(p)}
+            # Under `work_dir` the copy's path is the caller's scratch.
+            {"path": p.name if work_dir is not None else display(p), "sha256": sha256_of(p)}
             for p in stage_liberties(staged, run_path, libs_ref, pdk)
         ]
     return Prepared(request_path, run_path, inputs, path_liberty)
@@ -405,7 +424,7 @@ def write_json(path: Path, doc: dict) -> None:
 
 
 def build_mutant(
-    request: dict, request_path: Path, cells: tuple[str, str]
+    request: dict, prepared: Prepared, cells: tuple[str, str]
 ) -> tuple[Path, dict]:
     """Stage the negative control: a one-cell mutant of the gate netlist and
     the request that names it. Returns (mutant request path, summary block).
@@ -415,6 +434,7 @@ def build_mutant(
     directory. The gate netlist itself is only read.
     """
     mutate_from, mutate_to = cells
+    request_path = prepared.run_path
     pattern = re.compile(r"(?<![\w$])" + re.escape(mutate_from) + r"\s+([^\s(]+)")
     request_dir = request_path.parent
     gate_sources = side_sources(request, request_dir, "gate")
@@ -425,7 +445,7 @@ def build_mutant(
             break
     else:
         raise EquivRunError(
-            f"{display(request_path)}: no {mutate_from} instance in the gate netlist "
+            f"{display(prepared.source)}: no {mutate_from} instance in the gate netlist "
             "to mutate, so no negative control can be built"
         )
     stage_dir = request_dir / ".klt" / "negative-control" / request_path.stem
@@ -454,17 +474,18 @@ def build_mutant(
             "from": mutate_from,
             "to": mutate_to,
         },
-        "mutated_source": display(source),
+        # The caller's netlist, which `source` may be a staged copy of.
+        "mutated_source": prepared.inputs["gate"][index]["path"],
         "mutant_sha256": sha256_of(mutant),
     }
 
 
 def run_negative_control(
-    klt: str, request: dict, request_path: Path, env: dict, out_dir: Path, label: str,
+    klt: str, request: dict, prepared: Prepared, env: dict, out_dir: Path, label: str,
     cells: tuple[str, str],
 ) -> tuple[dict, str | None]:
     """Run the one-cell mutant. Returns (summary block, failure or None)."""
-    mutant_request_path, block = build_mutant(request, request_path, cells)
+    mutant_request_path, block = build_mutant(request, prepared, cells)
     envelope, exit_code, error = klt_equiv(klt, mutant_request_path, env)
     block["exit_code"] = exit_code
     if envelope is None:
@@ -483,6 +504,14 @@ def run_negative_control(
             f"negative control: ended {envelope['status']} on a timeout "
             f"({', '.join(timeouts)}), which says nothing about the mutant -- raise `timeout_s`"
         )
+    if envelope["status"] == "inconclusive":
+        tally = block["equiv_cells"]
+        if not tally or not tally["unproven"]:
+            found = "a `$equiv` tally with 0 cells unproven" if tally else "no `$equiv` tally"
+            return block, (
+                f"negative control: ended inconclusive with {found}, which does not show "
+                "that the engine examined the mutant"
+            )
     return block, None
 
 
@@ -540,7 +569,7 @@ def run_request(
     if control:
         try:
             run["negative_control"], failure = run_negative_control(
-                klt, request, request_path, env, out_dir, label, control
+                klt, request, prepared, env, out_dir, label, control
             )
         except EquivRunError as exc:
             run["negative_control"], failure = None, f"negative control: {exc}"
@@ -654,6 +683,12 @@ def main(argv: list[str] | None = None) -> int:
         "--out", type=Path, default=HERE / ".klt" / "run", metavar="DIR",
         help="where the envelopes and run-summary.json are written (default: %(default)s)",
     )
+    parser.add_argument(
+        "--work-dir", type=Path, metavar="DIR",
+        help="run every request from a copy under DIR, which also receives the negative "
+        "control's files and klt's scratch; not under the host temp directory "
+        "(default: beside this script)",
+    )
     args = parser.parse_args(argv)
     if args.mutate_cells and not args.negative_control:
         parser.error("--mutate-cells configures --negative-control; pass both")
@@ -681,9 +716,14 @@ def main(argv: list[str] | None = None) -> int:
             for side in ("gold", "gate")
         ):
             libs_ref, pdk_version = resolve_pdk(klt, env, args.pdk)
-        prepared = [
-            prepare_request(path, loaded[path], libs_ref, args.pdk) for path in requests
-        ]
+        work_dir = None if args.work_dir is None else args.work_dir.resolve()
+        try:
+            prepared = [
+                prepare_request(path, loaded[path], libs_ref, args.pdk, work_dir)
+                for path in requests
+            ]
+        except OSError as exc:
+            raise EquivRunError(f"cannot stage the request: {exc}") from None
     except EquivRunError as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return 1
