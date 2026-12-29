@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 #
 # scripts/tests/runner-assertions.sh -- the one implementation of the
-# pass/fail counters, the colours and the assertion helpers shared by this
-# directory's two runner self-tests, `test-run-loom-suites.sh` and
-# `test-run-self-tests.sh` (issue #912).
+# pass/fail counters, the colours, the assertion helpers and the final results
+# check shared by this directory's two runner self-tests,
+# `test-run-loom-suites.sh` and `test-run-self-tests.sh` (issue #912).
 #
 # Both suites carried this block as byte-identical copies, so a change to a
 # diagnostic meant two edits. It is moved here verbatim; each suite keeps its
@@ -40,4 +40,15 @@ assert_contains() { # <label> <needle> <haystack>
 }
 assert_not_contains() { # <label> <needle> <haystack>
     if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
+}
+
+# Prints the totals, then exits 1 if anything failed and 0 otherwise. Each
+# suite calls this last.
+finish_runner_checks() {
+    echo
+    echo "Results: $PASS passed, $FAIL failed"
+    if [[ "$FAIL" -gt 0 ]]; then
+        exit 1
+    fi
+    exit 0
 }

@@ -321,9 +321,4 @@ assert_eq "(bf) an exported empty \$REPO_ROOT is inherited too: exit 1" 1 "$rc"
 assert_contains "(bg) ...with the same diagnostic" "FAIL: not inside a git work tree" "$out"
 
 # ---------------------------------------------------------------------------
-echo
-echo "Results: $PASS passed, $FAIL failed"
-if [[ "$FAIL" -gt 0 ]]; then
-    exit 1
-fi
-exit 0
+finish_runner_checks

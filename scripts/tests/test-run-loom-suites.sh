@@ -327,9 +327,4 @@ assert_eq "(k) --help exits 0" "0" "$rc"
 assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
 
 # ---------------------------------------------------------------------------
-echo
-echo "Results: $PASS passed, $FAIL failed"
-if [[ "$FAIL" -gt 0 ]]; then
-    exit 1
-fi
-exit 0
+finish_runner_checks
