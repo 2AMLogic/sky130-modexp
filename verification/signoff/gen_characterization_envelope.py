@@ -44,10 +44,6 @@ SUMMARY = (
 )
 
 
-def report_hash() -> str:
-    return sha256_of(REPO_ROOT / REPORT)
-
-
 def build_envelope(content_hash: str) -> dict:
     return {
         "schema_version": 1,
@@ -75,7 +71,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="verify, write nothing")
     args = ap.parse_args()
 
-    h = report_hash()
+    h = sha256_of(REPO_ROOT / REPORT)
     want_env = dump(build_envelope(h))
     manifest = json.loads((REPO_ROOT / MANIFEST).read_text())
     pin = {"file": ENVELOPE.as_posix(), "content_hash": h}
