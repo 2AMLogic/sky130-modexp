@@ -48,12 +48,10 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
 from _check import check, failures  # noqa: E402
-from _exec_stub import write_executable  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
-    STUB_IVERILOG,
-    STUB_KLT,
     _build_root,
     _cli,
+    _stub_bin,
 )
 
 TB_MODULE = "cross_check_exhaustive_tb"
@@ -68,14 +66,6 @@ import os, sys
 open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(0)
 """
-
-def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
-    stub_bin = tmp / "stub-bin"
-    stub_bin.mkdir()
-    write_executable(stub_bin / "klt", klt)
-    write_executable(stub_bin / "iverilog", STUB_IVERILOG)
-    return stub_bin
-
 
 def _scratch(tmp: Path, name: str) -> Path:
     scratch = tmp / name
