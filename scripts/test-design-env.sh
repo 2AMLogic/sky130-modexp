@@ -440,27 +440,36 @@ expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a spac
 expect_gate_level_runs "run-gate-level-sim.sh --no-regen --format=text: a reply whose libs.ref has a space and a newline" \
   "${GL}/pdk libs"$'\n'"ref" text --no-regen --format=text
 
-echo "-- shared klt pin (scripts/klt-pin.sh) --"
-
-KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
-if [ -r "${KLT_PIN_FILE}" ]; then
+# Assert a pin file, sourced by itself in a clean shell (empty environment and
+# PATH), succeeds and sets its variable. The value lands in <result var> for the
+# fixtures further down, or the empty string on failure.
+# usage: expect_pin <pin file> <pin variable> <result var>
+expect_pin() {
+  local file="$1" var="$2" result="$3" out rc
+  local name="scripts/${file##*/} is side-effect-free and sets ${var}"
+  printf -v "${result}" '%s' ""
+  if [ ! -r "${file}" ]; then
+    no "${name}" "missing ${file}"
+    return
+  fi
   out="$(env -i PATH="" /bin/bash -c '
     set -euo pipefail
     . "$1"
-    printf "%s" "${KLT_VERSION:-}"
-  ' _ "${KLT_PIN_FILE}" 2>&1)"
+    printf "%s" "${!2:-}"
+  ' _ "${file}" "${var}" 2>&1)"
   rc=$?
   if [ "${rc}" -eq 0 ] && [ -n "${out}" ]; then
-    PINNED_KLT_VER="${out}"
-    ok "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION=${PINNED_KLT_VER}"
+    printf -v "${result}" '%s' "${out}"
+    ok "${name}=${out}"
   else
-    PINNED_KLT_VER=""
-    no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "exit ${rc}: ${out}"
+    no "${name}" "exit ${rc}: ${out}"
   fi
-else
-  PINNED_KLT_VER=""
-  no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "missing ${KLT_PIN_FILE}"
-fi
+}
+
+echo "-- shared klt pin (scripts/klt-pin.sh) --"
+
+KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
+expect_pin "${KLT_PIN_FILE}" KLT_VERSION PINNED_KLT_VER
 
 # One sandbox copy of the repo for every consumer of the shared pins -- the
 # signoff driver here, the CI installers and setup-env.sh further down -- so
@@ -539,24 +548,7 @@ fi
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
-if [ -r "${COCOTB_PIN_FILE}" ]; then
-  out="$(env -i PATH="" /bin/bash -c '
-    set -euo pipefail
-    . "$1"
-    printf "%s" "${COCOTB_VERSION:-}"
-  ' _ "${COCOTB_PIN_FILE}" 2>&1)"
-  rc=$?
-  if [ "${rc}" -eq 0 ] && [ -n "${out}" ]; then
-    PINNED_COCOTB_VER="${out}"
-    ok "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION=${PINNED_COCOTB_VER}"
-  else
-    PINNED_COCOTB_VER=""
-    no "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION" "exit ${rc}: ${out}"
-  fi
-else
-  PINNED_COCOTB_VER=""
-  no "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION" "missing ${COCOTB_PIN_FILE}"
-fi
+expect_pin "${COCOTB_PIN_FILE}" COCOTB_VERSION PINNED_COCOTB_VER
 
 # Pin-bump proof for every executable cocotb and klt install (issues #558,
 # #582, #596): setup-env.sh and the two shared CI installers,
