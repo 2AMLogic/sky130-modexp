@@ -54,28 +54,23 @@ expect_helper() {
   fi
 }
 
-# A sandbox repo: one rtl/<design>.v, a .venv klt and a PATH klt, each stub
-# announcing which one it is.
-make_sandbox() {
-  local dir="$1" design="${2:-widget}"
-  mkdir -p "${dir}/scripts" "${dir}/rtl" "${dir}/layout" "${dir}/flow" \
-           "${dir}/.venv/bin" "${dir}/bin"
-  cp "${HELPER}" "${dir}/scripts/design-env.sh"
-  : > "${dir}/rtl/${design}.v"
-  : > "${dir}/layout/${design}.def"
-  local tag
-  for tag in pinned venv path; do
-    printf '#!/bin/sh\necho "STUB-%s"\nexit 0\n' "${tag}" > "${dir}/bin/klt-${tag}"
-    chmod +x "${dir}/bin/klt-${tag}"
-  done
-  cp "${dir}/bin/klt-venv" "${dir}/.venv/bin/klt"
-  cp "${dir}/bin/klt-path" "${dir}/bin/klt"
-}
-
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "${SANDBOX}"' EXIT
-make_sandbox "${SANDBOX}/repo"
 R="${SANDBOX}/repo"
+
+# A sandbox repo: one rtl/widget.v, a .venv klt and a PATH klt, each stub
+# announcing which one it is.
+mkdir -p "${R}/scripts" "${R}/rtl" "${R}/layout" "${R}/flow" \
+         "${R}/.venv/bin" "${R}/bin"
+cp "${HELPER}" "${R}/scripts/design-env.sh"
+: > "${R}/rtl/widget.v"
+: > "${R}/layout/widget.def"
+for tag in pinned venv path; do
+  printf '#!/bin/sh\necho "STUB-%s"\nexit 0\n' "${tag}" > "${R}/bin/klt-${tag}"
+  chmod +x "${R}/bin/klt-${tag}"
+done
+cp "${R}/bin/klt-venv" "${R}/.venv/bin/klt"
+cp "${R}/bin/klt-path" "${R}/bin/klt"
 
 export HELPER
 
