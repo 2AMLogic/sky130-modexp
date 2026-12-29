@@ -156,8 +156,8 @@ def run_widths(klt: str, widths: list[int], root: Path) -> bool:
     return ok
 
 
-def load_mutants(path: Path = MUTANTS_PATH) -> list[dict]:
-    return json.loads(path.read_text(encoding="utf-8"))["mutants"]
+def load_mutants() -> list[dict]:
+    return json.loads(MUTANTS_PATH.read_text(encoding="utf-8"))["mutants"]
 
 
 def mutant_verdict(mutant: dict, result: dict | None) -> tuple[bool, str]:
