@@ -5,6 +5,7 @@
 set -euo pipefail
 dir="$(realpath "$1")"
 pdk="${PDK_ROOT:-$HOME/.ciel}/sky130A"
+rm -f "$dir"/modexp_openrcx_{min,nom,max}.spef
 for c in min nom max; do
   tcl="$dir/modexp_openrcx_$c.tcl"
   {

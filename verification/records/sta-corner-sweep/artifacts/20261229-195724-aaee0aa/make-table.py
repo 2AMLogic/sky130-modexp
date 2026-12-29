@@ -2,10 +2,16 @@
 """Print the trial-route tables of record 20261229-195724-aaee0aa (issue #927).
 
 Reads the `klt sta` envelopes `<stage>/<route>/sta{,-openrcx}-results.json`
-and the P&R envelopes `<stage>/<route>.par.json`. Usage, repository root:
-make-table.py [stage-dir]
+and the P&R envelopes `<stage>/<route>/par-results.json`, and refuses a result
+that does not match the ratified request or the route's own DEF and SPEF.
+Usage, repository root: make-table.py [stage-dir]
+
+To replay from the artifact store:
+  klt artifact get --all manifests/artifacts/sta-corner-sweep-20261229-195724-aaee0aa.manifest.json -o <dir>
+  make-table.py <dir>/sta-corner-sweep/20261229-195724-aaee0aa
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -13,6 +19,15 @@ from pathlib import Path
 STAGE = Path(sys.argv[1] if len(sys.argv) > 1 else ".artifact-staging/20261229-195724-aaee0aa")
 ROUTES = ("control", "t1-ss-p40", "t2-ss-p20", "t3-tt-p2", "t4-ss-p20-fanout8", "t5-ss-p20-util55")
 READINGS = ("lumped-nom", "rcx-min", "rcx-nom", "rcx-max")
+REQUEST = json.loads(Path(
+    "verification/records/sta-corner-sweep/artifacts/20261221-170000-977d117/sta-dr0021-spef-request.json"
+).read_text())
+CORNERS = REQUEST["pdk"]["corners"]
+(CLOCK,) = REQUEST["constraints"]["clocks"]
+
+
+def sha(path):
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def load(route):
@@ -21,8 +36,22 @@ def load(route):
     rcx = json.loads((STAGE / route / "sta-openrcx-results.json").read_text())
     for env, rows in ((lumped, lumped["corners"]), (rcx, rcx["corners"])):
         assert env["status"] == "ok", (route, env["status"])
+        assert env["clock_mode"] == "propagated", (route, env["clock_mode"])
+        assert env["clock_targets"]["clocks"] == REQUEST["constraints"]["clocks"], (route, "clock targets")
+        assert env["def_path"]["path"].endswith(f"/{route}/modexp.def"), (route, env["def_path"])
+        assert env["provenance"]["input"]["content_hash"] == sha(STAGE / route / "modexp.def"), (route, "DEF")
         for c in rows:
             reading = f"rcx-{c['interconnect_corner']}" if c.get("interconnect_corner") else "lumped-nom"
+            (clock,) = c["clock_targets"]["clocks"]
+            wanted = (CLOCK["port"], CLOCK["period_ns"][c["corner"]])
+            assert (clock["port"], clock["period_ns"]) == wanted, (route, reading, c["corner"], clock)
+            # the lumped envelope names its one SPEF at the top, the OpenRCX one per corner row
+            if reading == "lumped-nom":
+                source, spef = env, "modexp_route.spef"
+            else:
+                source, spef = c, f"modexp_openrcx_{c['interconnect_corner']}.spef"
+            assert source["spef_path"]["path"].endswith(f"/{route}/{spef}"), (route, reading, source["spef_path"])
+            assert source["spef_content_hash"] == sha(STAGE / route / spef), (route, reading, "SPEF")
             a = c["spef_annotation"]
             assert a["nets_annotated"] == a["nets_total"] and not a["reader_warning_count"], (route, reading)
             # OpenRCX writes no special nets, so VDD and VSS are the only allowed gap
@@ -31,13 +60,13 @@ def load(route):
             assert a["design_nets_total"] - a["design_nets_annotated"] == len(missing), (route, reading)
             assert c["timing_status"] == "constrained", (route, reading, c["corner"])
             out[reading, c["corner"]] = c
-    assert len(out) == 4 * 18, (route, len(out))
+    assert set(out) == {(rd, c) for rd in READINGS for c in CORNERS}, (route, len(out))
     return out
 
 
 data = {r: load(r) for r in ROUTES}
 corners = [c["corner"] for c in json.loads((STAGE / "control" / "sta-results.json").read_text())["corners"]]
-period = {c: data["control"]["lumped-nom", c]["clock_targets"]["clocks"][0]["period_ns"] for c in corners}
+period = CLOCK["period_ns"]
 
 for reading in READINGS:
     for kind, key, count in (("setup", "worst_slack_ns", "setup_violation_count"),
@@ -87,5 +116,5 @@ keys = ("die_area_um2", "utilization_pct", "wirelength_um", "route_drc_violation
 print("| route | " + " | ".join(keys) + " |")
 print("| --- " * (len(keys) + 1) + "|")
 for r in ROUTES:
-    env = json.loads((STAGE / f"{r}.par.json").read_text())
+    env = json.loads((STAGE / r / "par-results.json").read_text())
     print(f"| {r} | " + " | ".join(str(env.get(k)) for k in keys) + " |")
