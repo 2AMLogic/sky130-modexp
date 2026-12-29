@@ -359,7 +359,8 @@ class Fixture:
 
 def case(name: str, body, **fixture_kwargs) -> None:
     with tempfile.TemporaryDirectory(prefix="run-rtl-equiv-test-") as tmp:
-        fx = Fixture(Path(tmp), **fixture_kwargs)
+        # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
+        fx = Fixture(Path(tmp).resolve(), **fixture_kwargs)
         try:
             body(fx)
         except Exception:

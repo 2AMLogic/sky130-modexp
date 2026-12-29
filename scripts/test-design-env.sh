@@ -54,7 +54,9 @@ expect_helper() {
   fi
 }
 
+# Physical path: the runners report `pwd -P` paths, and $TMPDIR may be a symlink.
 SANDBOX="$(mktemp -d)"
+SANDBOX="$(cd "${SANDBOX}" && pwd -P)"
 trap 'rm -rf "${SANDBOX}"' EXIT
 R="${SANDBOX}/repo"
 
