@@ -245,13 +245,9 @@ def stale_diagnostic(
 
 
 # --- cases -----------------------------------------------------------------
-# Each case mutates a fresh fixture repo and returns nothing; the harness
+# Each case gets a fresh fixture repo and may mutate it (a mutation returns
+# nothing; None leaves the fixture untouched); the harness
 # asserts the expected exit code and a substring of the linter's output.
-
-
-def case_valid(repo: Path) -> None:
-    """Control: an untouched fixture must pass, or every negative case below
-    would pass for the wrong reason."""
 
 
 def case_missing_required_field(repo: Path) -> None:
@@ -666,7 +662,9 @@ CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base selector])
     # A tuple of substrings must all appear; the optional 5th element is a
     # callable returning the `--base-ref` value the case runs with.
-    ("valid record passes", case_valid, 0, "PASS: all records valid"),
+    # Control: an untouched fixture must pass, or every negative case below
+    # would pass for the wrong reason.
+    ("valid record passes", None, 0, "PASS: all records valid"),
     (
         "record missing a required prose field fails",
         case_missing_required_field,
@@ -902,7 +900,7 @@ CASES = [
     # base-selection `if` in ci.yml's records job.
     (
         "explicit-sha base (merge_group shape) passes a clean repo",
-        case_valid,
+        None,
         0,
         "no append-only violations",
         base_commit_sha,
@@ -916,14 +914,14 @@ CASES = [
     ),
     (
         "empty merge-group base fails closed",
-        case_valid,
+        None,
         1,
         "could not resolve base ref",
         lambda repo: "",
     ),
     (
         "unresolvable merge-group base sha fails closed",
-        case_valid,
+        None,
         1,
         "could not resolve base ref",
         lambda repo: "0" * 40,
@@ -1202,7 +1200,8 @@ def main() -> int:
         for name, mutate, expected_exit, expected_substring, *base_selector in CASES:
             with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
                 repo = copy_fixture_repo(base_repo, Path(tmpdir))
-                mutate(repo)
+                if mutate is not None:
+                    mutate(repo)
                 base_ref = base_selector[0](repo) if base_selector else BASE_REF
                 exit_code, output = run_linter(repo, base_ref)
 
