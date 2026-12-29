@@ -11,9 +11,22 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #926**: test(scripts): share the clean-shell pin check in the design env suite
+- **PR #923**: test(scripts): stop checking the archived run-corner-sweep.sh defaults
+- **PR #922**: fix(verification): drive bench inputs on the falling edge so SDF replays with cell delays pass
+- **PR #920**: chore(loom): resync installed Loom to v0.20.200
+- **Issue #925** (closed): Share the clean-shell pin checks in the design environment suite
+- **Issue #794** (closed): Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh
+- **Issue #921** (closed): Benches drive inputs on the rising clock edge, so gate-level runs with cell delays fail
+
 ### 2026-12-28
 
+- **PR #919**: chore(loom): resync installed Loom to v0.20.199
+- **PR #918**: run_equiv: add --work-dir so a run can leave the checkout untouched; tighten the negative control
 - **PR #914**: chore(loom): resync installed Loom to v0.20.196
+- **Issue #917** (closed): run_equiv.py: let the caller choose where staged inputs go, so a run can leave the checkout untouched
 
 ### 2026-12-27
 

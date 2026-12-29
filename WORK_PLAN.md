@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-28T17:15:26Z (snapshot; compare against live labels)_
+_Generated: 2026-12-29T15:12:42Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -26,6 +26,7 @@ _None._
 
 - **#224**: Run a real cross_check --mint-record on a fleet worker and verify the manifest *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(held)*
+- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
 
 ## Ready
 
@@ -62,13 +63,13 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
+- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#684**: Promote WIDTH=32 to the verified set: the spec's Decision 1 trigger passes on an unrecorded run *(architect)* *(held)*
 - **#777**: Attest README.md, docs/environment.md and ci.yml by presence in T1 item 10: their content hashes forced 33 re-attestations and nothing else reads them *(hermit)* *(held)*
 - **#784**: Remove the merge-pr-suites CI job: merge-pr.sh has no local fix left, and the test the job was added to run is one of the 21 it skips *(hermit)* *(held)*
-- **#794**: Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh *(hermit)* *(held)*
 - **#830**: Retire the unused consumer skip manifest from the Loom CI suite runner *(hermit)* *(held)*
 - **#851**: Run the pin-check fixture matrix in one Python process *(hermit)* *(held)*
 - **#860**: Batch invalid artifact manifests in one CLI fixture *(hermit)* *(held)*
@@ -82,6 +83,8 @@ Issues carrying `loom:curated`.
 - **#905**: Remove the second origin/main fetch from the evidence-records CI job *(hermit)* *(held)*
 - **#906**: Remove the uncalled --pdk-root option from setup-env.sh: PDK_ROOT already does it and the documented form exits 1 *(hermit)* *(held)*
 - **#915**: Remove the unused example_limit override from read_transcript and retain the first five mismatches *(hermit)* *(held)*
+- **#924**: Remove the unset PDK_ROOT_SHIPPED override from the fleet corner runner *(hermit)* *(held)*
+- **#928**: Remove the unused path override from the interface mutant loader *(hermit)*
 
 ## Epics
 
@@ -93,13 +96,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 2 |
+| Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 1 |
-| Architect / Hermit proposals | 17 |
+| Curated | 2 |
+| Architect / Hermit proposals | 18 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
