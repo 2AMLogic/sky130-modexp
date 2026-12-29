@@ -30,11 +30,11 @@ import os
 import sys
 
 import cocotb
-from cocotb.clock import Clock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _dut import reset as _reset  # noqa: E402
 from _dut import run_modexp as _run_modexp  # noqa: E402
+from _dut import start_clock as _start_clock  # noqa: E402
 
 # The domain grows roughly as 2^(3*WIDTH - 1): 1,904 vectors at WIDTH=4, 15,840 at
 # WIDTH=5, 128,960 at WIDTH=6. `cross_check.py` carries the same pair as
@@ -76,7 +76,7 @@ async def test_cross_check_exhaustive(dut):
     vectors = in_domain_vectors(width)
     transcript_path = os.environ["CROSS_CHECK_TRANSCRIPT"]
 
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await _start_clock(dut)
     await _reset(dut)
 
     total = 0

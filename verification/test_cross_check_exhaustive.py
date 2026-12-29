@@ -108,18 +108,10 @@ def _load_testbench():
     """
     cocotb = types.ModuleType("cocotb")
     cocotb.test = lambda *args, **kwargs: (lambda fn: fn)
-    cocotb.start_soon = lambda task: task
-    clock = types.ModuleType("cocotb.clock")
-
-    class _Clock:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        def start(self) -> None:
-            return None
-
-    clock.Clock = _Clock
     dut_helpers = types.ModuleType("_dut")
+
+    async def start_clock(dut) -> None:
+        pass
 
     async def reset(dut) -> None:
         dut.reset_count += 1
@@ -129,8 +121,9 @@ def _load_testbench():
 
     dut_helpers.reset = reset
     dut_helpers.run_modexp = run_modexp
+    dut_helpers.start_clock = start_clock
 
-    stubs = {"cocotb": cocotb, "cocotb.clock": clock, "_dut": dut_helpers}
+    stubs = {"cocotb": cocotb, "_dut": dut_helpers}
     saved = {name: sys.modules.get(name) for name in (*stubs, TB_MODULE)}
     try:
         sys.modules.update(stubs)
