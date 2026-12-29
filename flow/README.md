@@ -115,13 +115,11 @@ it takes the design from `DESIGN` (else the stem of the repo's one
 `rtl/*.v`), the repository root from `$REPO_ROOT` (else `git rev-parse
 --show-toplevel`) and `klt` from `$KLT`, through the same
 [environment variables and shared helper](../docs/environment.md#reusing-the-scripts-from-another-depth-common-copies)
-the other runners take, so a `common/` copy works from any depth. Two
-checks in `scripts/test-design-env.sh` hold its defaults: run against a
-request-capture stub, the eighteen requests it issues are byte-identical
-to the archived script's and equal `flow/par-modexp-corners.json` on the
-corner ids, the frozen netlist and every physical input. That checks the
-requests; it is not a claim that the loop and `klt`'s native
-`pdk.rebuild_corners` sweep route identically. The live evidence for the
+the other runners take, so a `common/` copy works from any depth. One
+check in `scripts/test-design-env.sh` covers that: it runs a `common/`
+copy of the script from outside its repository against a request-capture
+`klt` stub and asserts the sweep uses the consumer's design, netlist and
+klt. The live evidence for the
 per-corner rebuild sweep is the successor record
 [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md),
 which supersedes the archived one.
