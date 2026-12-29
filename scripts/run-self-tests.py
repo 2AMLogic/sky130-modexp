@@ -68,16 +68,16 @@ def is_cocotb(name):
 
 
 def classify(path):
-    """Return "main" (module-level `if __name__ == "__main__":`, which outranks
-    a cocotb import), "cocotb" (an import statement of cocotb or a cocotb
-    submodule), "syntax" (does not parse), or "none"."""
+    """Return "run" (module-level `if __name__ == "__main__":`, which outranks
+    a cocotb import, or the file does not parse), "cocotb" (an import statement
+    of cocotb or a cocotb submodule), or "none"."""
     try:
         with open(path, "rb") as fh:
             tree = ast.parse(fh.read(), path)
     except (SyntaxError, ValueError):
-        return "syntax"
+        return "run"
     if any(is_main_guard(n) for n in tree.body):
-        return "main"
+        return "run"
     if any((isinstance(n, ast.Import) and any(is_cocotb(a.name) for a in n.names))
            or (isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and is_cocotb(n.module))
            for n in ast.walk(tree)):
@@ -137,7 +137,7 @@ def main():
             kind = classify(path)
         except OSError as exc:
             fail(f"could not classify {path}: {exc.strerror}")
-        if kind in ("main", "syntax"):
+        if kind == "run":
             print(f"== python3 {path}", flush=True)
             child = subprocess.run([sys.executable, path])
             if child.returncode != 0:
