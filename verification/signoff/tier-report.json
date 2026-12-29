@@ -248,7 +248,7 @@
           "reason": null
         },
         {
-          "citation": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
+          "citation": "verification/records/gate-level-sim/artifacts/20261229-064000-2f0c1e7/klt-functional-verification-sdf-run1.json",
           "status": "met",
           "reason": null
         }
@@ -264,7 +264,7 @@
           "exit_status": 0
         },
         {
-          "file": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
+          "file": "verification/records/gate-level-sim/artifacts/20261229-064000-2f0c1e7/klt-functional-verification-sdf-run1.json",
           "command": null,
           "kind": "functional-verification",
           "check_status": "pass",
@@ -348,7 +348,7 @@
       "reason": null,
       "graded_by_build": true,
       "citation": {
-        "file": "verification/records/gate-level-sim/artifacts/20261027-050100-163f791/klt-functional-verification-sdf-run1.json",
+        "file": "verification/records/gate-level-sim/artifacts/20261229-064000-2f0c1e7/klt-functional-verification-sdf-run1.json",
         "command": null,
         "kind": "functional-verification",
         "check_status": "pass",
@@ -372,7 +372,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:7f2385e99b59023b026ea99cf1e08b86ef5dbe7154e619e550658435bcfa3fa2",
+        "content_hash": "sha256:e2f3470863233d7969cab101e564c8a75f39a04044ec4ef03ce9d9dd33bc3a2c",
         "input_verified": true,
         "exit_status": 0
       }

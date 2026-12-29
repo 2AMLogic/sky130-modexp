@@ -203,6 +203,8 @@ async def bring_up(dut) -> tuple[Bench, list[Sample]]:
     dut.base_in.value = 0
     dut.exp_in.value = 0
     dut.mod_in.value = 0
+    # The first clock edge must not coincide with the values above (issue #921).
+    await Timer(CLK_PERIOD_NS, unit="ns")
     cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_NS, unit="ns").start())
     bench = Bench(dut)
     seen = await bench.idle(3)

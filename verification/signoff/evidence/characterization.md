@@ -23,7 +23,7 @@ ratified bound**; it is not graded pass or fail.
 |---|---|---|---|---|
 | Operation | `base^exp mod m`, square-and-multiply | Implemented; exercised by the correctness rows below | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md` |
 | `WIDTH` | 16 primary; 4/6/8 verified bit-exact | `WIDTH` = 4, 6, 8, 16 verified; 32 deferred (Decision 1) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md` |
-| Correctness | bit-exact vs `pow(b, e, m)`, randomized | RTL: 2000/2000 match, 0 mismatches (500 per `WIDTH`). Zero-delay gate-level (on the as-built `layout/modexp.v`): 2/2 tests pass. SDF-annotated gate-level: pass (partial annotation, see item 7) | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md`, `verification/records/gate-level-sim/records/20260923-054800-e26f603.md`, `verification/records/gate-level-sim/records/20261016-010100-713829b.md`, `verification/records/gate-level-sim/records/20261117-112523-2abccc2.md` |
+| Correctness | bit-exact vs `pow(b, e, m)`, randomized | RTL: 2000/2000 match, 0 mismatches (500 per `WIDTH`). Zero-delay gate-level (on the as-built `layout/modexp.v`): 2/2 tests pass. SDF-annotated gate-level: pass with cell delays; net delays in the SDF are all zero | pass | `verification/records/width-cross-check/records/20260815-073109-564b598.md`, `verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md`, `verification/records/gate-level-sim/records/20261016-010100-713829b.md`, `verification/records/gate-level-sim/records/20261229-064100-2f0c1e7.md` |
 | Cell count @ `WIDTH=16` | none (Decision 3) | 717 instances / 7144.352 µm² from `klt synthesize` under the pinned klt; the routed layout follows the same 717-cell netlist | reported, no ratified bound | `verification/records/synthesis-baseline/records/20261015-205100-4d8d397.md`, `verification/records/synthesis-baseline/records/20261015-210722-a4653a5.md` |
 | Clock | 100 MHz (Phase 2 target), scoped per corner by decision records 0020 and 0021: 10.0 ns at the ten corners where 100 MHz is measured to close, 40.34 ns at `ss_n40C_1v28`, and the seven propagated-clock periods of DR-0021 at the other seven `ss` corners (section 2) | Under a propagated clock (no SPEF, no clock uncertainty) the committed layout meets its ratified period at all 18 corners, with 0 setup and 0 hold violations; thin setup margins (+0.00387 to +0.00869 ns) at the seven revised `ss` corners | pass (per-corner, no SPEF) | `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`, `spec/decision-records/0020-the-100-mhz-clock-row-is-scoped-to-the-corners-where-it-is-measured-to-close-and-the-ss-corners-are-held-to-their-measured-fmax.md`, `spec/decision-records/0021-seven-slow-corner-periods-move-to-their-propagated-clock-measurements-and-supersede-record-0020-decision-2-at-those-corners-only.md` |
 | Signoff | DRC + LVS clean on the OpenROAD-produced GDS | DRC: `status: clean`, 0 violations. LVS (klayout engine, against the as-built netlist `layout/modexp.v`): `status: match`, 0 errors, `power_connectivity.status: match`; 2 mismatches, both severity `warning`, listed with the claim — `topology.power_only_pruned` (5 physical-only masters pruned before comparing: `fill_{1,2,4,8}`, `tapvpwrvgnd_1`) and `topology.top_level_pins_anchored` (68 top-level pins anchored by name). Engine and scope caveats below the table | DRC pass, LVS pass | `layout/drc/modexp-drc-report.json`, `layout/lvs/modexp_lvs_report.json`, `spec/decision-records/0012-lvs-item-4-met-on-the-as-built-netlist-and-the-vpb-mismatch-was-an-extraction-artifact-of-the-earlier-klt-build.md`, `verification/records/drc-lvs/records/20261027-030000-1c651cc.md` |
@@ -172,19 +172,19 @@ they are not interchangeable. No area bound is ratified (Decision 4).
 ## 4. Power
 
 At `tt_025C_1v80`, the estimated block power for 40 randomized
-exponentiations at 100 MHz is **1.1598 mW** with post-route wire capacitance.
-[Power record `20261225-231406-0b39126`](../../records/power-estimate/records/20261225-231406-0b39126.md)
+exponentiations at 100 MHz is **1.1594 mW** with post-route wire capacitance.
+[Power record `20261229-065500-2f0c1e7`](../../records/power-estimate/records/20261229-065500-2f0c1e7.md)
 compares four `klt sta` runs on `layout/modexp.def` with a propagated 10 ns clock.
 
 | Activity | Nominal SPEF | Internal (mW) | Switching (mW) | Leakage (nW) | Total (mW) |
 |---|---|---:|---:|---:|---:|
 | Global 0.1, duty 0.5 | No | 0.744075 | 0.215099 | 3.28593 | 0.9592 |
 | Global 0.1, duty 0.5 | Yes | 0.744289 | 0.322869 | 3.28593 | 1.0672 |
-| Workload | No | 0.782539 | 0.254870 | 3.30296 | 1.0374 |
-| Workload | Yes | 0.783169 | 0.376576 | 3.30296 | **1.1598** |
+| Workload | No | 0.782323 | 0.254810 | 3.30302 | 1.0371 |
+| Workload | Yes | 0.782952 | 0.376477 | 3.30302 | **1.1594** |
 
-The SPEF adds 0.121706 mW to the workload's switching term. With the SPEF
-held fixed, using the workload increases total power by 0.0926 mW over the
+The SPEF adds 0.121667 mW to the workload's switching term. With the SPEF
+held fixed, using the workload increases total power by 0.0922 mW over the
 global assumption. The previous 0.979 mW estimate used an ideal clock.
 Changing only the first row's clock to ideal reproduces it (0.9791 mW).
 

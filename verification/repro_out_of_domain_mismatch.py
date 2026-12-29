@@ -38,7 +38,6 @@ import random
 import sys
 
 import cocotb
-from cocotb.clock import Clock
 from cocotb_tools.runner import get_runner
 
 WIDTH = 8
@@ -48,6 +47,7 @@ SEED = 7
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _dut import reset as _reset  # noqa: E402
 from _dut import run_modexp as _run_modexp  # noqa: E402
+from _dut import start_clock as _start_clock  # noqa: E402
 from _repo_utils import REPO_ROOT  # noqa: E402
 
 RTL_SOURCE = REPO_ROOT / "rtl" / "modexp.v"
@@ -56,7 +56,7 @@ RTL_SOURCE = REPO_ROOT / "rtl" / "modexp.v"
 @cocotb.test()
 async def out_of_domain_mismatch_transcript(dut):
     """base_in >= mod_in, WIDTH=8, 400 random cases, seed 7 -- no assert."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await _start_clock(dut)
     await _reset(dut)
 
     hi = (1 << WIDTH) - 1

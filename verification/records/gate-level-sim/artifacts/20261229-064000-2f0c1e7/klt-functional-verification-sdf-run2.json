@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "engine": "icarus",
+  "hdl_toplevel": "modexp",
+  "testbench": "test_modexp",
+  "status": "pass",
+  "test_count": 2,
+  "passed_count": 2,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_modexp_known_vectors",
+      "status": "passed",
+      "sim_time_ns": 23765.0,
+      "real_time_s": 2.095
+    },
+    {
+      "name": "test_modexp_random",
+      "status": "passed",
+      "sim_time_ns": 180495.0,
+      "real_time_s": 27.447
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "cocotb_version": "2.1.0",
+    "results_xml": "/home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/sdf/.klt/functional-verification/results_icarus.xml",
+    "test_log": "/home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/sdf/.klt/functional-verification/test_icarus.log",
+    "build_log": "/home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/sdf/.klt/functional-verification/build_icarus.log",
+    "random_seed": 1,
+    "source_defines": {},
+    "initial_state": null,
+    "sdf": {
+      "file": "/home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/sdf/modexp_route.raw.sdf",
+      "corner": "min",
+      "entries": "all",
+      "annotated": true,
+      "partial": true,
+      "dropped": {
+        "timingcheck": {
+          "count": 129,
+          "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
+        },
+        "zero_delay_bus_port_source_interconnect": {
+          "count": 48,
+          "reason": "Icarus Verilog can fail to insert an intermodpath for an INTERCONNECT entry whose source is a bit-selected top-level input port -- such an entry fails with 'Could not find intermodpath!'. Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same source is left in place and still fails loudly"
+        },
+        "zero_delay_physical_only_interconnect": {
+          "count": 1,
+          "reason": "Icarus Verilog cannot insert an intermodpath for an INTERCONNECT entry that runs from a bit-selected top-level input port onto a pin of a physical-only instance (a router-inserted antenna diode, or a filler/tapcell whose model carries no timing) -- such an entry fails with 'Could not find intermodpath!'. The destination's elaborated model has no specify block and no output pin at all, so there is no modpath the entry could ever annotate and no logic that observes the pin; entries whose every min:typ:max delay value is zero are therefore removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same destination is left in place and still fails loudly"
+        }
+      }
+    }
+  }
+}

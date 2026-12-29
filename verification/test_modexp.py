@@ -27,10 +27,9 @@ import random
 import sys
 
 import cocotb
-from cocotb.clock import Clock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _dut import reset, run_modexp  # noqa: E402
+from _dut import reset, run_modexp, start_clock  # noqa: E402
 
 
 def _width(dut):
@@ -41,7 +40,7 @@ def _width(dut):
 @cocotb.test()
 async def test_modexp_known_vectors(dut):
     """Directed vectors, including the exponent/base edge cases."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await start_clock(dut)
     await reset(dut)
 
     # (base, exp, mod) -- all satisfy the design precondition base < mod, mod > 1.
@@ -67,7 +66,7 @@ async def test_modexp_random(dut):
     base is drawn in [0, mod-1] (the standard RSA message constraint the core
     assumes); mod in [2, 2**WIDTH-1]; exp across the full operand width.
     """
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await start_clock(dut)
     await reset(dut)
 
     width = _width(dut)

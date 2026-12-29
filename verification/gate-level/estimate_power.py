@@ -16,7 +16,7 @@ LAYOUT = REPO_ROOT / "layout/modexp.def"
 SOURCE = "20261221-170000-977d117"
 MANIFEST = REPO_ROOT / f"manifests/artifacts/sta-corner-sweep-{SOURCE}.manifest.json"
 # First random start assertion through the edge sampling the final done.
-START_PS, STOP_PS, PERIOD_PS = 23_800_001, 204_230_001, 10_000
+START_PS, STOP_PS, PERIOD_PS = 23_830_001, 204_260_001, 10_000
 
 
 def run(klt, verb, directory, request):
