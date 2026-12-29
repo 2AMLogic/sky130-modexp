@@ -1,5 +1,5 @@
-"""The per-check line, failure list and in-process CLI capture the offline
-self-tests share.
+"""The per-check line, failure list and in-process CLI capture and expected
+file digest the offline self-tests share.
 
 `failures` and `check()` are what thirteen suites under `verification/` each
 used to carry a byte-identical copy of: print one `PASS <label>` line per
@@ -47,7 +47,14 @@ stderr)`:
 That traceback names this module's `capture_main` frame, between the
 fixture's `run()` and the runner.
 
-Nothing else moves in here. `argv`, the environment, the runner's
+`expected_sha256()` is what the same two suites each used to define as a
+private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
+bytes, which they compare against what a runner recorded. It deliberately
+does not call the production `sha256_of`: both runners use that to produce
+the values under test, so a regression in it would also move the
+expectation and go unnoticed.
+
+Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the runner's
 module-level path overrides and their restoration in a `finally` stay in
 each fixture, since those differ per runner, and the `finally` runs whether
 or not `main()` raised. The helper reads neither `check()` nor `failures`:
@@ -61,8 +68,10 @@ check, failures`), not a self-test itself: its name is outside the
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import traceback
+from pathlib import Path
 from typing import Callable
 
 failures: list[str] = []
@@ -88,3 +97,8 @@ def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int
         rc = 1
         traceback.print_exc(file=err)
     return rc, out.getvalue(), err.getvalue()
+
+
+def expected_sha256(path: Path) -> str:
+    """The `sha256:<hex>` digest of `path`, computed independently of the runners."""
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
