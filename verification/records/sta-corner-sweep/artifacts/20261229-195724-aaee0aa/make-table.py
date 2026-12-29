@@ -3,7 +3,8 @@
 
 Reads the `klt sta` envelopes `<stage>/<route>/sta{,-openrcx}-results.json`
 and the P&R envelopes `<stage>/<route>/par-results.json`, and refuses a result
-that does not match the ratified request or the route's own DEF and SPEF.
+that does not match the ratified request or the route's own DEF and SPEF, or an
+envelope that does not hold each of its reading/corner pairs exactly once.
 Usage, repository root: make-table.py [stage-dir]
 
 To replay from the artifact store:
@@ -30,42 +31,50 @@ def sha(path):
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def require(condition, *context):
+    """Refuse the input. Not an `assert`, which `python -O` strips."""
+    if not condition:
+        sys.exit(f"make-table: rejected {context}")
+
+
 def load(route):
     out = {}
     lumped = json.loads((STAGE / route / "sta-results.json").read_text())
     rcx = json.loads((STAGE / route / "sta-openrcx-results.json").read_text())
-    for env, rows in ((lumped, lumped["corners"]), (rcx, rcx["corners"])):
-        assert env["status"] == "ok", (route, env["status"])
-        assert env["clock_mode"] == "propagated", (route, env["clock_mode"])
-        assert env["clock_targets"]["clocks"] == REQUEST["constraints"]["clocks"], (route, "clock targets")
-        assert env["def_path"]["path"].endswith(f"/{route}/modexp.def"), (route, env["def_path"])
-        assert env["provenance"]["input"]["content_hash"] == sha(STAGE / route / "modexp.def"), (route, "DEF")
-        for c in rows:
+    for env, readings in ((lumped, READINGS[:1]), (rcx, READINGS[1:])):
+        seen = []
+        require(env["status"] == "ok", route, env["status"])
+        require(env["clock_mode"] == "propagated", route, env["clock_mode"])
+        require(env["clock_targets"]["clocks"] == REQUEST["constraints"]["clocks"], route, "clock targets")
+        require(env["def_path"]["path"].endswith(f"/{route}/modexp.def"), route, env["def_path"])
+        require(env["provenance"]["input"]["content_hash"] == sha(STAGE / route / "modexp.def"), route, "DEF")
+        for c in env["corners"]:
             reading = f"rcx-{c['interconnect_corner']}" if c.get("interconnect_corner") else "lumped-nom"
             (clock,) = c["clock_targets"]["clocks"]
             wanted = (CLOCK["port"], CLOCK["period_ns"][c["corner"]])
-            assert (clock["port"], clock["period_ns"]) == wanted, (route, reading, c["corner"], clock)
+            require((clock["port"], clock["period_ns"]) == wanted, route, reading, c["corner"], clock)
             # the lumped envelope names its one SPEF at the top, the OpenRCX one per corner row
             if reading == "lumped-nom":
                 source, spef = env, "modexp_route.spef"
             else:
                 source, spef = c, f"modexp_openrcx_{c['interconnect_corner']}.spef"
-            assert source["spef_path"]["path"].endswith(f"/{route}/{spef}"), (route, reading, source["spef_path"])
-            assert source["spef_content_hash"] == sha(STAGE / route / spef), (route, reading, "SPEF")
+            require(source["spef_path"]["path"].endswith(f"/{route}/{spef}"), route, reading, source["spef_path"])
+            require(source["spef_content_hash"] == sha(STAGE / route / spef), route, reading, "SPEF")
             a = c["spef_annotation"]
-            assert a["nets_annotated"] == a["nets_total"] and not a["reader_warning_count"], (route, reading)
+            require(a["nets_annotated"] == a["nets_total"] and not a["reader_warning_count"], route, reading)
             # OpenRCX writes no special nets, so VDD and VSS are the only allowed gap
             missing = set(a["design_nets_missing_sample"])
-            assert missing <= ({"VDD", "VSS"} if reading != "lumped-nom" else set()), (route, reading, missing)
-            assert a["design_nets_total"] - a["design_nets_annotated"] == len(missing), (route, reading)
-            assert c["timing_status"] == "constrained", (route, reading, c["corner"])
+            require(missing <= ({"VDD", "VSS"} if reading != "lumped-nom" else set()), route, reading, missing)
+            require(a["design_nets_total"] - a["design_nets_annotated"] == len(missing), route, reading)
+            require(c["timing_status"] == "constrained", route, reading, c["corner"])
+            seen.append((reading, c["corner"]))
             out[reading, c["corner"]] = c
-    assert set(out) == {(rd, c) for rd in READINGS for c in CORNERS}, (route, len(out))
+        wanted_pairs = sorted((rd, c) for rd in readings for c in CORNERS)
+        require(sorted(seen) == wanted_pairs, route, readings, "rows are not each pair once", len(seen))
     return out
 
 
 data = {r: load(r) for r in ROUTES}
-corners = [c["corner"] for c in json.loads((STAGE / "control" / "sta-results.json").read_text())["corners"]]
 period = CLOCK["period_ns"]
 
 for reading in READINGS:
@@ -74,7 +83,7 @@ for reading in READINGS:
         print(f"\n### {kind} slack (ns), {reading}\n")
         print("| corner | period (ns) | " + " | ".join(ROUTES) + " |")
         print("| --- " * (len(ROUTES) + 2) + "|")
-        for c in corners:
+        for c in CORNERS:
             cells = []
             for r in ROUTES:
                 row = data[r][reading, c]
@@ -98,15 +107,15 @@ print("| route | reading | setup: closed | setup: open corners | hold: closed |"
 print("| --- | --- | --- | --- | --- |")
 for r in ROUTES:
     for reading in READINGS:
-        miss = [c for c in corners if not closes(r, reading, c, "setup")]
-        hold = sum(closes(r, reading, c, "hold") for c in corners)
-        print(f"| {r} | {reading} | {18 - len(miss)}/18 | {', '.join(miss) or 'none'} | {hold}/18 |")
+        miss = [c for c in CORNERS if not closes(r, reading, c, "setup")]
+        hold = sum(closes(r, reading, c, "hold") for c in CORNERS)
+        print(f"| {r} | {reading} | {len(CORNERS) - len(miss)}/{len(CORNERS)} | {', '.join(miss) or 'none'} | {hold}/{len(CORNERS)} |")
 
 print("\n### ranking\n")
 print("| route | corners closing setup and hold on all four readings | worst setup slack, any corner or reading (ns) |")
 print("| --- | --- | --- |")
 for r in ROUTES:
-    n = sum(all(closes(r, rd, c, k) for rd in READINGS for k in ("setup", "hold")) for c in corners)
+    n = sum(all(closes(r, rd, c, k) for rd in READINGS for k in ("setup", "hold")) for c in CORNERS)
     worst = min(row["worst_slack_ns"] for row in data[r].values())
     print(f"| {r} | {n} | {worst:+.5f} |")
 
