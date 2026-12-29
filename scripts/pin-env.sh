@@ -54,7 +54,7 @@ pin_env_require_version() { # $1 = package, $2 = pin file, $3 = variable
 # `python3 -m pip install` as one quoted requirement. Exits 1 on a broken
 # pin with nothing passed to pip; otherwise returns pip's own exit status.
 pin_env_ci_install() { # $1 = package, $2 = pin file, $3 = variable, $4 = PyPI distribution
-  local package="$1" pin_file="$2" name="$3" distribution="$4"
-  pin_env_require_version "${package}" "${pin_file}" "${name}"
+  local name="$3" distribution="$4"
+  pin_env_require_version "$1" "$2" "${name}"
   python3 -m pip install --disable-pip-version-check "${distribution}==${!name}"
 }
