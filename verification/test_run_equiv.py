@@ -260,7 +260,8 @@ class Fixture:
 def case(name: str, body, **fixture_kwargs) -> None:
     with tempfile.TemporaryDirectory(prefix="run-equiv-test-") as tmp:
         try:
-            body(Fixture(Path(tmp), **fixture_kwargs))
+            # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
+            body(Fixture(Path(tmp).resolve(), **fixture_kwargs))
         except Exception:
             check(f"{name}: no exception", False, traceback.format_exc(limit=3))
 

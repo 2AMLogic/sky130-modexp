@@ -54,7 +54,11 @@ expect_helper() {
   fi
 }
 
-SANDBOX="$(mktemp -d)"
+# Physical path: the runners report `pwd -P` paths, and $TMPDIR may be a symlink.
+# No errexit here, and `cd ""` succeeds where it stands: an unchecked failure
+# would hand the caller's directory to the EXIT trap's `rm -rf`.
+SANDBOX="$(mktemp -d)" || exit 1
+SANDBOX="$(cd "${SANDBOX}" && pwd -P)" || exit 1
 trap 'rm -rf "${SANDBOX}"' EXIT
 R="${SANDBOX}/repo"
 
@@ -1017,6 +1021,29 @@ printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/coc
 capture_retry_run
 check_retry_hint "both pin files bumped" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" \
   "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
+
+echo "-- this suite's own sandbox --"
+
+# Re-run this suite with a failing mktemp, from a disposable directory: it must
+# stop with that directory intact. The child skips this check, so a lost guard
+# cannot recurse.
+if [ -z "${DESIGN_ENV_SUITE_CHILD:-}" ]; then
+  mkdir -p "${SANDBOX}/no-mktemp/bin" "${SANDBOX}/no-mktemp/cwd"
+  printf '#!/bin/sh\nexit 1\n' > "${SANDBOX}/no-mktemp/bin/mktemp"
+  chmod +x "${SANDBOX}/no-mktemp/bin/mktemp"
+  : > "${SANDBOX}/no-mktemp/cwd/sentinel"
+  child="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
+  ( cd "${SANDBOX}/no-mktemp/cwd" &&
+      DESIGN_ENV_SUITE_CHILD=1 REPO_ROOT="${REPO_ROOT}" \
+      PATH="${SANDBOX}/no-mktemp/bin:${PATH}" bash "${child}" ) >/dev/null 2>&1
+  rc=$?
+  if [ "${rc}" -ne 0 ] && [ -f "${SANDBOX}/no-mktemp/cwd/sentinel" ]; then
+    ok "a failed mktemp exits nonzero and leaves the caller's directory alone"
+  else
+    no "a failed mktemp exits nonzero and leaves the caller's directory alone" \
+      "exit ${rc}; sentinel $([ -f "${SANDBOX}/no-mktemp/cwd/sentinel" ] && echo kept || echo DELETED)"
+  fi
+fi
 
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"

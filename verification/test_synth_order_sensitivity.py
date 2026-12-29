@@ -392,7 +392,8 @@ def work_dir_cases() -> None:
 
 def cli_cases() -> None:
     with tempfile.TemporaryDirectory(prefix="sos-cli-") as td:
-        tmp = Path(td)
+        # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
+        tmp = Path(td).resolve()
         fx = Fixture(tmp)
         cwd = tmp / "elsewhere"   # the child never runs from the fixture root
         cwd.mkdir()
