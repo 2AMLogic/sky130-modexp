@@ -289,14 +289,14 @@ def case(name: str, hygiene: list[str], klt_ver: str, body) -> None:
             check(f"{name}: no exception", False, traceback.format_exc(limit=3))
 
 
-def case_nothing_staged(fx: Fixture, attest: list[str]) -> None:
+def case_nothing_staged(fx: Fixture) -> None:
     rc, out, _ = fx.run(klt=fx.stub_klt)
     check("1 nothing staged: exit 0", rc == 0, f"rc={rc!r}")
     check("1 nothing staged: prints nothing", out == "", repr(out))
     check("1 nothing staged: no klt launched", fx.klt_calls() == [], repr(fx.klt_calls()))
 
 
-def case_work_log_staged(fx: Fixture, attest: list[str]) -> None:
+def case_work_log_staged(fx: Fixture) -> None:
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
     rc, out, _ = fx.run(klt=fx.stub_klt)
     check("2 WORK_LOG.md staged: exit 0", rc == 0, f"rc={rc!r}")
@@ -351,7 +351,7 @@ def case_readme_beside_work_log(fx: Fixture, attest: list[str]) -> None:
           out == f"{ENVELOPE_REL}\n", repr(out))
 
 
-def case_unstaged_edit(fx: Fixture, attest: list[str]) -> None:
+def case_unstaged_edit(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, staged\n")
     (fx.repo / "README.md").write_text("stand-in README.md, edited again, unstaged\n",
                                        encoding="utf-8")
@@ -364,7 +364,7 @@ def case_unstaged_edit(fx: Fixture, attest: list[str]) -> None:
           fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
 
 
-def case_other_path_dirty(fx: Fixture, attest: list[str], other: str, how: str) -> None:
+def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
     fx.stage("README.md", "stand-in README.md, staged\n")
     if how == "edited":
         (fx.repo / other).write_text(f"stand-in {other}, unstaged\n", encoding="utf-8")
@@ -380,7 +380,7 @@ def case_other_path_dirty(fx: Fixture, attest: list[str], other: str, how: str) 
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
-def case_inventory_dirty(fx: Fixture, attest: list[str], how: str) -> None:
+def case_inventory_dirty(fx: Fixture, how: str) -> None:
     fx.stage("README.md", "stand-in README.md, staged\n")
     inventory = fx.repo / INVENTORY_REL
     text = inventory.read_text(encoding="utf-8")
@@ -402,7 +402,7 @@ def case_inventory_dirty(fx: Fixture, attest: list[str], how: str) -> None:
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
-def case_klt_off_pin(fx: Fixture, attest: list[str], klt_ver: str) -> None:
+def case_klt_off_pin(fx: Fixture, klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
     check("8 off-pin $KLT: exit 1, no attestation",
@@ -414,7 +414,7 @@ def case_klt_off_pin(fx: Fixture, attest: list[str], klt_ver: str) -> None:
           fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
 
 
-def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str], klt_ver: str) -> None:
+def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(ambient={"KLT_VERSION": "9.9.9"})
     check("9 no $KLT: the pinned release runs through uvx, despite an ambient KLT_VERSION",
@@ -428,7 +428,7 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str], klt_ve
           repr(fx.envelope.read_text(encoding="utf-8")))
 
 
-def case_no_uvx(fx: Fixture, attest: list[str], klt_ver: str) -> None:
+def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(uvx=False)
     check("10 no $KLT, no uvx: exit 1, nothing launched",
@@ -439,7 +439,7 @@ def case_no_uvx(fx: Fixture, attest: list[str], klt_ver: str) -> None:
     check("10 no $KLT, no uvx: no path printed", out == "", repr(out))
 
 
-def case_inventory_unreadable(fx: Fixture, attest: list[str]) -> None:
+def case_inventory_unreadable(fx: Fixture) -> None:
     fx.stage(str(INVENTORY_REL), "{\n")
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt)
@@ -449,7 +449,7 @@ def case_inventory_unreadable(fx: Fixture, attest: list[str]) -> None:
     check("11 unreadable inventory: no path printed", out == "", repr(out))
 
 
-def case_uvx_read_only_home(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> None:
+def case_uvx_read_only_home(fx: Fixture, uvx_argv: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     fx.home.chmod(0o555)
     try:
@@ -466,7 +466,7 @@ def case_uvx_read_only_home(fx: Fixture, attest: list[str], uvx_argv: list[str])
           list(fx.tmp.iterdir()) == [], repr(list(fx.tmp.iterdir())))
 
 
-def case_uvx_writable_home(fx: Fixture, attest: list[str]) -> None:
+def case_uvx_writable_home(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, _, err = fx.run()
     dirs = fx.uvx_dirs()
@@ -476,7 +476,7 @@ def case_uvx_writable_home(fx: Fixture, attest: list[str]) -> None:
           f"rc={rc!r} dirs={dirs!r} err={err!r}")
 
 
-def case_uvx_overrides(fx: Fixture, attest: list[str]) -> None:
+def case_uvx_overrides(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
     rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
@@ -520,24 +520,24 @@ def main() -> int:
     def run(name: str, body, *extra) -> None:
         case(name, hygiene, klt_ver, lambda fx: body(fx, *extra))
 
-    run("nothing staged", case_nothing_staged, attest)
-    run("WORK_LOG.md staged", case_work_log_staged, attest)
+    run("nothing staged", case_nothing_staged)
+    run("WORK_LOG.md staged", case_work_log_staged)
     run("README.md staged", case_readme_staged, attest)
     run("attestation fails", case_attest_fails, attest)
     run(f"{other} staged", case_other_inventoried_path, attest, other)
     run("README.md beside WORK_LOG.md", case_readme_beside_work_log, attest)
-    run("unstaged edit", case_unstaged_edit, attest)
+    run("unstaged edit", case_unstaged_edit)
     for how in ("edited", "deleted", "untracked"):
-        run(f"{other} {how}", case_other_path_dirty, attest, other, how)
+        run(f"{other} {how}", case_other_path_dirty, other, how)
     for how in ("blank line", "README.md dropped", "unparsable"):
-        run(f"inventory {how}", case_inventory_dirty, attest, how)
-    run("$KLT off the pin", case_klt_off_pin, attest, klt_ver)
-    run("uvx default", case_uvx_default, attest, uvx_argv, klt_ver)
-    run("no uvx", case_no_uvx, attest, klt_ver)
-    run("inventory unreadable", case_inventory_unreadable, attest)
-    run("read-only home", case_uvx_read_only_home, attest, uvx_argv)
-    run("writable home", case_uvx_writable_home, attest)
-    run("uv overrides", case_uvx_overrides, attest)
+        run(f"inventory {how}", case_inventory_dirty, how)
+    run("$KLT off the pin", case_klt_off_pin, klt_ver)
+    run("uvx default", case_uvx_default, attest, uvx_argv)
+    run("no uvx", case_no_uvx, klt_ver)
+    run("inventory unreadable", case_inventory_unreadable)
+    run("read-only home", case_uvx_read_only_home, uvx_argv)
+    run("writable home", case_uvx_writable_home)
+    run("uv overrides", case_uvx_overrides)
 
     print()
     if failures:
