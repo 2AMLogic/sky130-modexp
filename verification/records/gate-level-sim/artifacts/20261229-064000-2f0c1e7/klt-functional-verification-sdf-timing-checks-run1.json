@@ -1,0 +1,801 @@
+{
+  "schema_version": 4,
+  "engine": "icarus",
+  "hdl_toplevel": "modexp",
+  "testbench": "test_modexp",
+  "status": "pass",
+  "test_count": 2,
+  "passed_count": 2,
+  "failed_count": 0,
+  "skipped_count": 0,
+  "tests": [
+    {
+      "name": "test_modexp_known_vectors",
+      "status": "passed",
+      "sim_time_ns": 23765.0,
+      "real_time_s": 26.672
+    },
+    {
+      "name": "test_modexp_random",
+      "status": "passed",
+      "sim_time_ns": 180495.0,
+      "real_time_s": 269.717
+    }
+  ],
+  "coverage": null,
+  "trace": null,
+  "environment": {
+    "engine": "icarus",
+    "engine_version": "13.0",
+    "tools": [],
+    "cocotb_version": "2.1.0",
+    "results_xml": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:e1362615a20851a79622bffa765aadf2511b22acb749f59367e7b178e077ce89",
+      "request_dir_path": ".klt/functional-verification/results_icarus.xml"
+    },
+    "test_log": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:3541728271d7e5f9389db834429ad5abdc707086de419048a074a0a7c4ece525",
+      "request_dir_path": ".klt/functional-verification/test_icarus.log"
+    },
+    "build_log": {
+      "path": null,
+      "scope": "external",
+      "sha256": "sha256:32d6de3225d3f08f0c91005c16e7243ed9d30ca69a886896b912472a4d51e5fb",
+      "request_dir_path": ".klt/functional-verification/build_icarus.log"
+    },
+    "random_seed": 1,
+    "source_defines": [],
+    "env": {},
+    "parameters": {},
+    "plusargs": [],
+    "initial_state": null,
+    "sdf": {
+      "file": {
+        "path": null,
+        "scope": "external",
+        "sha256": "sha256:8abd7298ea671d44d456bf42a3c7164d55388a635b2d727faa693ac90305e42d"
+      },
+      "corner": "min",
+      "entries": "all",
+      "annotated": true,
+      "partial": true,
+      "dropped": {
+        "timingcheck": {
+          "count": 130,
+          "reason": "Icarus Verilog implements SDF delay annotation (IOPATH/INTERCONNECT) but not SDF TIMINGCHECK -- every TIMINGCHECK section in the SDF is dropped, so $setup/$hold/$width checks run against the cell library's own placeholder timing, not the characterised limits in the SDF"
+        },
+        "zero_delay_bus_port_source_interconnect": {
+          "count": 48,
+          "reason": "Icarus Verilog can fail to insert an intermodpath for an INTERCONNECT entry whose source is a bit-selected top-level input port -- such an entry fails with 'Could not find intermodpath!'. Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same source is left in place and still fails loudly"
+        },
+        "zero_delay_internal_bus_net_interconnect": {
+          "count": 431,
+          "reason": "Icarus Verilog fails to insert an intermodpath for EVERY INTERCONNECT entry that runs across a bit-select of an internal wire -- both endpoints are ordinary instance pins, and the entry's text is byte-identical to an entry on a scalar net that annotates cleanly, so the decision is made from the netlist the run already compiles (measured live on Icarus 13.0, issue #6075: 0-of-N entries applied at any fanout, unlike a top-level port bit's last-declared-survivor rule). Entries whose every min:typ:max delay value is zero model no delay at any corner, so they are removed before annotation and counted here instead of failing the run -- a non-zero-delay entry on the same net is left in place and still fails loudly"
+        },
+        "zero_delay_physical_only_interconnect": {
+          "count": 1,
+          "reason": "Icarus Verilog can insert an intermodpath only for the last-declared load on a bit-selected top-level input port net. INTERCONNECT entries for other loads fail with 'Could not find intermodpath!'. A physical-only destination (such as a router-inserted antenna diode or a timing-empty filler/tapcell) has no specify block or output pin and can be the surviving load. Its entries are removed before annotation only when every min:typ:max delay value is zero, which preserves simulated timing at every corner. Non-zero entries remain subject to the annotation diagnostic gate"
+        }
+      },
+      "timescale": "1ns",
+      "time_unit": "1ns",
+      "timing_checks": {
+        "declared": 1170,
+        "evaluated": 650,
+        "violation_count": 0,
+        "violations": [],
+        "violations_truncated": false,
+        "unevaluated": {
+          "unsupported_form": {
+            "count": 390,
+            "checks": [
+              {
+                "check": "RECOVERY",
+                "instance": "_1170_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1170_",
+                "pins": [],
+                "detail": "limit (-0.051:-0.052:-0.053) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1170_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.054:-0.056) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1171_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1171_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1171_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1172_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1172_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.056:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1172_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1173_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1173_",
+                "pins": [],
+                "detail": "limit (-0.055:-0.058:-0.062) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1173_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.067:-0.080) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1174_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1174_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.056:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1174_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.065:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1175_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1175_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.056:-0.059) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1175_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.065:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1176_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1176_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.056:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1176_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1177_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1177_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.056:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1177_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1178_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1178_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1178_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1179_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1179_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.057:-0.061) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1179_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.066:-0.079) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1180_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1180_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1180_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1181_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1181_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.057:-0.061) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1181_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.066:-0.079) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1182_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1182_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1182_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1183_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1183_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1183_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1184_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1184_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.057:-0.060) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1184_",
+                "pins": [],
+                "detail": "limit (-0.053:-0.066:-0.078) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1185_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1185_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.058:-0.061) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1185_",
+                "pins": [],
+                "detail": "limit (-0.054:-0.067:-0.079) defines no non-negative value at corner min"
+              },
+              {
+                "check": "RECOVERY",
+                "instance": "_1186_",
+                "pins": [],
+                "detail": "limit (-0.228:-0.228:-0.228) defines no non-negative value at corner min"
+              },
+              {
+                "check": "HOLD",
+                "instance": "_1186_",
+                "pins": [],
+                "detail": "limit (-0.040:-0.040:-0.041) defines no non-negative value at corner min"
+              }
+            ],
+            "truncated": true
+          },
+          "events_never_seen": {
+            "count": 130,
+            "checks": [
+              {
+                "check": "WIDTH",
+                "instance": "_1170_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1171_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1172_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1173_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1174_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1175_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1176_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1177_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1178_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1179_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1180_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1181_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1182_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1183_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1184_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1185_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1186_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1187_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1188_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1189_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1190_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1191_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1192_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1193_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1194_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1195_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1196_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1197_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1198_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1199_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1200_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1201_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1202_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1203_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1204_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1205_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1206_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1207_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1208_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1209_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1210_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1211_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1212_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1213_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1214_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1215_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1216_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1217_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1218_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              },
+              {
+                "check": "WIDTH",
+                "instance": "_1219_",
+                "pins": [
+                  "negedge RESET_B"
+                ]
+              }
+            ],
+            "truncated": true
+          }
+        },
+        "log": {
+          "path": null,
+          "scope": "external",
+          "sha256": "sha256:42208e1397b59ccf001b18784c2d5f70c96776c9125cb25b4851fc7915109302",
+          "request_dir_path": ".klt/functional-verification/klt_sdf_timing_checks.log"
+        }
+      }
+    },
+    "sources": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "db951a2b964d535739b0c3fa6ad92cf1514beeeb3f167ff55e7c2991158a0da9"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "7d4b1441d06b0f2b9662befa675a0484d77149e04eb42a5f1fa2d4cfded7b2ce"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "4a183a476baef9abb68d82808d24d8f2907ed7b6cdebff8d03002f45b12e7833"
+      },
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "647cdd23f6b1ff289db75d68ea363748b0ae8de62455b89aacac556ae6c80c54"
+      }
+    ]
+  },
+  "provenance": {
+    "klt_version": "0.10.14",
+    "klt_git_commit": "06e558f074904665748c3c4c62f544a0a5dba083",
+    "klt_reinstall_spec": "klayout-tools==0.10.14",
+    "klayout_version": "0.30.14",
+    "pdk": null,
+    "deck": null,
+    "input": {
+      "role": "source",
+      "content_hash": "sha256:41174f404bdf65d93d0a06d6309f355663d68c25f89097f1bd71920d4700b9d2"
+    },
+    "request_sha256": "ffc6ffe92800a13431c742a0f36d5f33a0e0ac1c05ca90aa550c5d0b105f0686",
+    "sdf_sha256": "8abd7298ea671d44d456bf42a3c7164d55388a635b2d727faa693ac90305e42d"
+  }
+}

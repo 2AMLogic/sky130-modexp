@@ -245,11 +245,10 @@ A separate claim from the DRC/LVS verdict above; it does not change it.
   come through as genuine top-level power pins and are declared
   `supply1`/`supply0` (issue #83); no parasitics, no timing, no corner,
   cell-instance granularity.
-- **Leg 2 (net-delay SDF-annotated regression): PASS with a disclosed
-  `IOPATH` annotation-class exclusion** (issue #236, on the committed
-  layout): all 1,920 net-delay `INTERCONNECT` entries back-annotated;
-  record
-  `verification/records/gate-level-sim/records/20261027-050100-163f791.md`.
+- **Leg 2 (SDF-annotated regression): PASS with cell (`IOPATH`) delays
+  annotated** (issue #921, on the committed layout). Net delays are not
+  exercised: every `INTERCONNECT` entry in the SDF is zero. Record
+  `verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md`.
 
 `verification/gate-level/README.md` is the single description of the
 experiment — method, provenance guards, scope, and the earlier attempts

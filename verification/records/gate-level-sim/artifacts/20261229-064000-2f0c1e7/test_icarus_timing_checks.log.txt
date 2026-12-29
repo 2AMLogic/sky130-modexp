@@ -1,0 +1,152 @@
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:233  in gpi_load_users                  Running entry func 'initialize' from loaded library '/home/ubuntu/.cache/uv/archive-v0/GNtfMyHc-KNRNJTR/lib/python3.12/site-packages/cocotb/simulator.cpython-312-x86_64-linux-gnu.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:114  in initialize                      Using Python 3.12.12 interpreter at /home/ubuntu/.cache/uv/builds-v0/.tmpAq2QbI/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /home/ubuntu/.cache/uv/archive-v0/GNtfMyHc-KNRNJTR/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_modexp.test_modexp_known_vectors (1/2)
+                                                            Directed vectors, including the exponent/base edge cases.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8311: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8332: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8353: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8374: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8395: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8416: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8437: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8458: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8479: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8500: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8521: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8542: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8563: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8584: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8605: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8626: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8647: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8668: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8689: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8710: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8731: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8752: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8773: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8794: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8815: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8836: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8857: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8878: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8899: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8920: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8941: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8962: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:8983: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9004: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9025: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9046: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9067: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9088: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9109: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9130: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9151: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9172: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9193: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9214: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9235: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9256: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9277: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9298: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9319: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9340: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9361: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9382: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9403: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9424: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9445: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9466: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9487: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9508: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9529: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9550: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9571: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9592: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9613: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9634: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9655: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9676: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9697: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9718: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9739: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9760: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9781: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9802: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9823: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9844: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9865: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9886: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9907: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9928: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9949: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9970: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:9991: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10012: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10033: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10054: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10075: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10096: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10117: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10138: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10159: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10180: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10201: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10222: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10243: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10264: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10285: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10306: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10327: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10348: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10369: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10390: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10411: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10432: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10453: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10474: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10495: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10516: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10537: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10558: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10579: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10600: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10621: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10642: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10663: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10684: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10705: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10726: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10747: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10768: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10789: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10810: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10831: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10852: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10873: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10894: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10915: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktree 23765.00ns INFO     cocotb.regression                  test_modexp.test_modexp_known_vectors passed
+ 23765.00ns INFO     cocotb.regression                  running test_modexp.test_modexp_random (2/2)
+                                                            Randomized cross-check against Python `pow`, fixed seed for reproducibility.
+204260.00ns INFO     cocotb.regression                  test_modexp.test_modexp_random passed
+204260.00ns INFO     cocotb.regression                  ***********************************************************************************************
+                                                        ** TEST                                   STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        ***********************************************************************************************
+                                                        ** test_modexp.test_modexp_known_vectors   PASS       23765.00          43.51        546.15  **
+                                                        ** test_modexp.test_modexp_random          PASS      180495.00         273.62        659.66  **
+                                                        ***********************************************************************************************
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0                      204260.00         317.13        644.09  **
+                                                        ***********************************************************************************************
+s/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10936: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10957: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10978: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:10999: TIMINGCHECK not supported.
+SDF WARNING: /home/ubuntu/GitHub/sky130-modexp/.loom/worktrees/issue-921/.klt/ev/tc/.klt/functional-verification/klt_sdf_safe.sdf:11020: TIMINGCHECK not supported.
