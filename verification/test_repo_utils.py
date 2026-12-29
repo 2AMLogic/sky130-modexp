@@ -358,7 +358,6 @@ def case_patching_repo_root_redirects_run_git() -> None:
 
 def case_sha256_prefix_contract() -> None:
     """One algorithm, two serializations: prefixed and bare hex."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import sha256_of
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
@@ -400,7 +399,6 @@ def case_sha256_streams_large_files() -> None:
     which the digest alone would not detect because both read every byte:
     tracing the Python allocations of one call over the multi-chunk file,
     the peak stays under half the file."""
-    sys.path.insert(0, str(MODULE.parent))
     import tracemalloc
 
     from _repo_utils import sha256_of
@@ -526,7 +524,6 @@ def case_resolve_klt_precedence() -> None:
     never executes -- with `sys.executable` redirected into a throwaway
     directory so the interpreter-beside leg is under the test's control.
     """
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import resolve_klt
 
     def _write_exec_stub(path: Path) -> Path:
@@ -624,7 +621,6 @@ def case_klt_error_message_unwrap_and_tail() -> None:
     """`klt_error_message()` unwraps klt's stderr error envelope to the
     bare message; anything else passes through tail-truncated via
     `tail()`, which keeps the end where the failure text is."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import klt_error_message, tail
 
     envelope = json.dumps({
@@ -660,7 +656,6 @@ def case_read_transcript_counts_and_completeness() -> None:
     a missing file is None (never zero mismatches); rows are counted once;
     only an exact expected count is complete -- and a transcript with no
     rows is never complete, not even at 0 of 0 (issue #693)."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import read_transcript, transcript_completeness_error
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -712,7 +707,6 @@ def case_transcript_width_error() -> None:
     (issue #676): the rows are grouped by the `width` they report, and only
     a transcript whose every row carries the requested integer width is
     accepted -- anything else names the first offending row."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import read_transcript, transcript_width_error
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -795,7 +789,6 @@ def case_pinned_constants_and_width_seed() -> None:
     the recorded values, the per-`WIDTH` formula, and -- statically -- that
     both cross-check drivers take them from here rather than from a private
     copy held equal by a comment."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import DEFAULT_CASES, PINNED_BASE_SEED, width_seed
 
     record("PINNED_BASE_SEED is the recorded evidence's base seed",
@@ -899,7 +892,6 @@ def case_run_klt_cross_check() -> None:
     comes back incomplete. A stdout that is not the envelope raises
     `KltInvocationError` in the helper this runner calls; refusing it is
     `case_run_klt_functional_verification()`'s to check (issue #804)."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltInvocationError, run_klt_cross_check
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-run-klt-") as td:
@@ -1041,7 +1033,6 @@ def case_run_klt_functional_verification() -> None:
     failing verdict alike, and `KltInvocationError` -- the exit code with
     the unwrapped stderr, or with the type klt printed -- for every stdout
     that is not a JSON object."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltInvocationError, run_klt_functional_verification, tail
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-invoke-klt-") as td:
@@ -1171,7 +1162,6 @@ def case_run_klt_pdk_find() -> None:
     an exit-0 stdout that is not JSON, not an object, has no `version` key
     or names no `assets.libs_ref`. A `klt` that cannot start is left an
     `OSError`."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltPdkFindError, run_klt_pdk_find, tail
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-pdk-find-") as td:
