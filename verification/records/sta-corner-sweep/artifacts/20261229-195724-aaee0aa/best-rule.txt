@@ -1,0 +1,5 @@
+Best-trial rule (written before any trial result was read):
+1. most of the 18 corners with setup slack >= 0 AND hold slack >= 0 in the primary table (klt extract SPEF, nom);
+2. then the smallest worst-case (period - setup slack) / period over the 18 corners;
+3. then the smallest die area.
+The control is not a candidate.
