@@ -17,8 +17,8 @@ module appends to are one list.
 `scripts/run-self-tests.py` runs every suite in its own Python process, so a
 module-level list is still private to one suite. Where a suite imports a
 fixture from another, the imported names are constants or helpers that
-never call `check()`: `test_cross_check_exhaustive.py` takes `STUB_IVERILOG`,
-`STUB_KLT`, `_build_root` and `_cli` from `test_cross_check_fail.py`, and
+never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
+`_cli` and `_stub_bin` from `test_cross_check_fail.py`, and
 `test_cross_check_mint.py` takes `REJECTED` and `STUB` from
 `test_artifact_store.py`. A fixture that did call `check()` would be
 recorded in the importing suite's tally, not the defining suite's.

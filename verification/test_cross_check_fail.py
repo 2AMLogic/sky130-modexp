@@ -141,6 +141,14 @@ sys.exit(0)
 '''
 
 
+def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
+    stub_bin = tmp / "stub-bin"
+    stub_bin.mkdir()
+    write_executable(stub_bin / "klt", klt)
+    write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+    return stub_bin
+
+
 def _cli(
     args: list[str], stub_bin: Path, scratch: Path, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
@@ -199,10 +207,7 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp) / "scratch"
         scratch.mkdir()
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        write_executable(stub_bin / "klt", STUB_KLT)
-        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
             ["--widths", "4", "8", "--cases", "40"],
@@ -262,10 +267,7 @@ def test_all_pass_cleans_up_unchanged() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp) / "scratch"
         scratch.mkdir()
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        write_executable(stub_bin / "klt", STUB_KLT)
-        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(["--widths", "4", "--cases", "5"], stub_bin, scratch)
         check("all-pass run exits 0", proc.returncode == 0, f"rc={proc.returncode}")
@@ -281,10 +283,7 @@ def test_all_pass_cleans_up_unchanged() -> None:
 def test_incomplete_transcripts_fail() -> None:
     """Missing / short / overlong transcripts fail the RTL driver (issue #418)."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        write_executable(stub_bin / "klt", STUB_KLT)
-        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
         for mode, needle in (
             ("none", "no transcript written"),
             ("short", "transcript has 1 vectors, expected 3"),
@@ -324,10 +323,7 @@ def test_zero_cases_is_not_a_pass() -> None:
     must exit 1 with or without a failing klt verdict, and must name the
     cause. `--cases 1` is the smallest real run and still passes."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        write_executable(stub_bin / "klt", STUB_KLT)
-        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
 
         scratch = Path(tmp) / "scratch-zero"
         scratch.mkdir()
@@ -372,10 +368,7 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
     (issue #753) -- never an `AttributeError` traceback from `envelope.get`
     -- and the run's evidence is kept like any other no-verdict run."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        write_executable(stub_bin / "klt", STUB_KLT)
-        write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
         for mode, printed in (("list", "list"), ("null", "NoneType")):
             scratch = Path(tmp) / f"scratch-{mode}"
             scratch.mkdir()
