@@ -62,19 +62,21 @@ SANDBOX="$(cd "${SANDBOX}" && pwd -P)" || exit 1
 trap 'rm -rf "${SANDBOX}"' EXIT
 R="${SANDBOX}/repo"
 
-# A sandbox repo: one rtl/widget.v, a .venv klt and a PATH klt, each stub
-# announcing which one it is.
+# A sandbox repo: one rtl/widget.v, a .venv klt and a PATH klt that each
+# announce which one they are, and an explicit klt that returns its request.
 mkdir -p "${R}/scripts" "${R}/rtl" "${R}/layout" "${R}/flow" \
          "${R}/.venv/bin" "${R}/bin"
 cp "${HELPER}" "${R}/scripts/design-env.sh"
 : > "${R}/rtl/widget.v"
 : > "${R}/layout/widget.def"
-for tag in pinned venv path; do
-  printf '#!/bin/sh\necho "STUB-%s"\nexit 0\n' "${tag}" > "${R}/bin/klt-${tag}"
-  chmod +x "${R}/bin/klt-${tag}"
-done
-cp "${R}/bin/klt-venv" "${R}/.venv/bin/klt"
-cp "${R}/bin/klt-path" "${R}/bin/klt"
+printf '#!/bin/sh\necho "STUB-venv"\nexit 0\n' > "${R}/.venv/bin/klt"
+printf '#!/bin/sh\necho "STUB-path"\nexit 0\n' > "${R}/bin/klt"
+cat > "${R}/bin/klt-pinned" <<'STUB'
+#!/bin/sh
+[ "$1" = place-and-route ] && [ "$3" = --format ] && [ "$4" = json ] || exit 1
+cat "$2"
+STUB
+chmod +x "${R}/.venv/bin/klt" "${R}/bin/klt" "${R}/bin/klt-pinned"
 
 export HELPER
 
@@ -157,17 +159,12 @@ for runner in flow/run-par.sh flow/run-corner-sweep.sh \
   fi
 done
 
-# Run a byte-identical vendored copy from outside its repository. Have the
-# klt stub return the request it actually received in the results envelope.
+# Run a byte-identical vendored copy from outside its repository. The explicit
+# klt stub returns the request it actually received in the results envelope.
 git -C "${R}" init -q
 mkdir -p "${R}/flow/common" "${R}/flow/.klt/synthesize"
 cp "${REPO_ROOT}/flow/run-corner-sweep.sh" "${R}/flow/common/"
 : > "${R}/flow/.klt/synthesize/widget_synth_tied.v"
-cat > "${R}/bin/klt-pinned" <<'STUB'
-#!/bin/sh
-[ "$1" = place-and-route ] && [ "$3" = --format ] && [ "$4" = json ] || exit 1
-cat "$2"
-STUB
 corner=tt_025C_1v80
 if (cd "${SANDBOX}" && env -u REPO_ROOT -u DESIGN KLT="${R}/bin/klt-pinned" \
     "${R}/flow/common/run-corner-sweep.sh" "${corner}") &&
