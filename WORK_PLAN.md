@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-29T15:12:42Z (snapshot; compare against live labels)_
+_Generated: 2026-12-29T23:14:32Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -26,7 +26,9 @@ _None._
 
 - **#224**: Run a real cross_check --mint-record on a fleet worker and verify the manifest *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(held)*
+- **#702**: Supersede the live width cross-check record that claims no repetition *(held)*
 - **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
+- **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(held)*
 
 ## Ready
 
@@ -45,6 +47,7 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
+- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
 
 ## PRs Awaiting Review
 
@@ -64,6 +67,7 @@ Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
 - **#927**: Try new place-and-route settings against the slow-corner periods and record what closes *(curated)*
+- **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
@@ -84,7 +88,15 @@ Issues carrying `loom:curated`.
 - **#906**: Remove the uncalled --pdk-root option from setup-env.sh: PDK_ROOT already does it and the documented form exits 1 *(hermit)* *(held)*
 - **#915**: Remove the unused example_limit override from read_transcript and retain the first five mismatches *(hermit)* *(held)*
 - **#924**: Remove the unset PDK_ROOT_SHIPPED override from the fleet corner runner *(hermit)* *(held)*
-- **#928**: Remove the unused path override from the interface mutant loader *(hermit)*
+- **#931**: Remove the --json second-report option from the synthesis-order sensitivity driver *(hermit)* *(held)*
+- **#950**: Run the exhaustive WIDTH 4 and 5 sweep once in CI instead of twice *(hermit)* *(held)*
+- **#955**: Remove the unused limit argument from klt_error_message and keep the 600-character stderr fallback *(hermit)* *(held)*
+- **#960**: Let write_executable create the stub directories in the cross-check self-tests *(hermit)*
+- **#962**: Batch the installer wiring controls in one workflow fixture *(hermit)*
+- **#965**: Use one Python stub for CI installer success and pip failure *(hermit)*
+- **#966**: Simplify the self-test classifier’s binary read with Path.read_bytes() *(hermit)*
+- **#967**: Drop the unused liberty override from the caller-request self-test fixture *(hermit)*
+- **#968**: Run the prefixed Loom fixture once for matching and reason checks *(hermit)*
 
 ## Epics
 
@@ -96,13 +108,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 3 |
+| Important | 5 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 2 |
-| Architect / Hermit proposals | 18 |
+| Curated | 3 |
+| Architect / Hermit proposals | 26 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

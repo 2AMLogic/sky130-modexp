@@ -13,10 +13,40 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-29
 
+- **PR #964**: test: remove the empty case_valid callback from the record-linter self-test
+- **PR #961**: test: share the final results and exit check across the two runner self-tests
+- **PR #958**: Forward package and pin path directly in pin_env_ci_install
+- **PR #954**: test: drop unused callback arguments in the docs post-stage self-test
+- **PR #952**: Simplify self-test discovery: merge main and syntax into one run result
+- **PR #951**: test: create the design-env klt stubs at their lookup paths
+- **PR #947**: test: share the independent SHA-256 expectation between the equivalence suites
+- **PR #946**: refactor: inline single-use report_hash wrapper
+- **PR #945**: test: pass self-tests when TMPDIR is a symlink
+- **PR #942**: Remove ten redundant import-path insertions from the repository-utility self-test
+- **PR #940**: test: inline the single widget sandbox setup in test-design-env.sh
+- **PR #936**: test: share the setup run between pip transcript and retry assertions
+- **PR #934**: chore(loom): resync installed Loom to v0.20.203
+- **PR #935**: Share the two-executable cross-check stub fixture across both self-tests
+- **PR #930**: verification: remove the unused path override from load_mutants
+- **PR #929**: docs: Guide document maintenance update
 - **PR #926**: test(scripts): share the clean-shell pin check in the design env suite
 - **PR #923**: test(scripts): stop checking the archived run-corner-sweep.sh defaults
 - **PR #922**: fix(verification): drive bench inputs on the falling edge so SDF replays with cell delays pass
 - **PR #920**: chore(loom): resync installed Loom to v0.20.200
+- **Issue #959** (closed): Remove the empty case_valid callback from the record-linter self-test
+- **Issue #957** (closed): Share the final results and exit check across the two runner self-tests
+- **Issue #956** (closed): Forward package and pin path directly in pin_env_ci_install
+- **Issue #953** (closed): Drop unused callback arguments in the docs post-stage self-test
+- **Issue #949** (closed): Simplify self-test discovery by merging main and syntax into one run result
+- **Issue #948** (closed): Create the design-env klt stubs directly at their lookup paths
+- **Issue #943** (closed): Share the independent SHA-256 expectation in the two equivalence self-tests
+- **Issue #944** (closed): Inline the single-use report_hash wrapper in gen_characterization_envelope.py
+- **Issue #941** (closed): Self-tests test_run_equiv, test_run_rtl_equiv and test_synth_order_sensitivity fail when TMPDIR is a symlink
+- **Issue #938** (closed): Remove ten redundant import-path insertions from the repository-utility self-test
+- **Issue #937** (closed): Inline the single widget sandbox setup in test-design-env.sh
+- **Issue #933** (closed): Share the setup run between pip transcript and retry assertions
+- **Issue #932** (closed): Share the existing two-executable cross-check stub fixture across both self-tests
+- **Issue #928** (closed): Remove the unused path override from the interface mutant loader
 - **Issue #925** (closed): Share the clean-shell pin checks in the design environment suite
 - **Issue #794** (closed): Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh
 - **Issue #921** (closed): Benches drive inputs on the rising clock edge, so gate-level runs with cell delays fail
