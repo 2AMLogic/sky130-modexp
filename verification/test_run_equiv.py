@@ -77,7 +77,6 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
@@ -90,6 +89,7 @@ sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 
 import run_equiv  # noqa: E402
 from _check import capture_main, check, failures  # noqa: E402
+from _check import expected_sha256 as _sha  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -181,10 +181,6 @@ endmodule
 GATE = GOLD.replace("wire n1;", "wire n1;\n wire unused;")
 GATE_NO_NAND = GATE.replace("sky130_fd_sc_hd__nand2_1", "sky130_fd_sc_hd__and2_1")
 LIBERTY_BYTES = b"library (fakelib__tt) { }\n"
-
-
-def _sha(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 class Fixture:
