@@ -286,8 +286,8 @@ if ! ln -sfn "yowasp-yosys" "${VENV_DIR}/bin/yosys"; then
 fi
 echo "linked:     ${VENV_DIR}/bin/yosys -> yowasp-yosys"
 echo "reports:    $("${VENV_DIR}/bin/yosys" -V 2>&1 | head -1)"
-if command -v yosys >/dev/null 2>&1; then
-  echo "note: a host 'yosys' is also on \$PATH ($(command -v yosys)). It is NOT"
+if HOST_YOSYS="$(command -v yosys)"; then
+  echo "note: a host 'yosys' is also on \$PATH (${HOST_YOSYS}). It is NOT"
   echo "  the pinned build unless it resolves to the link above -- activate the"
   echo "  venv ('source ${VENV_DIR}/bin/activate') before running"
   echo "  'klt synthesize', or the mapper that produced your numbers is"
