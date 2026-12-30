@@ -651,7 +651,8 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
-  printf '%s\n' "$2" | grep -E '^(python3|venv-python3) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
+  printf '%s\n' "$2" | awk -v package="$1" '
+    /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }'
 }
 ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
   printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
