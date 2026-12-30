@@ -587,13 +587,13 @@ chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/python3"
 # installer path and nothing else; any other line naming it (`echo <path>`,
 # `<path> && <path>`, ...) is reported as unsupported, so it can neither hide a
 # missing call nor pass as one. Quoting, `run:` spacing and block reindentation
-# do not matter. The required jobs ($CI_JOBS, in that order) are tallied in the
+# do not matter. The required jobs (the arguments, in that order) are tallied in the
 # same pass and reported from the END block. awk exits non-zero without running
 # END when it cannot open the workflow, so that is reported too rather than
 # read as "no failures".
-wiring_failures() { # $1 = workflow file, $2 = installer; prints each required job whose installer call is not exactly one plain command
+wiring_failures() { # $1 = workflow file, $2 = installer, $3... = required jobs; prints each required job whose installer call is not exactly one plain command
   local out rc
-  out="$(awk -v inst="$2" -v jobs="${CI_JOBS[*]}" '
+  out="$(awk -v inst="$2" -v jobs="${*:3}" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function emit(line) {
       sub(/[[:space:]]#.*$/, "", line)
@@ -659,7 +659,7 @@ ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/p
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
 for installer in "${CI_INSTALLERS[@]}"; do
-  bad="$(wiring_failures "${CI_YML}" "${installer}")"
+  bad="$(wiring_failures "${CI_YML}" "${installer}" "${CI_JOBS[@]}")"
   if [ -z "${bad}" ]; then
     ok "each of ci.yml jobs ${CI_JOBS[*]} invokes ${installer} exactly once"
   else
@@ -713,8 +713,7 @@ for installer in "${CI_INSTALLERS[@]}"; do
   if [ "${installer}" = "${KLT_INSTALLER}" ]; then
     expected=(plain "${WIRING_REJECTED[@]:0:${#WIRING_REJECTED[@]}-1}")
   fi
-  # The subshell swaps the required jobs for the fixture's variant jobs.
-  w="$(CI_JOBS=("${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"); wiring_failures "${WIRING_FIXTURE}" "${installer}")"
+  w="$(wiring_failures "${WIRING_FIXTURE}" "${installer}" "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}")"
   if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
     ok "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms"
   else

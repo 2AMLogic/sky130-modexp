@@ -32,6 +32,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Iterator
 
+from check_pins import parse_pin_block
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 CHECKER = SCRIPT_DIR / "check_pins.py"
@@ -44,11 +46,16 @@ CI_REL = Path(".github/workflows/ci.yml")
 FIXTURE_FILES = (KLT_PIN_REL, COCOTB_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL)
 
 
-def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
+def _read(rel: Path) -> str:
     path = REPO_ROOT / rel
     if not path.is_file():
         raise RuntimeError(f"missing {rel}; self-test fixture cannot be built")
-    text = path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+def _pin(name: str, rel: Path) -> str:
+    """Read one assignment from a standalone version file."""
+    text = _read(rel)
     m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
     if not m:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
@@ -65,9 +72,18 @@ COCOTB_NEWER = f"99.{COCOTB_VER}"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-CIEL_REV = _pin("CIEL_SKY130_VERSION")
-YW_VER = _pin("YOWASP_YOSYS_VERSION")
-YW_SHA = _pin("YOWASP_YOSYS_WASM_SHA256")
+SETUP_PINS = parse_pin_block(_read(SCRIPT_REL))
+
+
+def _setup_pin(name: str) -> str:
+    if name not in SETUP_PINS:
+        raise RuntimeError(f"{SCRIPT_REL} has no {name}=; self-test fixture cannot be built")
+    return SETUP_PINS[name]
+
+
+CIEL_REV = _setup_pin("CIEL_SKY130_VERSION")
+YW_VER = _setup_pin("YOWASP_YOSYS_VERSION")
+YW_SHA = _setup_pin("YOWASP_YOSYS_WASM_SHA256")
 FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
