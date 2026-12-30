@@ -898,17 +898,18 @@ PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROO
 mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
 cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
-retry_python_stub() { # $1 = the package whose pip install the stub refuses (exit 1); every other invocation is transcribed and succeeds
-  sed "s/@REFUSED@/$1/" <<'EOF' > "${RETRY_PY}"
+# The venv's interpreter: every invocation is transcribed and succeeds, except
+# a pip install naming the package in STUB_PIP_REFUSE, which exits 1. Each
+# setup run and each replay of its printed retry selects that package itself.
+cat > "${RETRY_PY}" <<'EOF'
 #!/bin/sh
 printf 'python3[%s] %d args:' "$0" "$#"
 printf ' %s' "$@"
 printf '\n'
-case " $* " in *" @REFUSED@=="*) exit 1 ;; esac
+case " $* " in *" ${STUB_PIP_REFUSE}=="*) exit 1 ;; esac
 exit 0
 EOF
-  chmod +x "${RETRY_PY}"
-}
+chmod +x "${RETRY_PY}"
 venv_python_call() { # $... = one invocation of the venv's interpreter; the line the stub prints for it
   printf 'python3[%s] %d args:' "${RETRY_PY}" "$#"
   printf ' %s' "$@"
@@ -934,7 +935,7 @@ check_venv_python_calls() { # $1 = case label, $2 = a setup-env.sh run's output,
       "got: $(printf '%s' "${got}" | tr '\n' '|') | want: $(printf '%s' "${want}" | tr '\n' '|')"
   fi
 }
-check_retry_hint() { # $1 = case label, $2 = the package whose install the sandbox stub refuses (the install under test), $3 = that setup-env.sh run's output, $4 = its exit status, $5... = that install's exact requirements, one per argument
+check_retry_hint() { # $1 = case label, $2 = the package whose install the sandbox stub refuses (the install under test; the replay is run with the same refusal), $3 = that setup-env.sh run's output, $4 = its exit status, $5... = that install's exact requirements, one per argument
   local label="$1" refused="$2" out="$3" rc="$4" reqs quiet_line retry_line install_line retry_cmd retry_out retry_rc
   shift 4
   reqs="$*"
@@ -951,7 +952,7 @@ check_retry_hint() { # $1 = case label, $2 = the package whose install the sandb
   fi
   # The command is the line the script prints right after its "re-run" pointer.
   retry_cmd="$(printf '%s\n' "${out}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
-  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
+  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${refused}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
   if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
     ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
   else
@@ -960,9 +961,8 @@ check_retry_hint() { # $1 = case label, $2 = the package whose install the sandb
   fi
 }
 cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
-retry_python_stub klayout-tools
 klt_reqs=("klayout-tools==${PINNED_KLT_VER}" "cocotb==${PINNED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}")
-capture_retry_run
+capture_retry_run STUB_PIP_REFUSE=klayout-tools
 check_venv_python_calls "pinned releases" "${RETRY_OUT}" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")"
@@ -972,23 +972,21 @@ check_retry_hint "pinned releases" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" "$
 # the default). %q's escaping has to reach the terminal as %q produced it; an
 # `echo` that halves the path's doubled backslash prints a command naming an
 # interpreter that does not exist.
-capture_retry_run bash -O xpg_echo
+capture_retry_run STUB_PIP_REFUSE=klayout-tools bash -O xpg_echo
 check_retry_hint "pinned releases, xpg_echo on" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" "${klt_reqs[@]}"
 # The second install, the pinned Yosys wheel, prints its retry the same way.
-retry_python_stub yowasp-yosys
 yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
-capture_retry_run
+capture_retry_run STUB_PIP_REFUSE=yowasp-yosys
 check_venv_python_calls "pinned Yosys wheel" "${RETRY_OUT}" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
   "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
 check_retry_hint "pinned Yosys wheel" yowasp-yosys "${RETRY_OUT}" "${RETRY_RC}" "${yowasp_reqs[@]}"
-capture_retry_run bash -O xpg_echo
+capture_retry_run STUB_PIP_REFUSE=yowasp-yosys bash -O xpg_echo
 check_retry_hint "pinned Yosys wheel, xpg_echo on" yowasp-yosys "${RETRY_OUT}" "${RETRY_RC}" "${yowasp_reqs[@]}"
-retry_python_stub klayout-tools
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
-capture_retry_run
+capture_retry_run STUB_PIP_REFUSE=klayout-tools
 check_retry_hint "both pin files bumped" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" \
   "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
 
