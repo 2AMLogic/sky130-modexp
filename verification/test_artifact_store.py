@@ -123,51 +123,42 @@ def expect_rejected(
         )
 
 
-def test_rejected_manifest() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_p = Path(tmp)
-        klt = write_executable(tmp_p / "klt", STUB)
-        f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
-        f1.write_bytes(b"one\n")
-        f2.write_bytes(b"two\n")
-        base = {"PATH": os.environ["PATH"], "KLT_ARTIFACT_BROKER": "stub-broker"}
-        first, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
+def test_rejected_manifest(
+    tmp_p: Path, klt: str, base: dict, first: list, second: list, valid: bytes
+) -> None:
+    """The rejected-manifest cases, merging into copies of `valid`, a stored
+    manifest holding `first`'s entry."""
+    for mode, finding in REJECTED.items():
+        refused = {**base, "STUB_MODE": mode}
+        fresh = tmp_p / mode / "fresh" / "x.manifest.json"
+        expect_rejected(f"{mode}: fresh destination", fresh, first, klt, refused, finding)
 
-        seed = tmp_p / "seed" / "x.manifest.json"
-        store_files(first, seed, klt=str(klt), env=base)
-        valid = seed.read_bytes()
-
-        for mode, finding in REJECTED.items():
-            refused = {**base, "STUB_MODE": mode}
-            fresh = tmp_p / mode / "fresh" / "x.manifest.json"
-            expect_rejected(f"{mode}: fresh destination", fresh, first, str(klt), refused, finding)
-
-            merged = tmp_p / mode / "merged" / "x.manifest.json"
-            merged.parent.mkdir(parents=True)
-            merged.write_bytes(valid)
-            expect_rejected(
-                f"{mode}: merge into a valid manifest", merged, second, str(klt),
-                refused, finding, before=valid,
-            )
-
-        stale = tmp_p / "stale" / "x.manifest.json"
-        stale.parent.mkdir()
-        stale.write_text('{"schema_version": 2, "entries": []}\n')
+        merged = tmp_p / mode / "merged" / "x.manifest.json"
+        merged.parent.mkdir(parents=True)
+        merged.write_bytes(valid)
         expect_rejected(
-            "valid store into an invalid manifest", stale, first, str(klt), base,
-            "schema_version must be 1", before=stale.read_bytes(),
+            f"{mode}: merge into a valid manifest", merged, second, klt,
+            refused, finding, before=valid,
         )
 
-        for label, text in (
-            ("document", '{"schema_version": 2, "entries": []}'),
-            ("entry", '{"schema_version": 1, "entries": [5]}'),
-        ):
-            errors, accepted = check_manifest(text)
-            check(
-                f"checker rejects a bad {label} and yields no entries",
-                bool(errors) and not accepted,
-                repr((errors, accepted)),
-            )
+    stale = tmp_p / "stale" / "x.manifest.json"
+    stale.parent.mkdir()
+    stale.write_text('{"schema_version": 2, "entries": []}\n')
+    expect_rejected(
+        "valid store into an invalid manifest", stale, first, klt, base,
+        "schema_version must be 1", before=stale.read_bytes(),
+    )
+
+    for label, text in (
+        ("document", '{"schema_version": 2, "entries": []}'),
+        ("entry", '{"schema_version": 1, "entries": [5]}'),
+    ):
+        errors, accepted = check_manifest(text)
+        check(
+            f"checker rejects a bad {label} and yields no entries",
+            bool(errors) and not accepted,
+            repr((errors, accepted)),
+        )
 
 
 def main() -> int:
@@ -178,7 +169,7 @@ def main() -> int:
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")
         base = {"PATH": os.environ["PATH"], "KLT_ARTIFACT_BROKER": "stub-broker"}
-        files = [(f1, "x/a.jsonl")]
+        files, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
         m = tmp_p / "m1" / "x.manifest.json"
         expect_error("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
@@ -194,7 +185,8 @@ def main() -> int:
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        merged = store_files([(f2, "x/b.jsonl")], m, klt=str(klt), env=base)
+        valid = m.read_bytes()
+        merged = store_files(second, m, klt=str(klt), env=base)
         doc = json.loads(m.read_text())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
@@ -209,7 +201,7 @@ def main() -> int:
             pass
         check("failed store leaves existing manifest untouched", m.read_text() == before)
 
-    test_rejected_manifest()
+        test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
     return 1 if failures else 0
 
 
