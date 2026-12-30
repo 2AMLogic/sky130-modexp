@@ -41,7 +41,7 @@ travels with them.
 > 7171.8784 µm², over the as-written file plus 32 seeded shuffles. The
 > as-written file is the control: 717 / 7144.352, with the committed
 > netlist's hash. Evidence:
-> [`verification/records/synthesis-baseline/records/20261221-185133-989f722.md`](../verification/records/synthesis-baseline/records/20261221-185133-989f722.md).
+> [`verification/records/synthesis-baseline/records/20261230-190233-31b2ae0.md`](../verification/records/synthesis-baseline/records/20261230-190233-31b2ae0.md).
 > The band is a sample of 32 of the 3,628,800 orderings, not a maximum; the
 > same seed reproduces it run for run. **717 remains the as-written
 > measurement and the netlist the layout was built from; the band qualifies
