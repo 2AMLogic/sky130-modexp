@@ -960,6 +960,7 @@ def case_run_klt_functional_verification() -> None:
             runner passes its `CROSS_CHECK_*` additions."""
             with _env(STUB_LOG=str(log), STUB_STDOUT=stdout, STUB_EXIT=str(exit),
                       STUB_STDERR=stderr, STUB_MARKER="inherited"):
+                log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_functional_verification(
                         str(stub), request_path, run_dir, *extra,
@@ -967,7 +968,7 @@ def case_run_klt_functional_verification() -> None:
                     )
                 except KltInvocationError as exc:
                     outcome = exc
-            return outcome, json.loads(log.read_text().splitlines()[-1])
+            return outcome, json.loads(log.read_text())
 
         # A passing verdict: the argv shape, an inherited environment, and
         # the result as the decoded object plus the raw stderr.
@@ -1098,6 +1099,7 @@ def case_run_klt_pdk_find() -> None:
             with _env(STUB_LOG=str(log), STUB_EXIT=str(exit), STUB_STDERR=stderr,
                       STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
                       STUB_MARKER="inherited"):
+                log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_pdk_find(
                         str(stub), variant,
@@ -1105,7 +1107,7 @@ def case_run_klt_pdk_find() -> None:
                     )
                 except KltPdkFindError as exc:
                     outcome = exc
-            return outcome, json.loads(log.read_text().splitlines()[-1])
+            return outcome, json.loads(log.read_text())
 
         def refused(label: str, outcome, returncode: int, detail: str) -> None:
             record(f"{label} raises KltPdkFindError",
