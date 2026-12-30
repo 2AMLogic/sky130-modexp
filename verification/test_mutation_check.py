@@ -69,8 +69,9 @@ the mutated copy, never at the original.
 15. Each leg's transcript is read once (issue #840): the first wrong vector a
     kill report names is the one the counting scan kept
     (`run_width(..., include_first_mismatch=True)`), not a second pass over
-    the file. The reader is counted on a copy wrong on every leg, and the
-    runner is read statically: it imports no reader and calls none.
+    the file. The reader is counted during case 3's first run, which has
+    copies wrong on every leg and on one leg only, and the runner is read
+    statically: it imports no reader and calls none.
 
 Usage: python3 verification/test_mutation_check.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -347,8 +348,19 @@ def test_committed_table_applies_to_committed_rtl() -> None:
 
 
 def test_all_killed_exits_0() -> None:
+    real_reader = _repo_utils.read_transcript
+    reads: list[Path] = []
+
+    def counting_reader(path, **kwargs):
+        reads.append(Path(path))
+        return real_reader(path, **kwargs)
+
     with fixture() as fx:
-        rc, out = fx.run(ARGS, (KILL_BOTH, KILL_SIX))
+        _repo_utils.read_transcript = counting_reader
+        try:
+            rc, out = fx.run(ARGS, (KILL_BOTH, KILL_SIX))
+        finally:
+            _repo_utils.read_transcript = real_reader
         check("all killed: exit 0", rc == 0, out[-600:])
         check("all killed: RESULT: PASS", "RESULT: PASS" in out, out[-300:])
         check("all killed: both mutants reported KILLED",
@@ -356,8 +368,12 @@ def test_all_killed_exits_0() -> None:
         check("all killed: per-leg counts printed",
               "WIDTH=4 randomized: 3/5 wrong" in out and "WIDTH=6 randomized: 3/5 wrong" in out
               and "WIDTH=4 randomized: 5/5 match" in out, out[-1200:])
-        check("all killed: first wrong vector printed",
-              "first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5" in out, out[-1200:])
+        first_wrong = "first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5"
+        both, _, six = out.partition("] kill-both: ")[2].partition("] kill-six: ")
+        check("one read: every killed leg of kill-both names its first wrong vector",
+              both.count(first_wrong) == 3, out[-1500:])
+        check("one read: the one killed leg of kill-six names its first wrong vector",
+              six.count(first_wrong) == 1, out[-1500:])
         check("all killed: the unmodified copy is run first and is clean",
               "baseline (unmodified copy): CLEAN" in out, out[:1200])
         check("all killed: the unmodified copy is clean on the exhaustive leg too",
@@ -371,6 +387,9 @@ def test_all_killed_exits_0() -> None:
         reqs = fx.requests()
         check("baseline and both mutants simulated, 3 legs each",
               len(reqs) == 9, str(len(reqs)))
+        transcripts = [Path(r["run_dir"]).parent / f"width-{r['width']}.jsonl" for r in reqs]
+        check("one read: the reader ran exactly once per transcript",
+              Counter(reads) == Counter(transcripts), str(Counter(reads)))
         check("every simulated source is outside the design's directory",
               all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))
         check("the first source simulated is the unmodified copy",
@@ -881,7 +900,7 @@ def test_nonpositive_case_count_is_refused() -> None:
               f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" in out, out[-900:])
 
 
-def test_each_transcript_is_read_once() -> None:
+def test_runner_has_no_transcript_reader() -> None:
     tree = ast.parse(Path(mutation_check.__file__).read_text(encoding="utf-8"))
     from_repo_utils = {
         alias.name
@@ -900,32 +919,6 @@ def test_each_transcript_is_read_once() -> None:
           "read_transcript" not in called,
           str(sorted(name for name in called if "transcript" in name)))
 
-    real_reader = _repo_utils.read_transcript
-    reads: list[Path] = []
-
-    def counting_reader(path, **kwargs):
-        reads.append(Path(path))
-        return real_reader(path, **kwargs)
-
-    _repo_utils.read_transcript = counting_reader
-    try:
-        with fixture() as fx:
-            rc, out = fx.run(ARGS, (KILL_BOTH,))
-            reqs = fx.requests()
-    finally:
-        _repo_utils.read_transcript = real_reader
-
-    check("one read: the run is an ordinary all-killed run",
-          rc == 0 and "RESULT: PASS" in out, out[-600:])
-    transcripts = [Path(r["run_dir"]).parent / f"width-{r['width']}.jsonl" for r in reqs]
-    check("one read: the unmodified copy and the mutant ran all three legs",
-          len(transcripts) == 6, str(reqs))
-    check("one read: the reader ran exactly once per transcript",
-          Counter(reads) == Counter(transcripts), str(Counter(reads)))
-    check("one read: every killed leg still names its first wrong vector",
-          out.count("first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5") == 3,
-          out[-1500:])
-
 
 def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
@@ -942,7 +935,7 @@ def main() -> int:
     test_only_list_and_work_dir()
     test_write_locations_inside_the_design_are_refused()
     test_nonpositive_case_count_is_refused()
-    test_each_transcript_is_read_once()
+    test_runner_has_no_transcript_reader()
     if failures:
         print(f"\n{len(failures)} check(s) failed")
     return 1 if failures else 0
