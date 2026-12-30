@@ -926,35 +926,39 @@ venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of th
 capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the retry sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
   RETRY_OUT="$(run_setup_env "${RETRY_SB}" "$@")"; RETRY_RC=$?
 }
-check_venv_python_calls() { # $1 = case label, $2 = a setup-env.sh run's output, $3... = the invocations of the venv's interpreter that run must show, in order and no others, each as the stub transcribes it
-  local label="$1" out="$2" got want; shift 2
+capture_pip_run() { # $1 = the package whose install the sandbox stub refuses (the install under test), $2... = as for capture_retry_run; also leaves that package in RETRY_REFUSED and the run's venv interpreter lines in RETRY_CALLS
+  RETRY_REFUSED="$1"; shift
+  capture_retry_run "STUB_PIP_REFUSE=${RETRY_REFUSED}" "$@"
+  RETRY_CALLS="$(venv_python_calls "${RETRY_OUT}")"
+}
+check_venv_python_calls() { # $1 = case label, $2... = the invocations of the venv's interpreter the captured run must show, in order and no others, each as the stub transcribes it
+  local label="$1" want; shift
   want="$(printf '%s\n' "$@")"
-  got="$(venv_python_calls "${out}")"
-  if [ "${got}" = "${want}" ]; then
+  if [ "${RETRY_CALLS}" = "${want}" ]; then
     ok "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher"
   else
     no "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher" \
-      "got: $(printf '%s' "${got}" | tr '\n' '|') | want: $(printf '%s' "${want}" | tr '\n' '|')"
+      "got: $(printf '%s' "${RETRY_CALLS}" | tr '\n' '|') | want: $(printf '%s' "${want}" | tr '\n' '|')"
   fi
 }
-check_retry_hint() { # $1 = case label, $2 = the package whose install the sandbox stub refuses (the install under test; the replay is run with the same refusal), $3 = that setup-env.sh run's output, $4 = its exit status, $5... = that install's exact requirements, one per argument
-  local label="$1" refused="$2" out="$3" rc="$4" reqs quiet_line retry_line install_line retry_cmd retry_out retry_rc
-  shift 4
+check_retry_hint() { # $1 = case label, $2... = the refused install's exact requirements, one per argument; checks the captured run and replays its printed retry with the same refusal
+  local label="$1" reqs quiet_line retry_line install_line retry_cmd retry_out retry_rc
+  shift
   reqs="$*"
   # What the stub transcribes when setup-env.sh runs the install (--quiet, so
   # pip's diagnostics are hidden) and when the printed retry re-runs it.
   quiet_line="$(venv_python_call -m pip install --quiet "$@")"
   retry_line="$(venv_python_call -m pip install "$@")"
-  install_line="$(venv_python_calls "${out}" | grep -F -- "${refused}==")"
-  if [ "${rc}" -eq 1 ] && [ "${install_line}" = "${quiet_line}" ]; then
+  install_line="$(printf '%s\n' "${RETRY_CALLS}" | grep -F -- "${RETRY_REFUSED}==")"
+  if [ "${RETRY_RC}" -eq 1 ] && [ "${install_line}" = "${quiet_line}" ]; then
     ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails"
   else
     no "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails" \
-      "exit ${rc}, install: ${install_line:-<none>}"
+      "exit ${RETRY_RC}, install: ${install_line:-<none>}"
   fi
   # The command is the line the script prints right after its "re-run" pointer.
-  retry_cmd="$(printf '%s\n' "${out}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
-  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${refused}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
+  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
+  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${RETRY_REFUSED}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
   if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
     ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
   else
@@ -964,32 +968,32 @@ check_retry_hint() { # $1 = case label, $2 = the package whose install the sandb
 }
 cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
 klt_reqs=("klayout-tools==${PINNED_KLT_VER}" "cocotb==${PINNED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}")
-capture_retry_run STUB_PIP_REFUSE=klayout-tools
-check_venv_python_calls "pinned releases" "${RETRY_OUT}" \
+capture_pip_run klayout-tools
+check_venv_python_calls "pinned releases" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")"
-check_retry_hint "pinned releases" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" "${klt_reqs[@]}"
+check_retry_hint "pinned releases" "${klt_reqs[@]}"
 # The same install with the script's `echo` expanding backslash escapes
 # (bash's `xpg_echo`: on by an exported BASHOPTS, or in a bash built with it as
 # the default). %q's escaping has to reach the terminal as %q produced it; an
 # `echo` that halves the path's doubled backslash prints a command naming an
 # interpreter that does not exist.
-capture_retry_run STUB_PIP_REFUSE=klayout-tools bash -O xpg_echo
-check_retry_hint "pinned releases, xpg_echo on" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" "${klt_reqs[@]}"
+capture_pip_run klayout-tools bash -O xpg_echo
+check_retry_hint "pinned releases, xpg_echo on" "${klt_reqs[@]}"
 # The second install, the pinned Yosys wheel, prints its retry the same way.
 yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
-capture_retry_run STUB_PIP_REFUSE=yowasp-yosys
-check_venv_python_calls "pinned Yosys wheel" "${RETRY_OUT}" \
+capture_pip_run yowasp-yosys
+check_venv_python_calls "pinned Yosys wheel" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
   "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
-check_retry_hint "pinned Yosys wheel" yowasp-yosys "${RETRY_OUT}" "${RETRY_RC}" "${yowasp_reqs[@]}"
-capture_retry_run STUB_PIP_REFUSE=yowasp-yosys bash -O xpg_echo
-check_retry_hint "pinned Yosys wheel, xpg_echo on" yowasp-yosys "${RETRY_OUT}" "${RETRY_RC}" "${yowasp_reqs[@]}"
+check_retry_hint "pinned Yosys wheel" "${yowasp_reqs[@]}"
+capture_pip_run yowasp-yosys bash -O xpg_echo
+check_retry_hint "pinned Yosys wheel, xpg_echo on" "${yowasp_reqs[@]}"
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
-capture_retry_run STUB_PIP_REFUSE=klayout-tools
-check_retry_hint "both pin files bumped" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" \
+capture_pip_run klayout-tools
+check_retry_hint "both pin files bumped" \
   "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
 
 echo "-- setup-env.sh PDK fetch and its retry hint --"
