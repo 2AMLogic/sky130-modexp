@@ -414,22 +414,15 @@ def check_hash_freshness(
 
 def check_append_only(base_ref: str, require: bool) -> list[str]:
     try:
+        failure = f"could not resolve base ref `{base_ref}`"
         merge_base = run_git("merge-base", base_ref, "HEAD")
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or str(exc)).strip()
-        msg = f"append-only check: could not resolve base ref `{base_ref}` ({detail})"
-        if require:
-            return [msg]
-        print(f"SKIP: {msg}")
-        return []
-
-    try:
+        failure = "`git diff` failed"
         diff = run_git(
             "diff", "--name-status", merge_base, "HEAD", "--", "verification/records/"
         )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
-        msg = f"append-only check: `git diff` failed ({detail})"
+        msg = f"append-only check: {failure} ({detail})"
         if require:
             return [msg]
         print(f"SKIP: {msg}")
