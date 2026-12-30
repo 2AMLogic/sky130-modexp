@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T23:12:15Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T23:48:40Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -50,7 +50,6 @@ Issues currently being built (`loom:building`).
 - **#860**: Batch invalid artifact manifests in one CLI fixture
 - **#1385**: Define the default venv Python path once in verification/_repo_utils.py
 - **#1446**: Filter pure additions in the record linter’s Git diff
-- **#1468**: Compare complete execution marker lists in the Loom suite-runner self-test
 
 ## PRs Awaiting Review
 
@@ -64,7 +63,6 @@ PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-me
 
 - **#1413**: Define the default venv Python path once in verification/_repo_utils.py — closes #1385 *(held: champion merge-risk hold)*
 - **#1457**: Filter pure additions in the record linter's Git diff — closes #1446 *(held: champion merge-risk hold)*
-- **#1481**: test: compare complete execution marker lists in the suite-runner self-test — closes #1468
 - **#1492**: test: init git only for artifact-manifest cases that reach the collision scan — closes #860
 
 ## Proposed
@@ -112,6 +110,11 @@ Issues carrying `loom:curated`.
 - **#1502**: Reuse read_stub_calls for OpenRCX and fleet submitter argument logs *(hermit)*
 - **#1503**: Test the checklist and historical digest exemptions together *(hermit)*
 - **#1505**: Exercise KLT pin comment syntax during the version bump *(hermit)*
+- **#1506**: Reuse grouped ports in the SPICE converter summary *(hermit)*
+- **#1507**: Put each quoted staging directory on its fleet self-test case *(hermit)*
+- **#1508**: Create stale fleet test launchers at their lookup paths *(hermit)*
+- **#1509**: Use one Git lookup in the Bash self-test harness *(hermit)*
+- **#1510**: Remove the unused argv parameter from the pin checker entry point *(hermit)*
 
 ## Epics
 
@@ -125,11 +128,11 @@ _None._
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 5 |
+| In Progress (`loom:building`) | 4 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 4 |
+| Approved PRs awaiting merge | 3 |
 | Curated | 3 |
-| Architect / Hermit proposals | 35 |
+| Architect / Hermit proposals | 40 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
