@@ -106,10 +106,8 @@ for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
   if [ -z "${found}" ]; then
     continue
   fi
-  ver="$("${found}" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null)"
-  major="${ver%%.*}"
-  minor="${ver##*.}"
-  if [ "${major}" = "3" ] && [ "${minor}" -le 13 ] 2>/dev/null; then
+  # Exit status is the verdict: 0 for Python 3.6 through 3.13 inclusive.
+  if "${found}" -c 'import sys; sys.exit(not (3, 6) <= sys.version_info[:2] <= (3, 13))' 2>/dev/null; then
     PYTHON_BIN="${found}"
     break
   fi
