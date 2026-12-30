@@ -13,6 +13,135 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **PR #1439**: Share the stub log and run summary readers in the two equivalence self-tests
+- **PR #1458**: Resolve the default OpenROAD pin file once
+- **PR #1460**: Share one checked mktemp preflight across the Bash harnesses
+- **PR #1453**: Deduplicate OpenRCX corner flags while parsing
+- **PR #1414**: Share the evidence linter's experiment-directory lookup
+- **PR #1423**: Write launch markers into the stale and symlink test stubs in one pass
+- **PR #1416**: Capture launcher provisioning calls in the existing test transcript
+- **PR #1425**: test: scope the store and revision doubles in two offline mint tests
+- **PR #1424**: Read the documented pin table without copying the Markdown suffix
+- **PR #1440**: verification: centralize the stock check-count footer in _check.py
+- **PR #1420**: test: omit git template files from the record-linter self-test seed
+- **PR #1419**: Share checker invocation in the artifact-manifest self-test
+- **PR #1433**: Share the fleet shard probe trace between collection and snapshot assertions
+- **PR #1435**: test: copy lint-only inputs only into fleet stager fixtures that run pin lint
+- **PR #1418**: test: use one positive fixture for a synchronized cocotb development pin
+- **PR #1432**: Reuse the inline comment insertion in the EOF fixture
+- **PR #1426**: Scope environment and argv overrides in the no-klt diagnostic self-test
+- **PR #1434**: Extend the SPICE self-test argv directly from extra
+- **PR #1411**: test(design-env): use one YoWASP failure run for transcript and xpg_echo coverage
+- **PR #1412**: test: remove last-element assumption from the KLT wiring fixture
+- **PR #1410**: Remove Staged.sentinel_ran and consume launches() in the assertion
+- **PR #1415**: Skip unused mint test directories when the caller supplies TMPDIR
+- **PR #1417**: test: reuse _head_revision for the DUT driver mint fixture's base
+- **PR #1407**: Skip git staging in artifact-manifest fixtures without tracked blobs
+- **PR #1409**: flow: use the checked DEF path in the OpenRCX summary
+- **PR #1304**: refactor: remove unused example_limit override from read_transcript
+- **PR #1379**: Use the canonical standalone-pin parser to seed the pin-check self-test
+- **PR #1348**: ci: remove the merge-pr-suites job
+- **PR #1383**: Extract the synthesis flow identity once per shuffled variant
+- **PR #1401**: verification: re-run item 3 DRC at klt 0.10.15
+- **PR #1346**: Retire the two one-off reducers of the OpenRCX cross-check and their self-tests
+- **PR #1340**: Reuse the existing staged-file success run in the discovery fixture
+- **PR #1378**: Handle the fleet stager KLT override before automatic discovery
+- **PR #1375**: test: source pin-check fixture locations from check_pins.py
+- **PR #1330**: refactor: collect record field continuations in one pass
+- **PR #1356**: Require the selected PDK in both equivalence liberty staging helpers
+- **PR #1376**: test(repo-utils): replace private environment overlay with patch.dict
+- **PR #1382**: test(mutation-check): read the stub request log once per run
+- **PR #1321**: chore: bump klt pin to 0.10.15 and attest item 10 by presence/yaml
+- **PR #1331**: Remove single-use pin path aliases from the fleet stager
+- **PR #1349**: Count record-lint diagnostics without retaining printed messages
+- **PR #1326**: test: read setup retry fixture pins with the shared pin-block parser
+- **PR #1381**: Fold the committed v3 stale-record case into the v2-to-v3 hash probe
+- **PR #1355**: Scan pin-bump stub transcripts in one awk pass
+- **PR #1342**: Scope the offline mint fixture's temporary overrides with unittest.mock
+- **PR #1377**: test(check-pins): remove the redundant YoWASP digest re-pin case
+- **PR #1372**: Drop unused SPICE converter instance state
+- **PR #1350**: test(check-pins): keep one KLT duplicate-assignment fixture
+- **PR #1371**: test: restore PATH in _path_standins with mock.patch.dict
+- **PR #1357**: test(artifact-manifests): use the shared check() reporter
+- **PR #1358**: Use patch.dict to restore the exhaustive fake-DUT test environment
+- **PR #1370**: test: share CI installer expectations across success and failure tests
+- **PR #1334**: Stop reading the open_pdks pin at the first matching assignment
+- **PR #1351**: Read the setup pin block through one iterator
+- **PR #1336**: Inline the single-use test_names helper in run_widths
+- **PR #1332**: Use the shared equality assertion for empty suite markers
+- **PR #1369**: Drop the unused launch list from synth-order self-test's run_cli
+- **PR #1343**: Use one whole-tree fallback in the artifact manifest checker
+- **PR #1354**: verification: share the record-id pattern between the filename and prose regexes
+- **PR #1333**: Avoid building temporary match lists in the Supersedes bullet check
+- **PR #1325**: refactor(flow): reuse the checked OpenRCX rule path for Tcl and the summary
+- **PR #1339**: Resolve and validate the OpenRCX output directory in one Python process
+- **PR #1347**: Skip eight unused klt launchers in the fleet stager self-test
+- **Issue #1427** (closed): Share the stub log and run summary readers in the two equivalence self-tests
+- **Issue #1450** (closed): Resolve the default OpenROAD pin file once
+- **Issue #1437** (closed): Use one checked mktemp preflight for the Bash harnesses
+- **Issue #1438** (closed): Deduplicate OpenRCX corner flags while parsing
+- **Issue #1387** (closed): Share the evidence linter’s experiment-directory lookup
+- **Issue #1396** (closed): Write launch markers into the stale and symlink test stubs in one pass
+- **Issue #1392** (closed): Capture launcher provisioning calls in the existing test transcript
+- **Issue #1408** (closed): Scope the store and revision doubles in two offline mint tests
+- **Issue #1389** (closed): Read the documented pin table without copying the Markdown suffix
+- **Issue #1429** (closed): Centralize the standard check-count footer in _check.py
+- **Issue #1398** (closed): Omit sample hooks from the record-linter self-test seed
+- **Issue #1400** (closed): Share subprocess argv construction for the artifact checker self-test
+- **Issue #1393** (closed): Share the fleet shard probe trace between collection and snapshot assertions
+- **Issue #1422** (closed): Copy lint-only inputs only into fleet stager fixtures that run pin lint
+- **Issue #1390** (closed): Use one positive fixture for a synchronized cocotb development pin
+- **Issue #1403** (closed): Reuse the inline comment insertion in the EOF fixture
+- **Issue #1402** (closed): Scope environment and argv overrides in the no-executable diagnostic test
+- **Issue #1405** (closed): Extend the SPICE self-test argv directly from extra
+- **Issue #1384** (closed): Use one YoWASP failure run for transcript and xpg_echo coverage
+- **Issue #1388** (closed): Remove the last-element assumption from the KLT wiring fixture
+- **Issue #1386** (closed): Remove Staged.sentinel_ran and consume launches() in the assertion
+- **Issue #1394** (closed): Skip unused mint test directories when the caller supplies TMPDIR
+- **Issue #1428** (closed): Simplify the Loom runner’s skipped-suite loop to direct array iteration
+- **Issue #1399** (closed): Reuse _head_revision for the DUT driver mint fixture’s pre-mint base
+- **Issue #1380** (closed): Skip Git staging in artifact-manifest fixtures without tracked blobs
+- **Issue #1374** (closed): Use the checked DEF path in the OpenRCX summary
+- **Issue #915** (closed): Remove the unused example_limit override from read_transcript and retain the first five mismatches
+- **Issue #1366** (closed): Use the canonical standalone-pin parser to seed the pin-check self-test
+- **Issue #784** (closed): Remove the merge-pr-suites CI job: merge-pr.sh has no local fix left, and the test the job was added to run is one of the 21 it skips
+- **Issue #1368** (closed): Extract the synthesis flow identity once per shuffled variant
+- **Issue #1319** (closed): Re-run item 3 DRC at the pinned klt: the tier report marks the cited run's deck stale
+- **Issue #865** (closed): Retire the two one-off reducers of the OpenRCX cross-check (spef-net-compare.py, sta-matrix-report.py) and their self-tests
+- **Issue #1292** (closed): Reuse the existing staged-file success run in the discovery fixture
+- **Issue #1359** (closed): Handle the fleet stager KLT override before automatic discovery
+- **Issue #1353** (closed): Source pin-check fixture locations from check_pins.py
+- **Issue #1310** (closed): Collect record field continuations in one pass
+- **Issue #1316** (closed): Require the selected PDK in both equivalence liberty staging helpers
+- **Issue #1352** (closed): Replace the repo-utils self-test’s private environment overlay with patch.dict
+- **Issue #1345** (closed): Read the mutation self-test’s stub request log once per run
+- **Issue #777** (closed): Attest README.md, docs/environment.md and ci.yml by presence in T1 item 10: their content hashes forced 33 re-attestations and nothing else reads them
+- **Issue #1300** (closed): Bump the klt pin from 0.8.0 to 0.10.x and move item 10 to klt's presence/yaml attestation entries
+- **Issue #1317** (closed): Remove single-use pin path aliases from the fleet stager
+- **Issue #1313** (closed): Count record-lint diagnostics without retaining printed messages
+- **Issue #1293** (closed): Read setup retry fixture pins with the shared pin-block parser
+- **Issue #1344** (closed): Fold the committed v3 stale-record case into the v2-to-v3 hash probe
+- **Issue #1315** (closed): Scan pin-bump stub transcripts in one awk pass
+- **Issue #1294** (closed): Scope the offline mint fixture’s temporary overrides with unittest.mock
+- **Issue #1367** (closed): Remove the redundant YoWASP digest re-pin case
+- **Issue #1364** (closed): Drop unused SPICE converter instance state
+- **Issue #1296** (closed): Keep one KLT duplicate-assignment fixture with the end-of-file case
+- **Issue #1360** (closed): Remove manual PATH restoration from _path_standins.py
+- **Issue #1324** (closed): Deduplicate PASS/FAIL reporting in test_check_artifact_manifests.py
+- **Issue #1335** (closed): Use patch.dict to restore the exhaustive fake-DUT test environment
+- **Issue #1363** (closed): Share the CI installer expectations across success and failure tests
+- **Issue #1298** (closed): Stop reading the open_pdks pin at the first matching assignment
+- **Issue #1311** (closed): Read the setup pin block through one iterator
+- **Issue #1318** (closed): Keep the sorted test names in run_widths and remove the single-use test_names helper
+- **Issue #1320** (closed): Use the shared equality assertion for empty suite markers
+- **Issue #1365** (closed): Drop the unused launch list from test_synth_order_sensitivity.py’s run_cli return value
+- **Issue #1287** (closed): Use one whole-tree fallback in the artifact manifest checker
+- **Issue #1338** (closed): Share the date-time and hex pattern between the filename and prose regexes
+- **Issue #1362** (closed): Remove unused log_warn and YELLOW from Loom runtime capability checker
+- **Issue #1290** (closed): Avoid building temporary match lists in the Supersedes bullet check
+- **Issue #1295** (closed): Reuse the checked OpenRCX rule path for Tcl and the summary
+- **Issue #1309** (closed): Resolve and validate the OpenRCX output directory in one Python process
+- **Issue #1328** (closed): Skip eight unused klt launchers in the fleet stager self-test
 - **Issue #1288** (closed): Set up the fleet submitter stand-in when the command is checked
 - **PR #1341**: Set up the fleet submitter stand-in when the command is checked
 - **Issue #1308** (closed): Reuse fail() for unclassified self-tests in the discovery runner
