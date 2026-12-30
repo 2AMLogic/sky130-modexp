@@ -206,15 +206,12 @@ def _extract_prose_fields(text: str) -> dict:
         sub_content = []
         while j < len(lines):
             nxt = lines[j]
-            if not nxt.strip():
-                break  # blank line ends this field's block
-            if re.match(r"^-\s+\*\*.+?\*\*:", nxt.strip()) and not nxt.startswith((" ", "\t")):
-                break  # next top-level bullet
-            if nxt.startswith((" ", "\t")):
-                sub_content.append(nxt.strip())
-                j += 1
-                continue
-            break
+            continuation = nxt.strip()
+            # A blank or non-indented line ends this field's block.
+            if not continuation or not nxt.startswith((" ", "\t")):
+                break
+            sub_content.append(continuation)
+            j += 1
         if not value and sub_content:
             value = " ".join(sub_content)
         elif value and sub_content:
@@ -230,7 +227,7 @@ def _extract_prose_fields(text: str) -> dict:
                 parts.append(line)
             value = " ".join(parts)
         fields[name] = value
-        i = j if j > i + 1 else i + 1
+        i = j
     return fields
 
 
