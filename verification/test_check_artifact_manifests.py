@@ -26,6 +26,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check, failures
+
 CHECKER = Path(__file__).resolve().parent / "check_artifact_manifests.py"
 BLOB = b"raw evidence bytes\n"
 SHA = hashlib.sha256(BLOB).hexdigest()
@@ -38,7 +40,6 @@ GOOD = {
     }],
 }
 IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
-failures: list[str] = []
 
 
 def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | None = None) -> None:
@@ -55,10 +56,7 @@ def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | 
         rc = subprocess.run(
             [sys.executable, str(CHECKER), "--repo-root", str(root)], capture_output=True
         ).returncode
-    ok = rc == want_rc
-    print(("PASS " if ok else "FAIL ") + f"{label} (rc={rc}, want {want_rc})")
-    if not ok:
-        failures.append(label)
+    check(f"{label} (rc={rc}, want {want_rc})", rc == want_rc)
 
 
 def run_base_case(
@@ -101,9 +99,8 @@ def run_base_case(
         )
         rc = proc.returncode
     ok = rc == want_rc
-    print(("PASS " if ok else "FAIL ") + f"{label} (rc={rc}, want {want_rc})")
+    check(f"{label} (rc={rc}, want {want_rc})", ok)
     if not ok:
-        failures.append(label)
         print(proc.stdout + proc.stderr)
 
 
@@ -138,9 +135,8 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
     want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
     ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "HEAD^")
-    print(("PASS " if ok else "FAIL ") + f"{label} (rc={proc.returncode}, want 1)")
+    check(f"{label} (rc={proc.returncode}, want 1)", ok)
     if not ok:
-        failures.append(label)
         print(proc.stdout + proc.stderr)
 
 
