@@ -253,16 +253,19 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     def negated(id_start: int) -> bool:
         # An id is negated only if a cue precedes it within the same
         # sentence; a sentence break re-opens affirmative claims.
-        prior = [c for c in cues if c.end() <= id_start]
-        if not prior:
-            return False
-        return _SENTENCE_BREAK_RE.search(bullet, prior[-1].end(), id_start) is None
+        for cue in reversed(cues):
+            if cue.end() <= id_start:
+                return _SENTENCE_BREAK_RE.search(bullet, cue.end(), id_start) is None
+        return False
 
-    ids = list(_SUPERSEDES_BULLET_ID_RE.finditer(bullet))
     # Exemption is per occurrence: an id affirmed in one sentence stays
     # claimed even if a later sentence negates (or merely mentions) it, and
     # an affirmed id is not retracted by a separate negated mention.
-    claimed = {m.group(0) for m in ids if not negated(m.start())}
+    claimed = {
+        m.group(0)
+        for m in _SUPERSEDES_BULLET_ID_RE.finditer(bullet)
+        if not negated(m.start())
+    }
     meta_set = set(meta_ids)
     errors = []
     missing = sorted(meta_set - claimed)
