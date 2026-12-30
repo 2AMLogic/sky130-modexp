@@ -147,9 +147,10 @@ def record(label: str, ok: bool, detail: str = "") -> None:
 def _env(**overrides: str) -> Iterator[None]:
     """Overlay `overrides` onto `os.environ` for the duration of the block.
 
-    Restores the whole mapping on exit (the same clear + reload the
-    precedence case does by hand), so a `CROSS_CHECK_*` value planted here
-    to prove the runner overrides it cannot leak into a later case.
+    Restores the whole mapping on exit, including anything added or removed
+    inside the block, so a `CROSS_CHECK_*` value planted here to prove the
+    runner overrides it cannot leak into a later case. The precedence case's
+    resolver probe relies on the same cleanup for its `PATH` and `KLT`.
     """
     saved = dict(os.environ)
     os.environ.update(overrides)
@@ -448,20 +449,17 @@ def case_resolve_klt_precedence() -> None:
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
-        saved_env = dict(os.environ)
         saved_executable = sys.executable
-        try:
-            os.environ["PATH"] = path_env
-            if klt is None:
-                os.environ.pop("KLT", None)
-            else:
-                os.environ["KLT"] = klt
-            sys.executable = str(fake_root / ".venv" / "bin" / "python")
-            return resolve_klt(preferred=preferred)
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_env)
-            sys.executable = saved_executable
+        with _env(PATH=path_env):
+            try:
+                if klt is None:
+                    os.environ.pop("KLT", None)
+                else:
+                    os.environ["KLT"] = klt
+                sys.executable = str(fake_root / ".venv" / "bin" / "python")
+                return resolve_klt(preferred=preferred)
+            finally:
+                sys.executable = saved_executable
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-resolve-klt-") as td:
         tmp = Path(td)
