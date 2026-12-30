@@ -29,6 +29,8 @@
 #   F. the four fail-closed exits a green build can never exercise: either
 #      manifest missing, the glob matching nothing, and every suite skipped
 #   G. argument validation
+#   I. suite output (stdout and stderr) streams while the suite is running, and
+#      an unterminated last line does not swallow `::endgroup::`
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -319,6 +321,31 @@ out=$("$RUNNER" --help 2>&1)
 rc=$?
 assert_eq "(k) --help exits 0" "0" "$rc"
 assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
+
+# ---------------------------------------------------------------------------
+echo "(I) suite output streams live and the group closes on its own line"
+# ---------------------------------------------------------------------------
+# The suite inspects the runner's log WHILE it is still running, so this needs
+# no sleeps: a runner that buffers the transcript has written neither line yet.
+mkdir -p "$SANDBOX/live"
+cat >"$SANDBOX/live/test-live.sh" <<'EOF'
+echo "live stdout"
+echo "live stderr" >&2
+grep -qx "live stdout" "$LIVE_LOG" && grep -qx "live stderr" "$LIVE_LOG" || exit 3
+printf 'unterminated tail'
+exit 7
+EOF
+fresh_markers
+LIVE_LOG="$TMPROOT/live.log"
+# shellcheck disable=SC2094  # reading the log while it is written is the test
+LIVE_LOG="$LIVE_LOG" run_runner --glob 'live/test-*.sh' >"$LIVE_LOG"
+rc=$?
+out=$(cat "$LIVE_LOG")
+assert_eq "(a) exit 1 for the failing suite" "1" "$rc"
+assert_contains "(b) both streams were visible before the suite exited" \
+    "FAILED: live/test-live.sh (exit 7)" "$out"
+assert_contains "(c) ::endgroup:: starts its own line after unterminated output" \
+    $'unterminated tail\n::endgroup::\n' "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks

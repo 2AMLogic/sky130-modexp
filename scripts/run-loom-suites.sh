@@ -66,14 +66,13 @@
 # suite was skipped.
 
 # Deliberately NOT `set -e`. This script is invoked from a GitHub Actions
-# `run:` block, whose default shell is `bash -eo pipefail`; under `-e` a suite
-# that exits non-zero would make the `out=$(bash "$f" 2>&1)` assignment abort
-# the whole step immediately, before the pass/fail classification below ever
-# runs -- silently turning every suite AFTER the first failing one into a false
-# "did not run" pass, which is exactly the blind spot the jobs calling this
-# script exist to close. `set +e` overrides the inherited runner default so
-# every suite runs and each rc is classified explicitly. This rationale is now
-# stated once, here, instead of once per copy.
+# `run:` block, whose default shell is `bash -eo pipefail`, and every selected
+# suite must run and receive a verdict even after an earlier one fails --
+# otherwise the suites AFTER the first failure become a false "did not run"
+# pass, which is exactly the blind spot the jobs calling this script exist to
+# close. `set +e` states that here, and each suite's status is captured with
+# `|| rc=$?` while its output streams straight into the log group (not buffered,
+# so a stalled or timed-out suite still shows how far it got).
 set +e -u -o pipefail
 
 glob=
@@ -190,10 +189,11 @@ for f in "${suites[@]}"; do
     continue
   fi
   echo "::group::$f"
-  out=$(bash "$f" 2>&1)
-  rc=$?
-  printf '%s\n' "$out"
-  echo "::endgroup::"
+  rc=0
+  bash "$f" 2>&1 || rc=$?
+  # The leading newline keeps `::endgroup::` on its own line even when the
+  # suite's last write was unterminated.
+  printf '\n::endgroup::\n'
 
   # NOTE: the resolve-var suite used to be carved out here, with its cases
   # (i)/(j) tolerated as a known pre-existing failure (#96). That carve-out is
