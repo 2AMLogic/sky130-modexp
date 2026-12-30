@@ -31,10 +31,11 @@ The hook's contract, each part held to here:
 Method: lay out a throwaway checkout -- the real hook, the real
 `scripts/pin-env.sh`, `scripts/klt-pin.sh` and `inventory-item10.json`, a
 stand-in for every path the inventory attests, and a placeholder envelope --
-as a git repository with one commit. That seed is built once; every case
-copies it, `.git` included, and runs the real hook in its own copy as a
-child with a fixture-only environment: a `$PATH` of symlinks to `bash`,
-`env`, `git`, `python3` and `dirname`, plus a stub `uvx` for the cases that leave `$KLT`
+as a git repository with one commit. That seed is built once, as is one
+directory of symlinks to the allowlisted host commands (`TOOLS`); every case
+copies the seed, `.git` included, and runs the real hook in its own copy as a
+child with a fixture-only environment: a `$PATH` of that shared directory,
+plus its own stub directory holding `uvx` for the cases that leave `$KLT`
 unset, so no host `klt` or `uvx` can be reached. The stub `klt` answers
 `--version` and the one `signoff --attest` argv and hard-errors on anything
 else; like the pinned klt it prints its report to stdout and writes the
@@ -205,10 +206,22 @@ def build_seed(root: Path, hygiene: list[str]) -> Path:
     return repo
 
 
-class Fixture:
-    """One case's private copy of the seed checkout, with its own tools and stubs."""
+def build_tools(root: Path) -> Path:
+    """The directory of allowlisted host-tool symlinks that every case's `$PATH` shares."""
+    tools = root / "tools"
+    tools.mkdir()
+    for name in TOOLS:
+        found = shutil.which(name)
+        if found is None:
+            raise RuntimeError(f"{name} is not on $PATH; the hook's $PATH cannot be built")
+        (tools / name).symlink_to(found)
+    return tools
 
-    def __init__(self, root: Path, seed: Path, klt_ver: str) -> None:
+
+class Fixture:
+    """One case's private copy of the seed checkout, with its own stubs."""
+
+    def __init__(self, root: Path, seed: Path, tools: Path, klt_ver: str) -> None:
         self.klt_ver = klt_ver
         self.repo = root / "checkout"
         self.home = root / "home"
@@ -216,13 +229,7 @@ class Fixture:
         shutil.copytree(seed, self.repo, symlinks=True)
         self.hook = self.repo / HOOK_REL
         self.envelope = self.repo / ENVELOPE_REL
-        self.tools = root / "tools"
-        self.tools.mkdir()
-        for name in TOOLS:
-            found = shutil.which(name)
-            if found is None:
-                raise RuntimeError(f"{name} is not on $PATH; the hook's $PATH cannot be built")
-            (self.tools / name).symlink_to(found)
+        self.tools = tools
         self.bin = root / "bin"
         self.bin.mkdir()
         self.stub_klt = self._install(self.bin / "klt", STUB_KLT)
@@ -252,7 +259,7 @@ class Fixture:
         """Run the real hook in the checkout; return (exit status, stdout, stderr).
 
         The child's whole environment is the fixture's: a `$PATH` holding
-        only the tool symlinks and, when `uvx` is set, the stub directory,
+        only the shared tool directory and, when `uvx` is set, the stub directory,
         what the stubs read, and `$KLT` when the case gives one. Nothing is
         inherited, so a host `klt` or `uvx` is unreachable whatever is
         installed."""
@@ -542,8 +549,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="docs-post-stage-seed-") as seed_dir:
         try:
             seed = build_seed(Path(seed_dir).resolve(), hygiene)
+            tools = build_tools(Path(seed_dir).resolve())
         except Exception:
-            check("the seed checkout can be built", False, traceback.format_exc(limit=3))
+            check("the seed checkout and tool directory can be built", False, traceback.format_exc(limit=3))
             print()
             print(f"{len(failures)} check(s) FAILED")
             return 1
@@ -551,7 +559,7 @@ def main() -> int:
         def run(name: str, body, *extra) -> None:
             with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
                 try:
-                    body(Fixture(Path(td).resolve(), seed, klt_ver), *extra)
+                    body(Fixture(Path(td).resolve(), seed, tools, klt_ver), *extra)
                 except Exception:
                     check(f"{name}: no exception", False, traceback.format_exc(limit=3))
 
