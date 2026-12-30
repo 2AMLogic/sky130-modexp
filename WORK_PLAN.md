@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T00:31:17Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T03:32:53Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -27,7 +27,6 @@ _None._
 - **#224**: Run a real cross_check --mint-record on a fleet worker and verify the manifest *(held)*
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(held)*
 - **#702**: Supersede the live width cross-check record that claims no repetition *(held)*
-- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
 - **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(held)*
 
 ## Ready
@@ -47,31 +46,14 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
-- **#960**: Let write_executable create the stub directories in the cross-check self-tests
-- **#962**: Batch the installer wiring controls in one workflow fixture
-- **#965**: Use one Python stub for CI installer success and pip failure
-- **#966**: Simplify the self-test classifier’s binary read with Path.read_bytes()
-- **#967**: Drop the unused liberty override from the caller-request self-test fixture
-- **#968**: Run the prefixed Loom fixture once for matching and reason checks
-- **#970**: Use the empty-index fixture to test newly tracked self-tests
-- **#972**: Make run_base_case always write the valid artifact manifest
-- **#973**: Drop the unused tol argument from the SPEF self-test’s approx helper
+- **#1025**: Reuse the default wrapper probes in the OpenRCX self-test
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
-- **#974**: test: use one Python stub for CI installer success and pip failure
-- **#975**: test: run the prefixed Loom fixture once for matching and reason checks
-- **#976**: test: make run_base_case always write the valid artifact manifest
-- **#977**: test: check newly tracked self-tests in the empty-index fixture
-- **#978**: test: drop the unused tol argument from the SPEF self-test's approx helper
-- **#979**: test: let write_executable create the stub directories in the cross-check self-tests
-- **#980**: test: drop unused liberty override from the caller-request fixture
-- **#983**: test: batch the installer wiring controls in one workflow fixture
-- **#984**: Simplify the self-test classifier's binary read with Path.read_bytes()
+- **#1035**: test: reuse the default wrapper probes in the OpenRCX self-test
 
 ## Approved (Awaiting Merge)
 
@@ -84,7 +66,6 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
-- **#927**: Try new place-and-route settings against the slow-corner periods and record what closes *(curated)*
 - **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
@@ -109,18 +90,12 @@ Issues carrying `loom:curated`.
 - **#931**: Remove the --json second-report option from the synthesis-order sensitivity driver *(hermit)* *(held)*
 - **#950**: Run the exhaustive WIDTH 4 and 5 sweep once in CI instead of twice *(hermit)* *(held)*
 - **#955**: Remove the unused limit argument from klt_error_message and keep the 600-character stderr fallback *(hermit)* *(held)*
-- **#960**: Let write_executable create the stub directories in the cross-check self-tests *(hermit)*
-- **#962**: Batch the installer wiring controls in one workflow fixture *(hermit)*
-- **#965**: Use one Python stub for CI installer success and pip failure *(hermit)*
-- **#966**: Simplify the self-test classifier’s binary read with Path.read_bytes() *(hermit)*
-- **#967**: Drop the unused liberty override from the caller-request self-test fixture *(hermit)*
-- **#968**: Run the prefixed Loom fixture once for matching and reason checks *(hermit)*
-- **#970**: Use the empty-index fixture to test newly tracked self-tests *(hermit)*
 - **#971**: Remove the unused limit and per_entry arguments from _failing_tests_block and keep the 600 and 300 bounds *(hermit)* *(held)*
-- **#972**: Make run_base_case always write the valid artifact manifest *(hermit)*
-- **#973**: Drop the unused tol argument from the SPEF self-test’s approx helper *(hermit)*
-- **#981**: Replace _mut_script and _mut_doc with _mut_file in test_check_pins.py *(hermit)*
-- **#982**: Use one fixture runner in the docs post-stage self-test *(hermit)*
+- **#1015**: Invoke the isolated Python self-test runner directly and retire its Bash wrapper *(hermit)* *(held)*
+- **#1018**: Fix the shared run_modexp timeout at 20,000 cycles and remove its unused override *(hermit)* *(held)*
+- **#1029**: Exercise the real run_width default in the first-mismatch self-test *(hermit)*
+- **#1031**: Share the artifact-store self-test assertion for failed writes *(hermit)*
+- **#1032**: Assert the unclassified discovery transcript once *(hermit)*
 
 ## Epics
 
@@ -132,13 +107,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 5 |
+| Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 11 |
-| Held, no other bucket | 5 |
-| PRs awaiting review | 10 |
+| In Progress (`loom:building`) | 2 |
+| Held, no other bucket | 4 |
+| PRs awaiting review | 2 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 3 |
-| Architect / Hermit proposals | 32 |
+| Curated | 2 |
+| Architect / Hermit proposals | 26 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
