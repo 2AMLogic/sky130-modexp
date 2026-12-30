@@ -7,12 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T20:56:43Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T21:12:35Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#1413**: Define the default venv Python path once in verification/_repo_utils.py *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -47,14 +47,8 @@ Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
 - **#1385**: Define the default venv Python path once in verification/_repo_utils.py
-- **#1387**: Share the evidence linter’s experiment-directory lookup
-- **#1392**: Capture launcher provisioning calls in the existing test transcript
-- **#1396**: Write launch markers into the stale and symlink test stubs in one pass
 - **#1397**: Derive KLT pin-check mutations from the active release
-- **#1427**: Share the stub log and run summary readers in the two equivalence self-tests
 - **#1431**: Inline the single KLT stub installation in the gate-level self-test
-- **#1437**: Use one checked mktemp preflight for the Bash harnesses
-- **#1438**: Deduplicate OpenRCX corner flags while parsing
 - **#1441**: Fold the mixed cocotb fixture into the multi-name import case
 - **#1443**: Share retry command extraction across pip and Ciel setup tests
 - **#1444**: Inline the single-use last_line helper in the OpenRCX symlink probe
@@ -63,35 +57,28 @@ Issues currently being built (`loom:building`).
 - **#1447**: Inline the collection verdict checks in the fleet corner self-test
 - **#1448**: Remove the copied release number from the RTL proof summary assertion
 - **#1449**: Derive the vendored module’s expected top level from its scratch checkout
-- **#1450**: Resolve the default OpenROAD pin file once
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt
-- **#1430**: test: derive KLT pin-check mutations from the active release
-- **#1452**: test: share retry command extraction across pip and Ciel setup tests
-- **#1453**: Deduplicate OpenRCX corner flags while parsing
-- **#1454**: Fold the mixed cocotb fixture into the multi-name import case
-- **#1455**: Inline the single-use last_line helper in the OpenRCX symlink probe
-- **#1456**: Inline the collection verdict checks in the fleet corner self-test
-- **#1457**: Filter pure additions in the record linter's Git diff
-- **#1458**: Resolve the default OpenROAD pin file once
-- **#1459**: Derive the vendored module's expected top level from its scratch checkout
-- **#1460**: Share one checked mktemp preflight across the Bash harnesses
-- **#1461**: Use the shared-input CLI test for committed stale hashes
-- **#1462**: Remove the copied release number from the RTL proof summary assertion
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1414**: Share the evidence linter's experiment-directory lookup
-- **#1416**: Capture launcher provisioning calls in the existing test transcript
-- **#1423**: Write launch markers into the stale and symlink test stubs in one pass
-- **#1436**: test: inline the single KLT stub installation in the gate-level self-test
-- **#1439**: Share the stub log and run summary readers in the two equivalence self-tests
+- **#1413**: Define the default venv Python path once in verification/_repo_utils.py — closes #1385 *(held: champion merge-risk hold)*
+- **#1430**: test: derive KLT pin-check mutations from the active release — closes #1397
+- **#1436**: test: inline the single KLT stub installation in the gate-level self-test — closes #1431
+- **#1452**: test: share retry command extraction across pip and Ciel setup tests — closes #1443
+- **#1454**: Fold the mixed cocotb fixture into the multi-name import case — closes #1441
+- **#1455**: Inline the single-use last_line helper in the OpenRCX symlink probe — closes #1444
+- **#1456**: Inline the collection verdict checks in the fleet corner self-test — closes #1447
+- **#1457**: Filter pure additions in the record linter's Git diff — closes #1446
+- **#1459**: Derive the vendored module's expected top level from its scratch checkout — closes #1449
+- **#1461**: Use the shared-input CLI test for committed stale hashes — closes #1445
+- **#1462**: Remove the copied release number from the RTL proof summary assertion — closes #1448
 
 ## Proposed
 
@@ -99,7 +86,7 @@ Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
 - **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(curated)* *(held)*
-- **#1421**: Keep guard-hook diagnostic text in the suite runner *(hermit)* *(curated)* *(held)*
+- **#1421**: Keep guard-hook diagnostic text in the suite runner *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
@@ -124,10 +111,13 @@ Issues carrying `loom:curated`.
 - **#1395**: Use the shared executable-stub writer for fleet stand-ins *(hermit)* *(held)*
 - **#1404**: Batch the Supersedes bullet fixtures into two record-linter runs *(hermit)* *(held)*
 - **#1406**: Test Markdown continuation parsing without a seeded repository *(hermit)* *(held)*
-- **#1421**: Keep guard-hook diagnostic text in the suite runner *(hermit)* *(curated)* *(held)*
+- **#1421**: Keep guard-hook diagnostic text in the suite runner *(hermit)* *(held)*
 - **#1442**: Check KLT Git URLs and literal installer versions in the same CI workflow *(hermit)* *(held)*
 - **#1451**: Count SPEF net markers with a literal scan *(hermit)*
 - **#1463**: Share the two-argument shift across Loom suite runner options *(hermit)*
+- **#1465**: Skip the equivalence request copy for in-place runs *(hermit)*
+- **#1466**: Use the mint CLI launcher’s temporary directory for the width transcript checks *(hermit)*
+- **#1467**: Use a path-to-variable mapping for shared pin files *(hermit)*
 
 ## Epics
 
@@ -137,15 +127,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 19 |
-| Held, no other bucket | 4 |
-| PRs awaiting review | 13 |
-| Approved PRs awaiting merge | 5 |
+| In Progress (`loom:building`) | 12 |
+| Held, no other bucket | 5 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 11 |
 | Curated | 3 |
-| Architect / Hermit proposals | 25 |
+| Architect / Hermit proposals | 28 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
