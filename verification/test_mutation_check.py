@@ -83,7 +83,6 @@ import contextlib
 import io
 import json
 import os
-import stat
 import sys
 import tempfile
 from collections import Counter
@@ -96,6 +95,7 @@ import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 import mutation_check  # noqa: E402
 from _check import check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from mutation_check import Mutant  # noqa: E402
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
@@ -236,9 +236,7 @@ class Fixture:
         self.stub_bin = tmp / "stub-bin"
         self.stub_bin.mkdir()
         for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
-            path = self.stub_bin / name
-            path.write_text(text)
-            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+            write_executable(self.stub_bin / name, text)
         self.log = tmp / "requests.jsonl"
         self.tempfile_asked = False
 
