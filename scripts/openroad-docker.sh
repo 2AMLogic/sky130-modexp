@@ -134,11 +134,14 @@ if [ -n "${PIN_FILE}" ]; then
     echo "FATAL: OPENROAD_PIN_FILE=${PIN_FILE} is not a readable file." >&2
     exit 1
   fi
-elif [ -r "$(dirname "${BASH_SOURCE[0]}")/setup-env.sh" ]; then
-  PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
 else
-  echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
-       "this script); skipping the PDK revision check." >&2
+  DEFAULT_PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
+  if [ -r "${DEFAULT_PIN_FILE}" ]; then
+    PIN_FILE="${DEFAULT_PIN_FILE}"
+  else
+    echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
+         "this script); skipping the PDK revision check." >&2
+  fi
 fi
 PIN_REV=""
 if [ -n "${PIN_FILE}" ]; then
