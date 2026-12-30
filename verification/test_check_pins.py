@@ -32,7 +32,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Iterator
 
-from check_pins import parse_pin_block
+from check_pins import parse_pin_block, parse_pin_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -46,20 +46,24 @@ CI_REL = Path(".github/workflows/ci.yml")
 FIXTURE_FILES = (KLT_PIN_REL, COCOTB_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL)
 
 
-def _read(rel: Path) -> str:
+def _source(rel: Path) -> Path:
     path = REPO_ROOT / rel
     if not path.is_file():
         raise RuntimeError(f"missing {rel}; self-test fixture cannot be built")
-    return path.read_text(encoding="utf-8")
+    return path
+
+
+def _read(rel: Path) -> str:
+    return _source(rel).read_text(encoding="utf-8")
 
 
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
-    text = _read(rel)
-    m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
-    if not m:
+    # Decode from bytes: a text-mode read would hide carriage returns from the parser.
+    value = parse_pin_file(_source(rel).read_bytes().decode("utf-8"), rel, name)
+    if value is None:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
-    return m.group(1)
+    return value
 
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
