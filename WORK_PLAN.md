@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T10:45:49Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T14:32:20Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -33,11 +33,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1132**: Reuse the bare SHA-256 helper in the OpenRCX self-test
-- **#1134**: Generate the gate-level PDK reply fixtures in one Python invocation
-- **#1135**: Reuse write_executable for the mutation self-test’s two tool stubs
-- **#1137**: Delegate fleet stager self-test reporting to shared check while keeping its counter
-- **#1139**: Write one JSONL row per stub uvx invocation
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -50,24 +46,20 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1125**: Reuse successful fleet stager runs for the five quoted paths
-- **#1127**: Count transcript reads in the existing all-killed mutation self-test
-- **#1136**: Inline broken-pin fixture setup and expected diagnostics in the design-env self-test
-- **#1138**: Check live Loom suite logs with the existing mid-list failure fixture
+- **#1199**: Stage each synthetic PDK tree once in the gate-level shell self-test
+- **#1203**: Pass STUB_STAGE_FILES input into fleet collection assertions
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
-- **#1141**: Check live Loom suite logs with the existing mid-list failure fixture
-- **#1142**: test: count transcript reads in the existing all-killed mutation self-test
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1130**: test: reuse successful fleet stager runs for the five quoted paths — closes #1125
+- **#1214**: Reuse the staged-file mapping in fleet collection assertions — closes #1203
 
 ## Proposed
 
@@ -104,7 +96,14 @@ Issues carrying `loom:curated`.
 - **#1092**: Use the suite glob in the all-skipped error and drop the separate label *(hermit)* *(held)*
 - **#1111**: Test both base-ref outcomes against the same legacy blob history *(hermit)* *(held)*
 - **#1133**: Stage WORK_LOG and README in sequence in the docs hook self-test *(hermit)* *(held)*
-- **#1140**: Snapshot OpenRCX fixture input digests before the five override runs *(hermit)*
+- **#1178**: Reuse the plain mint for the sampling-description checks *(hermit)* *(held)*
+- **#1198**: Forward the PyPI distribution directly in pin_env_ci_install *(hermit)* *(held)*
+- **#1215**: Read the pip transcript once per setup retry case *(hermit)*
+- **#1217**: Stage the RTL liberty directly without a synthetic equivalence request *(hermit)*
+- **#1218**: Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages *(hermit)*
+- **#1219**: Reuse the two fixture manifest paths in the Loom suite-runner self-test *(hermit)*
+- **#1220**: Make netlist validation failures always fatal in spice_to_verilog.py and remove the --check switch *(hermit)*
+- **#1221**: Return the validated fleet shard slices directly *(hermit)*
 
 ## Epics
 
@@ -117,12 +116,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 5 |
-| In Progress (`loom:building`) | 5 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 3 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 2 |
-| Architect / Hermit proposals | 27 |
+| Architect / Hermit proposals | 34 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
