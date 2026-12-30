@@ -299,25 +299,20 @@ gl_diff() {
 }
 # expect_gate_level_runs <label> <reply file> <libs.ref> <format> [runner options...]: a usable
 # reply carries the runner through to the simulator -- exit 7, the simulator stub's own status
-# -- with the path intact, after exactly one decode; the netlist is regenerated unless
-# --no-regen is given
+# -- with the path intact, after exactly one decode, with the netlist regenerated
 expect_gate_level_runs() {
-  local label="$1" reply="$2" libs_ref="$3" format="$4" regen=1 arg rc why regen_out=""
+  local label="$1" reply="$2" libs_ref="$3" format="$4" rc why
   shift 4
-  for arg in "$@"; do [ "${arg}" = --no-regen ] && regen=0; done
   run_gate_level "${reply}" 0 "$@"; rc=$?
-  if [ "${regen}" -eq 1 ]; then
-    regen_out="
-== regenerating gadget_post_route.v from the layout extraction ==
-"
-  fi
   why=""
   [ "${rc}" -eq 7 ] || why="exit ${rc}, wanted 7"
   gl_diff "stdout" "$(cat "${GL}/scratch/stdout")" "== resolving sky130A PDK ==
   libs.ref: ${libs_ref}
   version:  stub v1
   linked pdk-primitives.v, pdk-sky130_fd_sc_hd.v
-${regen_out}
+
+== regenerating gadget_post_route.v from the layout extraction ==
+
 == klt functional-verification (post-route gate-level) =="
   gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" ""
   gl_diff "klt calls" "$(cat "${GL}/scratch/klt.first-arg")" "pdk
@@ -328,9 +323,8 @@ ${format}"
     "${libs_ref}/sky130_fd_sc_hd/verilog/primitives.v"
   gl_diff "pdk-sky130_fd_sc_hd.v" "$(readlink "${GLV}/pdk-sky130_fd_sc_hd.v" 2>/dev/null)" \
     "${libs_ref}/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v"
-  if [ "${regen}" -eq 1 ]; then
-    gl_diff "regenerator arguments" "$(cat "${GL}/scratch/regen.args" 2>/dev/null)" \
-      "${GL}/layout/lvs/gadget_layout_abstracted.spice
+  gl_diff "regenerator arguments" "$(cat "${GL}/scratch/regen.args" 2>/dev/null)" \
+    "${GL}/layout/lvs/gadget_layout_abstracted.spice
 ${libs_ref}/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef
 ${GLV}/gadget_post_route.v
 --report
@@ -338,13 +332,8 @@ ${GL}/layout/lvs/gadget_layout_extract_report.json
 --top
 gadget
 --check"
-    gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c
+  gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c
 ${GLV}/spice_to_verilog.py"
-  else
-    [ ! -e "${GL}/scratch/regen.args" ] && [ ! -e "${GLV}/gadget_post_route.v" ] \
-      || why="${why:+${why}; }regenerated the netlist under --no-regen"
-    gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c"
-  fi
   [ -z "$(ls -A "${GL}/scratch/tmp")" ] || why="${why:+${why}; }left a file in TMPDIR"
   if [ -z "${why}" ]; then
     ok "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)"
@@ -440,8 +429,8 @@ FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
 # simulator's own exit status.
 expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a space" \
   "${GL}/reply-space.json" "${GL_LIBS_SPACE}" json
-expect_gate_level_runs "run-gate-level-sim.sh --no-regen --format=text: a reply whose libs.ref has a space and a newline" \
-  "${GL}/reply-newline.json" "${GL_LIBS_NEWLINE}" text --no-regen --format=text
+expect_gate_level_runs "run-gate-level-sim.sh --format=text: a reply whose libs.ref has a space and a newline" \
+  "${GL}/reply-newline.json" "${GL_LIBS_NEWLINE}" text --format=text
 
 # Assert a pin file, sourced by itself in a clean shell (empty environment and
 # PATH), succeeds and sets its variable. The value lands in <result var> for the

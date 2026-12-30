@@ -351,11 +351,60 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     )
 
 
-def case_dangling_supersedes(repo: Path) -> None:
-    _add_record(
-        repo, "20260104-000000-abc1234", "20250101-000000-deadbee",
-        "fixture: supersedes a nonexistent record",
-    )
+# (record id, invalid `supersedes` value, the diagnostic that record must get)
+INVALID_SUPERSEDES = (
+    (
+        "20260104-000000-abc1234",
+        "20250101-000000-deadbee",
+        "supersedes `20250101-000000-deadbee`, which has no record",
+    ),
+    (
+        "20260107-000000-abc1234",
+        ["20260101-000000-abc1234", "20250101-000000-deadbee"],
+        "supersedes `20250101-000000-deadbee`, which has no record",
+    ),
+    (
+        "20260108-000000-abc1234",
+        ["20260101-000000-abc1234", "20260101-000000-abc1234"],
+        "supersedes lists `20260101-000000-abc1234` more than once",
+    ),
+    (
+        "20260109-000000-abc1234",
+        [42],
+        "invalid `supersedes`: list elements must be non-empty strings, got 42",
+    ),
+    (
+        "20260110-000000-abc1234",
+        ["none"],
+        "invalid `supersedes`: `none` is not valid inside a supersedes list",
+    ),
+    (
+        "20260111-000000-abc1234",
+        7,
+        'invalid `supersedes`: must be null, "none", a record id, '
+        "or a list of record ids, got int",
+    ),
+    (
+        "20260112-000000-abc1234",
+        ["20260112-000000-abc1234"],
+        "supersedes itself (`20260112-000000-abc1234`)",
+    ),
+)
+
+
+def case_invalid_supersedes(repo: Path) -> None:
+    """One record per `INVALID_SUPERSEDES` row, committed together and linted
+    in one run; each diagnostic is matched against its record's filename."""
+    for rid, supersedes, _ in INVALID_SUPERSEDES:
+        record_path(repo, "demo", rid).write_text(
+            make_record(
+                rid, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
+                supersedes=supersedes,
+            ),
+            encoding="utf-8",
+        )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
 def _add_record(
@@ -398,41 +447,6 @@ def _break_meta_json(text: str) -> str:
 
 def case_list_supersedes_valid(repo: Path) -> None:
     _add_record(repo, "20260106-000000-abc1234", ["20260101-000000-abc1234"], "fixture: list")
-
-
-def case_list_supersedes_dangling(repo: Path) -> None:
-    _add_record(
-        repo,
-        "20260107-000000-abc1234",
-        ["20260101-000000-abc1234", "20250101-000000-deadbee"],
-        "fixture: list with dangling id",
-    )
-
-
-def case_list_supersedes_duplicate(repo: Path) -> None:
-    _add_record(
-        repo,
-        "20260108-000000-abc1234",
-        ["20260101-000000-abc1234", "20260101-000000-abc1234"],
-        "fixture: duplicate ids",
-    )
-
-
-def case_list_supersedes_non_string(repo: Path) -> None:
-    _add_record(repo, "20260109-000000-abc1234", [42], "fixture: non-string element")
-
-
-def case_list_supersedes_none_element(repo: Path) -> None:
-    _add_record(repo, "20260110-000000-abc1234", ["none"], "fixture: none in list")
-
-
-def case_supersedes_wrong_type(repo: Path) -> None:
-    _add_record(repo, "20260111-000000-abc1234", 7, "fixture: int supersedes")
-
-
-def case_supersedes_self(repo: Path) -> None:
-    rid = "20260112-000000-abc1234"
-    _add_record(repo, rid, [rid], "fixture: self supersedes")
 
 
 def case_empty_list_supersedes(repo: Path) -> None:
@@ -732,10 +746,15 @@ CASES = [
         ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
     ),
     (
-        "supersedes naming a nonexistent record fails",
-        case_dangling_supersedes,
+        "seven invalid supersedes values each fail with their own diagnostic",
+        case_invalid_supersedes,
         1,
-        "which has no record",
+        (
+            *(f"{rid}.md: {reason}" for rid, _, reason in INVALID_SUPERSEDES),
+            # the append-only check is clean, so all seven errors are the records'
+            "OK: no append-only violations",
+            "FAIL: 7 record-lint error(s)",
+        ),
     ),
     (
         "list supersedes passes",
@@ -748,42 +767,6 @@ CASES = [
         case_empty_list_supersedes,
         0,
         "PASS: all records valid",
-    ),
-    (
-        "list supersedes naming a nonexistent record fails",
-        case_list_supersedes_dangling,
-        1,
-        "which has no record",
-    ),
-    (
-        "duplicate ids in one supersedes list fail",
-        case_list_supersedes_duplicate,
-        1,
-        "more than once",
-    ),
-    (
-        "non-string supersedes list element fails",
-        case_list_supersedes_non_string,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "`none` inside a supersedes list fails",
-        case_list_supersedes_none_element,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "wrong-typed supersedes fails without crashing",
-        case_supersedes_wrong_type,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "self-supersession fails",
-        case_supersedes_self,
-        1,
-        "supersedes itself",
     ),
     (
         "record named only inside a list is exempt from freshness",

@@ -27,7 +27,7 @@
 #
 # Usage:
 #   ./scripts/setup-env.sh
-#   ./scripts/setup-env.sh --pdk-root /custom/path
+#   ./scripts/setup-env.sh --pdk-root=/custom/path
 #
 # The resolved versions this script pins are recorded in
 # docs/environment.md -- update both together if you re-pin.
