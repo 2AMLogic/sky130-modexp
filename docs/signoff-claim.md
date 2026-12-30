@@ -135,8 +135,8 @@ bounds the JSON does not carry are stated here:
   rule and takes one number over the 150.87 um die, so it is **not** evidence
   that a minimum-density or CMP-fill requirement is met, and metal fill is
   still absent (below). **Antenna evidence exists, bounded**, and is a
-  separate claim from the DRC verdict: `klt erc --pdk sky130` at the pinned
-  klt passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
+  separate claim from the DRC verdict: `klt erc --pdk sky130` at klt 0.8.0,
+  the pin at the time, passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
   against 400; 18.35 against 75 on `li1`), while `met3` to `met5` are not
   graded by klt and rest on OpenROAD's `antenna_violation_count: 0` from the
   committed-layout place-and-route records alone. Record
