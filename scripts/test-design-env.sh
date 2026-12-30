@@ -815,30 +815,6 @@ done
 # setup-env.sh share the pin sandbox and keep their own stubs. Each broken state
 # of a pin is prepared once and every entry point that reads that pin is run
 # against it; the pin is restored after its last fault.
-# break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
-# the sandbox copy of that pin file that way, and print how to describe it
-break_pin() {
-  local file="$1/$2-pin.sh"
-  case "$4" in
-    missing)
-      rm -f "${file}"
-      printf 'is missing' ;;
-    unset)
-      grep -v "^$3=" "${REPO_ROOT}/scripts/$2-pin.sh" > "${file}"
-      printf 'declares no %s' "$3" ;;
-    empty)
-      printf '%s=""\n' "$3" > "${file}"
-      printf 'declares an empty %s' "$3" ;;
-  esac
-}
-# pin_fatal <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: the one
-# line an entry point prints, and nothing else, for that broken pin
-pin_fatal() {
-  case "$4" in
-    missing) printf 'FATAL: missing shared %s pin file %s' "$2" "$1/$2-pin.sh" ;;
-    *)       printf 'FATAL: %s did not define %s' "$1/$2-pin.sh" "$3" ;;
-  esac
-}
 run_entry_point() { # $1 = a pin consumer, run through its own stubs under conflicting ambient pin variables
   case "$1" in
     "${SIGNOFF_ENTRY_POINT}") run_signoff_check "${CHECK_VER}" KLT_VERSION="0.0.0-ambient" ;;
@@ -847,11 +823,25 @@ run_entry_point() { # $1 = a pin consumer, run through its own stubs under confl
   esac
 }
 broken_pin_cases() { # $1 = pin (klt|cocotb), $2 = variable, $3... = every entry point that reads that pin
-  local pin="$1" var="$2" fault what want entry_point out rc
+  local pin="$1" var="$2" fault file what want entry_point out rc
   shift 2
+  file="${PIN_SB}/scripts/${pin}-pin.sh"
   for fault in missing unset empty; do
-    what="$(break_pin "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
-    want="$(pin_fatal "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
+    # break the sandbox copy that way; want is the one line an entry point
+    # prints, and nothing else, for that broken pin
+    want="FATAL: ${file} did not define ${var}"
+    case "${fault}" in
+      missing)
+        rm -f "${file}"
+        what="is missing"
+        want="FATAL: missing shared ${pin} pin file ${file}" ;;
+      unset)
+        grep -v "^${var}=" "${REPO_ROOT}/scripts/${pin}-pin.sh" > "${file}"
+        what="declares no ${var}" ;;
+      empty)
+        printf '%s=""\n' "${var}" > "${file}"
+        what="declares an empty ${var}" ;;
+    esac
     for entry_point in "$@"; do
       out="$(run_entry_point "${entry_point}")"; rc=$?
       if [ "${rc}" -eq 1 ] && [ "${out}" = "${want}" ]; then
