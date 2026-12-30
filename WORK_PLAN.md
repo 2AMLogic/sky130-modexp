@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T22:59:42Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T23:12:15Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -62,10 +62,10 @@ PRs waiting on Judge (`loom:review-requested`).
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1413**: Define the default venv Python path once in verification/_repo_utils.py *(held: champion merge-risk hold)*
-- **#1457**: Filter pure additions in the record linter's Git diff *(held: champion merge-risk hold)*
-- **#1481**: test: compare complete execution marker lists in the suite-runner self-test
-- **#1492**: test: init git only for artifact-manifest cases that reach the collision scan
+- **#1413**: Define the default venv Python path once in verification/_repo_utils.py — closes #1385 *(held: champion merge-risk hold)*
+- **#1457**: Filter pure additions in the record linter's Git diff — closes #1446 *(held: champion merge-risk hold)*
+- **#1481**: test: compare complete execution marker lists in the suite-runner self-test — closes #1468
+- **#1492**: test: init git only for artifact-manifest cases that reach the collision scan — closes #860
 
 ## Proposed
 
@@ -110,6 +110,8 @@ Issues carrying `loom:curated`.
 - **#1500**: Inline the setup retry fixture’s single-use pin reader *(hermit)*
 - **#1501**: Drop the duplicate clean-seed run from test_check_records.py *(hermit)*
 - **#1502**: Reuse read_stub_calls for OpenRCX and fleet submitter argument logs *(hermit)*
+- **#1503**: Test the checklist and historical digest exemptions together *(hermit)*
+- **#1505**: Exercise KLT pin comment syntax during the version bump *(hermit)*
 
 ## Epics
 
@@ -128,6 +130,6 @@ _None._
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 4 |
 | Curated | 3 |
-| Architect / Hermit proposals | 33 |
+| Architect / Hermit proposals | 35 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
