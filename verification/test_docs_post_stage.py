@@ -255,16 +255,16 @@ class Fixture:
         (self.repo / rel).write_text(text, encoding="utf-8")
         self.git("add", "--", rel)
 
-    def run(self, *, klt: Path | None = None, uvx: bool = True, attest_rc: str = "0",
+    def run(self, *, use_stub_klt: bool = False, uvx: bool = True, attest_rc: str = "0",
             version: str | None = None, ambient: dict[str, str] | None = None,
             ) -> tuple[int | None, str, str]:
         """Run the real hook in the checkout; return (exit status, stdout, stderr).
 
         The child's whole environment is the fixture's: a `$PATH` holding
         only the shared tool directory and, when `uvx` is set, the shared stub
-        directory, what the stubs read, and `$KLT` when the case gives one. Nothing is
-        inherited, so a host `klt` or `uvx` is unreachable whatever is
-        installed."""
+        directory, what the stubs read, and, when `use_stub_klt` is set, `$KLT`
+        naming the stub. Nothing is inherited, so a host `klt` or `uvx` is
+        unreachable whatever is installed."""
         env = {
             "PATH": os.pathsep.join(([str(self.stubs)] if uvx else []) + [str(self.tools)]),
             "HOME": str(self.home), "TMPDIR": str(self.tmp),
@@ -274,8 +274,8 @@ class Fixture:
             "STUB_KLT": str(self.stub_klt), "STUB_ATTEST_RC": attest_rc,
             "STUB_VERSION": version or f"klt {self.klt_ver}",
         }
-        if klt is not None:
-            env["KLT"] = str(klt)
+        if use_stub_klt:
+            env["KLT"] = str(self.stub_klt)
         env.update(ambient or {})
         try:
             proc = subprocess.run([str(self.hook)], cwd=self.repo, env=env,
@@ -300,7 +300,7 @@ class Fixture:
 
 
 def case_nothing_staged(fx: Fixture) -> None:
-    rc, out, _ = fx.run(klt=fx.stub_klt)
+    rc, out, _ = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check("1 nothing staged: exit 0", rc == 0, f"rc={rc!r}")
     check("1 nothing staged: prints nothing", out == "", repr(out))
@@ -309,7 +309,7 @@ def case_nothing_staged(fx: Fixture) -> None:
 
 def case_work_log_staged(fx: Fixture) -> None:
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
-    rc, out, _ = fx.run(klt=fx.stub_klt)
+    rc, out, _ = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check("2 WORK_LOG.md staged: exit 0", rc == 0, f"rc={rc!r}")
     check("2 WORK_LOG.md staged: prints nothing", out == "", repr(out))
@@ -318,7 +318,7 @@ def case_work_log_staged(fx: Fixture) -> None:
 
 def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
-    rc, out, err = fx.run(klt=fx.stub_klt)
+    rc, out, err = fx.run(use_stub_klt=True)
     rows = fx.klt_rows()
     calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
     check("3 README.md staged: exit 0", rc == 0, f"rc={rc!r} err={err!r}")
@@ -335,7 +335,7 @@ def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
 
 def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
-    rc, out, err = fx.run(klt=fx.stub_klt, attest_rc="3")
+    rc, out, err = fx.run(use_stub_klt=True, attest_rc="3")
     calls = fx.klt_calls()
     check("4 failing attestation: klt's exit status is the hook's", rc == 3, f"rc={rc!r}")
     check("4 failing attestation: no path printed", out == "", repr(out))
@@ -351,7 +351,7 @@ def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
 def case_readme_beside_work_log(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
-    rc, out, _ = fx.run(klt=fx.stub_klt)
+    rc, out, _ = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check("6 README.md beside WORK_LOG.md: one attestation",
           rc == 0 and calls == [["--version"], attest],
@@ -364,7 +364,7 @@ def case_unstaged_edit(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, staged\n")
     (fx.repo / "README.md").write_text("stand-in README.md, edited again, unstaged\n",
                                        encoding="utf-8")
-    rc, out, err = fx.run(klt=fx.stub_klt)
+    rc, out, err = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check("7 unstaged edit: exit 1 before any klt", rc == 1 and calls == [],
           f"rc={rc!r} calls={calls!r}")
@@ -383,7 +383,7 @@ def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
         (fx.repo / other).unlink()
     else:
         fx.git("rm", "-q", "--cached", "--", other)
-    rc, out, err = fx.run(klt=fx.stub_klt)
+    rc, out, err = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check(f"14 README.md staged, {other} {how}: exit 1 before any klt",
           rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
@@ -405,7 +405,7 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
     else:
         text = "{\n"
     inventory.write_text(text, encoding="utf-8")
-    rc, out, err = fx.run(klt=fx.stub_klt)
+    rc, out, err = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check(f"15 inventory {how}, unstaged: exit 1 before any klt",
           rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
@@ -417,7 +417,7 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
 
 def case_klt_off_pin(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
-    rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
+    rc, out, err = fx.run(use_stub_klt=True, version="klt 9.9-stub")
     calls = fx.klt_calls()
     check("8 off-pin $KLT: exit 1, no attestation",
           rc == 1 and calls == [["--version"]], f"rc={rc!r} calls={calls!r}")
@@ -467,7 +467,7 @@ def case_no_uvx(fx: Fixture) -> None:
 def case_inventory_unreadable(fx: Fixture) -> None:
     fx.stage(str(INVENTORY_REL), "{\n")
     fx.stage("README.md", "stand-in README.md, edited\n")
-    rc, out, err = fx.run(klt=fx.stub_klt)
+    rc, out, err = fx.run(use_stub_klt=True)
     calls = fx.klt_calls()
     check("11 unreadable inventory: exit 1, no klt launched",
           rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
