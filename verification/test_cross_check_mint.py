@@ -1034,6 +1034,15 @@ def _minted(root: Path) -> tuple[list[Path], list[Path]]:
     )
 
 
+def _check_no_mint(label: str, root: Path) -> None:
+    """Check that a run left neither a record nor a manifest under `root`."""
+    records, manifests = _minted(root)
+    check(f"{label} writes no record", not records,
+          ", ".join(p.name for p in records))
+    check(f"{label} writes no manifest", not manifests,
+          ", ".join(p.name for p in manifests))
+
+
 def test_seed_copies_are_isolated() -> None:
     """A commit and file changes in one case's copy leave the seed's and the
     next copy's `HEAD`, contents and status as the seed was built."""
@@ -1077,7 +1086,6 @@ def test_cli_seed_rule() -> None:
 
         proc, root, log = _fresh_repo_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
         calls = log.read_text() if log.exists() else ""
-        records, manifests = _minted(root)
         check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
               f"rc={proc.returncode}")
         check(
@@ -1086,10 +1094,7 @@ def test_cli_seed_rule() -> None:
             proc.stderr[-300:],
         )
         check("custom --seed with --mint-record invokes no tool", not calls, calls)
-        check("custom --seed with --mint-record writes no record", not records,
-              ", ".join(p.name for p in records))
-        check("custom --seed with --mint-record writes no manifest", not manifests,
-              ", ".join(p.name for p in manifests))
+        _check_no_mint("custom --seed with --mint-record", root)
 
         proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
         calls = log.read_text() if log.exists() else ""
@@ -1212,7 +1217,6 @@ def test_cli_zero_cases_never_mint() -> None:
 
         proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
         calls = _calls(log)
-        records, manifests = _minted(root)
         check("--cases 0 with --mint-record: the cross-check itself ran",
               any(c.startswith("functional-verification") for c in calls), calls)
         check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
@@ -1227,10 +1231,7 @@ def test_cli_zero_cases_never_mint() -> None:
               "INCOMPLETE: no vectors observed" in proc.stdout, proc.stdout[-400:])
         check("--cases 0 with --mint-record: no traceback",
               "Traceback" not in proc.stderr, proc.stderr[-300:])
-        check("--cases 0 with --mint-record writes no record", not records,
-              ", ".join(p.name for p in records))
-        check("--cases 0 with --mint-record writes no manifest", not manifests,
-              ", ".join(p.name for p in manifests))
+        _check_no_mint("--cases 0 with --mint-record", root)
         uploads = _uploads(calls)
         check("--cases 0 with --mint-record: zero uploads",
               not uploads, repr(uploads))
@@ -1315,17 +1316,13 @@ def test_cli_rejects_repeated_widths() -> None:
                 tmp_p, f"repeated-{label}", extra, widths=[dup, dup]
             )
             calls = log.read_text() if log.exists() else ""
-            records, manifests = _minted(root)
             check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
                   f"rc={proc.returncode}")
             check(f"repeated --widths ({label}) names the WIDTH",
                   f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
                   proc.stderr[-300:])
             check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
-            check(f"repeated --widths ({label}) writes no record", not records,
-                  ", ".join(p.name for p in records))
-            check(f"repeated --widths ({label}) writes no manifest", not manifests,
-                  ", ".join(p.name for p in manifests))
+            _check_no_mint(f"repeated --widths ({label})", root)
 
         for label, extra in modes:
             build = tmp_p / f"distinct-{label}-build"
@@ -1395,7 +1392,6 @@ def test_cli_refuses_a_rejected_manifest() -> None:
             )
             out = proc.stdout + proc.stderr
             calls = _calls(log)
-            records, manifests = _minted(root)
             check(f"{mode} manifest: the cross-check itself ran and passed",
                   "RESULT: PASS" in proc.stdout
                   and any(c.startswith("functional-verification") for c in calls),
@@ -1410,10 +1406,7 @@ def test_cli_refuses_a_rejected_manifest() -> None:
                   proc.stderr[-400:])
             check(f"{mode} manifest: the transcript was uploaded before the check",
                   len(_uploads(calls)) == 1, repr(calls))
-            check(f"{mode} manifest: writes no record", not records,
-                  ", ".join(p.name for p in records))
-            check(f"{mode} manifest: writes no manifest", not manifests,
-                  ", ".join(p.name for p in manifests))
+            _check_no_mint(f"{mode} manifest:", root)
             check(f"{mode} manifest: no staging left behind",
                   not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
