@@ -441,10 +441,10 @@ def check_collection(
     return problems
 
 
-def request_problems(source_root: Path, wanted: list[str]) -> list[str]:
-    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's."""
+def request_problems(source_root: Path, wanted: list[str], original: bytes) -> list[str]:
+    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's. `original` is the repository's committed request, the bytes the corner names were read from."""
     problems: list[str] = []
-    committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
+    committed = json.loads(original)
     committed["pdk"]["rebuild_corners"] = wanted
     expected = (json.dumps(committed, indent=2) + "\n").encode("utf-8")
     for path in (source_root / SHARD_REQUEST, source_root / OUT / SHARD_REQUEST.name):
@@ -452,7 +452,7 @@ def request_problems(source_root: Path, wanted: list[str]) -> list[str]:
         if found != expected:
             problems.append(f"{path} is not the committed request with only pdk.rebuild_corners={wanted}: {found!r}")
     copied = source_root / OUT / REQUEST.name
-    if not copied.is_file() or copied.read_bytes() != (REPO_ROOT / REQUEST).read_bytes():
+    if not copied.is_file() or copied.read_bytes() != original:
         problems.append(f"the output copy of {REQUEST} is not the source byte for byte")
     return problems
 
@@ -553,9 +553,8 @@ def stream_problems(source_root: Path, report: bytes) -> list[str]:
 
 
 def main() -> int:
-    committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))["pdk"][
-        "rebuild_corners"
-    ]
+    original = (REPO_ROOT / REQUEST).read_bytes()
+    committed = json.loads(original)["pdk"]["rebuild_corners"]
     if len(committed) < 3:
         raise RuntimeError(f"{REQUEST} names fewer than three corners; this self-test needs three")
     first, second, third = committed[:3]
@@ -610,7 +609,7 @@ def main() -> int:
             done = run_shard(source_root, corners, runs, "ok", env)
             problems = check_collection(source_root, probe_log, done, shard, staged, failure)
             if reversed_subset:
-                problems += request_problems(source_root, shard) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", runs))
+                problems += request_problems(source_root, shard, original) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", runs))
             problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         refusal_cases = [
