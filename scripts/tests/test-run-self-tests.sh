@@ -302,18 +302,15 @@ rc=$?
 assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
 assert_contains "(bb) ...and the self-test ran" "RAN hidden" "$out"
 
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-    REPO_ROOT="$SANDBOX" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-rc=$?
-assert_eq "(bc) an inherited \$REPO_ROOT still goes through the top-level lookup: exit 1" 1 "$rc"
-assert_contains "(bd) ...reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
-assert_not_contains "(be) ...and nothing ran" "RAN hidden" "$out"
-
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-    REPO_ROOT="" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-rc=$?
-assert_eq "(bf) an exported empty \$REPO_ROOT is inherited too: exit 1" 1 "$rc"
-assert_contains "(bg) ...with the same diagnostic" "FAIL: not inside a git work tree" "$out"
+for inherited in "$SANDBOX" ""; do
+    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+        REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+    rc=$?
+    label="REPO_ROOT='$inherited'"
+    assert_eq "(bc) an inherited $label still goes through the top-level lookup: exit 1" 1 "$rc"
+    assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
+    assert_not_contains "(be) ...and with $label nothing ran" "RAN hidden" "$out"
+done
 
 # ---------------------------------------------------------------------------
 finish_runner_checks
