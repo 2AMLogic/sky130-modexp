@@ -706,7 +706,9 @@ done
 # per command variant and, in each job, that variant's step for each installer.
 # Read once per installer, the rejected jobs must be exactly the rejected
 # variants: an accepted form that is flagged and a rejected form that passes
-# both change the list.
+# both change the list. The KLT installer's steps in the `plain` and `none`
+# jobs are swapped, so the two installers expect different lists and a parser
+# that reads the wrong installer's lines fails.
 fixture_step() { # $1 = installer, $2 = variant; that variant's step lines
   local inst="$1"
   case "$2" in
@@ -730,13 +732,24 @@ WIRING_FIXTURE="${SANDBOX}/ci-fixture.yml"
 { printf 'name: ci\non: [push]\njobs:\n'
   for v in "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"; do
     printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${v}"
-    for installer in "${CI_INSTALLERS[@]}"; do fixture_step "${installer}" "${v}"; done
+    for installer in "${CI_INSTALLERS[@]}"; do
+      form="${v}"
+      if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+        case "${v}" in plain) form=none ;; none) form=plain ;; esac
+      fi
+      fixture_step "${installer}" "${form}"
+    done
   done
 } > "${WIRING_FIXTURE}"
 for installer in "${CI_INSTALLERS[@]}"; do
+  expected=("${WIRING_REJECTED[@]}")
+  # The swapped KLT steps: job `plain` is rejected and job `none` is accepted.
+  if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+    expected=(plain "${WIRING_REJECTED[@]:0:${#WIRING_REJECTED[@]}-1}")
+  fi
   # The subshell swaps the required jobs for the fixture's variant jobs.
   w="$(CI_JOBS=("${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"); wiring_failures "${WIRING_FIXTURE}" "${installer}")"
-  if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${WIRING_REJECTED[@]}")" ]; then
+  if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
     ok "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms"
   else
     no "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms" "got: ${w:-<pass>}"
