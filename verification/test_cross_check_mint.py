@@ -380,18 +380,18 @@ def test_mint_with_supersedes() -> None:
 
 
 def _refused(
-    label: str, root: Path, klt: Path, summaries: list[dict], **mint_kwargs
+    label: str, root: Path, klt: Path, summaries: list[dict], *,
+    expected_id: str, **mint_kwargs
 ) -> None:
     """A mint on a taken id must raise `RecordIdCollisionError` naming the
     id, having asked `klt` for nothing -- no upload, not even the probe."""
     log = klt.parent / "calls.log"
     calls_before = _calls(log)
-    rid = f"{mint_kwargs['now']:%Y%m%d-%H%M%S}-{_short_sha(root)}"
     try:
         _mint(root, klt, summaries, **mint_kwargs)
     except cross_check.RecordIdCollisionError as exc:
         check(f"{label}: refused as a record-id collision", True)
-        check(f"{label}: the error names the id", rid in str(exc), str(exc))
+        check(f"{label}: the error names the id", expected_id in str(exc), str(exc))
     else:
         check(f"{label}: refused as a record-id collision", False,
               "the mint went ahead")
@@ -422,8 +422,9 @@ def test_mint_refuses_taken_record_id() -> None:
             root, klt, summaries, now=_tick(0), author="first (issue #677)"
         )
         first_id = first.stem
+        expected_first_id = f"20260102-030405-{sha}"
         check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
-              first_id == f"20260102-030405-{sha}", first_id)
+              first_id == expected_first_id, first_id)
         manifest = manifests / f"{cross_check.EXPERIMENT_SLUG}-{first_id}.manifest.json"
         first_calls = _calls(log)
         check("first mint: one upload per transcript", len(_uploads(first_calls)) == 2,
@@ -431,7 +432,8 @@ def test_mint_refuses_taken_record_id() -> None:
         record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
 
         # Same second, same revision: the id is taken by a record + manifest.
-        _refused("same-second mint", root, klt, summaries, now=_tick(0),
+        _refused("same-second mint", root, klt, summaries,
+                 expected_id=expected_first_id, now=_tick(0),
                  author="second (issue #677)", supersedes=first_id)
         check("same-second mint: first record is byte-identical",
               first.read_bytes() == record_bytes)
@@ -448,7 +450,8 @@ def test_mint_refuses_taken_record_id() -> None:
         lone_id = f"{_tick(5):%Y%m%d-%H%M%S}-{sha}"
         lone = manifests / f"{cross_check.EXPERIMENT_SLUG}-{lone_id}.manifest.json"
         lone.write_text('{"schema_version": 1, "entries": []}\n')
-        _refused("manifest-only id", root, klt, summaries, now=_tick(5),
+        _refused("manifest-only id", root, klt, summaries,
+                 expected_id=lone_id, now=_tick(5),
                  author="x (issue #677)")
         check("manifest-only id: manifest is byte-identical",
               lone.read_text() == '{"schema_version": 1, "entries": []}\n')
@@ -462,7 +465,7 @@ def test_mint_refuses_taken_record_id() -> None:
         held.mkdir(parents=True)
         (held / "width-4.jsonl").write_text("the holder's staged transcript\n")
         _refused("id held by another writer", root, klt, summaries,
-                 now=_tick(6), author="x (issue #677)")
+                 expected_id=held_id, now=_tick(6), author="x (issue #677)")
         check("id held by another writer: its staged bytes survive",
               (held / "width-4.jsonl").is_file()
               and (held / "width-4.jsonl").read_text() == "the holder's staged transcript\n")
