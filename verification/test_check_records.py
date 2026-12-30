@@ -651,6 +651,27 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
     _add_record(repo, "20260105-000000-abc1234", None, "fixture: add a new record")
 
 
+def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
+    """A modification, a rename and an addition in one diff: each violation
+    names its file exactly, including the trailing space on the last one the
+    filtered diff lists (PR #1457 review)."""
+    artifacts = repo / "verification" / "records" / "demo" / "artifacts"
+    artifacts.mkdir(parents=True)
+    (artifacts / "moved").write_text("moved\n", encoding="utf-8")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+
+    (artifacts / "moved").rename(artifacts / "moved-to")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("after\n", encoding="utf-8")
+    (artifacts / "z").write_text("new\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
+
+
 CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base ref])
     # A tuple of substrings must all appear; the optional 5th element is the
@@ -693,6 +714,18 @@ CASES = [
         case_deleted_existing_record,
         1,
         "append-only violation",
+    ),
+    (
+        "mixed diff reports each violated path exactly (append-only)",
+        case_mixed_diff_keeps_pathname_whitespace,
+        1,
+        (
+            "`R100` on verification/records/demo/artifacts/moved, "
+            "verification/records/demo/artifacts/moved-to relative to",
+            "`M` on verification/records/demo/artifacts/result relative to",
+            "`M` on verification/records/demo/artifacts/result  relative to",
+            "FAIL: 3 record-lint error(s)",
+        ),
     ),
     (
         "stale provenance hash fails",

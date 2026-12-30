@@ -426,6 +426,9 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         diff = run_git(
             "diff",
             "--name-status",
+            # NUL-terminated, so `run_git`'s strip() cannot eat whitespace
+            # that belongs to the last pathname.
+            "-z",
             "--diff-filter=a",  # lowercase excludes pure additions -- allowed
             merge_base,
             "HEAD",
@@ -441,12 +444,12 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         return []
 
     errors = []
-    for line in diff.splitlines():
-        if not line.strip():
+    fields = iter(diff.split("\0"))
+    for status in fields:
+        if not status:
             continue
-        parts = line.split("\t")
-        status = parts[0]
-        paths = parts[1:]
+        # A rename or copy entry carries two paths, every other status one.
+        paths = [next(fields) for _ in range(2 if status[0] in "RC" else 1)]
         errors.append(
             f"append-only violation: `{status}` on {', '.join(paths)} "
             f"relative to {base_ref} -- records/artifacts must only be added"
