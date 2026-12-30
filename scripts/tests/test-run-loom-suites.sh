@@ -134,9 +134,7 @@ assert_contains "(d) ::endgroup:: framing is emitted" "::endgroup::" "$out"
 assert_contains "(e) suite stdout is relayed" "output of test-a.sh" "$out"
 assert_not_contains "(f) no SKIPPED line" "SKIPPED" "$out"
 assert_not_contains "(g) no ::error:: line" "::error::" "$out"
-for m in ran-a ran-b ran-c ran-d; do
-    if [[ -f "$MARKER_DIR/$m" ]]; then ok "(h) $m executed"; else bad "(h) $m executed" "marker absent"; fi
-done
+assert_eq "(h) every suite executed" "ran-a ran-b ran-c ran-d " "$(marker_list)"
 # For phase B the mid-list suite inspects the runner's log WHILE it is still
 # running, so no sleeps are needed: a runner that buffers the transcript has
 # written neither line yet.
@@ -161,12 +159,9 @@ assert_eq "(a) exit 1 when a suite fails" "1" "$rc"
 # The mid-list suite exits 7 only if it saw both lines in the log, else 3.
 assert_contains "(b) the failing suite is named with its rc; both streams were live" \
     "FAILED: suites/test-b.sh (exit 7)" "$out"
-if [[ -f "$MARKER_DIR/ran-c" && -f "$MARKER_DIR/ran-d" ]]; then
-    ok "(c) suites AFTER the failing one still ran (set +e override holds)"
-else
-    bad "(c) suites AFTER the failing one still ran (set +e override holds)" \
-        "ran-c/ran-d markers: $(marker_list)"
-fi
+# The failing suite writes no marker of its own.
+assert_eq "(c) suites AFTER the failing one still ran (set +e override holds)" \
+    "ran-a ran-c ran-d " "$(marker_list)"
 assert_contains "(d) they are still counted as ran, not silently dropped" \
     "Summary: ran 4 suite(s), skipped 0 suite(s)" "$out"
 assert_not_contains "(e) a passing suite is not reported FAILED" \
@@ -195,16 +190,15 @@ EOF
 echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
 # This one unprefixed run also serves D, E and G's real-run comparison, so its
-# transcript and marker directory are saved under their own names.
+# transcript is saved under its own name.
 fresh_markers unprefixed
-unprefixed_markers=$MARKER_DIR
 unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh --" "$unprefixed_out"
-if [[ ! -f "$MARKER_DIR/ran-c" ]]; then ok "(c) a skipped suite is NOT executed"; else
-    bad "(c) a skipped suite is NOT executed" "marker ran-c exists"; fi
+assert_eq "(c) a skipped suite is NOT executed, by either manifest" \
+    "ran-a ran-b " "$(marker_list)"
 assert_contains "(d) summary counts 2 ran / 2 skipped" \
     "Summary: ran 2 suite(s), skipped 2 suite(s)" "$unprefixed_out"
 assert_contains "(e) skip-note is rendered in the trailing list" \
@@ -222,16 +216,13 @@ assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-d.sh" "$prefixed_out"
-if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
-    bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
+assert_eq "(d) the unprefixed suite therefore runs" "ran-c " "$(marker_list)"
 
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
     "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
-if [[ ! -f "$unprefixed_markers/ran-d" ]]; then ok "(b) it is not executed"; else
-    bad "(b) it is not executed" "marker ran-d exists"; fi
 
 # ---------------------------------------------------------------------------
 echo "(E) reasons are printed verbatim from the manifest"
