@@ -189,10 +189,8 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
             cwd=Path(tmp),  # outside the fixture repo on purpose
             repo_root=None,
         )
-        want = str(Path(subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()))
+        # Known from the fixture itself, so a consistently wrong git answer fails.
+        want = str(repo.resolve())
         ok = rc == 0 and out.strip() == want
         record(
             "nested copy resolves the enclosing repo, not its parent dir or the cwd",
@@ -203,7 +201,7 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
         # assertion above would be vacuous.
         record(
             "fixture is shaped so the parent-dir answer would differ",
-            want != str(repo / "common") and want != str(Path(tmp)),
+            want != str((repo / "common").resolve()) and want != str(Path(tmp).resolve()),
             f"toplevel {want}",
         )
 
