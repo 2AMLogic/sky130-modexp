@@ -969,11 +969,12 @@ def main() -> int:
         def smuggle(word: str) -> str:
             return shlex.quote(word).replace("/corner", "/corner\\\n", 1)
 
+        baseline = hand_built(control_dir)
         controls = [
-            ("spells the same arguments on one line", hand_built(control_dir), ""),
-            ("drops --wait-for-capacity", hand_built(control_dir).replace(" --wait-for-capacity 600", ""), "the submitter receives"),
+            ("spells the same arguments on one line", baseline, ""),
+            ("drops --wait-for-capacity", baseline.replace(" --wait-for-capacity 600", ""), "the submitter receives"),
             ("smuggles a backslash-newline into each single-quoted path", hand_built(control_dir, smuggle), "the submitter receives"),
-            ("launches the submitter a second time", "\n".join([hand_built(control_dir)] * 2), "launched 2 times"),
+            ("launches the submitter a second time", "\n".join([baseline] * 2), "launched 2 times"),
         ]
         for number, (defect, command, problem) in enumerate(controls, 1):
             found = submitter_problems(command, control_dir, seal(Path(tmp) / f"control-{number}"))
