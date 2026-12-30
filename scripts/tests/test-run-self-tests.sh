@@ -255,16 +255,31 @@ git -C "$SANDBOX" add -f -- verification
 run_runner
 assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
 assert_contains "(l) the same file runs once it is tracked" "RAN hidden" "$out"
-# A `git` first on $PATH whose `ls-files` lists the index for real and then
-# fails; every other subcommand is the real one, so the run gets as far as
-# the listing. The listing names the staged file, so a runner that dispatched
-# from it before reading Git's status would run it here.
+# One `git` shim, first on $PATH, serves G and K; each launch names the
+# subcommand that fails in $SHIM_FAULT, and every other one is the real Git's.
+# A failing `ls-files` lists the index for real first, so the run gets as far
+# as the listing, and the listing names the staged file: a runner that
+# dispatched from it before reading Git's status would run it here. A failing
+# `rev-parse` says nothing but the diagnostic.
 mkdir -p "$SANDBOX/bin"
-# shellcheck disable=SC2016  # $1 and $@ are the shim's own, not this suite's
-printf '#!/usr/bin/env bash\n[ "$1" != ls-files ] || { "%s" "$@"; echo "simulated: index unreadable" >&2; exit 128; }\nexec "%s" "$@"\n' \
-    "$REAL_GIT" "$REAL_GIT" >"$SANDBOX/bin/git"
+cat >"$SANDBOX/bin/git" <<'SHIM'
+#!/usr/bin/env bash
+case "$SHIM_FAULT:$1" in
+    ls-files:ls-files)
+        "$SHIM_REAL_GIT" "$@"
+        echo "simulated: index unreadable" >&2
+        exit 128
+        ;;
+    rev-parse:rev-parse)
+        echo "simulated: no top level" >&2
+        exit 128
+        ;;
+esac
+exec "$SHIM_REAL_GIT" "$@"
+SHIM
 chmod +x "$SANDBOX/bin/git"
-out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=ls-files SHIM_REAL_GIT="$REAL_GIT" \
+    REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
 rc=$?
 assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
 assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
@@ -273,29 +288,29 @@ assert_not_contains "(av) ...and nothing ran from the failed listing" "RAN hidde
 
 # ---------------------------------------------------------------------------
 echo "(K) with \$REPO_ROOT unset, Git is not asked for the top level"
-# G's last sandbox is reused: test_hidden.py is still staged in it, and G is
-# done with its `git` shim, which is overwritten below.
+# G's last sandbox is reused, `git` shim and all: test_hidden.py is still
+# staged in it.
 # The default path enters the repo the runner lives in, so the copy that runs
-# lives in the sandbox; the real runner would enter the real repo. A `git`
-# first on $PATH whose `rev-parse` fails stands in for the lookup: consulting
-# the top level fails the run.
+# lives in the sandbox; the real runner would enter the real repo. The shim's
+# failing `rev-parse` stands in for the lookup: consulting the top level fails
+# the run.
 mkdir -p "$SANDBOX/scripts"
 cp "$REPO_ROOT/scripts/run-self-tests.py" "$REPO_ROOT/scripts/run-self-tests.sh" "$SANDBOX/scripts/"
-# shellcheck disable=SC2016  # $1 and $@ are the shim's own, not this suite's
-printf '#!/usr/bin/env bash\n[ "$1" != rev-parse ] || { echo "simulated: no top level" >&2; exit 128; }\nexec "%s" "$@"\n' \
-    "$REAL_GIT" >"$SANDBOX/bin/git"
-out="$(PATH="$SANDBOX/bin:$PATH" env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+    env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
 rc=$?
 assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
 assert_contains "(bb) ...and the self-test ran" "RAN hidden" "$out"
 
-out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="$SANDBOX" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+    REPO_ROOT="$SANDBOX" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
 rc=$?
 assert_eq "(bc) an inherited \$REPO_ROOT still goes through the top-level lookup: exit 1" 1 "$rc"
 assert_contains "(bd) ...reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
 assert_not_contains "(be) ...and nothing ran" "RAN hidden" "$out"
 
-out="$(PATH="$SANDBOX/bin:$PATH" REPO_ROOT="" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+    REPO_ROOT="" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
 rc=$?
 assert_eq "(bf) an exported empty \$REPO_ROOT is inherited too: exit 1" 1 "$rc"
 assert_contains "(bg) ...with the same diagnostic" "FAIL: not inside a git work tree" "$out"
