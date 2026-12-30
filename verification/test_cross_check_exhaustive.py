@@ -51,6 +51,7 @@ from _check import check, failures  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
     _build_root,
     _cli,
+    _scratch,
     _stub_bin,
 )
 
@@ -66,12 +67,6 @@ import os, sys
 open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(0)
 """
-
-def _scratch(tmp: Path, name: str) -> Path:
-    scratch = tmp / name
-    scratch.mkdir()
-    return scratch
-
 
 def _brute_force_domain(width: int) -> list[tuple[int, int, int]]:
     """The DR-0001 domain at `width`, written as a filter over every

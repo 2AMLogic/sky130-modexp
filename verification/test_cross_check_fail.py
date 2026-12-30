@@ -148,6 +148,12 @@ def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
     return stub_bin
 
 
+def _scratch(tmp: Path, name: str) -> Path:
+    scratch = tmp / name
+    scratch.mkdir()
+    return scratch
+
+
 def _cli(
     args: list[str], stub_bin: Path, scratch: Path, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
@@ -204,8 +210,7 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     """WIDTH=4 passes, WIDTH=8 fails: exit 1, counts unchanged, detail
     printed, failing run's evidence kept, passing run's evidence deleted."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "scratch"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch")
         stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
@@ -264,8 +269,7 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
 def test_all_pass_cleans_up_unchanged() -> None:
     """All-pass run: exit 0, no diagnosability output, build root removed."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "scratch"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch")
         stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch)
@@ -289,8 +293,7 @@ def test_incomplete_transcripts_fail() -> None:
             ("short", "transcript has 1 vectors, expected 3"),
             ("long", "transcript has 5 vectors, expected 3"),
         ):
-            scratch = Path(tmp) / f"scratch-{mode}"
-            scratch.mkdir()
+            scratch = _scratch(Path(tmp), f"scratch-{mode}")
             proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
                         extra_env={"STUB_TRANSCRIPT": mode})
             check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
@@ -300,8 +303,7 @@ def test_incomplete_transcripts_fail() -> None:
         # Reused dir: a prior run's transcript must not satisfy a run that writes none.
         reuse = Path(tmp) / "reuse"
         reuse.mkdir()
-        scratch = Path(tmp) / "scratch-reuse"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-reuse")
         proc = _cli(["--widths", "4", "--cases", "3", "--transcript-dir", str(reuse)],
                     stub_bin, scratch)
         check("reuse: first run passes", proc.returncode == 0, proc.stdout[-300:])
@@ -320,8 +322,7 @@ def test_zero_cases_is_not_a_pass() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
 
-        scratch = Path(tmp) / "scratch-zero"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-zero")
         proc = _cli(["--widths", "4", "--cases", "0"], stub_bin, scratch)
         out = proc.stdout
         check("--cases 0 exits 1", proc.returncode == 1, f"rc={proc.returncode}")
@@ -339,8 +340,7 @@ def test_zero_cases_is_not_a_pass() -> None:
               and (_build_root(scratch) / "width-4.jsonl").is_file())
         check("--cases 0: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
 
-        scratch = Path(tmp) / "scratch-negative"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-negative")
         proc = _cli(["--widths", "4", "--cases", "-1"], stub_bin, scratch)
         check("--cases -1 still exits 1", proc.returncode == 1, f"rc={proc.returncode}")
         check("--cases -1 prints no 'RESULT: PASS'", "RESULT: PASS" not in proc.stdout,
@@ -348,8 +348,7 @@ def test_zero_cases_is_not_a_pass() -> None:
         check("--cases -1 names the cause",
               "INCOMPLETE: no vectors observed (expected -1)" in proc.stdout, proc.stdout[-400:])
 
-        scratch = Path(tmp) / "scratch-one"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-one")
         proc = _cli(["--widths", "4", "--cases", "1"], stub_bin, scratch)
         check("--cases 1 exits 0", proc.returncode == 0, f"rc={proc.returncode}")
         check("--cases 1 reports WIDTH=4: PASS on 1/1",
@@ -365,8 +364,7 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
         for mode, printed in (("list", "list"), ("null", "NoneType")):
-            scratch = Path(tmp) / f"scratch-{mode}"
-            scratch.mkdir()
+            scratch = _scratch(Path(tmp), f"scratch-{mode}")
             proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
                         extra_env={"STUB_VERDICT": mode})
             out = proc.stdout
