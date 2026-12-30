@@ -28,8 +28,8 @@ Taken from `modexp-drc-report.json`:
 - Input (`layout/modexp.gds`) `content_hash`:
   `sha256:cc970173409a1fcb28f6bc8c1c916f90d0f5fedf88fff3690cb91102f2734372`.
 - Deck (`sky130`) `content_hash`:
-  `sha256:776cd39e5f70e2c6c28de92e8351a2bf2c0ecb1f4e34e362310d156a63b6ffc1`.
-- `klt` `0.7.1.dev1127+gd1dc0fc090d4`, klayout `0.30.12`.
+  `sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8`.
+- `klt` `0.10.15` (the `scripts/klt-pin.sh` release), klayout `0.30.14`.
 
 ## The PDK's own decks (issue #790)
 
@@ -60,10 +60,9 @@ the documented gaps.
 ## Evidence record
 
 The DRC run for this GDS is
-`verification/records/drc-lvs/records/20261027-013910-98bf55d.md` (twins
-`20261027-013920-98bf55d`, `20261027-013930-98bf55d`); its artifact report is
-byte-identical to `modexp-drc-report.json`. The newest `drc-lvs` record is
-`20261027-030000-1c651cc`, the LVS re-closure on the same GDS hash. Records are
+`verification/records/drc-lvs/records/20261230-194227-db460aa.md`; its
+artifact report is byte-identical to `modexp-drc-report.json`. The LVS record
+for the same GDS hash is `20261027-030000-1c651cc`. Records are
 append-only (`verification/README.md`); each names the one it supersedes.
 
 ## History
