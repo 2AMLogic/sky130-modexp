@@ -101,7 +101,7 @@ new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1" (default repo-<n>); its 
 }
 
 # ---------------------------------------------------------------------------
-echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path"
+echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path, (J) repo root"
 new_sandbox "repo with spaces"
 guarded verification/test_zeta.py zeta
 guarded verification/test_alpha.py alpha
@@ -123,14 +123,26 @@ guarded "verification/test_with space.py" with-space
 guarded verification/check_not_a_test.py not-a-test
 guarded verification/records/drc-lvs/test_frozen.py frozen
 write_py verification/records/drc-lvs/test_frozen_bare.py 'print("RAN frozen-bare")'
+# (J) The probe of what a self-test sees of the repo root.
+write_py verification/test_root.py \
+    'import os' \
+    'if __name__ == "__main__":' \
+    '    real = os.path.realpath' \
+    '    root = os.environ["REPO_ROOT"]' \
+    '    print("RAN cwd", real(os.getcwd()) == real(root), real(os.environ["PWD"]) == real(root),' \
+    '        real(os.environ["OLDPWD"]) != real(root))' \
+    '    print("RAN root", root)'
 # `-f`: a global excludes file on the host must not empty the index.
 git -C "$SANDBOX" add -f -- verification
 # Created after staging, so it stays untracked.
 guarded verification/test_untracked.py untracked
-run_runner
+# A relative $REPO_ROOT, given from inside the sandbox.
+out="$(cd "$SANDBOX/verification" && REPO_ROOT=.. "$RUNNER" 2>&1)"
+rc=$?
+top="$(cd "$SANDBOX" && pwd -P)"
 
-assert_eq "(a) exit 0" 0 "$rc"
-assert_eq "(b) the whole transcript: each launch just before its child's output, the cocotb skips, in sorted order, nothing else" \
+assert_eq "(a) a relative \$REPO_ROOT is honoured: exit 0" 0 "$rc"
+assert_eq "(b) the whole transcript: each launch just before its child's output, the cocotb skips, in sorted order, nothing else; the self-tests inherit \$REPO_ROOT resolved to the top level, with cwd and \$PWD naming it and \$OLDPWD not" \
     "== python3 verification/gate-level/test_mid.py
 RAN mid
 == python3 verification/test_alpha.py
@@ -142,6 +154,9 @@ RAN both
 -- skip verification/test_multi_import.py (cocotb testbench module)
 == python3 verification/test_reversed.py
 RAN reversed
+== python3 verification/test_root.py
+RAN cwd True True True
+RAN root $top
 == python3 verification/test_single_quote.py
 RAN single
 == python3 verification/test_with space.py
@@ -224,27 +239,6 @@ FAIL: verification/test_doc_cocotb.py $why
 FAIL: verification/test_doc_guard.py $why
 FAIL: verification/test_lookalike.py $why
 FAIL: verification/test_nested_guard.py $why" "$out"
-
-# ---------------------------------------------------------------------------
-echo "(J) what a self-test sees of the repo root: its cwd, \$PWD and \$REPO_ROOT"
-new_sandbox
-write_py verification/test_root.py \
-    'import os' \
-    'if __name__ == "__main__":' \
-    '    real = os.path.realpath' \
-    '    root = os.environ["REPO_ROOT"]' \
-    '    print("RAN cwd", real(os.getcwd()) == real(root), real(os.environ["PWD"]) == real(root),' \
-    '        real(os.environ["OLDPWD"]) != real(root))' \
-    '    print("RAN root", root)'
-git -C "$SANDBOX" add -f -- verification
-
-# A relative $REPO_ROOT, given from inside the sandbox.
-out="$(cd "$SANDBOX/verification" && REPO_ROOT=.. "$RUNNER" 2>&1)"
-rc=$?
-assert_eq "(ay) a relative \$REPO_ROOT is honoured: exit 0" 0 "$rc"
-assert_eq "(az) ...and the self-tests inherit it resolved, naming the top level" \
-    "$(cd "$SANDBOX" && pwd -P)" "$(printf '%s\n' "$out" | sed -n 's/^RAN root //p')"
-assert_contains "(ax) ...with cwd and \$PWD naming it and \$OLDPWD not, as the shell cd left them" "RAN cwd True True True" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
