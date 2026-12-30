@@ -189,13 +189,13 @@ row must:
   the SPEF-annotated result on the same layout, and the port and reset timing
   that later records measure. A new timing record is added there, not here.
 - **The periods are DR-0021's (with eleven carried forward from DR-0020), per
-  corner**, and the grader neither echoes nor compares them (tracked as
-  klayout-tools#9645; neither klt 0.8.0 nor 0.10.0 echoes them). Read
-  them from the cited record's request and from each `corners[].clock_targets`
-  in the envelope: 10.0 ns at ten corners, 40.34 ns at `ss_n40C_1v28`, and
+  corner**. The tier report lists all 18 applied periods in item 5's
+  `citation.detail.corner_clock_targets`
+  ([`tier-report.json`](tier-report.json)) but does not grade them against
+  DR-0021. Compare them there: 10.0 ns at ten corners, 40.34 ns at `ss_n40C_1v28`, and
   10.22 ns to 27.32 ns at the seven revised slow-silicon corners. The grader
   would render the same corners `met` at a slow enough clock, which is why the
-  review reads the request.
+  review compares the periods.
 - **17 endpoints are unconstrained at every corner of the cited envelope**
   (`done`, `result[0..15]`: its request carries no I/O delays), so
   `constraint_completeness` is `incomplete` everywhere; the pinned grader

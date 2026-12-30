@@ -9,7 +9,7 @@ permissions took five edits across four files and could drift between them;
 `test_cross_check_exhaustive.py` borrowed the failure suite's copy to avoid
 a sixth (issue #885).
 `test_mutation_check.py` installs its stub `klt` / `iverilog` through it too
-(issue #1135), as do `test_docs_post_stage.py`, `test_extract_openrcx.py`,
+(issue #1135), as do `test_extract_openrcx.py`,
 `test_gate_level_klt_resolution.py`, `test_run_equiv.py`,
 `test_run_rtl_equiv.py` and `test_synth_order_sensitivity.py` (issue #904).
 

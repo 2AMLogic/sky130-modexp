@@ -498,7 +498,7 @@ leg covers the step from the synthesized netlist to the layout:
 | Request (`verification/equiv/`) | `gold` | `gate` |
 |---|---|---|
 | `request-synth-vs-as-built.json` | the post-tie synthesized netlist place-and-route consumed, `records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v` | the as-built netlist place-and-route wrote, `layout/modexp.v` |
-| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v` |
+| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v`, plus `equiv/physical_only_cells.v`, empty definitions of its portless tap and fill cells, which the liberty does not list |
 
 Run both, with the negative control, from the provisioned environment:
 

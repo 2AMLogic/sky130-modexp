@@ -3,10 +3,9 @@
 Synthesis and place-and-route recipes (Yosys, OpenROAD), driven through
 `klt`. Two committed request documents, run in sequence:
 
-1. `synthesize-modexp.json` — `klt synthesize` (Yosys), unconstrained,
-   giving **717** instances under the pinned toolchain. `docs/baseline.md`'s
-   682-cell figure was measured with klt 0.2.0 and is *not* reproduced by the
-   pinned klt (see `docs/baseline.md#the-measurement` and record
+1. `synthesize-modexp.json` — `klt synthesize` (Yosys), unconstrained.
+   The **717**-instance figure was recorded with klt 0.6.0 and the 682-cell
+   figure with klt 0.2.0; the current pin reproduces neither (see `docs/baseline.md#the-measurement` and record
    `20261015-210722-a4653a5`).
 2. `par-modexp.json` — `klt place-and-route` (OpenROAD), the nominal-corner
    (`tt_025C_1v80`), 100 MHz-constrained floorplan → place → cts → route run
@@ -19,8 +18,8 @@ Synthesis and place-and-route recipes (Yosys, OpenROAD), driven through
 ./scripts/setup-env.sh          # provisions klt, sky130A (ciel), openroad
 source .venv/bin/activate
 
-# 1. Synthesize (unconstrained; 717 instances under the pinned klt --
-#    docs/baseline.md's 682 is the klt 0.2.0 figure)
+# 1. Synthesize (unconstrained). The current pin does not reproduce the
+#    recorded 717 instances (klt 0.6.0) or 682 (klt 0.2.0): docs/baseline.md
 PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json
 
 # 2. Retained no-op at the current pin (issue #308). klayout-tools#854 is
