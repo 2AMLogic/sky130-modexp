@@ -869,12 +869,16 @@ echo "-- setup-env.sh launcher selection --"
 # host interpreter can be picked up. Each stub runs the probe it is handed on
 # the real python3 with sys.version_info replaced by the stub's own version, so
 # the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
-# the first provisioning step (pip follows it): the stub prints it as a prefixed
-# trace line into the captured output and fails, which stops the script there.
-# The sandbox path contains a space, so an unquoted expansion of the selected
-# interpreter cannot pass, and a backslash, so neither can a stub that traces
-# the venv call with an `echo` that expands it. REAL_PY is the interpreter itself, not `command -v python3`: that can be a
-# shim whose shebang needs tools the stripped PATH does not have.
+# the first provisioning step (pip follows it): the stub records it and fails,
+# which stops the script there. The record goes to fd 3, which check_launcher
+# joins to the captured output, so a call setup-env.sh silences with its own
+# redirections is still counted. The stub compares the call with the expected
+# one itself, so the record's first line carries the verdict even when a path
+# holds a newline. The sandbox path contains a space, so an unquoted expansion
+# of the selected interpreter cannot pass, and a backslash, so neither can a
+# mismatch report that expands it. REAL_PY is the interpreter itself, not
+# `command -v python3`: that can be a shim whose shebang needs tools the
+# stripped PATH does not have.
 LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
 LAUNCH_TRACE="launcher-stub-provision: "
 REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
@@ -894,7 +898,11 @@ case "\${1:-}" in
   --version) echo "Python $2.0"; exit 0 ;;
   -c) ${probe} ;;
 esac
-printf '%s%s\\n' "${LAUNCH_TRACE}" "\$0 \$*"
+if [ "\$0 \$*" = "\${LAUNCH_EXPECT}" ]; then
+  printf '%sexpected\\n' "${LAUNCH_TRACE}" >&3
+else
+  printf '%sunexpected: %s\\n' "${LAUNCH_TRACE}" "\$0 \$*" >&3
+fi
 exit 1
 EOF
   chmod +x "$1"
@@ -909,13 +917,14 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
   out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}" HOME="${LAUNCH_SB}" \
-    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1)"; rc=$?
+    LAUNCH_EXPECT="${bin}/${want} -m venv ${LAUNCH_SB}/.venv" \
+    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
   venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
   if [ -z "${want}" ]; then
     [ -z "${venv_calls}" ] &&
       printf '%s' "${out}" | grep -q 'FATAL: no Python <= 3.13 interpreter found' && good=1
   else
-    [ "${venv_calls}" = "${bin}/${want} -m venv ${LAUNCH_SB}/.venv" ] &&
+    [ "${venv_calls}" = expected ] &&
       printf '%s' "${out}" | grep -qF "python3: Python ${picked_version}.0 (${bin}/${want})" && good=1
   fi
   if [ "${rc}" -eq 1 ] && [ "${good}" -eq 1 ]; then
