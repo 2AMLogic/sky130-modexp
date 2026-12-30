@@ -29,6 +29,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -46,15 +47,17 @@ def main() -> int:
         (tmp / "empty-bin").mkdir()
         fake_root = tmp / "repo"
         stderr = io.StringIO()
-        saved_env = dict(os.environ)
-        saved_executable = sys.executable
-        saved_argv = list(sys.argv)
         try:
-            os.environ["PATH"] = str(tmp / "empty-bin")
-            os.environ.pop("KLT", None)
-            sys.executable = str(fake_root / ".venv" / "bin" / "python")
-            sys.argv = ["cross_check.py"]
-            with contextlib.redirect_stderr(stderr):
+            with (
+                mock.patch.dict(os.environ, {"PATH": str(tmp / "empty-bin")}),
+                mock.patch.multiple(
+                    sys,
+                    executable=str(fake_root / ".venv" / "bin" / "python"),
+                    argv=["cross_check.py"],
+                ),
+                contextlib.redirect_stderr(stderr),
+            ):
+                os.environ.pop("KLT", None)
                 cross_check.main()
         except SystemExit as exc:
             check("no klt anywhere exits 1", exc.code == 1, f"code={exc.code!r}")
@@ -66,11 +69,6 @@ def main() -> int:
             )
         else:
             check("no klt anywhere exits 1", False, "main() returned without exiting")
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_env)
-            sys.executable = saved_executable
-            sys.argv = saved_argv
 
     print()
     if failures:
