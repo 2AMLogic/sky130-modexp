@@ -1,0 +1,578 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "f23ab96589e2c167c34a302ced8435daf1c0fea6c717c59a3c1e7aa383f0f3b8",
+      "size": 109256,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/f2/f23ab96589e2c167c34a302ced8435daf1c0fea6c717c59a3c1e7aa383f0f3b8",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/as-built-proof.log"
+    },
+    {
+      "sha256": "8c4c5f423a3781c0e10fe595335c192ad7dab552a550e99ab9d682ec27dae21f",
+      "size": 937,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/8c/8c4c5f423a3781c0e10fe595335c192ad7dab552a550e99ab9d682ec27dae21f",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/as-built-proof.ys"
+    },
+    {
+      "sha256": "2e36d6878e4ef61de15a50295f68a2c93b1fa99a39d6a2eff620d117d34a40ab",
+      "size": 187802,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/2e/2e36d6878e4ef61de15a50295f68a2c93b1fa99a39d6a2eff620d117d34a40ab",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/as-built-reset.log"
+    },
+    {
+      "sha256": "613bfa7883ba51a6a96ff3baa1e69f1d81943700747b896ed864b8ef49ab7521",
+      "size": 1610,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/61/613bfa7883ba51a6a96ff3baa1e69f1d81943700747b896ed864b8ef49ab7521",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/as-built-reset.ys"
+    },
+    {
+      "sha256": "e91c13397c1c315eeb7ba6d1a14bce2d3558c90e3d18b0f8561cbf1385fad707",
+      "size": 77311,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/e9/e91c13397c1c315eeb7ba6d1a14bce2d3558c90e3d18b0f8561cbf1385fad707",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-two-hot-gate.v"
+    },
+    {
+      "sha256": "84044bd7dff9430eac6f8baed4d254758fd1101393f3d461b2f950bdc4969bc2",
+      "size": 116831,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/84/84044bd7dff9430eac6f8baed4d254758fd1101393f3d461b2f950bdc4969bc2",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-two-hot-proof.log"
+    },
+    {
+      "sha256": "2b70c2051554866c03cc45e2693eb881e6c1912d90f85ba626de8f9a84477f17",
+      "size": 1031,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/2b/2b70c2051554866c03cc45e2693eb881e6c1912d90f85ba626de8f9a84477f17",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-two-hot-proof.ys"
+    },
+    {
+      "sha256": "81c9c42b2ff58ce1a05d25a2c76714322be95d931cae67c5f8da45aba94e8328",
+      "size": 286350,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/81/81c9c42b2ff58ce1a05d25a2c76714322be95d931cae67c5f8da45aba94e8328",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-two-hot-reset.log"
+    },
+    {
+      "sha256": "f6c342954a8221f4116fe5d6a6d89b88890da2c5294f13e34d56d433c2d37f09",
+      "size": 1704,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/f6/f6c342954a8221f4116fe5d6a6d89b88890da2c5294f13e34d56d433c2d37f09",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-two-hot-reset.ys"
+    },
+    {
+      "sha256": "3d65811725807376cab01e103ead56f90019007ca541d7155b15f08aeb0260ac",
+      "size": 77315,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/3d/3d65811725807376cab01e103ead56f90019007ca541d7155b15f08aeb0260ac",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-zero-hot-gate.v"
+    },
+    {
+      "sha256": "1aa89e39f0f6822f19d755a469081fc2ae0a019d5b8c44b59b9b4ed076bce23b",
+      "size": 116747,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/1a/1aa89e39f0f6822f19d755a469081fc2ae0a019d5b8c44b59b9b4ed076bce23b",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-zero-hot-proof.log"
+    },
+    {
+      "sha256": "6d4b3fea3a37a5a1e1c796fa339f9edc837c7e0b75da7dd7c5c678c33b352bd2",
+      "size": 1033,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/6d/6d4b3fea3a37a5a1e1c796fa339f9edc837c7e0b75da7dd7c5c678c33b352bd2",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-zero-hot-proof.ys"
+    },
+    {
+      "sha256": "09061bc22738f4df28ddc8387d559346859c15ec1579bd4322465ae14ab7ec69",
+      "size": 286266,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/09/09061bc22738f4df28ddc8387d559346859c15ec1579bd4322465ae14ab7ec69",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-zero-hot-reset.log"
+    },
+    {
+      "sha256": "9c16d2453152e21db0f237c9f941ea5fe59c4714463f2adcde9873e04a8beaa5",
+      "size": 1706,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/9c/9c16d2453152e21db0f237c9f941ea5fe59c4714463f2adcde9873e04a8beaa5",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-reset-zero-hot-reset.ys"
+    },
+    {
+      "sha256": "6caffa84e072195e6952b0216201df5762a560e3b854ac9cb1d34cb1744a0378",
+      "size": 77312,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/6c/6caffa84e072195e6952b0216201df5762a560e3b854ac9cb1d34cb1744a0378",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-gate.v"
+    },
+    {
+      "sha256": "38a33a385ea61fb972f37eb540f354f1952c60d9864ebb17588ed29aab413ec4",
+      "size": 109436,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/38/38a33a385ea61fb972f37eb540f354f1952c60d9864ebb17588ed29aab413ec4",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-proof-no-undef.log"
+    },
+    {
+      "sha256": "43d094a541c7d71071d724e0bd858724e4a8bbffe7e33eaefadf30448c3b2f40",
+      "size": 1014,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/43/43d094a541c7d71071d724e0bd858724e4a8bbffe7e33eaefadf30448c3b2f40",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-proof-no-undef.ys"
+    },
+    {
+      "sha256": "55a76abc2a3e73bd9a23ee5c01effece3152f6f81ba2c815db56c7f610a1d0f5",
+      "size": 116808,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/55/55a76abc2a3e73bd9a23ee5c01effece3152f6f81ba2c815db56c7f610a1d0f5",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-proof.log"
+    },
+    {
+      "sha256": "857accf2d129a6c75a841bb19dd516cd0f54b352f261f9471de2acded416fc94",
+      "size": 1019,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/85/857accf2d129a6c75a841bb19dd516cd0f54b352f261f9471de2acded416fc94",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-proof.ys"
+    },
+    {
+      "sha256": "ab01e733a39dd86e48857d2fc3b5e836fc29bae60fea00cedea0f99f321189c8",
+      "size": 188045,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/ab/ab01e733a39dd86e48857d2fc3b5e836fc29bae60fea00cedea0f99f321189c8",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-reset.log"
+    },
+    {
+      "sha256": "7e3ae83fc7d7556c08d6e4ab57823cc09e7bf7eab0ff1fc41ee12f8b9be0bd8d",
+      "size": 1692,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/7e/7e3ae83fc7d7556c08d6e4ab57823cc09e7bf7eab0ff1fc41ee12f8b9be0bd8d",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/gate-two-hot-reset.ys"
+    },
+    {
+      "sha256": "c8e49a783fbe317e278ccf4b20ead2f15fb05b60f2dcc8250d058d59f81fbedb",
+      "size": 114,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/c8/c8e49a783fbe317e278ccf4b20ead2f15fb05b60f2dcc8250d058d59f81fbedb",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map-swapped-fsm.map"
+    },
+    {
+      "sha256": "4a255466018e871ab9ba77eda7bb8595893d1d79548abe6ec9d2eeeb3283e26e",
+      "size": 126930,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/4a/4a255466018e871ab9ba77eda7bb8595893d1d79548abe6ec9d2eeeb3283e26e",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map-swapped-proof.log"
+    },
+    {
+      "sha256": "bbf4474c0098b4e7d1c99d329549e3f3efcdec4976b516189c110ff3ee53119d",
+      "size": 1040,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/bb/bbf4474c0098b4e7d1c99d329549e3f3efcdec4976b516189c110ff3ee53119d",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map-swapped-proof.ys"
+    },
+    {
+      "sha256": "4a01f7663a01bb6159fa7f32844404d8d1abf180c92920b205a7edd521705152",
+      "size": 288010,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/4a/4a01f7663a01bb6159fa7f32844404d8d1abf180c92920b205a7edd521705152",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map-swapped-reset.log"
+    },
+    {
+      "sha256": "7c9da8c02408f4ee2b5da4798413dde31c0b3d298864266d795bed46f7629ef3",
+      "size": 1747,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/7c/7c9da8c02408f4ee2b5da4798413dde31c0b3d298864266d795bed46f7629ef3",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map-swapped-reset.ys"
+    },
+    {
+      "sha256": "f2c00821224821362a45363dd413066598683a7efc80e4098db966403052f9d5",
+      "size": 6063,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/f2/f2c00821224821362a45363dd413066598683a7efc80e4098db966403052f9d5",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-exp-bit-inverted-gold.v"
+    },
+    {
+      "sha256": "c48d70b67ec2b3163bdcd8029bbc65836dd17f67ec1cc3542c642b3e2df5a6b9",
+      "size": 121545,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/c4/c48d70b67ec2b3163bdcd8029bbc65836dd17f67ec1cc3542c642b3e2df5a6b9",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-exp-bit-inverted-proof.log"
+    },
+    {
+      "sha256": "93e8c1311ccbddcc63a377714f6589be225a18a8a90fe207ed2f8255eae40dfe",
+      "size": 1113,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/93/93e8c1311ccbddcc63a377714f6589be225a18a8a90fe207ed2f8255eae40dfe",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-exp-bit-inverted-proof.ys"
+    },
+    {
+      "sha256": "0e9a931f211d3874cfcc379ec1022107cee5be9d46476d75ce2d345bdabf2002",
+      "size": 189883,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/0e/0e9a931f211d3874cfcc379ec1022107cee5be9d46476d75ce2d345bdabf2002",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-exp-bit-inverted-reset.log"
+    },
+    {
+      "sha256": "b3426e369a788cbff676180503ee1b586f43a392116c22216160894225eaddbb",
+      "size": 1820,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/b3/b3426e369a788cbff676180503ee1b586f43a392116c22216160894225eaddbb",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-exp-bit-inverted-reset.ys"
+    },
+    {
+      "sha256": "bbf8fce988332675e0eed9ce32375ceae413e02a37e910d349455574ec27b570",
+      "size": 6061,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/bb/bbf8fce988332675e0eed9ce32375ceae413e02a37e910d349455574ec27b570",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-ge-to-gt-gold.v"
+    },
+    {
+      "sha256": "031788ebff90361d0d4f35a4e590693ad3c7c4c462f311af90282c3b64822e39",
+      "size": 122486,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/03/031788ebff90361d0d4f35a4e590693ad3c7c4c462f311af90282c3b64822e39",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-ge-to-gt-proof.log"
+    },
+    {
+      "sha256": "cdf8f0d5c143f1923d24bd588a59b8b75d00cf2895b4d667191b60f2b6d6a7b2",
+      "size": 1097,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/cd/cdf8f0d5c143f1923d24bd588a59b8b75d00cf2895b4d667191b60f2b6d6a7b2",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-ge-to-gt-proof.ys"
+    },
+    {
+      "sha256": "cd0ca623f9647c1835e79796f2762d5af7a0d6eca91ebe162a5b6d5e57ffe60c",
+      "size": 189715,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/cd/cd0ca623f9647c1835e79796f2762d5af7a0d6eca91ebe162a5b6d5e57ffe60c",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-ge-to-gt-reset.log"
+    },
+    {
+      "sha256": "78d0310fd50b50d01b0ac62dd2c74b6335760224161aecb8d96cd4555c1b3b68",
+      "size": 1804,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/78/78d0310fd50b50d01b0ac62dd2c74b6335760224161aecb8d96cd4555c1b3b68",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/rtl-ge-to-gt-reset.ys"
+    },
+    {
+      "sha256": "bae24b51f1d7194b02f61d5fdd95be56acc4ff18bd58c4690624e1c307877748",
+      "size": 114,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/ba/bae24b51f1d7194b02f61d5fdd95be56acc4ff18bd58c4690624e1c307877748",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/fsm.map"
+    },
+    {
+      "sha256": "acf8c9d37dfda10aa78b075f8931b60725311a9e668807c80ffa113b20464544",
+      "size": 29287,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/ac/acf8c9d37dfda10aa78b075f8931b60725311a9e668807c80ffa113b20464544",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map.log"
+    },
+    {
+      "sha256": "ca45a0a31b3275946bd8d22fba946e588270e10e83e54e47af5fb2077ca0e38a",
+      "size": 314,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/ca/ca45a0a31b3275946bd8d22fba946e588270e10e83e54e47af5fb2077ca0e38a",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/map.ys"
+    },
+    {
+      "sha256": "7b9ab0b52b5a354fe325138aecb44bcbae5fad33832cb121085c0621a903c4f3",
+      "size": 36668,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/7b/7b9ab0b52b5a354fe325138aecb44bcbae5fad33832cb121085c0621a903c4f3",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/run-summary.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "b526f44a78c547ff5cd238b9a91f6e9f7bb743153546bae6de2c193829231af5",
+      "size": 110606,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/b5/b526f44a78c547ff5cd238b9a91f6e9f7bb743153546bae6de2c193829231af5",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/synth-proof.log"
+    },
+    {
+      "sha256": "5ec679b9a7c4ff5c5777f46ed312b4f14c7df4cf560ed2f7ed7992b4d2376dab",
+      "size": 1009,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/5e/5ec679b9a7c4ff5c5777f46ed312b4f14c7df4cf560ed2f7ed7992b4d2376dab",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/synth-proof.ys"
+    },
+    {
+      "sha256": "7d98576ed5d14d109682ffdde58fc78a392c8b3b895eb5d8143500ce1212c369",
+      "size": 188159,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/7d/7d98576ed5d14d109682ffdde58fc78a392c8b3b895eb5d8143500ce1212c369",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/synth-reset.log"
+    },
+    {
+      "sha256": "7cb47f4373a1023bab4632e866938c3eb7b11f5d967290f8be15f304495f58fc",
+      "size": 1716,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.8.0",
+        "loom.repo": "2AMLogic/sky130-modexp",
+        "commit": "78b4d5a8c5041085607773f6f953fe9f9f22ca45"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-modexp/7c/7cb47f4373a1023bab4632e866938c3eb7b11f5d967290f8be15f304495f58fc",
+      "name": "formal-equivalence/20261230-161947-78b4d5a/synth-reset.ys"
+    }
+  ]
+}
