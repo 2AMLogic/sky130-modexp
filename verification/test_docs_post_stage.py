@@ -31,9 +31,10 @@ The hook's contract, each part held to here:
 Method: lay out a throwaway checkout -- the real hook, the real
 `scripts/pin-env.sh`, `scripts/klt-pin.sh` and `inventory-item10.json`, a
 stand-in for every path the inventory attests, and a placeholder envelope --
-as a git repository, and run the real hook there as a child with a
-fixture-only environment: a `$PATH` of symlinks to `bash`, `env`, `git`,
-`python3` and `dirname`, plus a stub `uvx` for the cases that leave `$KLT`
+as a git repository with one commit. That seed is built once; every case
+copies it, `.git` included, and runs the real hook in its own copy as a
+child with a fixture-only environment: a `$PATH` of symlinks to `bash`,
+`env`, `git`, `python3` and `dirname`, plus a stub `uvx` for the cases that leave `$KLT`
 unset, so no host `klt` or `uvx` can be reached. The stub `klt` answers
 `--version` and the one `signoff --attest` argv and hard-errors on anything
 else; like the pinned klt it prints its report to stdout and writes the
@@ -170,27 +171,51 @@ def _read_json(rel: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-class Fixture:
-    """One throwaway checkout of the hook and its inputs, as a git repository."""
+def _git(repo: Path, home: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True,
+        env={
+            "PATH": os.environ.get("PATH", ""), "HOME": str(home),
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
+            "GIT_AUTHOR_NAME": "self-test", "GIT_AUTHOR_EMAIL": "self-test@example.invalid",
+            "GIT_COMMITTER_NAME": "self-test",
+            "GIT_COMMITTER_EMAIL": "self-test@example.invalid",
+        },
+    )
 
-    def __init__(self, root: Path, hygiene: list[str], klt_ver: str) -> None:
+
+def build_seed(root: Path, hygiene: list[str]) -> Path:
+    """The committed checkout of the hook and its inputs that every case copies."""
+    repo = root / "seed"
+    for rel in FIXTURE_FILES:
+        dst = repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+    envelope = repo / ENVELOPE_REL
+    envelope.parent.mkdir(parents=True, exist_ok=True)
+    envelope.write_bytes(ENVELOPE_BYTES)
+    for rel in hygiene:
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"stand-in {rel}\n", encoding="utf-8")
+    (repo / "WORK_LOG.md").write_text("# Work Log\n", encoding="utf-8")
+    _git(repo, root, "init", "-q")
+    _git(repo, root, "add", "-A")
+    _git(repo, root, "commit", "-q", "-m", "fixture")
+    return repo
+
+
+class Fixture:
+    """One case's private copy of the seed checkout, with its own tools and stubs."""
+
+    def __init__(self, root: Path, seed: Path, klt_ver: str) -> None:
         self.klt_ver = klt_ver
         self.repo = root / "checkout"
         self.home = root / "home"
         self.home.mkdir(parents=True)
-        for rel in FIXTURE_FILES:
-            dst = self.repo / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REPO_ROOT / rel, dst)
+        shutil.copytree(seed, self.repo, symlinks=True)
         self.hook = self.repo / HOOK_REL
         self.envelope = self.repo / ENVELOPE_REL
-        self.envelope.parent.mkdir(parents=True, exist_ok=True)
-        self.envelope.write_bytes(ENVELOPE_BYTES)
-        for rel in hygiene:
-            path = self.repo / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f"stand-in {rel}\n", encoding="utf-8")
-        (self.repo / "WORK_LOG.md").write_text("# Work Log\n", encoding="utf-8")
         self.tools = root / "tools"
         self.tools.mkdir()
         for name in TOOLS:
@@ -207,9 +232,6 @@ class Fixture:
         self.uvx_dirs_log = root / "uvx-dirs.log"
         self.klt_log = root / "klt.log"
         self.uvx_log = root / "uvx.log"
-        self.git("init", "-q")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "fixture")
 
     @staticmethod
     def _install(path: Path, text: str) -> Path:
@@ -218,16 +240,7 @@ class Fixture:
         return path
 
     def git(self, *args: str) -> None:
-        subprocess.run(
-            ["git", "-C", str(self.repo), *args], check=True, capture_output=True,
-            env={
-                "PATH": os.environ.get("PATH", ""), "HOME": str(self.home),
-                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
-                "GIT_AUTHOR_NAME": "self-test", "GIT_AUTHOR_EMAIL": "self-test@example.invalid",
-                "GIT_COMMITTER_NAME": "self-test",
-                "GIT_COMMITTER_EMAIL": "self-test@example.invalid",
-            },
-        )
+        _git(self.repo, self.home, *args)
 
     def stage(self, rel: str, text: str) -> None:
         (self.repo / rel).write_text(text, encoding="utf-8")
@@ -526,31 +539,40 @@ def main() -> int:
     uvx_argv = ["--from", f"klayout-tools=={klt_ver}", "klt", *attest]
     other = next((p for p in hygiene if p != "README.md"), "LICENSE")
 
-    def run(name: str, body, *extra) -> None:
-        with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
-            try:
-                body(Fixture(Path(td).resolve(), hygiene, klt_ver), *extra)
-            except Exception:
-                check(f"{name}: no exception", False, traceback.format_exc(limit=3))
+    with tempfile.TemporaryDirectory(prefix="docs-post-stage-seed-") as seed_dir:
+        try:
+            seed = build_seed(Path(seed_dir).resolve(), hygiene)
+        except Exception:
+            check("the seed checkout can be built", False, traceback.format_exc(limit=3))
+            print()
+            print(f"{len(failures)} check(s) FAILED")
+            return 1
 
-    run("nothing staged", case_nothing_staged)
-    run("WORK_LOG.md staged", case_work_log_staged)
-    run("README.md staged", case_readme_staged, attest)
-    run("attestation fails", case_attest_fails, attest)
-    run(f"{other} staged", case_other_inventoried_path, attest, other)
-    run("README.md beside WORK_LOG.md", case_readme_beside_work_log, attest)
-    run("unstaged edit", case_unstaged_edit)
-    for how in ("edited", "deleted", "untracked"):
-        run(f"{other} {how}", case_other_path_dirty, other, how)
-    for how in ("blank line", "README.md dropped", "unparsable"):
-        run(f"inventory {how}", case_inventory_dirty, how)
-    run("$KLT off the pin", case_klt_off_pin, klt_ver)
-    run("uvx default", case_uvx_default, attest, uvx_argv)
-    run("no uvx", case_no_uvx, klt_ver)
-    run("inventory unreadable", case_inventory_unreadable)
-    run("read-only home", case_uvx_read_only_home, uvx_argv)
-    run("writable home", case_uvx_writable_home)
-    run("uv overrides", case_uvx_overrides)
+        def run(name: str, body, *extra) -> None:
+            with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
+                try:
+                    body(Fixture(Path(td).resolve(), seed, klt_ver), *extra)
+                except Exception:
+                    check(f"{name}: no exception", False, traceback.format_exc(limit=3))
+
+        run("nothing staged", case_nothing_staged)
+        run("WORK_LOG.md staged", case_work_log_staged)
+        run("README.md staged", case_readme_staged, attest)
+        run("attestation fails", case_attest_fails, attest)
+        run(f"{other} staged", case_other_inventoried_path, attest, other)
+        run("README.md beside WORK_LOG.md", case_readme_beside_work_log, attest)
+        run("unstaged edit", case_unstaged_edit)
+        for how in ("edited", "deleted", "untracked"):
+            run(f"{other} {how}", case_other_path_dirty, other, how)
+        for how in ("blank line", "README.md dropped", "unparsable"):
+            run(f"inventory {how}", case_inventory_dirty, how)
+        run("$KLT off the pin", case_klt_off_pin, klt_ver)
+        run("uvx default", case_uvx_default, attest, uvx_argv)
+        run("no uvx", case_no_uvx, klt_ver)
+        run("inventory unreadable", case_inventory_unreadable)
+        run("read-only home", case_uvx_read_only_home, uvx_argv)
+        run("writable home", case_uvx_writable_home)
+        run("uv overrides", case_uvx_overrides)
 
     print()
     if failures:
