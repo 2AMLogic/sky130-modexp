@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "toolchain": {
+    "klt_version": "0.10.15",
+    "yosys_version": "Yosys 0.68 (git sha1 38e001a6f, Release, Clang /workspace/YoWASP/yosys/wasi-sdk-33.0-x86_64-linux/share/cmake/../..//bin/clang++ 22.1.0)",
+    "yosys_wasm_sha256": "e37a7e65e3fa4efbbd64a9c1b0e906be16cdc6c4d5273109d17537f78449f38c",
+    "pdk": {
+      "name": "sky130A",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+    }
+  },
+  "pins": {
+    "klt": {
+      "pinned": "0.10.15",
+      "observed": "0.10.15",
+      "match": true
+    },
+    "yowasp_yosys_wasm_sha256": {
+      "pinned": "e37a7e65e3fa4efbbd64a9c1b0e906be16cdc6c4d5273109d17537f78449f38c",
+      "observed": "e37a7e65e3fa4efbbd64a9c1b0e906be16cdc6c4d5273109d17537f78449f38c",
+      "match": true
+    },
+    "pdk": {
+      "pinned": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "observed": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "match": true
+    }
+  },
+  "on_pins": true,
+  "negative_control_requested": true,
+  "runs": [
+    {
+      "request": "verification/equiv/request-synth-vs-as-built.json",
+      "request_sha256": "sha256:060aa7e113d32d04d4f876ae7c89803823f61947c4b5b068f1670c088da6ba5b",
+      "gold": [
+        {
+          "path": "verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v",
+          "sha256": "sha256:57ea1b45627b90139f4c29bfb99b13a469de73683821d2e696780e96526a6228"
+        }
+      ],
+      "gate": [
+        {
+          "path": "layout/modexp.v",
+          "sha256": "sha256:647cdd23f6b1ff289db75d68ea363748b0ae8de62455b89aacac556ae6c80c54"
+        }
+      ],
+      "liberty": [
+        {
+          "path": "verification/equiv/pdk-sky130_fd_sc_hd__tt_025C_1v80.lib",
+          "sha256": "sha256:8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135"
+        }
+      ],
+      "exit_code": 0,
+      "status": "equivalent",
+      "engine": "yosys-sequential",
+      "engine_version": "0.68",
+      "induction_depth": 4,
+      "elapsed_s": 31.319,
+      "diagnostics": [],
+      "input_content_hash": "sha256:ee657dc2e465b5ba739d01933fd3ab08f4c50fb4a95fe07509b4f40caaf4a1e2",
+      "equiv_cells": {
+        "total": 2800,
+        "proven": 2800,
+        "unproven": 0
+      },
+      "stage1": {
+        "refinements": 0,
+        "blacklisted_wires": 0
+      },
+      "envelope": "synth-vs-as-built-envelope.json",
+      "logs": [
+        "synth-vs-as-built-equiv_seq_stage1.log"
+      ],
+      "check": "match",
+      "negative_control": {
+        "mutation": {
+          "instance": "_0590_",
+          "line": 613,
+          "from": "sky130_fd_sc_hd__nand2_1",
+          "to": "sky130_fd_sc_hd__nor2_1"
+        },
+        "mutated_source": "layout/modexp.v",
+        "mutant_sha256": "sha256:469b8cad4d1005f758dea1654dee7f2687cd601d6e0722eecf7f73ad932e8f05",
+        "exit_code": 4,
+        "status": "inconclusive",
+        "engine": "yosys-sequential",
+        "engine_version": "0.68",
+        "induction_depth": 4,
+        "elapsed_s": 121.085,
+        "diagnostics": [
+          "equiv_cutpoint_refinement",
+          "equiv_transition_not_proven",
+          "unproven_by_induction"
+        ],
+        "input_content_hash": "sha256:3f3e8658cfc2dc07793f5e357bf3151a255355d2bd670c5991a31f27364c763b",
+        "equiv_cells": {
+          "total": 2779,
+          "proven": 2768,
+          "unproven": 11
+        },
+        "stage1": {
+          "refinements": 3,
+          "blacklisted_wires": 16
+        },
+        "envelope": "synth-vs-as-built-negative-control-envelope.json",
+        "logs": [
+          "synth-vs-as-built-negative-control-equiv_seq_stage1.log",
+          "synth-vs-as-built-negative-control-equiv_seq_stage2.log",
+          "synth-vs-as-built-negative-control-equiv_seq_blacklist.txt"
+        ]
+      }
+    },
+    {
+      "request": "verification/equiv/request-synth-vs-extracted.json",
+      "request_sha256": "sha256:3e11ac0de83ba0e5d1bbc1dd73feaa2af4d454664a072755738dd31e20d397b7",
+      "gold": [
+        {
+          "path": "verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v",
+          "sha256": "sha256:57ea1b45627b90139f4c29bfb99b13a469de73683821d2e696780e96526a6228"
+        }
+      ],
+      "gate": [
+        {
+          "path": "verification/gate-level/modexp_post_route.v",
+          "sha256": "sha256:b0c259f9f208428c6bd3cd040cccc2723c9d42fb8db9e09da8ca7a8097080c98"
+        },
+        {
+          "path": "verification/equiv/physical_only_cells.v",
+          "sha256": "sha256:30c2c5e1597769d170c175956d22fb3bcd944d1571d0ba098ef577b2c2485f84"
+        }
+      ],
+      "liberty": [
+        {
+          "path": "verification/equiv/pdk-sky130_fd_sc_hd__tt_025C_1v80.lib",
+          "sha256": "sha256:8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135"
+        }
+      ],
+      "exit_code": 0,
+      "status": "equivalent",
+      "engine": "yosys-sequential",
+      "engine_version": "0.68",
+      "induction_depth": 4,
+      "elapsed_s": 2.859,
+      "diagnostics": [],
+      "input_content_hash": "sha256:8df539771056bcf3869ef4b99e83dae1a8b281ee537810887cb77ac4dc624609",
+      "equiv_cells": {
+        "total": 130,
+        "proven": 130,
+        "unproven": 0
+      },
+      "stage1": {
+        "refinements": 0,
+        "blacklisted_wires": 0
+      },
+      "envelope": "synth-vs-extracted-envelope.json",
+      "logs": [
+        "synth-vs-extracted-equiv_seq_stage1.log"
+      ],
+      "check": "match",
+      "negative_control": {
+        "mutation": {
+          "instance": "sky130_fd_sc_hd__nand2_1_0",
+          "line": 9072,
+          "from": "sky130_fd_sc_hd__nand2_1",
+          "to": "sky130_fd_sc_hd__nor2_1"
+        },
+        "mutated_source": "verification/gate-level/modexp_post_route.v",
+        "mutant_sha256": "sha256:ed60ac5a3170f28b0fef480a36a7a24ced39a06a6a2c430b8c78a887d04ba329",
+        "exit_code": 4,
+        "status": "inconclusive",
+        "engine": "yosys-sequential",
+        "engine_version": "0.68",
+        "induction_depth": 4,
+        "elapsed_s": 23.408,
+        "diagnostics": [
+          "equiv_cutpoint_refinement",
+          "equiv_transition_not_proven",
+          "unproven_by_induction"
+        ],
+        "input_content_hash": "sha256:47251e1e00bac13de46a0d841db40169c0117b34e7c38d3e1016fe6aa7e363b5",
+        "equiv_cells": {
+          "total": 17,
+          "proven": 0,
+          "unproven": 17
+        },
+        "stage1": {
+          "refinements": 3,
+          "blacklisted_wires": 10
+        },
+        "envelope": "synth-vs-extracted-negative-control-envelope.json",
+        "logs": [
+          "synth-vs-extracted-negative-control-equiv_seq_stage1.log",
+          "synth-vs-extracted-negative-control-equiv_seq_stage2.log",
+          "synth-vs-extracted-negative-control-equiv_seq_blacklist.txt"
+        ]
+      }
+    }
+  ],
+  "result": "PASS"
+}
