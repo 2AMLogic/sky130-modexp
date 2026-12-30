@@ -13,7 +13,7 @@ reads.
 
 Method: lay out a throwaway checkout -- the real stager, runner, checker and
 `_repo_utils.py`, the committed corner request with the frozen netlist it
-names, the pin files, the doc table and the CI workflow -- and a stub `klt`
+names and the two pin files the stager reads -- and a stub `klt`
 that answers exactly `pdk find --pdk sky130A --format json` and hard-errors on
 anything else, so no real `klt` is ever invoked. The synthetic `sky130A`
 install is laid out once for the whole run and every case stages from it: the
@@ -21,11 +21,13 @@ stager only reads it, into its `--out`. Each case mutates the checkout, says
 how the stager is given the stub, runs the real stager CLI there as a
 subprocess, and asserts the exit status, the diagnostic, and whether an
 archive was written. The real
-pin lint runs there with `--repo-root` only in the cases that ask for it:
+pin lint runs there with `--repo-root`, and its other inputs (the cocotb
+pin, the doc table and the CI workflow) are copied in, only in the cases
+that ask for it:
 the baseline, the indented setup pin and the malformed or missing pin
 fixtures, where the checker and the stager are compared on the changed pin
-inputs. The host deck and `klt` layout cases carry the baseline's pin,
-documentation and CI files, so they do not launch the checker again:
+inputs. The host deck and `klt` layout cases leave the baseline's pin inputs
+as committed, so they do not launch the checker again:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
@@ -173,6 +175,10 @@ CHECKOUT_FILES = (
     Path("verification/_repo_utils.py"),
     SETUP_REL,
     KLT_PIN_REL,
+)
+
+# What only the pin lint reads: copied for the cases that launch it.
+LINT_FILES = (
     Path("scripts/cocotb-pin.sh"),
     Path("docs/environment.md"),
     Path(".github/workflows/ci.yml"),
@@ -514,7 +520,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     checkout's `.venv/bin/klt`; `none` is the same without the stub on
     `$PATH`, so nothing resolves."""
     checkout = case_dir / "checkout"
-    for rel in CHECKOUT_FILES:
+    for rel in CHECKOUT_FILES + (LINT_FILES if case.lints is not None else ()):
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, checkout / rel)
     if case.mutation:
