@@ -17,6 +17,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -118,7 +119,8 @@ def _with_call_log(stub: str, log: Path) -> str:
     return f"{shebang}\n{imports}\n{line}\n{rest}"
 
 
-def _init_repo(root: Path) -> None:
+def _build_seed(root: Path) -> None:
+    """The committed base checkout every case copies."""
     git = ["git", "-C", str(root)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
@@ -127,6 +129,16 @@ def _init_repo(root: Path) -> None:
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
     subprocess.run(git + ["add", "-A"], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
+
+
+# Set by `main()`, which owns the temporary directory holding it.
+_seed: Path
+
+
+def _init_repo(root: Path) -> None:
+    """Make `root` a private copy of the seed, `.git` included: its own
+    worktree, index and `HEAD`, so nothing a case does reaches another."""
+    shutil.copytree(_seed, root, symlinks=True, dirs_exist_ok=True)
 
 
 def _summaries(root: Path) -> list[dict]:
@@ -1022,6 +1034,32 @@ def _minted(root: Path) -> tuple[list[Path], list[Path]]:
     )
 
 
+def test_seed_copies_are_isolated() -> None:
+    """A commit and file changes in one case's copy leave the seed's and the
+    next copy's `HEAD`, contents and status as the seed was built."""
+
+    def state(root: Path) -> tuple[str, str, str]:
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        return _head_revision(root), (root / "rtl" / "modexp.v").read_text(), status
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = state(_seed)
+        first = Path(tmp) / "first"
+        _init_repo(first)
+        (first / "rtl" / "modexp.v").write_text("// changed\n")
+        subprocess.run(["git", "-C", str(first), "commit", "-qam", "change"], check=True)
+        (first / "untracked").write_text("x\n")
+        second = Path(tmp) / "second"
+        _init_repo(second)
+
+        check("a case's commit advances its own HEAD", _head_revision(first) != base[0])
+        check("the seed is untouched by a case's commit and files", state(_seed) == base)
+        check("the next copy starts from the seed", state(second) == base)
+
+
 def test_cli_seed_rule() -> None:
     """A minted record always names `PINNED_BASE_SEED` as its base seed, so
     `--mint-record` must refuse any other `--seed` before a tool runs (issue
@@ -1404,8 +1442,12 @@ def _own_tests() -> list:
 
 
 def main() -> int:
-    for test in _own_tests():
-        test()
+    global _seed
+    with tempfile.TemporaryDirectory() as tmp:
+        _seed = Path(tmp) / "seed"
+        _build_seed(_seed)
+        for test in _own_tests():
+            test()
     return 1 if failures else 0
 
 
