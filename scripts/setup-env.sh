@@ -166,18 +166,23 @@ if ! "${VENV_PY}" -m pip install --quiet --upgrade pip; then
   echo "  version venv bundled."
 fi
 
+# Prints a failed command, indented, for the user to paste and re-run. %q
+# shell-escapes each word, so the line can be pasted as printed even when the
+# checkout path contains a space or a backslash. Printed with printf, not echo:
+# an echo that expands backslash escapes (bash's `xpg_echo`) would undo part of
+# that escaping, and the line would name a path that is not the one that failed.
+print_retry_command() { # $... = the words of the command that failed
+  local retry_cmd
+  printf -v retry_cmd '%q ' "$@"
+  printf '       %s\n' "${retry_cmd% }"
+}
+
 # The command that re-runs a failed install for pip's own diagnostics: the
 # same interpreter and the same requirements as the install that failed (issue
-# #692), with --quiet dropped. %q shell-escapes each word, so the line can be
-# pasted as printed even when the checkout path contains a space or a
-# backslash. Printed with printf, not echo: an echo that expands backslash
-# escapes (bash's `xpg_echo`) would undo part of that escaping, and the line
-# would name an interpreter that is not this venv's.
+# #692), with --quiet dropped.
 pip_retry_hint() { # $... = the requirements of the install that failed
-  local retry_cmd
-  printf -v retry_cmd '%q ' "${VENV_PY}" -m pip install "$@"
   echo "  -> re-run with the venv's Python for a full traceback:"
-  printf '       %s\n' "${retry_cmd% }"
+  print_retry_command "${VENV_PY}" -m pip install "$@"
 }
 
 # The three requirements, declared once. The quiet install and the retry
@@ -328,9 +333,7 @@ else
   echo "  -> common causes: no network access to GitHub releases, or a rate"
   echo "     limit on unauthenticated GitHub API requests -- set GITHUB_TOKEN"
   echo "     and re-run, or run manually:"
-  # %q and printf for the same reasons as in pip_retry_hint above.
-  printf -v retry_cmd '%q ' "${ciel_enable_cmd[@]}"
-  printf '       %s\n' "${retry_cmd% }"
+  print_retry_command "${ciel_enable_cmd[@]}"
   status=1
 fi
 
