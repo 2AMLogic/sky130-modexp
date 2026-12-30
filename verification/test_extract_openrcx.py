@@ -282,7 +282,7 @@ def main() -> int:
         rules_sha256 = {c: hashlib.sha256((sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre").read_bytes()).hexdigest()
                         for c in CORNERS}
 
-        def env(overrides: dict[str, str], path: list[Path], **more: str) -> dict[str, str]:
+        def env(path: list[Path], **overrides: str) -> dict[str, str]:
             base = {k: v for k, v in os.environ.items()
                     if not k.startswith("OPENROAD_") and k not in INHERITED}
             base["PATH"] = os.pathsep.join(map(str, path)) + os.pathsep + base.get("PATH", os.defpath)
@@ -290,7 +290,6 @@ def main() -> int:
                         STUB_TRIPWIRE_LOG=str(tripwire_log), STUB_SPEF=str(spef), STUB_PDK_ROOT=str(pdk),
                         REPO_ROOT=str(repo), PDK_ROOT=str(pdk))
             base.update(overrides)
-            base.update(more)
             return base
 
         def fresh() -> None:
@@ -303,7 +302,7 @@ def main() -> int:
 
         # 3. The query alone, with nothing but tripwires to call.
         fresh()
-        rc, out, err = run([str(wrapper), "--print-image-reference"], env({}, [tripwire]))
+        rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire]))
         default_ref = out[:-1] if out.endswith("\n") else out
         check("query: exit 0, the reference is the whole of stdout, nothing on stderr",
               rc == 0 and out.endswith("\n") and "\n" not in default_ref and not err,
@@ -328,7 +327,7 @@ def main() -> int:
             ref = f"{image}@{digest}"
             out_dir = repo / "out" / str(index)
             fresh()
-            rc, _, err = run([str(extractor), str(out_dir)], env(overrides, [stubs]), cwd=str(repo))
+            rc, _, err = run([str(extractor), str(out_dir)], env([stubs], **overrides), cwd=str(repo))
             check(f"{label}: extractor exit 0", rc == 0, f"rc={rc} {err[-400:]}")
 
             summary_path = out_dir / "openrcx-extract.json"
@@ -381,7 +380,7 @@ def main() -> int:
             # The query with neither override set is case 3, above.
             if overrides:
                 fresh()
-                rc, out, err = run([str(wrapper), "--print-image-reference"], env(overrides, [tripwire]))
+                rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire], **overrides))
                 trips = tripped(tripwire_log)
                 check(f"{label}: query alone prints {ref} and calls no Docker",
                       rc == 0 and out == ref + "\n" and not err and not trips,
@@ -408,7 +407,7 @@ def main() -> int:
                 mount = root / "elsewhere"
                 mount.mkdir()
                 rc, out, err = run([str(wrapper), "-version"],
-                                   env({"OPENROAD_DOCKER_MOUNT": str(mount)}, [stubs]))
+                                   env([stubs], OPENROAD_DOCKER_MOUNT=str(mount)))
                 argv = [a for a in logged(docker_log) if a[0] == "run"]
                 check("mount: OPENROAD_DOCKER_MOUNT is the mount and the working directory",
                       rc == 0 and len(argv) == 1
@@ -417,13 +416,13 @@ def main() -> int:
                       json.dumps(argv))
 
         # 4. Through the symlink scripts/setup-env.sh installs.
-        environment = env({}, [stubs, symlink.parent])
+        environment = env([stubs, symlink.parent])
         check("symlink: openroad on $PATH is the setup symlink",
               shutil.which("openroad", path=environment["PATH"]) == str(symlink),
               str(shutil.which("openroad", path=environment["PATH"])))
         fresh()
         rc, out, err = run(["openroad", "--print-image-reference"],
-                           env({"OPENROAD_DOCKER_IMAGE": IMAGE_OVERRIDE}, [tripwire, symlink.parent]))
+                           env([tripwire, symlink.parent], OPENROAD_DOCKER_IMAGE=IMAGE_OVERRIDE))
         trips = tripped(tripwire_log)
         check("symlink: query prints the overridden reference and calls no Docker",
               rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not trips,
@@ -439,7 +438,7 @@ def main() -> int:
 
         # 5. The query is recognised alone only.
         fresh()
-        rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env({}, [stubs]))
+        rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
         check("narrow: with another argument --print-image-reference is forwarded to OpenROAD",
               docker_runs(logged(docker_log)) == [(default_ref, ["--print-image-reference", "-version"])]
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
@@ -450,7 +449,7 @@ def main() -> int:
         outside.mkdir()
         os.symlink(outside, repo / "escape")
         fresh()
-        rc, _, err = run([str(extractor), str(repo / "escape")], env({}, [stubs]), cwd=str(repo))
+        rc, _, err = run([str(extractor), str(repo / "escape")], env([stubs]), cwd=str(repo))
         check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
               rc == 2
               and err == f"FATAL: <out-dir> must be under the repository root {repo}: {outside}\n"
@@ -465,7 +464,7 @@ def main() -> int:
                                  + f'CIEL_SKY130_VERSION="{PIN_REV}"\n' * 100_000, encoding="utf-8")
             fresh()
             rc, _, err = run([str(wrapper), "-version"],
-                             env({}, [stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
+                             env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
             refs = [ref for ref, _ in docker_runs(logged(docker_log))]
             check(f"long pin file, {label} first pin: exit {expected_rc}, Docker run only on a match",
                   rc == expected_rc and refs == ([] if expected_rc else [default_ref])
@@ -477,7 +476,7 @@ def main() -> int:
         out_dir = repo / "out" / "reordered"
         reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
         fresh()
-        rc, _, err = run(reordered, env({}, [stubs]), cwd=str(repo))
+        rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         summary_path = out_dir / "openrcx-extract.json"
         summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
         calls = [args for _, args in docker_runs(logged(docker_log))]
@@ -495,7 +494,7 @@ def main() -> int:
         rules_text = missing.read_bytes()
         missing.unlink()
         fresh()
-        rc, _, err = run(reordered, env({}, [stubs]), cwd=str(repo))
+        rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         missing.write_bytes(rules_text)
         calls = [args for _, args in docker_runs(logged(docker_log))]
         check("missing last rule file: exit 1 with FATAL, no corner run, previous artifacts unchanged",
@@ -515,7 +514,7 @@ def main() -> int:
         mixed_spef.write_bytes(mixed)
         out_dir = repo / "out" / "mixed"
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
-                         env({}, [stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
+                         env([stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
         summary_path = out_dir / "openrcx-extract.json"
         summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
         entry = summary.get("corners", {}).get("nom", {}).get("spef", {})
@@ -540,7 +539,7 @@ def main() -> int:
                     "openroad/orfs:tag@sha256:a@b", "openroad/orfs:tag@sha256:a b",
                     f"Loaded EDA environment\n{default_ref}"):
             rc, _, err = run([str(extractor), str(out_dir)],
-                             env({}, [stubs], STUB_IMAGE_REF=bad, STUB_SPEF=str(newer_spef)),
+                             env([stubs], STUB_IMAGE_REF=bad, STUB_SPEF=str(newer_spef)),
                              cwd=str(repo))
             check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, previous artifacts unchanged",
                   rc == 1 and "FATAL:" in err and bad in err
