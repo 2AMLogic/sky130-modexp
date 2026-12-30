@@ -652,9 +652,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         helper.write_text("# stand-in DUT driver\n")
         subprocess.run(git + ["add", "verification"], check=True)
         subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
-        base = subprocess.run(
-            git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True
-        ).stdout.strip()
+        base = _head_revision(root)
 
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", STUB)
