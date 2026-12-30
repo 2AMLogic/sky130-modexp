@@ -109,6 +109,46 @@ def run_base_case(
         print(proc.stdout + proc.stderr)
 
 
+def run_symlink_case(label: str, *, base_ref: str) -> None:
+    """A tracked symlink to matching but untracked bytes, beside a tracked
+    regular match: only the regular file is reported."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        git = ["git", "-C", str(root)]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
+        subprocess.run(git + ["config", "user.name", "test"], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        subprocess.run(git + ["branch", "basepoint"], check=True)
+
+        d = root / "manifests" / "artifacts"
+        d.mkdir(parents=True)
+        (d / "t.manifest.json").write_text(json.dumps(GOOD))
+        (root / "genuine.jsonl").write_bytes(BLOB)
+        (root / "link.jsonl").symlink_to("untracked.jsonl")
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + ["commit", "-qm", "branch work"], check=True)
+        (root / "untracked.jsonl").write_bytes(BLOB)
+
+        proc = subprocess.run(
+            [
+                sys.executable, str(CHECKER),
+                "--repo-root", str(root),
+                "--base-ref", base_ref,
+            ],
+            capture_output=True,
+            text=True,
+        )
+    hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
+    want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
+    fell_back = "NOTICE: could not resolve base ref" in proc.stdout
+    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "basepoint")
+    print(("PASS " if ok else "FAIL ") + f"{label} (rc={proc.returncode}, want 1)")
+    if not ok:
+        failures.append(label)
+        print(proc.stdout + proc.stderr)
+
+
 def mutated(fn) -> dict:
     m = copy.deepcopy(GOOD)
     fn(m)
@@ -185,6 +225,8 @@ def main() -> int:
         base={"other.txt": b"different"},
         base_ref="no/such/ref",
     )
+    run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="basepoint")
+    run_symlink_case("tracked symlink skipped in the whole-tree scan", base_ref="no/such/ref")
     return 1 if failures else 0
 
 
