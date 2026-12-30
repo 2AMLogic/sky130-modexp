@@ -186,21 +186,27 @@ def copy_fixture_repo(base: Path, tmp: Path) -> Path:
 
 
 def run_linter(
-    repo: Path, base_ref: str = BASE_REF, script: Path | None = None
+    cwd: Path,
+    base_ref: str = BASE_REF,
+    script: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
-    """Run the fixture's copied linter (or `script`, a driver placed beside
-    it) with the flags CI uses; returns its exit code and combined output."""
+    """Run the linter from `cwd` with the flags CI uses; returns its exit code
+    and combined output. The linter is the copy in the fixture repo at `cwd`
+    unless `script` names another one (a nested copy, or a driver placed
+    beside it). `env`, if given, replaces the inherited environment."""
     result = subprocess.run(
         [
             sys.executable,
-            str(script or repo / "verification" / "check_records.py"),
+            str(script or cwd / "verification" / "check_records.py"),
             "--base-ref",
             base_ref,
             "--require-append-only",
         ],
-        cwd=repo,
+        cwd=cwd,
         capture_output=True,
         text=True,
+        env=env,
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -915,21 +921,11 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     nested.mkdir()
     shutil.copyfile(LINTER, nested / "check_records.py")
     shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-    args = ["--base-ref", BASE_REF, "--require-append-only"]
-
-    def run(script: Path, cwd: Path, env_root: Path | None = None):
-        env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        if env_root is not None:
-            env["REPO_ROOT"] = str(env_root)
-        res = subprocess.run(
-            [sys.executable, str(script), *args],
-            cwd=cwd, capture_output=True, text=True, env=env,
-        )
-        return res.returncode, res.stdout + res.stderr
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
 
     # Run from outside the repo: git toplevel comes from the script's own
     # directory, not the caller's cwd, and the enclosing repo is linted.
-    rc, out = run(nested / "check_records.py", repo.parent)
+    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
     if (
         rc != 0
         or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
@@ -940,7 +936,11 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     # records dir must fail, proving the override is honoured.
     empty = repo.parent / "empty"
     empty.mkdir()
-    rc, out = run(nested / "check_records.py", repo, env_root=empty)
+    rc, out = run_linter(
+        repo,
+        script=nested / "check_records.py",
+        env={**env, "REPO_ROOT": str(empty)},
+    )
     if rc == 0:
         problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
