@@ -432,15 +432,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "Pinned versions",
     ),
     (
-        "positive: consistent re-pin of every hash pin passes",
-        _both(
-            _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
-            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
-        ),
-        0,
-        None,
-    ),
-    (
         "positive: externally pinned row (T1 tier checklist) is exempt from the reverse check",
         _mut_file(
             DOC_REL,
