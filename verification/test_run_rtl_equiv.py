@@ -147,7 +147,7 @@ if mode == "crash":
     print("ERROR: stub: yosys exploded", file=sys.stderr)
     sys.exit(1)
 if mode == "timeout":
-    time.sleep(float(os.environ.get("STUB_SLEEP", "5")))
+    time.sleep(5)
     sys.exit(0)
 
 # every file a proof or reset script names is an input and must be a regular file
