@@ -163,24 +163,14 @@ def build_fixture_repo(tmp: Path) -> Path:
     Built once per run; `copy_fixture_repo` hands each case and check its own."""
     repo = tmp / "fixture"
     (repo / "rtl").mkdir(parents=True)
-    (repo / "verification" / "records" / "demo" / "records").mkdir(parents=True)
+    (repo / "verification").mkdir()
 
     (repo / "rtl" / "dut.v").write_text(DUMMY_RTL, encoding="utf-8")
     shutil.copyfile(LINTER, repo / "verification" / "check_records.py")
     shutil.copyfile(REPO_UTILS, repo / "verification" / "_repo_utils.py")
 
-    record = make_record(
-        "20260101-000000-abc1234",
-        "demo",
-        inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-    )
-    (
-        repo / "verification" / "records" / "demo" / "records" / "20260101-000000-abc1234.md"
-    ).write_text(record, encoding="utf-8")
-
     _git(repo, "init", "--quiet")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: initial record")
+    _add_record(repo, "20260101-000000-abc1234", None, "fixture: initial record")
     _git(repo, "update-ref", BASE_REF, "HEAD")
     return repo
 
@@ -265,13 +255,11 @@ def case_missing_required_meta_key(repo: Path) -> None:
 
 
 def case_edited_existing_record(repo: Path) -> None:
-    path = record_path(repo, "demo", "20260101-000000-abc1234")
-    path.write_text(
-        path.read_text(encoding="utf-8").replace("fixture claim", "edited claim"),
-        encoding="utf-8",
+    _edit_committed_record(
+        repo,
+        lambda text: text.replace("fixture claim", "edited claim"),
+        "fixture: edit an existing record",
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: edit an existing record")
 
 
 def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
