@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Self-test for `verification/check_artifact_manifests.py`.
 
-Builds a throwaway git repo per case, runs the real checker against it with
-`--repo-root`, and asserts the exit code: a clean manifest and an empty repo
+Builds a throwaway directory per case, runs the real checker against it with
+`--repo-root`, and asserts the exit code: a clean manifest and an empty root
 pass; bad schema, non-`artifact:` uri, bucket / URL strings, and a committed
-blob matching an entry's sha256 all fail.
+blob matching an entry's sha256 all fail. The directory is made a git repo only
+for cases that exercise the collision scan; the empty-root and invalid-manifest
+cases never reach git.
 
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
@@ -51,16 +53,19 @@ def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.Comple
 
 
 def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | None = None) -> None:
+    """Run one case in its own directory. `tracked=None` leaves it a plain
+    directory; a mapping (possibly empty) makes it a git repo with those files
+    and the manifest staged, for cases that reach the collision scan."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
         if manifest is not None or raw is not None:
             d = root / "manifests" / "artifacts"
             d.mkdir(parents=True)
             (d / "t.manifest.json").write_text(raw if raw is not None else json.dumps(manifest))
-        for rel, data in (tracked or {}).items():
-            (root / rel).write_bytes(data)
-        if tracked:  # the checker reads manifests from disk, not the index
+        if tracked is not None:
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for rel, data in tracked.items():
+                (root / rel).write_bytes(data)
             subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         rc = run_checker(root).returncode
     check(f"{label} (rc={rc}, want {want_rc})", rc == want_rc)
@@ -151,7 +156,7 @@ def split_size_from_digest(m: dict) -> None:
 
 def main() -> int:
     run_case("no manifests", 0)
-    run_case("good manifest", 0, GOOD)
+    run_case("good manifest", 0, GOOD, tracked={})
     run_case("non-artifact uri", 1, mutated(lambda m: m["entries"][0].update(uri="file:///x")))
     run_case("s3 uri", 1, mutated(lambda m: m["entries"][0].update(uri="s3://b/k")))
     run_case("broker url in name", 1, mutated(lambda m: m["entries"][0].update(name="https://broker/x")))
