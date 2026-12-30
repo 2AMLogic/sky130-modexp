@@ -467,7 +467,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    all_errors: list[str] = []
+    error_count = 0
+    tree_error: str | None = None
 
     # NOTE: an empty/absent records tree must NOT short-circuit -- deleting
     # every record is itself the most severe append-only violation there is,
@@ -476,17 +477,16 @@ def main() -> int:
     # append-only check below still runs and names the deleted paths.
     record_files: list[Path] = []
     if not RECORDS_ROOT.exists():
-        all_errors.append(f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist")
+        tree_error = f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist"
     else:
         record_files = _tracked_record_files()
         if not record_files:
-            all_errors.append(
-                "no tracked records under verification/records/**/records/*.md"
-            )
+            tree_error = "no tracked records under verification/records/**/records/*.md"
 
     print(f"== linting {len(record_files)} record(s) ==")
-    for error in all_errors:
-        print(f"  - {error}")
+    if tree_error is not None:
+        print(f"  - {tree_error}")
+        error_count += 1
 
     records = [_load_record(path) for path in record_files]
 
@@ -518,18 +518,18 @@ def main() -> int:
                 print(f"  - {e}")
         else:
             print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
-        all_errors.extend(errors)
+        error_count += len(errors)
 
     print()
     print("== append-only check ==")
     append_errors = check_append_only(args.base_ref, args.require_append_only)
     for e in append_errors:
         print(f"  - {e}")
-    all_errors.extend(append_errors)
+    error_count += len(append_errors)
 
     print()
-    if all_errors:
-        print(f"FAIL: {len(all_errors)} record-lint error(s)")
+    if error_count:
+        print(f"FAIL: {error_count} record-lint error(s)")
         return 1
     print("PASS: all records valid")
     return 0
