@@ -359,7 +359,6 @@ if command -v openroad >/dev/null 2>&1; then
   echo "  openroad: $(openroad -version 2>&1 | head -1) (native, on \$PATH)"
 elif command -v docker >/dev/null 2>&1; then
   ln -sf "../../scripts/openroad-docker.sh" "${VENV_DIR}/bin/openroad"
-  chmod +x "${VENV_DIR}/bin/openroad"
   echo "  openroad: not native, but docker is available -- symlinked"
   echo "    ${VENV_DIR}/bin/openroad -> scripts/openroad-docker.sh (pinned"
   echo "    openroad/orfs image; see docs/environment.md). After"
