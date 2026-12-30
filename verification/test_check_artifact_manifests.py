@@ -190,7 +190,6 @@ def main() -> int:
     for label, want_fail, mutate in invalid:
         run_case(label, 1, mutated(mutate), want_fail=want_fail)
     run_case("not json", 1, raw="{nope", want_fail="not valid JSON")
-    run_case("committed blob matches entry", 1, GOOD, tracked={"leak.jsonl": BLOB}, want_fail=collision)
     run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
     run_case(
         "size from one entry admits another entry's digest",

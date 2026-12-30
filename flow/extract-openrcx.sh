@@ -155,7 +155,7 @@ if ! OPENROAD_VERSION="$(cd "${REPO_ROOT}" && "${WRAPPER}" -version 2>&1)"; then
   printf '%s\n' "${OPENROAD_VERSION}" >&2
   exit 1
 fi
-OPENROAD_VERSION="$(printf '%s\n' "${OPENROAD_VERSION}" | tail -1 | tr -d '[:space:]')"
+OPENROAD_VERSION="$(tr -d '[:space:]' <<< "${OPENROAD_VERSION##*$'\n'}")"
 # The image reference the wrapper resolved -- the one it gives Docker for the
 # version call above and every corner below, $OPENROAD_DOCKER_IMAGE and
 # $OPENROAD_DOCKER_DIGEST included -- read from the wrapper itself so the
@@ -292,7 +292,7 @@ for corner, rules_path in zip(corner_rules[::2], corner_rules[1::2]):
             "path": rel(spef),
             "sha256": hashlib.sha256(data).hexdigest(),
             "size": len(data),
-            "d_nets": len(re.findall(r"^\*D_NET ", text, re.M)),
+            "d_nets": text.count("\n*D_NET ") + text.startswith("*D_NET "),
             "version": (re.search(r'^\*VERSION "([^"]+)"$', text, re.M) or [None, None])[1],
         },
         "rcx": dict(zip(("nets", "rsegs", "caps", "ccs"), map(int, rcx.groups()))) if rcx else None,

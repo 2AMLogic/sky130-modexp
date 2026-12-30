@@ -96,13 +96,11 @@ REQUIRED_SETUP_PINS = (
 )
 
 # Pin files that each hold the one executable declaration of their value,
-# shared by the consumers that install or gate on it: (path, variable, must be
-# an exact PyPI release). cocotb is not release-gated: a pre-release pin is a
-# deliberate choice, not a refusal.
-SHARED_PINS = (
-    (KLT_PIN_REL, "KLT_VERSION", True),
-    (COCOTB_PIN_REL, "COCOTB_VERSION", False),
-)
+# shared by the consumers that install or gate on it: path -> variable.
+SHARED_PINS = {
+    KLT_PIN_REL: "KLT_VERSION",
+    COCOTB_PIN_REL: "COCOTB_VERSION",
+}
 
 # Table rows (matched by a prefix of the first cell) whose hex tokens are
 # pinned outside the shell pin files, so check 4 does not apply to them.
@@ -126,7 +124,7 @@ ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
 PIN_ASSIGNMENT = r'({name})="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$'
 SHARED_NAME_ANY = re.compile(
     r"^(?:(?:export|readonly|declare(?:\s+-\w+)*|typeset)\s+)?"
-    r"(" + "|".join(name for _, name, _ in SHARED_PINS) + r")\+?="
+    r"(" + "|".join(SHARED_PINS.values()) + r")\+?="
 )
 KLT_RELEASE = re.compile(r"^[0-9]+(?:\.[0-9]+)+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$")
 TABLE_HEADING = re.compile(r"^##\s+Pinned versions\s*$")
@@ -221,7 +219,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     script_path = repo_root / SCRIPT_REL
     doc_path = repo_root / DOC_REL
     ci_path = repo_root / CI_REL
-    for p in (script_path, doc_path, ci_path, *(repo_root / rel for rel, _, _ in SHARED_PINS)):
+    for p in (script_path, doc_path, ci_path, *(repo_root / rel for rel in SHARED_PINS)):
         if not p.is_file():
             raise ParseError(f"missing file: {p.relative_to(repo_root)}")
 
@@ -243,12 +241,14 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             notes.append(f"ok: {name} = {value}")
 
     shared: dict[str, str | None] = {}
-    for rel, name, exact_release in SHARED_PINS:
+    for rel, name in SHARED_PINS.items():
         value = parse_pin_file((repo_root / rel).read_bytes().decode("utf-8"), rel, name)
         shared[name] = value
         if value is None:
             errors.append(f"{rel}: required pin {name} is not defined")
-        elif exact_release and not KLT_RELEASE.match(value):
+        # Only klt must be an exact PyPI release: a cocotb pre-release pin is
+        # a deliberate choice, not a refusal.
+        elif rel == KLT_PIN_REL and not KLT_RELEASE.match(value):
             errors.append(f"{rel}: {name}={value!r} is not an exact PyPI release version")
         else:
             check_table_pin(rel, name, value)
@@ -343,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(
         f"check_pins: PASS ({len(notes)} pins consistent across "
-        + ", ".join(str(rel) for rel, _, _ in SHARED_PINS)
+        + ", ".join(str(rel) for rel in SHARED_PINS)
         + f", {SCRIPT_REL}, and {DOC_REL})"
     )
     return 0

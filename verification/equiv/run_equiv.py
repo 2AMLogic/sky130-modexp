@@ -309,7 +309,8 @@ def prepare_request(
         key = hashlib.sha256(str(request_path).encode()).hexdigest()[:12]
         root = work_dir if work_dir is not None else HERE / ".klt"
         run_path = root / "staged" / f"{request_path.stem}-{key}" / request_path.name
-    staged = copy.deepcopy(request)
+    # Only staging rewrites paths; an in-place run just reads the request.
+    staged = copy.deepcopy(request) if staging else request
     inputs: dict = {"gold": [], "gate": [], "liberty": []}
     path_liberty = False
     for side in ("gold", "gate"):

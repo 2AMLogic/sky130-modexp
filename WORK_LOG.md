@@ -13,6 +13,50 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **PR #1494**: test: use patch.object for sys.executable in klt resolver self-test
+- **PR #1488**: refactor: use a path-to-variable mapping for shared pin files
+- **PR #1478**: Share the two-argument shift across Loom suite runner options
+- **PR #1482**: Skip missing Python launchers using the lookup exit status
+- **PR #1485**: Drop the duplicate staged-blob collision fixture
+- **PR #1480**: test: exercise the implicit upstream exclusion path in loom-suite fixtures
+- **PR #1479**: Count SPEF net markers with a literal scan
+- **PR #1489**: Scope temporary state in the equivalence self-tests with unittest.mock
+- **PR #1491**: Skip the equivalence request copy for in-place runs
+- **PR #1486**: Use one literal skip-reason lookup in run-loom-suites.sh
+- **PR #1487**: Remove the second override input from the local OpenRCX env() helper
+- **PR #1484**: flow: read the OpenRCX version's last line without a tail subprocess
+- **PR #1483**: test: remove the extra non-work-tree probe from self-test discovery
+- **PR #1462**: Remove the copied release number from the RTL proof summary assertion
+- **PR #1430**: test: derive KLT pin-check mutations from the active release
+- **PR #1436**: test: inline the single KLT stub installation in the gate-level self-test
+- **PR #1461**: Use the shared-input CLI test for committed stale hashes
+- **PR #1459**: Derive the vendored module's expected top level from its scratch checkout
+- **PR #1456**: Inline the collection verdict checks in the fleet corner self-test
+- **PR #1454**: Fold the mixed cocotb fixture into the multi-name import case
+- **PR #1452**: test: share retry command extraction across pip and Ciel setup tests
+- **PR #1455**: Inline the single-use last_line helper in the OpenRCX symlink probe
+- **Issue #1490** (closed): Use patch.object for sys.executable in the klt resolver self-test
+- **Issue #1467** (closed): Use a path-to-variable mapping for shared pin files
+- **Issue #1463** (closed): Share the two-argument shift across Loom suite runner options
+- **Issue #1473** (closed): Skip missing Python launchers using the lookup exit status
+- **Issue #1475** (closed): Drop the duplicate staged-blob collision fixture
+- **Issue #1469** (closed): Exercise the implicit upstream exclusion path in guard-hooks fixtures
+- **Issue #1451** (closed): Count SPEF net markers with a literal scan
+- **Issue #1472** (closed): Scope temporary state in the equivalence self-tests with unittest.mock
+- **Issue #1465** (closed): Skip the equivalence request copy for in-place runs
+- **Issue #1470** (closed): Use one literal skip-reason lookup in run-loom-suites.sh
+- **Issue #1471** (closed): Remove the second override input from the local OpenRCX `env()` helper
+- **Issue #1474** (closed): Read the OpenRCX version’s last line without a tail subprocess
+- **Issue #1476** (closed): Remove the extra non-work-tree probe from self-test discovery
+- **Issue #1448** (closed): Remove the copied release number from the RTL proof summary assertion
+- **Issue #1397** (closed): Derive KLT pin-check mutations from the active release
+- **Issue #1431** (closed): Inline the single KLT stub installation in the gate-level self-test
+- **Issue #1445** (closed): Use the shared-input CLI test for committed stale hashes
+- **Issue #1449** (closed): Derive the vendored module’s expected top level from its scratch checkout
+- **Issue #1447** (closed): Inline the collection verdict checks in the fleet corner self-test
+- **Issue #1441** (closed): Fold the mixed cocotb fixture into the multi-name import case
+- **Issue #1443** (closed): Share retry command extraction across pip and Ciel setup tests
+- **Issue #1444** (closed): Inline the single-use last_line helper in the OpenRCX symlink probe
 - **PR #1439**: Share the stub log and run summary readers in the two equivalence self-tests
 - **PR #1458**: Resolve the default OpenROAD pin file once
 - **PR #1460**: Share one checked mktemp preflight across the Bash harnesses
