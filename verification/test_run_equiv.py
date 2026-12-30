@@ -406,8 +406,7 @@ def case_bad_liberty_name(fx: Fixture) -> None:
           fx.equiv_runs() == [], repr(fx.equiv_runs()))
 
 
-def _caller_request(fx: Fixture, liberty: str = "../lib/mine.lib",
-                    gate: str = "../netlists/gate.v") -> Path:
+def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
     """A request in a caller's own directory, naming inputs elsewhere."""
     netlists, lib_dir, req_dir = (fx.root / n for n in ("netlists", "lib", "caller"))
     for path in (netlists, lib_dir, req_dir):
@@ -415,6 +414,7 @@ def _caller_request(fx: Fixture, liberty: str = "../lib/mine.lib",
     (netlists / "gold.v").write_text(GOLD, encoding="utf-8")
     (netlists / "gate.v").write_text(GATE, encoding="utf-8")
     (lib_dir / "mine.lib").write_bytes(LIBERTY_BYTES)
+    liberty = "../lib/mine.lib"
     request = req_dir / "request-mine.json"
     request.write_text(json.dumps({
         "engine": "yosys-sequential",
