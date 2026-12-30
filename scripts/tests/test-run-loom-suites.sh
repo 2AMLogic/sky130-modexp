@@ -117,9 +117,6 @@ marker_list() {
     done
     printf '%s' "$out"
 }
-assert_no_markers() { # <label>
-    if [[ -z "$(marker_list)" ]]; then ok "$1"; else bad "$1" "markers: $(marker_list)"; fi
-}
 
 # ---------------------------------------------------------------------------
 echo "(A) happy path: no skips, every suite runs, exit 0"
@@ -284,7 +281,7 @@ assert_contains "(b) ::error:: names the label and the empty-note" \
     "::error::no suites/test-*.sh suite was run -- every one is in a skip list" "$out"
 assert_contains "(c) the summary still reports 0 ran / 4 skipped first" \
     "Summary: ran 0 suite(s), skipped 4 suite(s)" "$out"
-assert_no_markers "(d) no suite was executed"
+assert_eq "(d) no suite was executed" "" "$(marker_list)"
 
 # ---------------------------------------------------------------------------
 echo "(G) --dry-run classifies identically without executing anything"
@@ -293,7 +290,7 @@ fresh_markers dry-run
 dry=$(run_runner --dry-run)
 dry_rc=$?
 assert_eq "(a) exit 0 -- no suite ran, so no suite could fail" "0" "$dry_rc"
-assert_no_markers "(b) no suite was executed"
+assert_eq "(b) no suite was executed" "" "$(marker_list)"
 assert_contains "(c) the same summary counts as a real run" \
     "Summary: ran 2 suite(s), skipped 2 suite(s)" "$dry"
 assert_not_contains "(d) no suite output is relayed" "output of test-a.sh" "$dry"
