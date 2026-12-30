@@ -415,14 +415,14 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
-def case_klt_off_pin(fx: Fixture, klt_ver: str) -> None:
+def case_klt_off_pin(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
     calls = fx.klt_calls()
     check("8 off-pin $KLT: exit 1, no attestation",
           rc == 1 and calls == [["--version"]], f"rc={rc!r} calls={calls!r}")
     check("8 off-pin $KLT: names both releases",
-          f"klayout-tools=={klt_ver}" in err and "9.9-stub" in err, repr(err))
+          f"klayout-tools=={fx.klt_ver}" in err and "9.9-stub" in err, repr(err))
     check("8 off-pin $KLT: no path printed", out == "", repr(out))
     envelope = fx.envelope.read_bytes()
     check("8 off-pin $KLT: the committed envelope is left as it was",
@@ -452,7 +452,7 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
           repr(dirs))
 
 
-def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
+def case_no_uvx(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(uvx=False)
     calls, uvx = fx.klt_calls(), fx.uvx_rows()
@@ -460,7 +460,7 @@ def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
           rc == 1 and calls == [] and uvx == [],
           f"rc={rc!r} klt={calls!r} uvx={uvx!r}")
     check("10 no $KLT, no uvx: names uvx and the release",
-          "uvx" in err and klt_ver in err, repr(err))
+          "uvx" in err and fx.klt_ver in err, repr(err))
     check("10 no $KLT, no uvx: no path printed", out == "", repr(out))
 
 
@@ -579,9 +579,9 @@ def main() -> int:
             run(f"{other} {how}", case_other_path_dirty, other, how)
         for how in ("blank line", "README.md dropped", "unparsable"):
             run(f"inventory {how}", case_inventory_dirty, how)
-        run("$KLT off the pin", case_klt_off_pin, klt_ver)
+        run("$KLT off the pin", case_klt_off_pin)
         run("uvx default", case_uvx_default, attest, uvx_argv)
-        run("no uvx", case_no_uvx, klt_ver)
+        run("no uvx", case_no_uvx)
         run("inventory unreadable", case_inventory_unreadable)
         run("read-only home", case_uvx_read_only_home, uvx_argv)
         run(f"{other} staged, uv overrides", case_uvx_overrides, attest, uvx_argv, other)
