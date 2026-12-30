@@ -76,20 +76,10 @@ make_suite b 0
 make_suite c 0
 make_suite d 0
 
-cat >"$SANDBOX/excluded.txt" <<'EOF'
-# Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
-
-test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
-v/s/test-d.sh  A prefixed entry under a DIFFERENT prefix.
-v\057s/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
-v\057s/test-b.sh
-EOF
-
-cat >"$SANDBOX/consumer.txt" <<'EOF'
-# Repo-owned consumer carve-out supplement (synthetic, #185).
-
-test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
-EOF
+# Phases A and B need both manifests present with no entries. Phase C fills in
+# the same two files.
+printf '# empty\n' >"$SANDBOX/excluded.txt"
+printf '# empty\n' >"$SANDBOX/consumer.txt"
 
 # Shared invocation. Runs from inside the sandbox so the glob is relative, the
 # way the CI jobs run it from the repo root.
@@ -136,9 +126,7 @@ assert_no_markers() { # <label>
 echo "(A) happy path: no skips, every suite runs, exit 0"
 # ---------------------------------------------------------------------------
 fresh_markers
-printf '# empty\n' >"$SANDBOX/empty-excluded.txt"
-printf '# empty\n' >"$SANDBOX/empty-consumer.txt"
-out=$(run_runner --excluded-manifest empty-excluded.txt --consumer-skips empty-consumer.txt)
+out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 0 when every suite passes" "0" "$rc"
 assert_contains "(b) summary reports 4 ran, 0 skipped" \
@@ -168,8 +156,7 @@ echo "(B) the #107 invariant: a mid-list failure must not stop later suites"
 fresh_markers
 LIVE_LOG="$TMPROOT/live.log"
 # shellcheck disable=SC2094  # reading the log while it is written is the test
-LIVE_LOG="$LIVE_LOG" run_runner --excluded-manifest empty-excluded.txt \
-    --consumer-skips empty-consumer.txt >"$LIVE_LOG"
+LIVE_LOG="$LIVE_LOG" run_runner >"$LIVE_LOG"
 rc=$?
 out=$(cat "$LIVE_LOG")
 assert_eq "(a) exit 1 when a suite fails" "1" "$rc"
@@ -189,6 +176,22 @@ assert_not_contains "(e) a passing suite is not reported FAILED" \
 assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
     $'unterminated tail\n::endgroup::\n' "$out"
 make_suite b 1   # from here on an ordinary mid-list failure
+
+# From here on both manifests carry entries.
+cat >"$SANDBOX/excluded.txt" <<'EOF'
+# Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
+
+test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
+v/s/test-d.sh  A prefixed entry under a DIFFERENT prefix.
+v\057s/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
+v\057s/test-b.sh
+EOF
+
+cat >"$SANDBOX/consumer.txt" <<'EOF'
+# Repo-owned consumer carve-out supplement (synthetic, #185).
+
+test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
+EOF
 
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
