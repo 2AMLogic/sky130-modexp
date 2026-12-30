@@ -304,8 +304,8 @@ def main() -> int:
         check("query: exit 0, the reference is the whole of stdout, nothing on stderr",
               rc == 0 and out.endswith("\n") and "\n" not in default_ref and not err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
-        check("query: neither tripwire docker nor tripwire klt was called", not tripped(tripwire_log),
-              str(tripped(tripwire_log)))
+        trips = tripped(tripwire_log)
+        check("query: neither tripwire docker nor tripwire klt was called", not trips, str(trips))
         default_image, at, default_digest = default_ref.rpartition("@")
         check("query: the default reference is <image>@<digest>", bool(default_image and at and default_digest),
               repr(default_ref))
@@ -339,8 +339,9 @@ def main() -> int:
                                        for c in CORNERS]
             check(f"{label}: every docker run named {ref} -- the version call and one per corner",
                   calls == [(ref, args) for args in wanted], json.dumps(calls))
+            klt_calls = logged(klt_log)
             check(f"{label}: the stub klt was asked only for pdk find",
-                  all(argv == KLT_FIND for argv in logged(klt_log)), json.dumps(logged(klt_log)))
+                  all(argv == KLT_FIND for argv in klt_calls), json.dumps(klt_calls))
 
             corners = summary.get("corners", {})
             check(f"{label}: schema, keys, version, hashes and per-corner results are as before",
@@ -368,9 +369,10 @@ def main() -> int:
             if overrides:
                 fresh()
                 rc, out, err = run([str(wrapper), "--print-image-reference"], env(overrides, [tripwire]))
+                trips = tripped(tripwire_log)
                 check(f"{label}: query alone prints {ref} and calls no Docker",
-                      rc == 0 and out == ref + "\n" and not err and not tripped(tripwire_log),
-                      f"rc={rc} stdout={out!r} stderr={err!r} tripwire={tripped(tripwire_log)}")
+                      rc == 0 and out == ref + "\n" and not err and not trips,
+                      f"rc={rc} stdout={out!r} stderr={err!r} tripwire={trips}")
 
             if index == 0:
                 # 2. The version call's whole docker argv.
@@ -409,15 +411,17 @@ def main() -> int:
         fresh()
         rc, out, err = run(["openroad", "--print-image-reference"],
                            env({"OPENROAD_DOCKER_IMAGE": IMAGE_OVERRIDE}, [tripwire, symlink.parent]))
+        trips = tripped(tripwire_log)
         check("symlink: query prints the overridden reference and calls no Docker",
-              rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not tripped(tripwire_log),
-              f"rc={rc} stdout={out!r} tripwire={tripped(tripwire_log)}")
+              rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not trips,
+              f"rc={rc} stdout={out!r} tripwire={trips}")
         fresh()
         rc, out, err = run(["openroad", "-version"], environment)
+        transcript = logged(docker_log)
         check("symlink: the version call reaches Docker with the default reference",
               rc == 0 and last_line(out) == VERSION
-              and docker_runs(logged(docker_log)) == [(default_ref, ["-version"])],
-              json.dumps(logged(docker_log)))
+              and docker_runs(transcript) == [(default_ref, ["-version"])],
+              json.dumps(transcript))
 
         # 5. The query is recognised alone only.
         fresh()
