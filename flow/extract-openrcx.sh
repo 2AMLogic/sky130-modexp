@@ -271,14 +271,17 @@ for corner in corners:
     rules = pdk_dir / "libs.tech" / "librelane" / f"rules.openrcx.{pdk}.{corner}.{family}"
     spef = out_dir / f"{design}_openrcx_{corner}.spef"
     log = out_dir / f"{design}_openrcx_{corner}.log"
-    text = spef.read_text(encoding="utf-8", errors="replace")
+    # One read, so every SPEF field describes the same bytes. The newline
+    # translation is the one a text-mode read applies.
+    data = spef.read_bytes()
+    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     rcx = re.search(r"Extract (\d+) nets, (\d+) rsegs, (\d+) caps, (\d+) ccs", log.read_text(encoding="utf-8"))
     summary["corners"][corner] = {
         "rules": {"path": rules.as_posix(), "sha256": sha256_of(rules)},
         "spef": {
             "path": rel(spef),
-            "sha256": sha256_of(spef),
-            "size": spef.stat().st_size,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
             "d_nets": len(re.findall(r"^\*D_NET ", text, re.M)),
             "version": (re.search(r'^\*VERSION "([^"]+)"$', text, re.M) or [None, None])[1],
         },
