@@ -134,7 +134,7 @@ order, `netlist` pointed at the predecessor's frozen post-tie netlist (so the
 rebuild isolates the PDK and tool change, as decision record 0009's leg A
 did), and nothing else changed — no `power` block, 10 ns clock, seed 42.
 
-At the pinned klt (0.8.0) `klt place-and-route --help` lists `--backend
+At klt 0.8.0 (the pin when this was measured) `klt place-and-route --help` lists `--backend
 {local,batch}`, "one job per corner to the Spot batch fleet". That path is
 not usable from this repo: `--backend batch` submits to the fleet's **sim**
 runner image, whose klt is a newer major.minor than the pin and refuses the
@@ -271,7 +271,7 @@ the propagated-clock re-grade run of record
 `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`,
 whose request sits beside its evidence (a per-corner period map and
 `constraints.propagated_clock: true`, over the same DEF and corner list; run
-with klt 0.10.0, since the pinned 0.8.0 rejects a period map). What that run
+with klt 0.10.0, since klt 0.8.0, the pin then, rejects a period map). What that run
 measures and its limits, and what the later SPEF-annotated and port-timing
 records measure, are stated in the "Multi-corner timing (T1 item 5)" section
 of [`docs/signoff-claim.md`](../docs/signoff-claim.md); this page does not
@@ -366,7 +366,7 @@ when they were written (`af5791b557fc7c669c3981335a294256ccf37e6f`,
 at *that* pin.
 
 **Both gaps are now closed at the current pin.** `docs/environment.md` pins
-`klt` to PyPI release `0.8.0` (commit `c572046be644`), several re-pins past
+`klt` to PyPI release `0.10.15` (commit `1b91a1d15f44`), several re-pins past
 both fixes. The per-bullet `Update` notes below record what that means for
 each workaround; neither workaround is still required for correctness. Read
 the rest of each bullet as the historical account of the gap, not as a
@@ -391,7 +391,7 @@ current requirement.
 
   **Update (issue #308, 2026-11-13): this gap is closed at the current pin.**
   `klt synthesize` emits real `sky130_fd_sc_hd__conb_1` tie cells itself at
-  `klt` 0.8.0, so `flow/tie_constants.py` has nothing left to rewrite. Run
+  `klt` 0.8.0 (the pin at that update), so `flow/tie_constants.py` has nothing left to rewrite. Run
   against the netlist behind the committed layout
   (`verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v`)
   it prints "no bare literal constants found, copied unchanged" and writes a
@@ -418,7 +418,7 @@ current requirement.
   stage against an already-routed design at a different corner, so
   `flow/run-corner-sweep.sh`'s N-independent-full-builds loop (each corner
   a full `floorplan → place → cts → route` run) was the local interim
-  substitute. **Closed at the current pin** (`klayout-tools==0.8.0`) on
+  substitute. **Closed at `klayout-tools==0.8.0`** on
   both halves: `klt sta`'s `pdk.corners` list re-times one physical build
   at N corners in a single request (`flow/sta-modexp.json`, in
   [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout)

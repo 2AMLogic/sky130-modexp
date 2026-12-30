@@ -139,10 +139,6 @@ need a concrete schema to be checkable rather than aspirational:
   for `rtl/modexp.v` is under `records/synthesis-baseline/`.
 - `test_synth_order_sensitivity.py` — that script's self-test. Its module
   docstring lists the cases.
-- `test_docs_post_stage.py` — `.loom/docs-post-stage.sh`'s self-test: the
-  Guide docs tick's post-stage hook, which re-attests T1 item 10 when a
-  staged path is in that item's inventory, run against a stub `klt` and a
-  stub `uvx` in a fixture-only environment (see `signoff/README.md`).
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
@@ -1012,7 +1008,7 @@ twin `20260817-002415-4dd3bfa.md` for the worked example of the old form.
 ## What CI runs vs. what stays local (explicit split)
 
 CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**, on the
-same `klayout-tools==0.8.0` / `cocotb==2.1.0` pins as the local environment
+same `klayout-tools==0.10.15` / `cocotb==2.1.0` pins as the local environment
 (`docs/environment.md` → "Pinned versions"; one klt release for every leg
 since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 

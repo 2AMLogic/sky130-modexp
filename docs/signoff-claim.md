@@ -81,7 +81,7 @@ the record is
 > **Added (issue #790, 2026-12-24) — the PDK's own decks, same GDS
 > (`sha256:cc970173…`).** The pinned sky130A PDK's `sky130A_mr.drc` with the
 > FEOL, BEOL and off-grid groups on reports **0 violations across 256 rule
-> categories** at the pinned `klt` 0.8.0 (`status: clean`), and its
+> categories** at `klt` 0.8.0, the pin at the time (`status: clean`), and its
 > `met_min_ca_density.lydrc` reports **0 violations** on every layer it
 > covers. Record
 > `verification/records/drc-lvs/records/20261224-111617-aca46a5.md`. This
@@ -92,7 +92,7 @@ the record is
 > **Added (issue #797, 2026-12-25) — the same deck with its floating-metal
 > group on, same GDS.** `sky130A_mr.drc` with the FEOL, BEOL, off-grid,
 > seal-ring **and floating-metal** checks on reports **0 violations across
-> 261 rule categories** at the pinned `klt` 0.8.0 (`status: clean`); `m1.x`
+> 261 rule categories** at `klt` 0.8.0, the pin at the time (`status: clean`); `m1.x`
 > to `m5.x` report 0, a planted floating shape on each metal is reported by
 > its rule at the planted location, and an independent flat check finds all
 > 4,594 merged metal islands overlapping an adjacent cut. Record

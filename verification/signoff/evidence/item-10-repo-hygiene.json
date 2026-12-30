@@ -16,8 +16,11 @@
         "check": "present",
         "role": "hygiene",
         "path": ".github/workflows/ci.yml",
+        "attest": "yaml",
+        "hash_algorithm": "sha256-canonical-yaml-v1",
         "passed": true,
-        "content_hash": "sha256:a3d6f82e582556779e5a820d16541327c133e05eac356d38a5efa985a443dadb"
+        "content_hash": "sha256:4fcf74093626d7a0763041c3dc4ce6aa6e22533c868674755b96547bffcae9ce",
+        "raw_content_hash": "sha256:a3d6f82e582556779e5a820d16541327c133e05eac356d38a5efa985a443dadb"
       },
       {
         "check": "present",
@@ -31,14 +34,14 @@
         "role": "hygiene",
         "path": "README.md",
         "passed": true,
-        "content_hash": "sha256:de5ebfb42b833cba61bc7063e15b32856671a3d3cda7655af60b6f0a2f8b03cb"
+        "attest": "presence"
       },
       {
         "check": "present",
         "role": "hygiene",
         "path": "docs/environment.md",
         "passed": true,
-        "content_hash": "sha256:ae4215ff946d6642a15ad4a2cdfced925188fcac29a33117cf2bcab63ce9f8ec"
+        "attest": "presence"
       },
       {
         "check": "present",
@@ -84,11 +87,14 @@
         "exit_status": 0,
         "passed": true
       }
-    ]
+    ],
+    "description": "Repo-hygiene artifacts and the offline audit commands that back them; see evidence/repo-hygiene.md."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.15",
+    "klt_git_commit": "1b91a1d15f443eec46f0f42506c2b3ff4dcd9fcf",
+    "klt_reinstall_spec": "klayout-tools==0.10.15",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
@@ -96,7 +102,7 @@
         "path": "verification/signoff/inventory-item10.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:ac033412c3287d6319e72e7a1ac4be2fc6b14f75f94a88044dc1c9738eac837d"
+      "content_hash": "sha256:1b585c71e7438e706f2ec5876bdec7fa9f3a6c7cbe888ba1be33cfb94d062476"
     }
   }
 }

@@ -19,8 +19,8 @@ travels with them.
 | `gcd.v` — minimal iterative-subtractor GCD (a separate, much smaller design) | 16 | 384 |
 
 > **Reproducibility note (2026-10-15, issue #195).** The 682 figure above was
-> measured with klt 0.2.0 and is reproduced by that klt version. The pinned
-> toolchain (`scripts/setup-env.sh`, `klayout-tools==0.8.0`) gives **717**
+> measured with klt 0.2.0 and is reproduced by that klt version. The then-pinned
+> toolchain (`scripts/setup-env.sh`, `klayout-tools==0.8.0`, the pin when this was measured) gives **717**
 > instances / 7144.352 µm² for the same `rtl/modexp.v`, request and
 > `sky130_fd_sc_hd` liberty. The cause is the Yosys script klt generates, not
 > the PDK revision and not the Yosys build: klt 0.6.0 adds `abc -constr`
