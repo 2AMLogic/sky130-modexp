@@ -172,22 +172,23 @@ def main() -> int:
         check("store returns one entry", len(entries) == 1)
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
-        errors, accepted = check_manifest(m.read_text())
+        valid = m.read_bytes()
+        errors, accepted = check_manifest(valid.decode())
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        valid = m.read_bytes()
         merged = store_files(second, m, klt=str(klt), env=base)
-        doc = json.loads(m.read_text())
+        merged_bytes = m.read_bytes()
+        doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
-        errors, accepted = check_manifest(m.read_text())
+        errors, accepted = check_manifest(merged_bytes.decode())
         check("merged manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
         expect_rejected(
             "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
-            {**base, "STUB_MODE": "refuse"}, "broker_refused", before=m.read_bytes(),
+            {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
         )
 
         test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
