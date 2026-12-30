@@ -319,21 +319,6 @@ def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     )
 
 
-def case_shared_input_stale_for_each_live_record(repo: Path) -> None:
-    """Two live records minted against different earlier revisions of one
-    file (the semantic-merge shape `verification/README.md` describes) are
-    each compared against that file's one current digest: both go stale, and
-    each diagnostic carries its own record's recorded hash."""
-    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
-    _add_record(
-        repo, "20260119-000000-abc1234", None, "fixture: record minted against v2",
-        rtl=V2_RTL,
-    )
-    (repo / "rtl" / "dut.v").write_text(V3_RTL, encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
-
-
 def case_missing_input_reported_per_record(repo: Path) -> None:
     """An input deleted from the working tree is reported by every live
     record citing it, each under its own record path."""
@@ -722,15 +707,6 @@ CASES = [
         "PASS: all records valid",
     ),
     (
-        "two live records stale on one shared input each report their own diagnostic",
-        case_shared_input_stale_for_each_live_record,
-        1,
-        (
-            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V3_RTL),
-            stale_diagnostic("20260119-000000-abc1234", V2_RTL, V3_RTL),
-        ),
-    ),
-    (
         "a cited input missing from the working tree is reported by each record citing it",
         case_missing_input_reported_per_record,
         1,
@@ -1090,11 +1066,14 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     invocation, and only the digest is shared: each record is still compared
     against its own recorded hash and keeps its own diagnostic. The fixture's
     record was minted against the committed RTL and a second live record
-    against a later revision, so with that revision checked out the first is
-    stale and the second fresh; once the driver edits the source again, both
-    are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()` twice in one
-    process to prove the lookup is per invocation: the second call must hash
-    the edited file again, not reuse the first call's digest."""
+    against a later revision (the semantic-merge shape
+    `verification/README.md` describes), so with that revision checked out the
+    first is stale and the second fresh; once the driver edits the source
+    again, both are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()`
+    twice in one process to prove the lookup is per invocation: the second
+    call must hash the edited file again, not reuse the first call's digest.
+    That edit is then committed and the stock CLI run on it: it must fail with
+    both records' diagnostics."""
     problems = []
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
@@ -1125,7 +1104,10 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
             )
 
     minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
-    edited_rtl = (repo / "rtl" / "dut.v").read_text(encoding="utf-8")
+    both_stale = (
+        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V3_RTL),
+        stale_diagnostic("20260119-000000-abc1234", V2_RTL, V3_RTL),
+    )
     for substring in (
         # first invocation: the early record is stale, the later one fresh
         "FAIL: 1 record-lint error(s)",
@@ -1133,11 +1115,22 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
         f"OK:   {minted_later.relative_to(repo)}",
         # second invocation: both stale against the edited file
         "FAIL: 2 record-lint error(s)",
-        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, edited_rtl),
-        stale_diagnostic("20260119-000000-abc1234", V2_RTL, edited_rtl),
+        *both_stale,
     ):
         if substring not in output:
             problems.append(f"output missing {substring!r}")
+
+    # Commit the edited source alone: the driver stays out of the index.
+    _git(repo, "add", "rtl/dut.v")
+    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
+    exit_code, output = run_linter(repo)
+    if exit_code != 1:
+        problems.append(
+            f"committed-v3 run exited {exit_code}, expected 1: {output.strip()}"
+        )
+    for substring in both_stale:
+        if substring not in output:
+            problems.append(f"committed-v3 output missing {substring!r}")
     return problems
 
 
