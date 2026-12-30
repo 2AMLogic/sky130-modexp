@@ -171,8 +171,7 @@ def _cli(
 
 
 def _build_root(scratch: Path) -> Path | None:
-    roots = sorted(scratch.glob("modexp-cross-check-*"))
-    return roots[0] if roots else None
+    return min(scratch.glob("modexp-cross-check-*"), default=None)
 
 
 STUB_ENV = ("STUB_VERDICT", "STUB_FAIL_MESSAGE", "STUB_STDERR", "STUB_MISMATCH_AT",
@@ -334,9 +333,9 @@ def test_zero_cases_is_not_a_pass() -> None:
               "INCOMPLETE: no vectors observed (expected 0)" in out, out[-400:])
         check("--cases 0 is not described as a short transcript",
               "transcript has 0 vectors" not in out, out[-400:])
+        root = _build_root(scratch)
         check("--cases 0 keeps the run's evidence for diagnosis",
-              _build_root(scratch) is not None
-              and (_build_root(scratch) / "width-4.jsonl").is_file())
+              root is not None and (root / "width-4.jsonl").is_file())
         check("--cases 0: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
 
         scratch = Path(tmp) / "scratch-negative"
@@ -379,9 +378,9 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
                   "FATAL: no WIDTH runs completed" in out and "RESULT:" not in out, out[-200:])
             check(f"{mode} stdout prints no WIDTH=4: PASS", "WIDTH=4: PASS" not in out, out[-400:])
             check(f"{mode} stdout: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
+            root = _build_root(scratch)
             check(f"{mode} stdout keeps the run's evidence for diagnosis",
-                  _build_root(scratch) is not None
-                  and (_build_root(scratch) / "klt-width4" / "request.json").is_file())
+                  root is not None and (root / "klt-width4" / "request.json").is_file())
 
 
 def test_failing_tests_block_is_bounded() -> None:
