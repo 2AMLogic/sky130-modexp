@@ -52,7 +52,8 @@ private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
 bytes, which they compare against what a runner recorded. It deliberately
 does not call the production `sha256_of`: both runners use that to produce
 the values under test, so a regression in it would also move the
-expectation and go unnoticed.
+expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
+same reason when comparing the file digests in a minted record.
 
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the runner's
 module-level path overrides and their restoration in a `finally` stay in
@@ -100,5 +101,5 @@ def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int
 
 
 def expected_sha256(path: Path) -> str:
-    """The `sha256:<hex>` digest of `path`, computed independently of the runners."""
+    """The `sha256:<hex>` digest of `path`, computed independently of the code under test."""
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
