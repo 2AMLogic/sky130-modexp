@@ -885,8 +885,9 @@ echo "-- setup-env.sh launcher selection --"
 # the real python3 with sys.version_info replaced by the stub's own version, so
 # the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
 # the first provisioning step (pip follows it): the stub records it and fails,
-# which stops the script there.
-LAUNCH_SB="${SANDBOX}/launcher-repo"
+# which stops the script there. The sandbox path contains a space, so an
+# unquoted expansion of the selected interpreter cannot pass.
+LAUNCH_SB="${SANDBOX}/launcher repo"
 LAUNCH_VENV_LOG="${LAUNCH_SB}/venv-log"
 REAL_PY="$(command -v python3)"
 mkdir -p "${LAUNCH_SB}/scripts"

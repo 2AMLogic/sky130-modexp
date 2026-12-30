@@ -125,7 +125,7 @@ if [ -z "${PYTHON_BIN}" ]; then
   echo "     3.10 > plain python3 automatically once one exists on \$PATH."
   exit 1
 fi
-echo "python3: $(${PYTHON_BIN} --version 2>&1) (${PYTHON_BIN})"
+echo "python3: $("${PYTHON_BIN}" --version 2>&1) (${PYTHON_BIN})"
 
 if [ ! -d "${VENV_DIR}" ]; then
   if ! "${PYTHON_BIN}" -m venv "${VENV_DIR}"; then
