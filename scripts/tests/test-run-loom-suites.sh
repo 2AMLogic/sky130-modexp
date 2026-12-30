@@ -78,9 +78,9 @@ cat >"$SANDBOX/excluded.txt" <<'EOF'
 # Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
 
 test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
-other/path/test-d.sh  A prefixed entry under a DIFFERENT prefix.
-prefix/dir/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
-prefix/dir/test-noreason.sh
+v/s/test-d.sh  A prefixed entry under a DIFFERENT prefix.
+v\057s/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
+v\057s/test-noreason.sh
 EOF
 
 cat >"$SANDBOX/consumer.txt" <<'EOF'
@@ -193,9 +193,10 @@ assert_contains "(e) skip-note is rendered in the trailing list" \
 echo "(C2) --manifest-prefix confines which manifest entries can match"
 # One prefixed run serves C2, E(c) and E2. The no-reason suite E2 needs has to
 # exist for it, and is removed right after so later phases see the usual four.
+# The prefix is literal: decoding its backslash escape would read `v/s/`.
 make_suite test-noreason.sh 0 ran-noreason
 fresh_markers
-prefixed_out=$(run_runner --manifest-prefix 'prefix/dir/')
+prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 rm -f "$SANDBOX/suites/test-noreason.sh"
 assert_contains "(a) a prefixed entry skips by basename" \
     "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
@@ -205,19 +206,6 @@ assert_not_contains "(c) an entry under a different prefix does NOT match" \
     "SKIPPED (listed in excluded.txt): test-d.sh" "$prefixed_out"
 if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
     bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
-
-echo "(C3) --manifest-prefix is literal: backslash escapes are not decoded"
-# Decoded, `v\\057s/` would read `v/s/` and select the other entry.
-cat >"$SANDBOX/literal-excluded.txt" <<'EOF'
-v\\057s/test-a.sh  inside the literal prefix
-v/s/test-c.sh  outside the literal prefix
-EOF
-literal_out=$(run_runner --dry-run --excluded-manifest literal-excluded.txt \
-    --manifest-prefix 'v\\057s/')
-assert_contains "(a) the literal-prefix entry skips and keeps its reason" \
-    "SKIPPED (listed in literal-excluded.txt): test-a.sh -- inside the literal prefix" "$literal_out"
-assert_not_contains "(b) the escape-decoded prefix does NOT match" \
-    "SKIPPED (listed in literal-excluded.txt): test-c.sh" "$literal_out"
 
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
