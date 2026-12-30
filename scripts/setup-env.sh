@@ -292,9 +292,14 @@ fi
 echo
 echo "== 4/4 sky130A PDK (ciel ${CIEL_VERSION}, open_pdks ${CIEL_SKY130_VERSION:0:12}) =="
 mkdir -p "${PDK_ROOT}"
-if "${VENV_DIR}/bin/ciel" enable \
-    --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}" \
-    -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"; then
+# The fetch command, declared once: it is run below, and the manual retry hint a
+# failed fetch prints is built from the same words.
+ciel_enable_cmd=(
+  "${VENV_DIR}/bin/ciel" enable
+  --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}"
+  -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"
+)
+if "${ciel_enable_cmd[@]}"; then
   # Verify the tree we will actually use IS the pinned open_pdks revision: its
   # SOURCES file names the revision it was built from. A missing or different
   # revision is a hard failure, never a silent pass -- a stray tree (e.g. a
@@ -323,7 +328,9 @@ else
   echo "  -> common causes: no network access to GitHub releases, or a rate"
   echo "     limit on unauthenticated GitHub API requests -- set GITHUB_TOKEN"
   echo "     and re-run, or run manually:"
-  echo "       ${VENV_DIR}/bin/ciel enable --pdk-root ${PDK_ROOT} --pdk-family ${CIEL_PDK_FAMILY} -l sky130_fd_pr -l sky130_fd_sc_hd ${CIEL_SKY130_VERSION}"
+  # %q and printf for the same reasons as in pip_retry_hint above.
+  printf -v retry_cmd '%q ' "${ciel_enable_cmd[@]}"
+  printf '       %s\n' "${retry_cmd% }"
   status=1
 fi
 

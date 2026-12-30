@@ -1012,6 +1012,85 @@ capture_retry_run
 check_retry_hint "both pin files bumped" klayout-tools "${RETRY_OUT}" "${RETRY_RC}" \
   "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
 
+echo "-- setup-env.sh PDK fetch and its retry hint --"
+
+# The PDK stage's manual retry has to be the fetch that failed: the same
+# executable and the same arguments, word for word (issue #1017). The retry
+# sandbox is reused, so the venv and the default PDK root (under HOME) both
+# carry its space and backslash. Every install now succeeds, and the stub
+# answers the Yosys identity probe with the pinned digest, so setup-env.sh
+# reaches the fetch. The ciel stub records its argv, one word per line.
+PINNED_WASM_SHA="$(sed -n 's/^YOWASP_YOSYS_WASM_SHA256="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+PINNED_PDK_REV="$(sed -n 's/^CIEL_SKY130_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+PINNED_PDK_FAMILY="$(sed -n 's/^CIEL_PDK_FAMILY="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+CIEL_LOG="${SANDBOX}/ciel-argv"
+cat > "${RETRY_PY}" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = "-" ]; then
+  cat >/dev/null
+  printf 'OK\tstub.wasm\t%s\n' '${PINNED_WASM_SHA}'
+fi
+exit 0
+EOF
+printf '#!/bin/sh\necho "Yosys stub"\n' > "${RETRY_SB}/.venv/bin/yowasp-yosys"
+chmod +x "${RETRY_PY}" "${RETRY_SB}/.venv/bin/yowasp-yosys"
+ciel_stub() { # $1 = exit status, $2... = shell commands run before exiting
+  local rc="$1"; shift
+  {
+    printf '#!/bin/sh\n'
+    printf '{ printf "%%s\\n" "$0" "$@"; } > "%s"\n' "${CIEL_LOG}"
+    printf '%s\n' "$@"
+    printf 'exit %s\n' "${rc}"
+  } > "${RETRY_SB}/.venv/bin/ciel"
+  chmod +x "${RETRY_SB}/.venv/bin/ciel"
+}
+want_ciel_argv="$(printf '%s\n' "${RETRY_SB}/.venv/bin/ciel" enable \
+  --pdk-root "${RETRY_SB}/.ciel" --pdk-family "${PINNED_PDK_FAMILY}" \
+  -l sky130_fd_pr -l sky130_fd_sc_hd "${PINNED_PDK_REV}")"
+
+ciel_stub 23
+for xpg in off on; do
+  : > "${CIEL_LOG}"
+  if [ "${xpg}" = on ]; then capture_retry_run bash -O xpg_echo; else capture_retry_run; fi
+  first_argv="$(cat "${CIEL_LOG}")"
+  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /or run manually:/ { hint = 1 }')"
+  : > "${CIEL_LOG}"
+  ( cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" ) >/dev/null 2>&1; retry_rc=$?
+  retry_argv="$(cat "${CIEL_LOG}")"
+  if [ "${RETRY_RC}" -eq 1 ] && [ "${first_argv}" = "${want_ciel_argv}" ] &&
+     [ "${retry_rc}" -eq 23 ] && [ "${retry_argv}" = "${first_argv}" ]; then
+    ok "setup-env.sh (xpg_echo ${xpg}) exits 1 on a failed PDK fetch and prints a retry that re-runs it word for word"
+  else
+    no "setup-env.sh (xpg_echo ${xpg}) exits 1 on a failed PDK fetch and prints a retry that re-runs it word for word" \
+      "exit ${RETRY_RC}, retry exit ${retry_rc}, printed: ${retry_cmd:-<none>} | fetched with: $(printf '%s' "${first_argv}" | tr '\n' '|') | retried with: $(printf '%s' "${retry_argv}" | tr '\n' '|')"
+  fi
+done
+
+# A fetch that succeeds is still checked against the pin. Each case gets its own
+# PDK root, and its stub builds the tree under the --pdk-root it was handed ($3).
+check_pdk_tree() { # $1 = case label, $2 = PDK root name, $3 = text the output must contain, $4... = shell commands the succeeding ciel stub runs
+  local label="$1" root="${SANDBOX}/$2" want_text="$3"; shift 3
+  ciel_stub 0 "$@"
+  capture_retry_run "PDK_ROOT=${root}"
+  # The exit status also reflects the later tool probes, so a good tree is
+  # judged by its message alone.
+  if printf '%s' "${RETRY_OUT}" | grep -qF -- "${want_text}" &&
+     { [ "${want_text#sky130A ready}" != "${want_text}" ] || [ "${RETRY_RC}" -eq 1 ]; }; then
+    ok "setup-env.sh (${label}) is reported after a successful fetch"
+  else
+    no "setup-env.sh (${label}) is reported after a successful fetch" \
+      "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -8 | tr '\n' '|')"
+  fi
+}
+make_cells='mkdir -p "$3/sky130A/libs.ref/sky130_fd_sc_hd"'
+write_pin="echo 'open_pdks ${PINNED_PDK_REV}' > \"\$3/sky130A/SOURCES\""
+check_pdk_tree "no SOURCES" pdk-no-sources 'SOURCES not found' "${make_cells}"
+check_pdk_tree "wrong PDK revision" pdk-wrong-rev 'PDK revision mismatch' "${make_cells}" \
+  'echo "open_pdks 0000000" > "$3/sky130A/SOURCES"'
+check_pdk_tree "no standard cells" pdk-no-cells 'standard-cell library is required' \
+  'mkdir -p "$3/sky130A"' "${write_pin}"
+check_pdk_tree "pinned tree" pdk-good 'sky130A ready under' "${make_cells}" "${write_pin}"
+
 echo "-- this suite's own sandbox --"
 
 # Re-run this suite with a failing mktemp, from a disposable directory: it must
