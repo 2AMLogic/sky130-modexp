@@ -560,17 +560,17 @@ def main() -> int:
     first, second, third = committed[:3]
     shard = [first, second]
     cases = [
-        ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok"),
-        ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok"),
-        ("a missing corner exits nonzero", shard, [[first, "route"]], "ok"),
-        ("a non-route stage exits nonzero", shard, [[first, "route"], [second, "place"]], "ok"),
-        ("a failed report exits nonzero", shard, [[first, "route"], [second, "route"]], "error"),
-        ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok"),
-        ("no report exits nonzero", shard, None, "ok"),
+        ("a substituted corner exits nonzero", [[first, "route"], [third, "route"]], "ok"),
+        ("a duplicate corner exits nonzero", [[first, "route"], [first, "route"]], "ok"),
+        ("a missing corner exits nonzero", [[first, "route"]], "ok"),
+        ("a non-route stage exits nonzero", [[first, "route"], [second, "place"]], "ok"),
+        ("a failed report exits nonzero", [[first, "route"], [second, "route"]], "error"),
+        ("a complete map plus an extra duplicate row exits nonzero", [[first, "route"], [second, "route"], [first, "route"]], "ok"),
+        ("no report exits nonzero", None, "ok"),
     ]
     with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
-        for number, (label, corners, runs, status) in enumerate(cases, 1):
-            done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
+        for number, (label, runs, status) in enumerate(cases, 1):
+            done = run_shard(stage(Path(tmp) / f"case-{number}"), shard, runs, status)
             problems = sentinel_problems(sentinel_log)
             if done.returncode == 0:
                 problems.append("exit 0, wanted nonzero")
