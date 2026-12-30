@@ -211,7 +211,9 @@ def test_testbench_transcript_and_refusals() -> None:
             exc = _run_testbench(tb, dut, transcript,
                                  CROSS_CHECK_CASES="3", CROSS_CHECK_SEED="not-a-seed")
             check(f"WIDTH={width}: correct DUT passes", exc is None, repr(exc))
-            rows = [json.loads(line) for line in transcript.read_text().splitlines()]
+            raw = transcript.read_bytes()
+            lines = raw.decode("utf-8").splitlines()
+            rows = [json.loads(line) for line in lines]
             check(f"WIDTH={width}: transcript holds {expected} lines despite "
                   "CROSS_CHECK_CASES=3", len(rows) == expected, str(len(rows)))
             check(f"WIDTH={width}: `case` counts up from 0",
@@ -222,17 +224,17 @@ def test_testbench_transcript_and_refusals() -> None:
                   all(r["width"] == width and r["got"] == r["want"]
                       == pow(r["base"], r["exp"], r["mod"]) for r in rows))
             check(f"WIDTH={width}: DUT reset once", dut.reset_count == 1, str(dut.reset_count))
-            first = transcript.read_text().splitlines()[0]
+            first = lines[0]
             check(f"WIDTH={width}: line is the seven sorted keys of cross_check_tb.py",
-                  list(json.loads(first)) == VECTOR_KEYS
-                  and first == json.dumps(json.loads(first), sort_keys=True), first)
+                  list(rows[0]) == VECTOR_KEYS
+                  and first == json.dumps(rows[0], sort_keys=True), first)
             # No CROSS_CHECK_CASES / CROSS_CHECK_SEED at all.
             bare = Path(tmp) / f"bare-{width}.jsonl"
             exc = _run_testbench(tb, _FakeDut(width), bare)
             check(f"WIDTH={width}: runs with neither CROSS_CHECK_CASES nor "
                   "CROSS_CHECK_SEED set", exc is None, repr(exc))
             check(f"WIDTH={width}: two runs write byte-identical transcripts",
-                  exc is None and bare.read_bytes() == transcript.read_bytes())
+                  exc is None and bare.read_bytes() == raw)
 
         # One wrong result anywhere in the domain fails the test, and the
         # transcript still records every vector with that one mismatching.
