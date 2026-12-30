@@ -1030,6 +1030,9 @@ venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of th
 capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the retry sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
   RETRY_OUT="$(run_setup_env "${RETRY_SB}" "$@")"; RETRY_RC=$?
 }
+printed_retry() { # $1 = literal text of the pointer line; prints the line RETRY_OUT shows right after its first occurrence
+  awk -v marker="$1" 'hint { print; exit } index($0, marker) { hint = 1 }' <<< "${RETRY_OUT}"
+}
 capture_pip_run() { # $1 = the package whose install the sandbox stub refuses (the install under test), $2... = as for capture_retry_run; also leaves that package in RETRY_REFUSED and the run's venv interpreter lines in RETRY_CALLS
   RETRY_REFUSED="$1"; shift
   capture_retry_run "STUB_PIP_REFUSE=${RETRY_REFUSED}" "$@"
@@ -1061,7 +1064,7 @@ check_retry_hint() { # $1 = case label, $2... = the refused install's exact requ
       "exit ${RETRY_RC}, install: ${install_line:-<none>}"
   fi
   # The command is the line the script prints right after its "re-run" pointer.
-  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
+  retry_cmd="$(printed_retry 're-run with the venv')"
   retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${RETRY_REFUSED}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
   if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
     ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
@@ -1137,7 +1140,7 @@ for xpg in off on; do
   : > "${CIEL_LOG}"
   if [ "${xpg}" = on ]; then capture_retry_run bash -O xpg_echo; else capture_retry_run; fi
   first_argv="$(cat "${CIEL_LOG}")"
-  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /or run manually:/ { hint = 1 }')"
+  retry_cmd="$(printed_retry 'or run manually:')"
   : > "${CIEL_LOG}"
   ( cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" ) >/dev/null 2>&1; retry_rc=$?
   retry_argv="$(cat "${CIEL_LOG}")"
