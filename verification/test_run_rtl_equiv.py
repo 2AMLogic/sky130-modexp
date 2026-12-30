@@ -298,10 +298,7 @@ class Fixture:
         self.bin.mkdir()
         self.klt = self._stub("klt", STUB_KLT)
         self.yosys = self._stub("yosys", STUB_YOSYS)
-        self._saved = (
-            run_rtl_equiv.RTL_PATH, dict(run_rtl_equiv.NETLIST_PATHS),
-            dict(run_rtl_equiv.CONTROL_SITES),
-        )
+        self._saved = run_rtl_equiv.RTL_PATH, run_rtl_equiv.NETLIST_PATHS
         run_rtl_equiv.RTL_PATH = self.rtl
         run_rtl_equiv.NETLIST_PATHS = {"synth": self.synth, "as-built": self.gate}
 
@@ -312,10 +309,9 @@ class Fixture:
         return path
 
     def close(self) -> None:
-        rtl, netlists, sites = self._saved
+        rtl, netlists = self._saved
         run_rtl_equiv.RTL_PATH = rtl
         run_rtl_equiv.NETLIST_PATHS = netlists
-        run_rtl_equiv.CONTROL_SITES = sites
 
     def run(self, *flags: str, yosys: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_rtl_equiv.main()` in-process; return (exit code, stdout, stderr)."""
