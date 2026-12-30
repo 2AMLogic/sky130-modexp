@@ -66,10 +66,9 @@ def run_base_case(
     *,
     base: dict[str, bytes],
     after: dict[str, bytes] | None = None,
-    manifest: dict | None = None,
     base_ref: str = "basepoint",
 ) -> None:
-    """Commit `base`, tag it `basepoint`, commit `after` + `manifest` on top,
+    """Commit `base`, tag it `basepoint`, commit `after` + the `GOOD` manifest on top,
     then run the checker with `--base-ref base_ref`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -87,10 +86,9 @@ def run_base_case(
         for rel, data in (after or {}).items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
-        if manifest is not None:
-            d = root / "manifests" / "artifacts"
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "t.manifest.json").write_text(json.dumps(manifest))
+        d = root / "manifests" / "artifacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "t.manifest.json").write_text(json.dumps(GOOD))
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + ["commit", "-qm", "branch work"], check=True)
 
@@ -156,41 +154,35 @@ def main() -> int:
         "legacy blob unchanged at base, manifest added after",
         0,
         base={legacy: BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "blob added after the base",
         1,
         base={"README.md": b"base\n"},
         after={"leak.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "legacy blob copied to a new path after the base",
         1,
         base={legacy: BLOB},
         after={"copy.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "tracked file modified after the base to match an entry",
         1,
         base={"drifts.jsonl": b"something else entirely\n"},
         after={"drifts.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "unresolvable base ref falls back to every tracked file",
         1,
         base={legacy: BLOB},
-        manifest=GOOD,
         base_ref="no/such/ref",
     )
     run_base_case(
         "unresolvable base ref, no colliding file",
         0,
         base={"other.txt": b"different"},
-        manifest=GOOD,
         base_ref="no/such/ref",
     )
     return 1 if failures else 0
