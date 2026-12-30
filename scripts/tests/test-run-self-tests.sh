@@ -72,7 +72,7 @@ ran_lines() { printf '%s\n' "$out" | grep -E '^RAN ' || true; }
 launched_lines() { printf '%s\n' "$out" | grep -E '^== python3 ' || true; }
 skipped_lines() { printf '%s\n' "$out" | grep -E '^-- skip ' || true; }
 
-[[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
+require_executable_runner "$RUNNER"
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 REAL_GIT="$(command -v git)"
 

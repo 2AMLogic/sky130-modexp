@@ -1,13 +1,14 @@
 # shellcheck shell=bash
 #
 # scripts/tests/runner-assertions.sh -- the one implementation of the
-# pass/fail counters, the colours, the assertion helpers and the final results
-# check shared by this directory's two runner self-tests,
+# pass/fail counters, the colours, the assertion helpers, the runner preflight
+# and the final results check shared by this directory's two runner self-tests,
 # `test-run-loom-suites.sh` and `test-run-self-tests.sh` (issue #912).
 #
 # Both suites carried this block as byte-identical copies, so a change to a
 # diagnostic meant two edits. It is moved here verbatim; each suite keeps its
-# own fixture setup and its own runner-specific checks.
+# own fixture setup and its own runner-specific checks. The executable preflight
+# is the same in both, so it lives here too and each suite passes its runner.
 #
 # SOURCED, NEVER EXECUTED (no shebang, mode 644), like `scripts/pin-env.sh`.
 # The suites run under `set -uo pipefail` without `-e`, so a failed `source`
@@ -40,6 +41,12 @@ assert_contains() { # <label> <needle> <haystack>
 }
 assert_not_contains() { # <label> <needle> <haystack>
     if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
+}
+
+# Exits 1, before the caller builds any fixture, unless the runner under test is
+# present and executable. Not counted as a pass or a failure.
+require_executable_runner() { # <runner-path>
+    [[ -x "$1" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$1"; exit 1; }
 }
 
 # Prints the totals, then exits 1 if anything failed and 0 otherwise. Each
