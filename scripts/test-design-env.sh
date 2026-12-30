@@ -40,10 +40,10 @@ expect_helper() {
   local out rc
   out="$(env -u DESIGN -u KLT "$@" bash -c '
     set -uo pipefail
-    . "${HELPER}"
-    '"${fn}"'
+    . "$1"
+    "$2"
     printf "DESIGN=%s KLT=%s" "${DESIGN:-}" "${KLT:-}"
-  ' 2>/dev/null)"
+  ' bash "${HELPER}" "${fn}" 2>/dev/null)"
   rc=$?
   if [ "${rc}" -ne "${want_rc}" ]; then
     no "${name}" "exit ${rc}, wanted ${want_rc}"
@@ -75,8 +75,6 @@ cat > "${R}/bin/klt-pinned" <<'STUB'
 cat "$2"
 STUB
 chmod +x "${R}/.venv/bin/klt" "${R}/bin/klt" "${R}/bin/klt-pinned"
-
-export HELPER
 
 echo "-- design_env_require_design --"
 
