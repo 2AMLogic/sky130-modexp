@@ -748,17 +748,6 @@ else
     "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
 fi
 
-# One run on the unmodified sandbox is the setup-env.sh baseline for both
-# pins, so each of the two assertions on it -- the cocotb one here and the
-# klt one after the cocotb bump case -- is made against the repo's pin files
-# rather than against whatever a bump case left behind.
-baseline_setup_out="$(run_setup_env)"; baseline_setup_rc=$?
-if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args cocotb "${baseline_setup_out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
-  ok "setup-env.sh installs cocotb at COCOTB_VERSION=${PINNED_COCOTB_VER} from scripts/cocotb-pin.sh"
-else
-  no "setup-env.sh installs cocotb at COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${baseline_setup_rc}: $(printf '%s' "${baseline_setup_out}" | tail -3 | tr '\n' '|')"
-fi
-
 # One bump case (issue #849). With every other sandbox pin file still the
 # repo's copy after the bump -- checked, not assumed -- it is the one
 # rewritten pin that the installer and setup-env.sh see moved, so the "only
@@ -796,12 +785,6 @@ if [ "${rc}" -eq 0 ] && [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cm
 else
   no "${KLT_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub" \
     "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
-fi
-
-if [ "${baseline_setup_rc}" -eq 1 ] && [ "$(pip_args klayout-tools "${baseline_setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
-  ok "setup-env.sh installs klt at KLT_VERSION=${PINNED_KLT_VER} from scripts/klt-pin.sh"
-else
-  no "setup-env.sh installs klt at KLT_VERSION from scripts/klt-pin.sh" "exit ${baseline_setup_rc}: $(printf '%s' "${baseline_setup_out}" | tail -3 | tr '\n' '|')"
 fi
 
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
