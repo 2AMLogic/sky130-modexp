@@ -129,9 +129,6 @@ assert_no_markers() { # <label>
     if [[ -z "$(marker_list)" ]]; then ok "$1"; else bad "$1" "markers: $(marker_list)"; fi
 }
 
-fresh_markers
-export MARKER_DIR
-
 # ---------------------------------------------------------------------------
 echo "(A) happy path: no skips, every suite runs, exit 0"
 # ---------------------------------------------------------------------------
