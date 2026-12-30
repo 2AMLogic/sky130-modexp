@@ -262,29 +262,6 @@ def case_strict_modes_outside_a_git_tree() -> None:
 
         rc, out = run_probe(
             loose,
-            "from _repo_utils import find_repo_root\n"
-            "print('NONE' if find_repo_root(strict=False) is None else 'SOMETHING')",
-            cwd=Path(tmp), repo_root=None,
-        )
-        record(
-            "find_repo_root(strict=False) returns None instead of exiting",
-            rc == 0 and out.strip() == "NONE",
-            f"exit {rc}: {out}",
-        )
-
-        rc, out = run_probe(
-            loose,
-            "from _repo_utils import find_repo_root\nprint('IMPORTED')",
-            cwd=Path(tmp), repo_root=None,
-        )
-        record(
-            "importing find_repo_root alone never resolves the root (lazy attributes)",
-            rc == 0 and out.strip() == "IMPORTED",
-            f"exit {rc}: {out}",
-        )
-
-        rc, out = run_probe(
-            loose,
             "import _repo_utils; _repo_utils.VENV_PYTHON",
             cwd=Path(tmp), repo_root=None,
         )
@@ -294,18 +271,24 @@ def case_strict_modes_outside_a_git_tree() -> None:
             f"exit {rc}: {out}",
         )
 
+        # The nonfatal checks share one interpreter. The named import comes
+        # first, so its marker shows that importing alone resolved nothing.
         rc, out = run_probe(
             loose,
+            "from _repo_utils import find_repo_root\n"
+            "print('IMPORTED', flush=True)\n"
             "import _repo_utils\n"
             "try:\n"
             "    _repo_utils.NOT_A_THING\n"
-            "except AttributeError as exc:\n"
-            "    print('ATTRIBUTEERROR')\n",
+            "except AttributeError:\n"
+            "    print('ATTRIBUTEERROR')\n"
+            "print('NONE' if find_repo_root(strict=False) is None else 'SOMETHING')",
             cwd=Path(tmp), repo_root=None,
         )
         record(
-            "an unknown module attribute still raises AttributeError",
-            rc == 0 and out.strip() == "ATTRIBUTEERROR",
+            "lazy import, AttributeError for an unknown attribute, and "
+            "find_repo_root(strict=False) returning None",
+            rc == 0 and out.splitlines() == ["IMPORTED", "ATTRIBUTEERROR", "NONE"],
             f"exit {rc}: {out}",
         )
 
