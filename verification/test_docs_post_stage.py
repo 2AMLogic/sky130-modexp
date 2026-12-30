@@ -315,20 +315,24 @@ def case_work_log_staged(fx: Fixture) -> None:
     check("2 WORK_LOG.md staged: no klt launched", calls == [], repr(calls))
 
 
+def _check_attested_output(fx: Fixture, label: str, out: str, err: str, attest: list[str]) -> None:
+    """A passing attestation: the one path on stdout, klt's report on stderr, its envelope."""
+    check(f"{label}: stdout is exactly the envelope path", out == f"{ENVELOPE_REL}\n", repr(out))
+    check(f"{label}: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
+    envelope = fx.envelope.read_text(encoding="utf-8")
+    check(f"{label}: the envelope klt wrote is the one the tick stages",
+          json.loads(envelope) == {"stub": "klt", "argv": attest}, repr(envelope))
+
+
 def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(use_stub_klt=True)
     rows = fx.klt_rows()
     check("3 README.md staged: exit 0", rc == 0, f"rc={rc!r} err={err!r}")
-    check("3 README.md staged: stdout is exactly the envelope path",
-          out == f"{ENVELOPE_REL}\n", repr(out))
     check("3 README.md staged: --version, then the one re-attestation argv, from the checkout root",
           rows == [{"argv": argv, "cwd": str(fx.repo)} for argv in (["--version"], attest)],
           repr(rows))
-    check("3 README.md staged: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
-    envelope = fx.envelope.read_text(encoding="utf-8")
-    check("3 README.md staged: the envelope klt wrote is the one the tick stages",
-          json.loads(envelope) == {"stub": "klt", "argv": attest}, repr(envelope))
+    _check_attested_output(fx, "3 README.md staged", out, err, attest)
 
 
 def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
@@ -429,16 +433,12 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
           rc == 0 and uvx == [uvx_argv]
           and rows == [{"argv": attest, "cwd": str(fx.repo)}],
           f"rc={rc!r} uvx={uvx!r} klt={rows!r} err={err!r}")
-    check("9 no $KLT: stdout is exactly the envelope path", out == f"{ENVELOPE_REL}\n", repr(out))
-    check("9 no $KLT: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
-    envelope = fx.envelope.read_text(encoding="utf-8")
-    check("9 no $KLT: the envelope klt wrote is the one the tick stages",
-          json.loads(envelope) == {"stub": "klt", "argv": attest}, repr(envelope))
     dirs = [row["dirs"] for row in uvx_rows]
     check("9 no $KLT, writable home: the default cache is kept, the tool directory is scratch",
           len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
           and fx.tmp in Path(dirs[0]["tool"]).parents,
           repr(dirs))
+    _check_attested_output(fx, "9 no $KLT", out, err, attest)
 
 
 def case_no_uvx(fx: Fixture) -> None:
