@@ -126,10 +126,15 @@ echo "-- the runners agree (the drift issue #337 found) --"
 
 # All runners answer an unresolvable design with the SAME exit code. Before the
 # consolidation, run-gate-level-sim.sh said 1 while the other two said 2.
+# The missing-design and missing-helper checks below both walk this list.
+runners=(
+  flow/run-par.sh
+  flow/run-corner-sweep.sh
+  verification/gate-level/run-gate-level-sim.sh
+)
 mkdir -p "${SANDBOX}/nodesign/rtl" "${SANDBOX}/nodesign/scripts"
 cp "${HELPER}" "${SANDBOX}/nodesign/scripts/design-env.sh"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh \
-              verification/gate-level/run-gate-level-sim.sh; do
+for runner in "${runners[@]}"; do
   env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch >/dev/null 2>&1
   rc=$?
@@ -144,8 +149,7 @@ done
 # than failing with a bare bash "No such file or directory".
 mkdir -p "${SANDBOX}/nohelper/rtl"
 : > "${SANDBOX}/nohelper/rtl/widget.v"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh \
-              verification/gate-level/run-gate-level-sim.sh; do
+for runner in "${runners[@]}"; do
   out="$(env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nohelper" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch 2>&1)"
   rc=$?
