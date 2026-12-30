@@ -137,6 +137,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from _check import check as report_check, failures
 from _path_standins import launches, standins_on_parent_path
 from check_pins import ParseError, parse_pin_block, parse_pin_file
 
@@ -217,16 +218,13 @@ with open(os.environ["STUB_SUBMITTER_RECORD"], "a", encoding="utf-8") as record:
     record.write(json.dumps(sys.argv[1:]) + "\\n")
 """
 
-failures: list[str] = []
 checks_run = 0
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:
     global checks_run
     checks_run += 1
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
+    report_check(label, ok, detail)
 
 
 def _pin(name: str, rel: Path) -> str:
