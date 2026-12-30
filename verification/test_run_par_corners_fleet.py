@@ -373,6 +373,16 @@ def copied(source_root: Path, corner: str) -> dict[str, bytes] | None:
     }
 
 
+def success_problems(done: subprocess.CompletedProcess[str]) -> list[str]:
+    """Problems in the verdict of a run that must succeed: it must exit 0 with the verdict and no traceback."""
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
+    return problems
+
+
 def check_collection(
     source_root: Path,
     probe_log: Path,
@@ -381,11 +391,7 @@ def check_collection(
     failure: tuple[str, str] | None,
 ) -> list[str]:
     """Problems in a collected run. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
-    problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
+    problems = success_problems(done)
     first, second = shard
     wanted_index: dict[str, dict] = {}
     wanted_metrics: dict[str, list[str]] = {}
@@ -434,13 +440,9 @@ def check_collection(
     return problems
 
 
-def request_problems(source_root: Path, done: subprocess.CompletedProcess[str], wanted: list[str]) -> list[str]:
-    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; the output copy of the committed request must equal the repository's; and the run must exit 0 with the verdict."""
+def request_problems(source_root: Path, wanted: list[str]) -> list[str]:
+    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's."""
     problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
     committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
     committed["pdk"]["rebuild_corners"] = wanted
     expected = (json.dumps(committed, indent=2) + "\n").encode("utf-8")
@@ -470,12 +472,8 @@ def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
 
 
 def environment_problems(source_root: Path, probe_log: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
-    """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: it must exit 0 with the verdict and no traceback; the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
+    """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
     problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
     snapshot = source_root / ENVIRONMENT
     try:
         raw = snapshot.read_bytes()
@@ -622,7 +620,7 @@ def main() -> int:
             env = snapshot_env(source_root, probe_log, "read") if wanted else None
             done = run_shard(source_root, corners, routed, "ok", env)
             if wanted:
-                problems = request_problems(source_root, done, wanted) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", routed))
+                problems = success_problems(done) + request_problems(source_root, wanted) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", routed))
             else:
                 problems = refusal_problems(source_root, done, refusal)
             problems += sentinel_problems(sentinel_log)
