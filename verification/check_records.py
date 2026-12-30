@@ -424,7 +424,13 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         merge_base = run_git("merge-base", base_ref, "HEAD")
         failure = "`git diff` failed"
         diff = run_git(
-            "diff", "--name-status", merge_base, "HEAD", "--", "verification/records/"
+            "diff",
+            "--name-status",
+            "--diff-filter=a",  # lowercase excludes pure additions -- allowed
+            merge_base,
+            "HEAD",
+            "--",
+            "verification/records/",
         )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
@@ -440,8 +446,6 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
             continue
         parts = line.split("\t")
         status = parts[0]
-        if status.startswith("A"):
-            continue  # pure addition -- allowed
         paths = parts[1:]
         errors.append(
             f"append-only violation: `{status}` on {', '.join(paths)} "
