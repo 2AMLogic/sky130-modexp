@@ -191,15 +191,18 @@ assert_contains "(e) skip-note is rendered in the trailing list" \
     "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$out"
 
 echo "(C2) --manifest-prefix confines which manifest entries can match"
+# One prefixed run serves C2, E(c) and E2. The no-reason suite E2 needs has to
+# exist for it, and is removed right after so later phases see the usual four.
+make_suite test-noreason.sh 0 ran-noreason
 fresh_markers
-out=$(run_runner --manifest-prefix 'prefix/dir/')
-rc=$?
+prefixed_out=$(run_runner --manifest-prefix 'prefix/dir/')
+rm -f "$SANDBOX/suites/test-noreason.sh"
 assert_contains "(a) a prefixed entry skips by basename" \
-    "SKIPPED (listed in excluded.txt): test-a.sh --" "$out"
+    "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
-    "SKIPPED (listed in excluded.txt): test-c.sh" "$out"
+    "SKIPPED (listed in excluded.txt): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
-    "SKIPPED (listed in excluded.txt): test-d.sh" "$out"
+    "SKIPPED (listed in excluded.txt): test-d.sh" "$prefixed_out"
 if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
     bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
 
@@ -221,16 +224,12 @@ assert_contains "(a) upstream reason kept verbatim, including its #NNNN" \
     'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$out"
 assert_contains "(b) consumer reason kept verbatim, including its #NNNN" \
     'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$out"
-out=$(run_runner --manifest-prefix 'prefix/dir/')
 assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping" \
-    'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$out"
+    'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$prefixed_out"
 
 echo "(E2) an entry with no reason falls back to <no reason given>"
-make_suite test-noreason.sh 0 ran-noreason
-out=$(run_runner --manifest-prefix 'prefix/dir/')
 assert_contains "(a) <no reason given> placeholder" \
-    "SKIPPED (listed in excluded.txt): test-noreason.sh -- <no reason given>" "$out"
-rm -f "$SANDBOX/suites/test-noreason.sh"
+    "SKIPPED (listed in excluded.txt): test-noreason.sh -- <no reason given>" "$prefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
