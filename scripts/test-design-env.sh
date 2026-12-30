@@ -1074,14 +1074,13 @@ check_retry_hint "pinned releases" "${klt_reqs[@]}"
 capture_pip_run klayout-tools bash -O xpg_echo
 check_retry_hint "pinned releases, xpg_echo on" "${klt_reqs[@]}"
 # The second install, the pinned Yosys wheel, prints its retry the same way.
+# One run, with xpg_echo on, supplies both the transcript and the retry.
 yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
-capture_pip_run yowasp-yosys
+capture_pip_run yowasp-yosys bash -O xpg_echo
 check_venv_python_calls "pinned Yosys wheel" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
   "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
-check_retry_hint "pinned Yosys wheel" "${yowasp_reqs[@]}"
-capture_pip_run yowasp-yosys bash -O xpg_echo
 check_retry_hint "pinned Yosys wheel, xpg_echo on" "${yowasp_reqs[@]}"
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
