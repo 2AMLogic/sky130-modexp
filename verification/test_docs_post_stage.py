@@ -320,13 +320,12 @@ def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(use_stub_klt=True)
     rows = fx.klt_rows()
-    calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
     check("3 README.md staged: exit 0", rc == 0, f"rc={rc!r} err={err!r}")
     check("3 README.md staged: stdout is exactly the envelope path",
           out == f"{ENVELOPE_REL}\n", repr(out))
     check("3 README.md staged: --version, then the one re-attestation argv, from the checkout root",
-          calls == [["--version"], attest] and cwds == {str(fx.repo)},
-          repr(calls) + " " + repr(cwds))
+          rows == [{"argv": argv, "cwd": str(fx.repo)} for argv in (["--version"], attest)],
+          repr(rows))
     check("3 README.md staged: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
     envelope = fx.envelope.read_text(encoding="utf-8")
     check("3 README.md staged: the envelope klt wrote is the one the tick stages",
@@ -425,13 +424,12 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(ambient={"KLT_VERSION": "9.9.9"})
     rows = fx.klt_rows()
-    calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
     uvx_rows = fx.uvx_rows()
     uvx = [row["argv"] for row in uvx_rows]
     check("9 no $KLT: the pinned release runs through uvx, despite an ambient KLT_VERSION",
-          rc == 0 and uvx == [uvx_argv] and calls == [attest]
-          and cwds == {str(fx.repo)},
-          f"rc={rc!r} uvx={uvx!r} klt={calls!r} err={err!r}")
+          rc == 0 and uvx == [uvx_argv]
+          and rows == [{"argv": attest, "cwd": str(fx.repo)}],
+          f"rc={rc!r} uvx={uvx!r} klt={rows!r} err={err!r}")
     check("9 no $KLT: stdout is exactly the envelope path", out == f"{ENVELOPE_REL}\n", repr(out))
     check("9 no $KLT: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
     envelope = fx.envelope.read_text(encoding="utf-8")
