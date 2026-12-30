@@ -268,10 +268,11 @@ def test_all_pass_cleans_up_unchanged() -> None:
         scratch.mkdir()
         stub_bin = _stub_bin(Path(tmp))
 
-        proc = _cli(["--widths", "4", "--cases", "5"], stub_bin, scratch)
+        proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch)
         check("all-pass run exits 0", proc.returncode == 0, f"rc={proc.returncode}")
         check("all-pass run reports PASS",
-              "RESULT: PASS" in proc.stdout, proc.stdout[-200:])
+              "WIDTH=4: PASS -- 3/3 match, 0 mismatches" in proc.stdout
+              and "RESULT: PASS" in proc.stdout, proc.stdout[-300:])
         check("no failing-testcase output on a green run",
               "failing testcase(s)" not in proc.stdout, proc.stdout[-300:])
         check("no keep note on a green run",
@@ -296,11 +297,6 @@ def test_incomplete_transcripts_fail() -> None:
             check(f"{mode} transcript names the gap", needle in proc.stdout, proc.stdout[-300:])
             check(f"{mode} transcript is not reported as 3/3",
                   "3/3 match" not in proc.stdout, proc.stdout[-300:])
-        # Complete transcript still passes.
-        scratch = Path(tmp) / "scratch-full"
-        scratch.mkdir()
-        proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch)
-        check("complete transcript exits 0", proc.returncode == 0, proc.stdout[-300:])
         # Reused dir: a prior run's transcript must not satisfy a run that writes none.
         reuse = Path(tmp) / "reuse"
         reuse.mkdir()
