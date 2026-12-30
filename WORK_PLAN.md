@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-29T23:14:32Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T00:31:17Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -48,12 +48,30 @@ Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
 - **#927**: Try new place-and-route settings against the slow-corner periods and record what closes
+- **#960**: Let write_executable create the stub directories in the cross-check self-tests
+- **#962**: Batch the installer wiring controls in one workflow fixture
+- **#965**: Use one Python stub for CI installer success and pip failure
+- **#966**: Simplify the self-test classifier’s binary read with Path.read_bytes()
+- **#967**: Drop the unused liberty override from the caller-request self-test fixture
+- **#968**: Run the prefixed Loom fixture once for matching and reason checks
+- **#970**: Use the empty-index fixture to test newly tracked self-tests
+- **#972**: Make run_base_case always write the valid artifact manifest
+- **#973**: Drop the unused tol argument from the SPEF self-test’s approx helper
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
+- **#974**: test: use one Python stub for CI installer success and pip failure
+- **#975**: test: run the prefixed Loom fixture once for matching and reason checks
+- **#976**: test: make run_base_case always write the valid artifact manifest
+- **#977**: test: check newly tracked self-tests in the empty-index fixture
+- **#978**: test: drop the unused tol argument from the SPEF self-test's approx helper
+- **#979**: test: let write_executable create the stub directories in the cross-check self-tests
+- **#980**: test: drop unused liberty override from the caller-request fixture
+- **#983**: test: batch the installer wiring controls in one workflow fixture
+- **#984**: Simplify the self-test classifier's binary read with Path.read_bytes()
 
 ## Approved (Awaiting Merge)
 
@@ -97,6 +115,12 @@ Issues carrying `loom:curated`.
 - **#966**: Simplify the self-test classifier’s binary read with Path.read_bytes() *(hermit)*
 - **#967**: Drop the unused liberty override from the caller-request self-test fixture *(hermit)*
 - **#968**: Run the prefixed Loom fixture once for matching and reason checks *(hermit)*
+- **#970**: Use the empty-index fixture to test newly tracked self-tests *(hermit)*
+- **#971**: Remove the unused limit and per_entry arguments from _failing_tests_block and keep the 600 and 300 bounds *(hermit)* *(held)*
+- **#972**: Make run_base_case always write the valid artifact manifest *(hermit)*
+- **#973**: Drop the unused tol argument from the SPEF self-test’s approx helper *(hermit)*
+- **#981**: Replace _mut_script and _mut_doc with _mut_file in test_check_pins.py *(hermit)*
+- **#982**: Use one fixture runner in the docs post-stage self-test *(hermit)*
 
 ## Epics
 
@@ -110,11 +134,11 @@ _None._
 | Very important | 0 |
 | Important | 5 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 11 |
 | Held, no other bucket | 5 |
-| PRs awaiting review | 1 |
+| PRs awaiting review | 10 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 3 |
-| Architect / Hermit proposals | 26 |
+| Architect / Hermit proposals | 32 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
