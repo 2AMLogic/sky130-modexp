@@ -186,18 +186,18 @@ def parse_pin_block(text: str) -> dict[str, str]:
 
 
 def parse_pinned_table(text: str) -> list[str]:
-    lines = text.splitlines()
-    heading = next((i for i, ln in enumerate(lines) if TABLE_HEADING.match(ln)), None)
-    if heading is None:
+    lines = iter(text.splitlines())
+    if not any(TABLE_HEADING.match(ln) for ln in lines):
         raise ParseError(f"{DOC_REL}: no '## Pinned versions' section")
-    rows: list[str] = []
-    for ln in lines[heading + 1 :]:
-        if ln.startswith("|"):
-            rows.append(ln)
-        elif rows or ln.startswith("#"):
-            break
-    # Drop the header row and the |---| separator.
-    body = [r for r in rows[1:] if not re.match(r"^\|\s*:?-{3,}", r)]
+    # The first pipe row is the header; a heading before it ends the section.
+    header = next((ln for ln in lines if ln.startswith(("|", "#"))), "")
+    body: list[str] = []
+    if header.startswith("|"):
+        for ln in lines:
+            if not ln.startswith("|"):
+                break
+            if not re.match(r"^\|\s*:?-{3,}", ln):
+                body.append(ln)
     if not body:
         raise ParseError(f"{DOC_REL}: '## Pinned versions' has no table rows")
     return body
