@@ -65,6 +65,7 @@ import tempfile
 from pathlib import Path
 
 from _check import check, failures
+from _repo_utils import sha256_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
@@ -182,10 +183,6 @@ SPEF = """*SPEF "IEEE 1481-1999"
 
 EXPECTED_SUMMARY_KEYS = ["schema", "design", "def", "openroad", "pdk", "lef", "rules_family", "corners"]
 EXPECTED_OPENROAD_KEYS = ["wrapper", "image", "digest", "version"]
-
-
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def write_executable(path: Path, text: str) -> None:
@@ -341,16 +338,16 @@ def main() -> int:
                   and summary.get("design") == "widget"
                   and summary["openroad"].get("wrapper") == "scripts/openroad-docker.sh"
                   and summary["openroad"].get("version") == VERSION
-                  and summary.get("def") == {"path": "layout/widget.def", "sha256": sha256_of(repo / "layout" / "widget.def")}
+                  and summary.get("def") == {"path": "layout/widget.def", "sha256": sha256_of(repo / "layout" / "widget.def", prefix=False)}
                   and summary.get("rules_family") == "calibre"
                   and [entry["sha256"] for entry in summary.get("lef", [])]
-                  == [sha256_of(pdk / "sky130A" / "libs.ref" / "sky130_fd_sc_hd" / part)
+                  == [sha256_of(pdk / "sky130A" / "libs.ref" / "sky130_fd_sc_hd" / part, prefix=False)
                       for part in ("techlef/sky130_fd_sc_hd__nom.tlef", "lef/sky130_fd_sc_hd.lef")]
                   and list(corners) == list(CORNERS)
                   and all(
                       corners[c]["rules"]["sha256"] == sha256_of(
-                          pdk / "sky130A" / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre")
-                      and corners[c]["spef"]["sha256"] == sha256_of(out_dir / f"widget_openrcx_{c}.spef")
+                          pdk / "sky130A" / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre", prefix=False)
+                      and corners[c]["spef"]["sha256"] == sha256_of(out_dir / f"widget_openrcx_{c}.spef", prefix=False)
                       and corners[c]["spef"]["size"] == (out_dir / f"widget_openrcx_{c}.spef").stat().st_size
                       and corners[c]["spef"]["d_nets"] == 2
                       and corners[c]["spef"]["version"] == VERSION
