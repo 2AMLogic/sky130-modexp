@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime
-import hashlib
 import inspect
 import json
 import os
@@ -29,7 +28,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import check, expected_sha256, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
 
@@ -616,13 +615,6 @@ TESTBENCH_REL = "verification/cross_check_tb.py"
 DUT_DRIVER_REL = "verification/_dut.py"
 
 
-def _sha256_bytes(data: bytes) -> str:
-    """A content hash in the record's own spelling, computed here rather than
-    through `sha256_of()` so the digest checks do not rest on the function
-    the mint itself uses."""
-    return "sha256:" + hashlib.sha256(data).hexdigest()
-
-
 def _lint_records(root: Path, base: str) -> subprocess.CompletedProcess:
     """The real record linter over the checkout at `root`, with the flags CI
     passes. `$REPO_ROOT` is what points the shipped script at the fixture."""
@@ -689,12 +681,12 @@ def test_mint_pins_shared_dut_driver() -> None:
         check("DUT driver mint: the record's inputs name the shared DUT driver",
               DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
         check("DUT driver mint: the recorded digest is the helper's on disk",
-              recorded.get(DUT_DRIVER_REL) == _sha256_bytes(helper.read_bytes()),
+              recorded.get(DUT_DRIVER_REL) == expected_sha256(helper),
               repr(recorded.get(DUT_DRIVER_REL)))
         check(
             "DUT driver mint: the RTL and the testbench are still pinned, each to its own file",
             all(
-                recorded.get(rel) == _sha256_bytes((root / rel).read_bytes())
+                recorded.get(rel) == expected_sha256(root / rel)
                 for rel in (RTL_REL, TESTBENCH_REL)
             ),
             repr(recorded),
@@ -734,7 +726,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         check(
             "DUT driver edit: the diagnostic names the recorded and the current digest",
             f"recorded {recorded.get(DUT_DRIVER_REL)}, "
-            f"current {_sha256_bytes(helper.read_bytes())}" in stale_out,
+            f"current {expected_sha256(helper)}" in stale_out,
             stale_out[-600:],
         )
         check("DUT driver edit: the RTL, the testbench and the record are byte-identical",
@@ -759,7 +751,7 @@ def test_mint_pins_shared_dut_driver() -> None:
             check(
                 "DUT driver CLI mint: the recorded digest is the real helper's on disk",
                 cli_recorded.get(DUT_DRIVER_REL)
-                == _sha256_bytes((SCRIPT_DIR / "_dut.py").read_bytes()),
+                == expected_sha256(SCRIPT_DIR / "_dut.py"),
                 repr(cli_recorded),
             )
 
