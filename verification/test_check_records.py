@@ -1141,7 +1141,51 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     return problems
 
 
+SEARCH_COUNTING_DRIVER = """\
+import check_records as linter
+
+searched = []
+list_wrap_re = linter._LIST_WRAP_RE
+
+
+class CountingPattern:
+    def search(self, value):
+        searched.append(value)
+        return list_wrap_re.search(value)
+
+
+linter._LIST_WRAP_RE = CountingPattern()
+fields = linter._extract_prose_fields(
+    "- **Inline**: first,\\n  second\\n  prose one\\n  prose, and\\n"
+    "- **Empty**:\\n  alpha\\n  beta\\n"
+)
+print("FIELDS=" + repr(fields))
+print("SEARCHED=" + repr(searched))
+"""
+
+
+def check_list_separator_search_stops_at_first_miss(repo: Path) -> list[str]:
+    """Once a line of an inline field ends without a list separator, the prose
+    after it is skipped without searching again, even if it ends in one. A
+    bullet with no inline text takes its whole block and searches nothing."""
+    driver = repo / "verification" / "count_separator_searches.py"
+    driver.write_text(SEARCH_COUNTING_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+    fields = {"Inline": "first, second", "Empty": "alpha beta"}
+    problems = []
+    if exit_code != 0:
+        problems.append(f"instrumented run exited {exit_code}: {output.strip()}")
+    for substring in (f"FIELDS={fields!r}", f"SEARCHED={['first,', 'second']!r}"):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}: {output.strip()}")
+    return problems
+
+
 EXTRA_CHECKS = [
+    (
+        "the list-separator search stops at a field's first miss",
+        check_list_separator_search_stops_at_first_miss,
+    ),
     (
         "nested copy resolves the repo root via git; REPO_ROOT overrides",
         check_nested_copy_resolves_toplevel,
