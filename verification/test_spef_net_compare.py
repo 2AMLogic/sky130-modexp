@@ -150,8 +150,8 @@ def record(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
 
 
-def approx(got, want, tol=1e-9) -> bool:
-    return got is not None and abs(got - want) <= tol
+def approx(got, want) -> bool:
+    return got is not None and abs(got - want) <= 1e-9
 
 
 def write(directory: Path, name: str, text: str) -> Path:
