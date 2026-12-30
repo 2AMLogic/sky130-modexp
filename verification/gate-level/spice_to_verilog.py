@@ -68,7 +68,7 @@ Validation (all reported, and `--check` turns them into a nonzero exit)
 Usage:
     spice_to_verilog.py <layout_abstracted.spice> <sky130_fd_sc_hd.lef> \
         <output.v> [--report <extract_report.json>] [--top <cell>] \
-        [--check] [--quiet]
+        [--check]
 
 `--top` defaults to $DESIGN, else the stem of the repo's single `rtl/*.v`
 file (repo root: $REPO_ROOT, else `git rev-parse --show-toplevel`); with
@@ -595,7 +595,6 @@ def main(argv=None) -> int:
                         help="klt extract --format json report, cross-checked if given")
     parser.add_argument("--check", action="store_true",
                         help="exit nonzero if any validation problem is reported")
-    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
     try:
@@ -661,30 +660,29 @@ def main(argv=None) -> int:
     args.output.write_text(conv.to_verilog(header))
 
     problems = pin_set_errors + conv.problems + report_errors
-    if not args.quiet:
+    print(
+        f"wrote {args.output}: {len(instances)} instances, "
+        f"{len(conv.cell_types)} distinct cell types, "
+        f"{len(top_pins)} top-level pins, "
+        f"{len(conv.signal_nets)} signal nets, "
+        f"{len(conv.power_nets)} power-pin nets"
+    )
+    outs = [p for p in conv.ports() if p[0] == "output"]
+    ins = [p for p in conv.ports() if p[0] == "input"]
+    print(f"  ports: {len(ins)} input, {len(outs)} output (directions derived from LEF)")
+    if conv.top_power_pins:
         print(
-            f"wrote {args.output}: {len(instances)} instances, "
-            f"{len(conv.cell_types)} distinct cell types, "
-            f"{len(top_pins)} top-level pins, "
-            f"{len(conv.signal_nets)} signal nets, "
-            f"{len(conv.power_nets)} power-pin nets"
+            f"  top-level power ports: {', '.join(conv.top_power_pins)} "
+            "(dropped from ports, declared supply1/supply0)"
         )
-        outs = [p for p in conv.ports() if p[0] == "output"]
-        ins = [p for p in conv.ports() if p[0] == "input"]
-        print(f"  ports: {len(ins)} input, {len(outs)} output (directions derived from LEF)")
-        if conv.top_power_pins:
-            print(
-                f"  top-level power ports: {', '.join(conv.top_power_pins)} "
-                "(dropped from ports, declared supply1/supply0)"
-            )
-        if args.report:
-            print(f"  cross-checked against {args.report}")
-        if problems:
-            print(f"  {len(problems)} validation problem(s):")
-            for p in problems:
-                print(f"    - {p}")
-        else:
-            print("  validation: OK (no shorts, no floating inputs, counts agree)")
+    if args.report:
+        print(f"  cross-checked against {args.report}")
+    if problems:
+        print(f"  {len(problems)} validation problem(s):")
+        for p in problems:
+            print(f"    - {p}")
+    else:
+        print("  validation: OK (no shorts, no floating inputs, counts agree)")
 
     if problems and args.check:
         return 1
