@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T16:42:18Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T16:58:35Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -46,6 +46,13 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
+- **#1262**: Remove the repeated requested-corners column from negative verdict fixtures
+- **#1271**: Name Loom suite-runner marker directories by phase and drop the counter
+- **#1272**: Use one copy loop for the five pin-check inputs
+- **#1273**: Assert argv and cwd together for direct KLT and uvx invocations
+- **#1274**: Have the Python compatibility probe return a verdict directly
+- **#1275**: Share the inherited REPO_ROOT failure checks in the discovery fixture
+- **#1276**: Share the record linter’s append-only Git failure handler
 
 ## PRs Awaiting Review
 
@@ -57,8 +64,12 @@ PRs waiting on Judge (`loom:review-requested`).
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-_None_
-_None._
+- **#1280**: Name Loom suite-runner marker directories by phase and drop the counter — closes #1271
+- **#1281**: Remove the repeated requested-corners column from negative verdict fixtures — closes #1262
+- **#1282**: test: assert docs-post-stage KLT argv and cwd together — closes #1273
+- **#1283**: Share one fixture context manager in test_check_pins — closes #1272
+- **#1285**: test: share the inherited REPO_ROOT failure checks in the discovery fixture — closes #1275
+- **#1286**: Share the record linter's append-only Git failure handler — closes #1276
 
 ## Proposed
 
@@ -66,6 +77,7 @@ Issues carrying `loom:curated`.
 
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
 - **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(curated)* *(held)*
+- **#1274**: Have the Python compatibility probe return a verdict directly *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -100,15 +112,11 @@ Issues carrying `loom:curated`.
 - **#1220**: Make netlist validation failures always fatal in spice_to_verilog.py and remove the --check switch *(hermit)* *(held)*
 - **#1232**: Assert each PDK fixture’s expected setup exit status *(hermit)* *(held)*
 - **#1236**: Check the cached run_git root override in one probe *(hermit)* *(held)*
-- **#1262**: Remove the repeated requested-corners column from negative verdict fixtures *(hermit)*
-- **#1263**: Replace the cross-check first-mismatch fixture’s manual environment restoration with patch.dict *(hermit)*
-- **#1267**: Pass the fixture checkout explicitly to run_setup_env *(hermit)*
-- **#1268**: Share skip reporting and reason extraction in run-loom-suites.sh *(hermit)*
-- **#1270**: Reuse one fixture digest across the OpenRCX self-test’s 15 SPEF outputs *(hermit)*
-- **#1271**: Name Loom suite-runner marker directories by phase and drop the counter *(hermit)*
-- **#1272**: Use one copy loop for the five pin-check inputs *(hermit)*
-- **#1273**: Assert argv and cwd together for direct KLT and uvx invocations *(hermit)*
+- **#1270**: Reuse one fixture digest across the OpenRCX self-test’s 15 SPEF outputs *(hermit)* *(held)*
 - **#1274**: Have the Python compatibility probe return a verdict directly *(hermit)*
+- **#1287**: Use one whole-tree fallback in the artifact manifest checker *(hermit)*
+- **#1288**: Set up the fleet submitter stand-in when the command is checked *(hermit)*
+- **#1290**: Avoid building temporary match lists in the Supersedes bullet check *(hermit)*
 
 ## Epics
 
@@ -122,11 +130,11 @@ _None._
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 7 |
+| In Progress (`loom:building`) | 8 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 2 |
-| Architect / Hermit proposals | 38 |
+| Approved PRs awaiting merge | 6 |
+| Curated | 3 |
+| Architect / Hermit proposals | 36 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

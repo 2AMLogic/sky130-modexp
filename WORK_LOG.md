@@ -13,6 +13,12 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **Issue #1267** (closed): Pass the fixture checkout explicitly to run_setup_env
+- **PR #1279**: test: pass the fixture checkout explicitly to run_setup_env
+- **Issue #1263** (closed): Replace the cross-check first-mismatch fixture’s manual environment restoration with patch.dict
+- **PR #1284**: test: isolate the first-mismatch fixture with patch.dict
+- **Issue #1268** (closed): Share skip reporting and reason extraction in run-loom-suites.sh
+- **PR #1278**: Share skip reporting and reason extraction in run-loom-suites.sh
 - **Issue #1259** (closed): Remove unused RTL proof directories and keep dotted netlist labels in artifact filenames
 - **PR #1269**: fix: remove unused RTL proof directories and keep dotted netlist labels (#1259)
 - **Issue #1244** (closed): Let the SPICE converter test helper own its scratch directory
@@ -51,14 +57,14 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #1225**: Stage the RTL liberty directly without a synthetic equivalence request
 - **Issue #1215** (closed): Read the pip transcript once per setup retry case
 - **PR #1226**: test: read the pip transcript once per setup retry case
+- **Issue #1203** (closed): Pass STUB_STAGE_FILES input into fleet collection assertions
+- **PR #1214**: Reuse the staged-file mapping in fleet collection assertions
 - **Issue #1224** (closed): Share the no-record and no-manifest assertions across seven offline mint cases
 - **PR #1235**: test: share the no-record and no-manifest assertions across offline mint cases
-- **PR #1230**: docs: Guide document maintenance update
 - **Issue #1218** (closed): Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages
 - **PR #1229**: Share decoded stub logs with OpenRCX self-test failure messages
 - **Issue #1221** (closed): Return the validated fleet shard slices directly
 - **PR #1227**: refactor: return the validated fleet shard slices directly
-- **PR #1223**: docs: Guide document maintenance update
 - **PR #1222**: Stage each synthetic PDK tree once in the gate-level shell self-test
 - **Issue #1199** (closed): Stage each synthetic PDK tree once in the gate-level shell self-test
 - **PR #1216**: refactor: keep signoff report status handling local to the klt command
