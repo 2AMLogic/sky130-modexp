@@ -121,15 +121,12 @@ write_py verification/test_single_quote.py "if __name__ == '__main__':" "    pri
 write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
 guarded "verification/test_with space.py" with-space
 guarded verification/check_not_a_test.py not-a-test
-guarded verification/test_untracked.py untracked
 guarded verification/records/drc-lvs/test_frozen.py frozen
 write_py verification/records/drc-lvs/test_frozen_bare.py 'print("RAN frozen-bare")'
 # `-f`: a global excludes file on the host must not empty the index.
-git -C "$SANDBOX" add -f -- verification/test_zeta.py verification/test_alpha.py \
-    verification/gate-level verification/test_both.py verification/test_cocotb_module.py \
-    verification/test_multi_import.py verification/test_from_sub.py \
-    verification/test_single_quote.py verification/test_reversed.py "verification/test_with space.py" \
-    verification/check_not_a_test.py verification/records
+git -C "$SANDBOX" add -f -- verification
+# Created after staging, so it stays untracked.
+guarded verification/test_untracked.py untracked
 run_runner
 
 assert_eq "(a) exit 0" 0 "$rc"
