@@ -176,6 +176,18 @@ assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_broken.py
 assert_not_contains "(ao) ...and the ones after it did not run" "after" "$out"
 
 # ---------------------------------------------------------------------------
+echo "(H) classification parses the file: a file that does not parse is run"
+# The same staged path again, now holding a syntax error.
+write_py verification/test_bbb_broken.py 'def (:'
+run_runner
+
+assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1 "$rc"
+# The last line whole: naming the file is not enough, since the unclassified
+# failure names it too and also exits 1.
+assert_eq "(al) ...reported as the child's own failure" \
+    "FAIL: verification/test_bbb_broken.py exited 1" "$(printf '%s\n' "$out" | tail -n 1)"
+
+# ---------------------------------------------------------------------------
 echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
 new_sandbox
 guarded verification/test_fine.py fine
@@ -212,15 +224,6 @@ FAIL: verification/test_doc_cocotb.py $why
 FAIL: verification/test_doc_guard.py $why
 FAIL: verification/test_lookalike.py $why
 FAIL: verification/test_nested_guard.py $why" "$out"
-
-# ---------------------------------------------------------------------------
-echo "(H) classification parses the file: a file that does not parse is run"
-new_sandbox
-write_py verification/test_broken.py 'def (:'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1 "$rc"
-assert_contains "(al) ...naming the file" "FAIL: verification/test_broken.py" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(J) what a self-test sees of the repo root: its cwd, \$PWD and \$REPO_ROOT"
