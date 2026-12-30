@@ -693,11 +693,12 @@ fixture_step() { # $1 = installer, $2 = variant; that variant's step lines
     none)     printf '      - run: echo hi\n' ;;
   esac
 }
-WIRING_ACCEPTED=(plain spaced quoted bare block)
-WIRING_REJECTED=(echo twice twosteps envblock envinline comment none)
+# Cases rejected for both installers; `none` is apart because of the swap.
+WIRING_REJECTED=(echo twice twosteps envblock envinline comment)
+WIRING_JOBS=(plain spaced quoted bare block "${WIRING_REJECTED[@]}" none)
 WIRING_FIXTURE="${SANDBOX}/ci-fixture.yml"
 { printf 'name: ci\non: [push]\njobs:\n'
-  for v in "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"; do
+  for v in "${WIRING_JOBS[@]}"; do
     printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${v}"
     for installer in "${CI_INSTALLERS[@]}"; do
       form="${v}"
@@ -709,16 +710,16 @@ WIRING_FIXTURE="${SANDBOX}/ci-fixture.yml"
   done
 } > "${WIRING_FIXTURE}"
 for installer in "${CI_INSTALLERS[@]}"; do
-  expected=("${WIRING_REJECTED[@]}")
+  expected=("${WIRING_REJECTED[@]}" none)
   # The swapped KLT steps: job `plain` is rejected and job `none` is accepted.
   if [ "${installer}" = "${KLT_INSTALLER}" ]; then
-    expected=(plain "${WIRING_REJECTED[@]:0:${#WIRING_REJECTED[@]}-1}")
+    expected=(plain "${WIRING_REJECTED[@]}")
   fi
-  w="$(wiring_failures "${WIRING_FIXTURE}" "${installer}" "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}")"
+  w="$(wiring_failures "${WIRING_FIXTURE}" "${installer}" "${WIRING_JOBS[@]}")"
   if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
-    ok "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms"
+    ok "wiring check of ${installer} rejects exactly the fixture jobs ${expected[*]}"
   else
-    no "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms" "got: ${w:-<pass>}"
+    no "wiring check of ${installer} rejects exactly the fixture jobs ${expected[*]}" "got: ${w:-<pass>}"
   fi
 done
 
@@ -1073,14 +1074,13 @@ check_retry_hint "pinned releases" "${klt_reqs[@]}"
 capture_pip_run klayout-tools bash -O xpg_echo
 check_retry_hint "pinned releases, xpg_echo on" "${klt_reqs[@]}"
 # The second install, the pinned Yosys wheel, prints its retry the same way.
+# One run, with xpg_echo on, supplies both the transcript and the retry.
 yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
-capture_pip_run yowasp-yosys
+capture_pip_run yowasp-yosys bash -O xpg_echo
 check_venv_python_calls "pinned Yosys wheel" \
   "$(venv_python_call -m pip install --quiet --upgrade pip)" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
   "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
-check_retry_hint "pinned Yosys wheel" "${yowasp_reqs[@]}"
-capture_pip_run yowasp-yosys bash -O xpg_echo
 check_retry_hint "pinned Yosys wheel, xpg_echo on" "${yowasp_reqs[@]}"
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"

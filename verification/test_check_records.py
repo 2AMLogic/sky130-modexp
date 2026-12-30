@@ -169,7 +169,7 @@ def build_fixture_repo(tmp: Path) -> Path:
     shutil.copyfile(LINTER, repo / "verification" / "check_records.py")
     shutil.copyfile(REPO_UTILS, repo / "verification" / "_repo_utils.py")
 
-    _git(repo, "init", "--quiet")
+    _git(repo, "init", "--quiet", "--template=")
     _add_record(repo, "20260101-000000-abc1234", None, "fixture: initial record")
     _git(repo, "update-ref", BASE_REF, "HEAD")
     return repo

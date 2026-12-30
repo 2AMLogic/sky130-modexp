@@ -224,7 +224,7 @@ PYEOF
 done
 
 python3 - "${OUT_DIR}" "${DESIGN}" "${REPO_ROOT}" "${PDK}" "${PDK_DIR}" "${FAMILY}" \
-    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${CORNER_RULES[@]}" <<'PYEOF'
+    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${DEF}" "${CORNER_RULES[@]}" <<'PYEOF'
 import hashlib
 import json
 import re
@@ -235,7 +235,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[3]) / "verification"))
 from _repo_utils import sha256_of  # noqa: E402
 
-out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, *corner_rules = sys.argv[1:]
+out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, def_path, *corner_rules = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
@@ -255,8 +255,7 @@ libs_ref = pdk_dir / "libs.ref" / "sky130_fd_sc_hd"
 summary = {
     "schema": "flow.openrcx-extract/1",
     "design": design,
-    "def": {"path": rel(Path(repo_root) / "layout" / f"{design}.def"),
-            "sha256": sha256_of(Path(repo_root) / "layout" / f"{design}.def", prefix=False)},
+    "def": {"path": rel(def_path), "sha256": sha256_of(Path(def_path), prefix=False)},
     "openroad": {
         "wrapper": rel(wrapper),
         "image": image,

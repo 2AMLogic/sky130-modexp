@@ -52,7 +52,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import check, summarize_checks  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
@@ -592,12 +592,7 @@ def main() -> int:
     cli_cases()
     live_icarus_case()
 
-    print()
-    if failures:
-        print(f"{len(failures)} check(s) FAILED")
-        return 1
-    print("all checks passed")
-    return 0
+    return summarize_checks()
 
 
 if __name__ == "__main__":

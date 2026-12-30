@@ -42,6 +42,14 @@ GOOD = {
 IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
 
 
+def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run the checker CLI against `root`, capturing both streams as text."""
+    argv = [sys.executable, str(CHECKER), "--repo-root", str(root)]
+    if base_ref is not None:
+        argv += ["--base-ref", base_ref]
+    return subprocess.run(argv, capture_output=True, text=True)
+
+
 def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | None = None) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -52,10 +60,9 @@ def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | 
             (d / "t.manifest.json").write_text(raw if raw is not None else json.dumps(manifest))
         for rel, data in (tracked or {}).items():
             (root / rel).write_bytes(data)
-        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-        rc = subprocess.run(
-            [sys.executable, str(CHECKER), "--repo-root", str(root)], capture_output=True
-        ).returncode
+        if tracked:  # the checker reads manifests from disk, not the index
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        rc = run_checker(root).returncode
     check(f"{label} (rc={rc}, want {want_rc})", rc == want_rc)
 
 
@@ -88,15 +95,7 @@ def run_base_case(
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
-        proc = subprocess.run(
-            [
-                sys.executable, str(CHECKER),
-                "--repo-root", str(root),
-                "--base-ref", base_ref,
-            ],
-            capture_output=True,
-            text=True,
-        )
+        proc = run_checker(root, base_ref=base_ref)
         rc = proc.returncode
     ok = rc == want_rc
     check(f"{label} (rc={rc}, want {want_rc})", ok)
@@ -122,15 +121,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
         (root / "untracked.jsonl").write_bytes(BLOB)
 
-        proc = subprocess.run(
-            [
-                sys.executable, str(CHECKER),
-                "--repo-root", str(root),
-                "--base-ref", base_ref,
-            ],
-            capture_output=True,
-            text=True,
-        )
+        proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
     want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
