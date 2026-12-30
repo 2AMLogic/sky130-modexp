@@ -227,33 +227,39 @@ def from_pdk(liberty: str | None) -> bool:
     return liberty is not None and LIBERTY_NAME.match(liberty) is not None
 
 
+def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> Path:
+    """Copy the PDK's `<name>.lib` to `dest_dir` as `pdk-<name>.lib`.
+
+    `<name>.lib` is looked up in the cell library its name starts with. The
+    copy is a regular file, never a link, replaced whenever its bytes differ
+    from the PDK's, so a stale one is never read.
+    """
+    source = libs_ref / name.split("__", 1)[0] / "lib" / f"{name}.lib"
+    if not source.is_file():
+        raise EquivRunError(f"the {pdk} PDK has no liberty {source}")
+    target = dest_dir / f"pdk-{name}.lib"
+    if target.is_symlink() or not target.is_file() or sha256_of(target) != sha256_of(source):
+        target.unlink(missing_ok=True)
+        shutil.copyfile(source, target)
+    return target
+
+
 def stage_liberties(
     request: dict, request_path: Path, libs_ref: Path, pdk: str = PDK
 ) -> list[Path]:
     """Copy each PDK liberty the request names to beside the request.
 
-    A request names one as a bare `pdk-<name>.lib`; `<name>.lib` is looked up
-    in the cell library its name starts with. The copy is replaced whenever
-    its bytes differ from the PDK's, so a stale one is never read. A liberty
-    named any other way is a path, and is left to the caller.
+    A request names one as a bare `pdk-<name>.lib`, staged by
+    `stage_liberty`. A liberty named any other way is a path, and is left to
+    the caller.
     """
     staged: list[Path] = []
     for side in ("gold", "gate"):
         liberty = request[side].get("liberty")
-        if not from_pdk(liberty):
+        if not from_pdk(liberty) or request_path.parent / liberty in staged:
             continue
-        match = LIBERTY_NAME.match(liberty)
-        target = request_path.parent / liberty
-        if target in staged:
-            continue
-        name = match.group("name")
-        source = libs_ref / name.split("__", 1)[0] / "lib" / f"{name}.lib"
-        if not source.is_file():
-            raise EquivRunError(f"the {pdk} PDK has no liberty {source}")
-        if target.is_symlink() or not target.is_file() or sha256_of(target) != sha256_of(source):
-            target.unlink(missing_ok=True)
-            shutil.copyfile(source, target)
-        staged.append(target)
+        name = LIBERTY_NAME.match(liberty).group("name")
+        staged.append(stage_liberty(libs_ref, name, request_path.parent, pdk))
     return staged
 
 

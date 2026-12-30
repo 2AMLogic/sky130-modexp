@@ -295,22 +295,6 @@ def resolve_yosys(klt: str) -> str | None:
     return shutil.which("yosys")
 
 
-def stage_liberty(out_dir: Path, libs_ref: Path) -> Path:
-    """Copy the corner's liberty from the PDK into the run directory.
-
-    The klt leg's staging rule, reused: a copy, never a link, replaced
-    whenever its bytes differ from the PDK's. `stage_liberties` stages the
-    liberties a request names, so it is handed that shape: both sides naming
-    the bare `pdk-<name>.lib` this leg reads.
-    """
-    liberty = f"pdk-{LIBERTY}.lib"
-    return klt_leg.stage_liberties(
-        {"gold": {"liberty": liberty}, "gate": {"liberty": liberty}},
-        out_dir / "request.json",
-        libs_ref,
-    )[0]
-
-
 def run_yosys(
     yosys: str, script: Path, env: dict, timeout_s: float
 ) -> tuple[str, int | None, bool]:
@@ -864,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
                 for label, path in given.items()
             }
         if args.liberty is None:
-            liberty = stage_liberty(out_dir, libs_ref)
+            liberty = klt_leg.stage_liberty(libs_ref, LIBERTY, out_dir, PDK)
             liberty_entry = file_entry(liberty)
         else:
             source = args.liberty.absolute()
