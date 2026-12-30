@@ -262,6 +262,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
                 f"{SCRIPT_REL}: {name} must be declared only in {rel}, "
                 f"not duplicated in {SCRIPT_REL}"
             )
+            del setup_pins[name]
 
     klt_version = shared["KLT_VERSION"]
     cocotb_version = shared["COCOTB_VERSION"]
@@ -273,8 +274,6 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             )
 
     for name, value in setup_pins.items():
-        if name in shared:
-            continue
         check_table_pin(SCRIPT_REL, name, value)
 
     ci_text = ci_path.read_text(encoding="utf-8")
@@ -288,7 +287,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             f"cocotb==${{COCOTB_VERSION:?}} from {COCOTB_PIN_REL}"
         )
 
-    pin_values = {v for k, v in setup_pins.items() if k not in shared}
+    pin_values = set(setup_pins.values())
     if klt_version:
         pin_values.add(klt_version)
     for row in rows:
