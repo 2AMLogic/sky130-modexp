@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **PR #1222**: Stage each synthetic PDK tree once in the gate-level shell self-test
+- **Issue #1199** (closed): Stage each synthetic PDK tree once in the gate-level shell self-test
 - **PR #1216**: refactor: keep signoff report status handling local to the klt command
 - **PR #1212**: Reuse the partial-copy shard run for reversed-subset checks
 - **PR #1213**: Set mutation vector counts once per leg and remove _leg_cases

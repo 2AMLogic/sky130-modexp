@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T14:32:20Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T14:45:24Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -46,14 +46,23 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1199**: Stage each synthetic PDK tree once in the gate-level shell self-test
 - **#1203**: Pass STUB_STAGE_FILES input into fleet collection assertions
+- **#1215**: Read the pip transcript once per setup retry case
+- **#1217**: Stage the RTL liberty directly without a synthetic equivalence request
+- **#1218**: Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages
+- **#1219**: Reuse the two fixture manifest paths in the Loom suite-runner self-test
+- **#1221**: Return the validated fleet shard slices directly
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
+- **#1225**: Stage the RTL liberty directly without a synthetic equivalence request
+- **#1226**: test: read the pip transcript once per setup retry case
+- **#1227**: refactor: return the validated fleet shard slices directly
+- **#1228**: test: reuse the two fixture manifest paths in the suite-runner self-test
+- **#1229**: Share decoded stub logs with OpenRCX self-test failure messages
 
 ## Approved (Awaiting Merge)
 
@@ -102,7 +111,8 @@ Issues carrying `loom:curated`.
 - **#1217**: Stage the RTL liberty directly without a synthetic equivalence request *(hermit)*
 - **#1218**: Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages *(hermit)*
 - **#1219**: Reuse the two fixture manifest paths in the Loom suite-runner self-test *(hermit)*
-- **#1220**: Make netlist validation failures always fatal in spice_to_verilog.py and remove the --check switch *(hermit)*
+- **#1220**: Make netlist validation failures always fatal in spice_to_verilog.py and remove the --check switch *(hermit)* *(held)*
+- **#1224**: Share the no-record and no-manifest assertions across seven offline mint cases *(hermit)*
 - **#1221**: Return the validated fleet shard slices directly *(hermit)*
 
 ## Epics
@@ -117,11 +127,11 @@ _None._
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 3 |
+| In Progress (`loom:building`) | 7 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 1 |
+| PRs awaiting review | 6 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 2 |
-| Architect / Hermit proposals | 34 |
+| Architect / Hermit proposals | 30 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
