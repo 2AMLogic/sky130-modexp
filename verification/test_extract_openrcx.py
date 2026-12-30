@@ -40,8 +40,10 @@ Cases:
     `scripts/setup-env.sh` installs, with an override;
  5. `--print-image-reference` with another argument is forwarded to OpenROAD
     unchanged;
- 6. a wrapper whose query answers with no `@`, with no image before it or
-    no digest after it -> exit 1 with `FATAL:`, and no summary written;
+ 6. a wrapper whose query answers with no `@`, with no image before it, no
+    digest after it, a second `@`, a space or a banner line ahead of the
+    reference -> exit 1 with `FATAL:` naming the reply, and the files of
+    case 1's extraction with neither override set unchanged byte for byte;
  7. a SPEF with CRLF and lone-CR line ends and invalid UTF-8 keeps the digest
     and size of its raw bytes, while the net count and the replacement-decoded
     version are read as from translated lines;
@@ -134,25 +136,15 @@ with open(os.environ["STUB_TRIPWIRE_LOG"], "a", encoding="utf-8") as log:
 sys.exit("tripwire: this executable must not be called")
 '''
 
-# A wrapper that answers the query with whatever $STUB_IMAGE_REF holds, so
-# the extractor's handling of a malformed reference can be driven.
-STUB_WRAPPER = r'''#!/usr/bin/env python3
-import os, re, shutil, sys
-from pathlib import Path
-
-argv = sys.argv[1:]
-if argv == ["-version"]:
-    print("STUB-26Q3-1260-g06a5a02279")
-    sys.exit(0)
-if argv == ["--print-image-reference"]:
-    print(os.environ["STUB_IMAGE_REF"])
-    sys.exit(0)
-if len(argv) == 3 and argv[:2] == ["-no_init", "-exit"]:
-    spef = re.search(r'^set spef "(.*)"$', Path(argv[2]).read_text(encoding="utf-8"), re.M)
-    shutil.copyfile(os.environ["STUB_SPEF"], re.sub(r"\\(.)", r"\1", spef.group(1)))
-    print("Extract 12 nets, 34 rsegs, 56 caps, 78 ccs")
-    sys.exit(0)
-sys.exit(f"stub wrapper: unexpected argv {argv}")
+# Answers the standalone query with whatever $STUB_IMAGE_REF holds, so the
+# extractor's handling of a malformed reference can be driven; every other
+# call goes to the real wrapper, moved aside in the same directory.
+STUB_WRAPPER = r'''#!/usr/bin/env bash
+if [ "$#" -eq 1 ] && [ "$1" = "--print-image-reference" ]; then
+  printf '%s\n' "${STUB_IMAGE_REF}"
+  exit 0
+fi
+exec "$(dirname "${BASH_SOURCE[0]}")/openroad-docker-real.sh" "$@"
 '''
 
 SPEF = """*SPEF "IEEE 1481-1999"
@@ -450,14 +442,14 @@ def main() -> int:
               f"rc={rc} spef={entry} stderr={err[-300:]}")
 
         # 6. A malformed reply is refused before a previous run's artifacts in
-        # the same directory are touched.
+        # the same directory are touched. That previous run is case 1's with
+        # neither override set.
+        wrapper.rename(wrapper.with_name("openroad-docker-real.sh"))
         write_executable(wrapper, STUB_WRAPPER)
-        out_dir = repo / "out" / "rerun"
-        rc, _, err = run([str(extractor), str(out_dir)],
-                         env({}, [stubs], STUB_IMAGE_REF=default_ref), cwd=str(repo))
+        out_dir = repo / "out" / "0"
         previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
-        check("malformed reference: the previous run it must preserve succeeds",
-              rc == 0 and "openrcx-extract.json" in previous, f"rc={rc} stderr={err[-300:]}")
+        check("malformed reference: the previous run it must preserve has a summary",
+              "openrcx-extract.json" in previous, str(sorted(previous)))
         newer_spef = root / "newer.spef"
         newer_spef.write_text(SPEF.replace("*DESIGN", '*DATE "later"\n*DESIGN'), encoding="utf-8")
         for bad in ("openroad/orfs:no-at-sign", "@sha256:only", "openroad/orfs:tag@",
