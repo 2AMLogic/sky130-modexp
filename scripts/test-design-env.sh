@@ -810,9 +810,9 @@ done
 # same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
 # runs -- even under a conflicting inherited version, which must be cleared
 # rather than stand in for the pin. The signoff driver, the installers and
-# setup-env.sh share the pin sandbox and keep their own stubs; the break, the
-# expected line and the restoration are written here once for all of them. Each entry
-# names "<entry point> <pin> <variable>" for every pin that entry point reads.
+# setup-env.sh share the pin sandbox and keep their own stubs. Each broken state
+# of a pin is prepared once and every entry point that reads that pin is run
+# against it; the pin is restored after its last fault.
 # break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
 # the sandbox copy of that pin file that way, and print how to describe it
 break_pin() {
@@ -844,23 +844,27 @@ run_entry_point() { # $1 = a pin consumer, run through its own stubs under confl
     *)                       run_installer "$1" ;;
   esac
 }
-for entry in "${SIGNOFF_ENTRY_POINT} klt KLT_VERSION" \
-             "scripts/install-klt.sh klt KLT_VERSION" \
-             "scripts/install-cocotb.sh cocotb COCOTB_VERSION" \
-             "scripts/setup-env.sh klt KLT_VERSION" \
-             "scripts/setup-env.sh cocotb COCOTB_VERSION"; do
-  read -r entry_point pin var <<< "${entry}"
+broken_pin_cases() { # $1 = pin (klt|cocotb), $2 = variable, $3... = every entry point that reads that pin
+  local pin="$1" var="$2" fault what want entry_point out rc
+  shift 2
   for fault in missing unset empty; do
     what="$(break_pin "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
-    out="$(run_entry_point "${entry_point}")"; rc=$?
-    if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")" ]; then
-      ok "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line (ambient ${var} ignored)"
-    else
-      no "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-    fi
-    cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+    want="$(pin_fatal "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
+    for entry_point in "$@"; do
+      out="$(run_entry_point "${entry_point}")"; rc=$?
+      if [ "${rc}" -eq 1 ] && [ "${out}" = "${want}" ]; then
+        ok "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line (ambient ${var} ignored)"
+      else
+        no "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+      fi
+    done
   done
-done
+  cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+}
+KLT_PIN_CONSUMERS=("${SIGNOFF_ENTRY_POINT}" "${KLT_INSTALLER}" scripts/setup-env.sh)
+COCOTB_PIN_CONSUMERS=("${COCOTB_INSTALLER}" scripts/setup-env.sh)
+broken_pin_cases klt KLT_VERSION "${KLT_PIN_CONSUMERS[@]}"
+broken_pin_cases cocotb COCOTB_VERSION "${COCOTB_PIN_CONSUMERS[@]}"
 
 # The helper itself must travel with each of them: with scripts/pin-env.sh
 # gone from the sandbox, each stops with exit 1 and says why.
