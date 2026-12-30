@@ -477,13 +477,15 @@ def main() -> int:
     # and reporting only "the directory is gone" would let it through with a
     # misleading diagnosis. Record it as an error and keep going so the
     # append-only check below still runs and names the deleted paths.
-    record_files = _tracked_record_files() if RECORDS_ROOT.exists() else []
+    record_files: list[Path] = []
     if not RECORDS_ROOT.exists():
         all_errors.append(f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist")
-    elif not record_files:
-        all_errors.append(
-            "no tracked records under verification/records/**/records/*.md"
-        )
+    else:
+        record_files = _tracked_record_files()
+        if not record_files:
+            all_errors.append(
+                "no tracked records under verification/records/**/records/*.md"
+            )
 
     print(f"== linting {len(record_files)} record(s) ==")
     for error in all_errors:
