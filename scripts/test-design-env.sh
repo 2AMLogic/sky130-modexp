@@ -550,7 +550,7 @@ expect_pin "${COCOTB_PIN_FILE}" COCOTB_VERSION PINNED_COCOTB_VER
 # #582, #596): setup-env.sh and the two shared CI installers,
 # scripts/install-cocotb.sh and scripts/install-klt.sh, run against a sandbox
 # copy of the pin files and of the one pin helper they source,
-# scripts/pin-env.sh, with stubbed python3/sudo/klt that install nothing and
+# scripts/pin-env.sh, with stubbed python3/klt that install nothing and
 # only echo their arguments. Bumping the sandbox's copy of one pin file alone
 # must move every recorded spec that names that package. The sandbox's fake
 # .venv, which setup-env.sh reuses, holds nothing but its interpreter: pip is
@@ -595,7 +595,6 @@ printf '\n'
 case " $* " in *" klayout-tools=="*) exit 1 ;; esac
 exit 0
 EOF
-printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/python3"
 # Wiring: every required CI job invokes each shared installer exactly once,
@@ -922,9 +921,9 @@ RETRY_SB="${SANDBOX}/retry\\path repo"
 RETRY_PY="${RETRY_SB}/.venv/bin/python3"
 PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
 PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin"
+mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
-cp -R "${PIN_SB}/stub-bin" "${RETRY_SB}/"
+cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
 retry_python_stub() { # $1 = the package whose pip install the stub refuses (exit 1); every other invocation is transcribed and succeeds
   sed "s/@REFUSED@/$1/" <<'EOF' > "${RETRY_PY}"
 #!/bin/sh
