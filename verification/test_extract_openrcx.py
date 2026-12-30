@@ -301,9 +301,6 @@ def main() -> int:
             done = subprocess.run(command, env=environment, cwd=cwd, capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
 
-        def last_line(text: str) -> str:
-            return text.splitlines()[-1] if text.splitlines() else ""
-
         # 3. The query alone, with nothing but tripwires to call.
         fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference"], env({}, [tripwire]))
@@ -434,8 +431,9 @@ def main() -> int:
         fresh()
         rc, out, err = run(["openroad", "-version"], environment)
         transcript = logged(docker_log)
+        lines = out.splitlines()
         check("symlink: the version call reaches Docker with the default reference",
-              rc == 0 and last_line(out) == VERSION
+              rc == 0 and bool(lines) and lines[-1] == VERSION
               and docker_runs(transcript) == [(default_ref, ["-version"])],
               json.dumps(transcript))
 
