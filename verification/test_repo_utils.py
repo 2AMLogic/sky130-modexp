@@ -411,17 +411,14 @@ def case_resolve_klt_precedence() -> None:
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
-        saved_executable = sys.executable
         with mock.patch.dict(os.environ, PATH=path_env):
-            try:
-                if klt is None:
-                    os.environ.pop("KLT", None)
-                else:
-                    os.environ["KLT"] = klt
-                sys.executable = str(fake_root / ".venv" / "bin" / "python")
+            if klt is None:
+                os.environ.pop("KLT", None)
+            else:
+                os.environ["KLT"] = klt
+            interpreter = str(fake_root / ".venv" / "bin" / "python")
+            with mock.patch.object(sys, "executable", interpreter):
                 return resolve_klt(preferred=preferred)
-            finally:
-                sys.executable = saved_executable
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-resolve-klt-") as td:
         tmp = Path(td)
