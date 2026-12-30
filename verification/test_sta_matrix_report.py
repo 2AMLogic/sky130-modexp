@@ -27,6 +27,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check as record, failures
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "flow" / "sta-matrix-report.py"
 
@@ -128,15 +130,6 @@ def find_entry(document, corner, interconnect=None):
 
 def has(problems, needle):
     return any(needle in problem for problem in problems)
-
-
-failures: list[str] = []
-
-
-def record(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok else ""))
-    if not ok:
-        failures.append(label)
 
 
 def main() -> int:

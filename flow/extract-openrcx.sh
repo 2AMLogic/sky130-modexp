@@ -114,7 +114,8 @@ PDK="${PDK:-sky130A}"
 DEF="${REPO_ROOT}/layout/${DESIGN}.def"
 WRAPPER="${REPO_ROOT}/scripts/openroad-docker.sh"
 TCL_TEMPLATE="${REPO_ROOT}/flow/extract-openrcx.tcl"
-for required in "${DEF}" "${WRAPPER}" "${TCL_TEMPLATE}"; do
+DIGEST_HELPER="${REPO_ROOT}/verification/_repo_utils.py"
+for required in "${DEF}" "${WRAPPER}" "${TCL_TEMPLATE}" "${DIGEST_HELPER}"; do
   [ -f "${required}" ] || { echo "FATAL: ${required} not found." >&2; exit 1; }
 done
 
@@ -220,14 +221,14 @@ import re
 import sys
 from pathlib import Path
 
+# argv[3] is the repository root; the streaming digest helper lives under it.
+sys.path.insert(0, str(Path(sys.argv[3]) / "verification"))
+from _repo_utils import sha256_of  # noqa: E402
+
 out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, *corners = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
-
-
-def sha256_of(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def rel(path):
@@ -245,7 +246,7 @@ summary = {
     "schema": "flow.openrcx-extract/1",
     "design": design,
     "def": {"path": rel(Path(repo_root) / "layout" / f"{design}.def"),
-            "sha256": sha256_of(Path(repo_root) / "layout" / f"{design}.def")},
+            "sha256": sha256_of(Path(repo_root) / "layout" / f"{design}.def", prefix=False)},
     "openroad": {
         "wrapper": rel(wrapper),
         "image": image,
@@ -258,7 +259,7 @@ summary = {
         "sources": (pdk_dir / "SOURCES").read_text(encoding="utf-8").strip(),
     },
     "lef": [
-        {"path": rel(path), "sha256": sha256_of(path)}
+        {"path": rel(path), "sha256": sha256_of(path, prefix=False)}
         for path in (
             libs_ref / "techlef" / "sky130_fd_sc_hd__nom.tlef",
             libs_ref / "lef" / "sky130_fd_sc_hd.lef",
@@ -277,7 +278,7 @@ for corner in corners:
     text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     rcx = re.search(r"Extract (\d+) nets, (\d+) rsegs, (\d+) caps, (\d+) ccs", log.read_text(encoding="utf-8"))
     summary["corners"][corner] = {
-        "rules": {"path": rules.as_posix(), "sha256": sha256_of(rules)},
+        "rules": {"path": rules.as_posix(), "sha256": sha256_of(rules, prefix=False)},
         "spef": {
             "path": rel(spef),
             "sha256": hashlib.sha256(data).hexdigest(),

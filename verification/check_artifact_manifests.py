@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -177,7 +178,8 @@ def committed_blob_collisions(
     for rel in candidate_paths(root, base_ref):
         p = root / rel
         try:
-            if not p.is_file() or p.is_symlink() or p.stat().st_size not in sizes:
+            info = p.lstat()  # not followed: a symlink is never a regular file
+            if not stat.S_ISREG(info.st_mode) or info.st_size not in sizes:
                 continue
             digest = sha256_of(p, prefix=False)
         except OSError:

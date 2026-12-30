@@ -58,11 +58,11 @@ trap 'rm -rf "$TMPROOT"' EXIT
 SANDBOX="$TMPROOT/repo"
 mkdir -p "$SANDBOX/suites"
 
-make_suite() { # <name> <exit-code> [marker]
-    local name=$1 rc=$2 marker=${3:-}
+make_suite() { # <suffix> <exit-code>
+    local suffix=$1 rc=$2 name="test-$1.sh"
     cat >"$SANDBOX/suites/$name" <<EOF
 echo "output of $name"
-${marker:+touch "\$MARKER_DIR/$marker"}
+touch "\$MARKER_DIR/ran-$suffix"
 exit $rc
 EOF
 }
@@ -71,10 +71,10 @@ EOF
 #   test-a (pass) -> test-b -> test-c (pass) -> test-d (pass)
 # test-b passes for phase A, is the live-output probe for phase B, and is an
 # ordinary FAILING suite from phase C on.
-make_suite test-a.sh 0 ran-a
-make_suite test-b.sh 0 ran-b
-make_suite test-c.sh 0 ran-c
-make_suite test-d.sh 0 ran-d
+make_suite a 0
+make_suite b 0
+make_suite c 0
+make_suite d 0
 
 cat >"$SANDBOX/excluded.txt" <<'EOF'
 # Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
@@ -188,7 +188,7 @@ assert_not_contains "(e) a passing suite is not reported FAILED" \
     "FAILED: suites/test-c.sh" "$out"
 assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
     $'unterminated tail\n::endgroup::\n' "$out"
-make_suite test-b.sh 1 ran-b   # from here on an ordinary mid-list failure
+make_suite b 1   # from here on an ordinary mid-list failure
 
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
@@ -213,7 +213,7 @@ echo "(C2) --manifest-prefix confines which manifest entries can match"
 # One prefixed run serves C2, E(c) and E2. The no-reason suite E2 needs has to
 # exist for it, and is removed right after so later phases see the usual four.
 # The prefix is literal: decoding its backslash escape would read `v/s/`.
-make_suite test-noreason.sh 0 ran-noreason
+make_suite noreason 0
 fresh_markers
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 rm -f "$SANDBOX/suites/test-noreason.sh"
