@@ -54,8 +54,7 @@ asked and what became of the envelope:
    checkout root, and its report landed on stderr;
 4. the attestation fails (klt exits 3) -> exit 3, no path printed, the
    committed envelope untouched;
-5. another inventoried path staged -> re-attested: the trigger is the
-   inventory's, not a `README.md` constant;
+5. another inventoried path staged -> covered by case 13;
 6. `README.md` beside `WORK_LOG.md` -> one attestation, one printed path;
 7. a staged `README.md` with a further unstaged edit -> exit 1 before any
    `klt`, naming the path;
@@ -72,7 +71,9 @@ asked and what became of the envelope:
 12. no `$KLT` and a read-only `$HOME` -> the stub `uvx`, which like the real
     one needs a writable tool directory and cache, gets scratch ones under
     `$TMPDIR`, removed on exit;
-13. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given;
+13. another inventoried path staged, no `$KLT`, `UV_TOOL_DIR` and
+    `UV_CACHE_DIR` set -> re-attested through `uvx` (the trigger is the
+    inventory's, not a `README.md` constant), both directories left as given;
 14. a staged `README.md` with a second inventoried path edited, deleted or
     untracked but not staged -> exit 1 before any `klt`, naming that path;
 15. a staged `README.md` with a worktree-only inventory change (a blank line
@@ -344,15 +345,6 @@ def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
           fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
 
 
-def case_other_inventoried_path(fx: Fixture, attest: list[str], other: str) -> None:
-    fx.stage(other, f"stand-in {other}, edited\n")
-    rc, out, _ = fx.run(klt=fx.stub_klt)
-    calls = fx.klt_calls()
-    check(f"5 {other} staged: re-attested -- the trigger is the inventory's",
-          rc == 0 and out == f"{ENVELOPE_REL}\n" and calls == [["--version"], attest],
-          f"rc={rc!r} out={out!r} calls={calls!r}")
-
-
 def case_readme_beside_work_log(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
@@ -496,14 +488,19 @@ def case_uvx_read_only_home(fx: Fixture, uvx_argv: list[str]) -> None:
           list(fx.tmp.iterdir()) == [], repr(list(fx.tmp.iterdir())))
 
 
-def case_uvx_overrides(fx: Fixture) -> None:
-    fx.stage("README.md", "stand-in README.md, edited\n")
+def case_uvx_overrides(fx: Fixture, attest: list[str], uvx_argv: list[str], other: str) -> None:
+    fx.stage(other, f"stand-in {other}, edited\n")
     given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
-    rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
-    dirs = [row["dirs"] for row in fx.uvx_rows()]
+    rc, out, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
+    calls, uvx_rows = fx.klt_calls(), fx.uvx_rows()
+    uvx = [row["argv"] for row in uvx_rows]
+    check(f"13 {other} staged: re-attested -- the trigger is the inventory's",
+          rc == 0 and out == f"{ENVELOPE_REL}\n" and uvx == [uvx_argv] and calls == [attest],
+          f"rc={rc!r} out={out!r} uvx={uvx!r} klt={calls!r} err={err!r}")
+    dirs = [row["dirs"] for row in uvx_rows]
     check("13 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
-          rc == 0 and dirs == [given] and all(Path(p).is_dir() for p in given.values()),
-          f"rc={rc!r} dirs={dirs!r} err={err!r}")
+          dirs == [given] and all(Path(p).is_dir() for p in given.values()),
+          f"dirs={dirs!r} err={err!r}")
 
 
 def main() -> int:
@@ -560,7 +557,6 @@ def main() -> int:
         run("WORK_LOG.md staged", case_work_log_staged)
         run("README.md staged", case_readme_staged, attest)
         run("attestation fails", case_attest_fails, attest)
-        run(f"{other} staged", case_other_inventoried_path, attest, other)
         run("README.md beside WORK_LOG.md", case_readme_beside_work_log, attest)
         run("unstaged edit", case_unstaged_edit)
         for how in ("edited", "deleted", "untracked"):
@@ -572,7 +568,7 @@ def main() -> int:
         run("no uvx", case_no_uvx, klt_ver)
         run("inventory unreadable", case_inventory_unreadable)
         run("read-only home", case_uvx_read_only_home, uvx_argv)
-        run("uv overrides", case_uvx_overrides)
+        run(f"{other} staged, uv overrides", case_uvx_overrides, attest, uvx_argv, other)
 
     print()
     if failures:
