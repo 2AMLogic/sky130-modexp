@@ -323,7 +323,7 @@ def test_mint_with_supersedes() -> None:
         check("plain mint: hardcoded author line is gone",
               "loom-builder (issue #5)" not in text)
         check("plain mint: manifest written",
-              len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1)
+              len(_minted(root)[1]) == 1)
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
@@ -437,9 +437,9 @@ def test_mint_refuses_taken_record_id() -> None:
               first.read_bytes() == record_bytes)
         check("same-second mint: first manifest is byte-identical",
               manifest.read_bytes() == manifest_bytes)
+        minted, stored = _minted(root)
         check("same-second mint: still one record and one manifest",
-              len(list(records.glob("*.md"))) == 1
-              and len(list(manifests.glob("*.manifest.json"))) == 1)
+              len(minted) == 1 and len(stored) == 1)
         check("same-second mint: no staging left behind",
               not (staging / first_id).exists())
 
@@ -499,8 +499,6 @@ def test_overlapping_mints_claim_one_id() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
-        records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-        manifests = root / "manifests" / "artifacts"
         summaries = _summaries(root)
 
         start = threading.Barrier(writers)
@@ -555,8 +553,7 @@ def test_overlapping_mints_claim_one_id() -> None:
         calls = _calls(bin_dir / "calls.log")
         check("overlapping mints: only the winner uploads (one per transcript)",
               len(_uploads(calls)) == len(summaries), repr(calls))
-        minted = list(records.glob("*.md"))
-        stored = list(manifests.glob("*.manifest.json"))
+        minted, stored = _minted(root)
         check("overlapping mints: one record and one manifest",
               len(minted) == 1 and len(stored) == 1,
               f"{len(minted)} record(s), {len(stored)} manifest(s)")
@@ -908,7 +905,8 @@ def test_cli_mints_repeated_supersedes() -> None:
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
         check("repeated --supersedes CLI mints a record", "Minted record:" in out, out[-200:])
 
-        minted = [p for p in recs.glob("*.md") if p.stem not in (prior_a, prior_b)]
+        records, manifests = _minted(root)
+        minted = [p for p in records if p.stem not in (prior_a, prior_b)]
         check("exactly one new record file", len(minted) == 1,
               ", ".join(p.name for p in minted))
         if len(minted) == 1:
@@ -925,7 +923,7 @@ def test_cli_mints_repeated_supersedes() -> None:
             )
         check(
             "manifest written for the minted record",
-            len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1,
+            len(manifests) == 1,
         )
 
         # Issue #673: every klt call the CLI made went to the selected stub
