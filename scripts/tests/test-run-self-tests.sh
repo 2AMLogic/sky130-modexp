@@ -247,10 +247,6 @@ write_py verification/test_root.py \
     '        real(os.environ["OLDPWD"]) != real(root))' \
     '    print("RAN root", root)'
 git -C "$SANDBOX" add -f -- verification
-run_runner
-
-assert_eq "(aw) its working directory and \$PWD name the repo root and \$OLDPWD does not: exit 0" 0 "$rc"
-assert_contains "(ax) ...as the shell cd left them" "RAN cwd True True True" "$out"
 
 # A relative $REPO_ROOT, given from inside the sandbox.
 out="$(cd "$SANDBOX/verification" && REPO_ROOT=.. "$RUNNER" 2>&1)"
@@ -258,6 +254,7 @@ rc=$?
 assert_eq "(ay) a relative \$REPO_ROOT is honoured: exit 0" 0 "$rc"
 assert_eq "(az) ...and the self-tests inherit it resolved, naming the top level" \
     "$(cd "$SANDBOX" && pwd -P)" "$(printf '%s\n' "$out" | sed -n 's/^RAN root //p')"
+assert_contains "(ax) ...with cwd and \$PWD naming it and \$OLDPWD not, as the shell cd left them" "RAN cwd True True True" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
