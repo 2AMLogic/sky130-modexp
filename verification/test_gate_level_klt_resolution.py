@@ -79,7 +79,7 @@ GATE_LEVEL_DIR = SCRIPT_DIR / "gate-level"
 sys.path.insert(0, str(GATE_LEVEL_DIR))
 
 import gate_level_cross_check as gl  # noqa: E402
-from _check import capture_main, check, failures  # noqa: E402
+from _check import capture_main, check, summarize_checks  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 VERSION_STUB = "9.9-pin-stub"
@@ -432,12 +432,7 @@ def main() -> int:
         _test_non_object_stdout_is_a_handled_failure(tmp, stub, stub_bin)
         _test_unresolved_pdk_is_a_handled_failure(tmp, stub, stub_bin)
 
-    print()
-    if failures:
-        print(f"{len(failures)} check(s) FAILED")
-        return 1
-    print("all checks passed")
-    return 0
+    return summarize_checks()
 
 
 if __name__ == "__main__":

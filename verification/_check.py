@@ -8,8 +8,13 @@ and record a failing check's label in the suite's `failures` list. A change
 to that line's format took thirteen edits and could drift between them
 (issue #895).
 
-Each suite keeps its own final summary and exit code, since those differ in
-wording. The shared list is only ever read through `len(failures)`,
+`summarize_checks()` is the stock footer (issue #1429): a blank line, then
+`all checks passed` and status 0, or `N check(s) FAILED` and status 1. Only
+suites whose wording and exit codes are exactly these call it; a suite with a
+bespoke footer keeps its own. It returns the status and leaves exiting to the
+caller.
+
+The shared list is only ever read through `len(failures)`,
 `if failures:` and iteration over its labels, and nothing rebinds it:
 `check()` appends in place, so the name a suite imports and the name this
 module appends to are one list.
@@ -86,6 +91,16 @@ def check(label: str, ok: bool, detail: str = "") -> None:
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
+
+
+def summarize_checks() -> int:
+    """Print the stock result footer for `failures`; return the exit status."""
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) FAILED")
+        return 1
+    print("all checks passed")
+    return 0
 
 
 def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int, str, str]:

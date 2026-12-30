@@ -34,7 +34,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import check, summarize_checks  # noqa: E402
 
 
 def main() -> int:
@@ -72,12 +72,7 @@ def main() -> int:
             sys.executable = saved_executable
             sys.argv = saved_argv
 
-    print()
-    if failures:
-        print(f"{len(failures)} check(s) FAILED")
-        return 1
-    print("all checks passed")
-    return 0
+    return summarize_checks()
 
 
 if __name__ == "__main__":
