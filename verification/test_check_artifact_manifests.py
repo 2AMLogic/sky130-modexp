@@ -66,10 +66,10 @@ def run_base_case(
     *,
     base: dict[str, bytes],
     after: dict[str, bytes] | None = None,
-    base_ref: str = "basepoint",
+    base_ref: str = "HEAD^",
 ) -> None:
-    """Commit `base`, tag it `basepoint`, commit `after` + the `GOOD` manifest on top,
-    then run the checker with `--base-ref base_ref`."""
+    """Commit `base`, commit `after` + the `GOOD` manifest on top (so `HEAD^` is
+    the base), then run the checker with `--base-ref base_ref`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
@@ -81,7 +81,6 @@ def run_base_case(
             (root / rel).write_bytes(data)
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + ["commit", "-qm", "base"], check=True)
-        subprocess.run(git + ["branch", "basepoint"], check=True)
 
         for rel, data in (after or {}).items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +118,6 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
         subprocess.run(git + ["config", "user.name", "test"], check=True)
         subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
-        subprocess.run(git + ["branch", "basepoint"], check=True)
 
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True)
@@ -142,7 +140,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
     want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
-    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "basepoint")
+    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "HEAD^")
     print(("PASS " if ok else "FAIL ") + f"{label} (rc={proc.returncode}, want 1)")
     if not ok:
         failures.append(label)
@@ -225,7 +223,7 @@ def main() -> int:
         base={"other.txt": b"different"},
         base_ref="no/such/ref",
     )
-    run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="basepoint")
+    run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")
     run_symlink_case("tracked symlink skipped in the whole-tree scan", base_ref="no/such/ref")
     return 1 if failures else 0
 
