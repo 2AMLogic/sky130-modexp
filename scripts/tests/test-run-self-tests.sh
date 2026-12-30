@@ -249,12 +249,10 @@ new_sandbox hidden
 guarded verification/test_hidden.py hidden
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
+assert_contains "(k) ...and says that is why" "no tracked test_*.py" "$out"
 
-# (E) The same file, now staged in the same index, runs.
+# (E) The same file, now staged in the same index; phase K shows it runs.
 git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
-assert_contains "(l) the same file runs once it is tracked" "RAN hidden" "$out"
 # One `git` shim, first on $PATH, serves G and K; each launch names the
 # subcommand that fails in $SHIM_FAULT, and every other one is the real Git's.
 # A failing `ls-files` lists the index for real first, so the run gets as far
