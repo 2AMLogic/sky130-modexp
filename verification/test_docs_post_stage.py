@@ -154,12 +154,9 @@ for path in dirs.values():
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(2)
-with open(os.environ["STUB_UVX_DIRS"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(dirs) + "\n")
-
 argv = sys.argv[1:]
 with open(os.environ["STUB_UVX_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(argv) + "\n")
+    log.write(json.dumps({"argv": argv, "dirs": dirs}) + "\n")
 # `uvx --from <spec> klt <rest...>`: hand <rest> to the stub klt, as uvx would.
 stub = os.environ["STUB_KLT"]
 os.execv(stub, [stub, *argv[3:]])
@@ -245,7 +242,6 @@ class Fixture:
         self.stub_klt = stubs / "klt"
         self.tmp = root / "tmp"
         self.tmp.mkdir()
-        self.uvx_dirs_log = root / "uvx-dirs.log"
         self.klt_log = root / "klt.log"
         self.uvx_log = root / "uvx.log"
 
@@ -269,7 +265,6 @@ class Fixture:
         env = {
             "PATH": os.pathsep.join(([str(self.stubs)] if uvx else []) + [str(self.tools)]),
             "HOME": str(self.home), "TMPDIR": str(self.tmp),
-            "STUB_UVX_DIRS": str(self.uvx_dirs_log),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
             "DOCS_WT": str(self.repo),
             "STUB_LOG": str(self.klt_log), "STUB_UVX_LOG": str(self.uvx_log),
@@ -297,11 +292,8 @@ class Fixture:
     def klt_calls(self) -> list[list[str]]:
         return [row["argv"] for row in self.klt_rows()]
 
-    def uvx_calls(self) -> list[list[str]]:
+    def uvx_rows(self) -> list[dict]:
         return self._log(self.uvx_log)
-
-    def uvx_dirs(self) -> list[dict[str, str]]:
-        return self._log(self.uvx_dirs_log)
 
 
 def case_nothing_staged(fx: Fixture) -> None:
@@ -445,7 +437,8 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
     rc, out, err = fx.run(ambient={"KLT_VERSION": "9.9.9"})
     rows = fx.klt_rows()
     calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
-    uvx = fx.uvx_calls()
+    uvx_rows = fx.uvx_rows()
+    uvx = [row["argv"] for row in uvx_rows]
     check("9 no $KLT: the pinned release runs through uvx, despite an ambient KLT_VERSION",
           rc == 0 and uvx == [uvx_argv] and calls == [attest]
           and cwds == {str(fx.repo)},
@@ -455,7 +448,7 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
     check("9 no $KLT: the envelope klt wrote is the one the tick stages",
           json.loads(fx.envelope.read_text(encoding="utf-8")) == {"stub": "klt", "argv": attest},
           repr(fx.envelope.read_text(encoding="utf-8")))
-    dirs = fx.uvx_dirs()
+    dirs = [row["dirs"] for row in uvx_rows]
     check("9 no $KLT, writable home: the default cache is kept, the tool directory is scratch",
           len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
           and fx.tmp in Path(dirs[0]["tool"]).parents,
@@ -465,7 +458,7 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
 def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(uvx=False)
-    calls, uvx = fx.klt_calls(), fx.uvx_calls()
+    calls, uvx = fx.klt_calls(), fx.uvx_rows()
     check("10 no $KLT, no uvx: exit 1, nothing launched",
           rc == 1 and calls == [] and uvx == [],
           f"rc={rc!r} klt={calls!r} uvx={uvx!r}")
@@ -492,10 +485,11 @@ def case_uvx_read_only_home(fx: Fixture, uvx_argv: list[str]) -> None:
         rc, out, err = fx.run()
     finally:
         fx.home.chmod(0o755)
+    rows = fx.uvx_rows()
     check("12 read-only home: the default uvx run attests",
-          rc == 0 and out == f"{ENVELOPE_REL}\n" and fx.uvx_calls() == [uvx_argv],
+          rc == 0 and out == f"{ENVELOPE_REL}\n" and [row["argv"] for row in rows] == [uvx_argv],
           f"rc={rc!r} out={out!r} err={err!r}")
-    used = [Path(p) for d in fx.uvx_dirs() for p in d.values()]
+    used = [Path(p) for row in rows for p in row["dirs"].values()]
     check("12 read-only home: tool directory and cache are scratch under $TMPDIR",
           len(used) == 2 and all(fx.tmp in p.parents for p in used), repr(used))
     check("12 read-only home: the scratch is removed on exit",
@@ -506,7 +500,7 @@ def case_uvx_overrides(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
     rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
-    dirs = fx.uvx_dirs()
+    dirs = [row["dirs"] for row in fx.uvx_rows()]
     check("13 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
           rc == 0 and dirs == [given] and all(Path(p).is_dir() for p in given.values()),
           f"rc={rc!r} dirs={dirs!r} err={err!r}")
