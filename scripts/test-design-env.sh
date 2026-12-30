@@ -573,8 +573,9 @@ for installer in "${CI_INSTALLERS[@]}"; do
 done
 cat > "${PIN_SB}/stub-bin/python3" <<'EOF'
 #!/bin/sh
-# Echoes the pip arguments; answers the two probes setup-env.sh makes while
-# picking an interpreter, so no real interpreter is needed.
+# Echoes the pip arguments, then exits STUB_PIP_STATUS (default 0: the install
+# succeeds); answers the two probes setup-env.sh makes while picking an
+# interpreter, so no real interpreter is needed.
 case "${1:-}" in
   --version) echo "Python 3.13.0"; exit 0 ;;
   -c) echo "3.13"; exit 0 ;;
@@ -582,6 +583,7 @@ esac
 printf 'python3'
 printf ' %s' "$@"
 printf '\n'
+exit "${STUB_PIP_STATUS:-0}"
 EOF
 cat > "${PIN_SB}/.venv/bin/python3" <<'EOF'
 #!/bin/sh
@@ -596,17 +598,6 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
 chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/python3"
-# The same stubs with pip refusing the install: this python3 records its
-# arguments, then exits 3 (a status no FATAL path uses) for any command.
-cp -R "${PIN_SB}/stub-bin" "${PIN_SB}/pipfail-bin"
-cat > "${PIN_SB}/pipfail-bin/python3" <<'EOF'
-#!/bin/sh
-printf 'python3'
-printf ' %s' "$@"
-printf '\n'
-exit 3
-EOF
-chmod +x "${PIN_SB}/pipfail-bin/python3"
 # Wiring: every required CI job invokes each shared installer exactly once,
 # as a command of its own inside a step's `run` value (inline or block scalar).
 # Only `run` values are scanned: block scalars under any other key (an `env`
@@ -667,8 +658,8 @@ wiring_failures() { # $1 = workflow file, $2 = installer; prints each required j
     printf '%s\n' "${out}"
   fi
 }
-run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables; $2 = the stub directory under PIN_SB that goes first on PATH (default: stub-bin)
-  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/${2:-stub-bin}:/usr/bin:/bin" \
+run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables; $2 = the status the stub python3 exits with after recording a pip command (default: 0)
+  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" STUB_PIP_STATUS="${2:-0}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
@@ -823,7 +814,8 @@ pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER
 for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
              "scripts/install-klt.sh klayout-tools==${PINNED_KLT_VER}"; do
   read -r installer requirement <<< "${entry}"
-  out="$(run_installer "${installer}" pipfail-bin)"; rc=$?
+  # 3 is a status no FATAL path uses
+  out="$(run_installer "${installer}" 3)"; rc=$?
   if [ "${rc}" -eq 3 ] && [ "${out}" = "$(ci_pip_cmd "${requirement}")" ]; then
     ok "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
   else
