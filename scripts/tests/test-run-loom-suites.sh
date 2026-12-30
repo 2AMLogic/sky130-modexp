@@ -244,6 +244,15 @@ echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
     "SKIPPED (listed in excluded.txt): test-b.sh -- <no reason given>" "$prefixed_out"
 
+echo "(E3) a consumer basename is looked up literally"
+# Its own directory, so the other phases' suite counts are unaffected.
+mkdir "$SANDBOX/literal" || exit 1
+: >"$SANDBOX/literal/test-\\057.sh"
+printf '%s\n' 'test-\057.sh  Literal basename reason (#1470).' >"$SANDBOX/literal.txt"
+out=$(run_runner --glob 'literal/test-*.sh' --consumer-skips literal.txt --dry-run)
+assert_contains "(a) the exact reason is printed for a backslash basename" \
+    'SKIPPED (listed in literal.txt): test-\057.sh -- Literal basename reason (#1470).' "$out"
+
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
 # ---------------------------------------------------------------------------

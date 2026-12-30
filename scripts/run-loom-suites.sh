@@ -185,13 +185,6 @@ if [[ "${#suites[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-# Reason lookup shared by both manifests; the caller binds `n`, the first token
-# to match. Print the reason verbatim from the manifest, with the suite name
-# removed (reasons may contain `#NNNN`, so take the raw line, not the
-# comment-stripped one).
-# shellcheck disable=SC2016  # awk fields, not shell expansions
-reason_rule='$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }'
-
 overall_fail=0
 skipped=()
 for f in "${suites[@]}"; do
@@ -199,13 +192,17 @@ for f in "${suites[@]}"; do
   manifest=
   if name_listed "$name" "$excluded_names"; then
     manifest=$excluded_manifest
-    # ENVIRON, not `awk -v`: the key carries the literal --manifest-prefix.
-    reason=$(n="${manifest_prefix}${name}" awk 'BEGIN { n = ENVIRON["n"] } '"$reason_rule" "$manifest")
+    key=${manifest_prefix}${name}
   elif name_listed "$name" "$consumer_names"; then
     manifest=$consumer_skips
-    reason=$(awk -v n="$name" "$reason_rule" "$manifest")
+    key=$name
   fi
   if [[ -n "$manifest" ]]; then
+    # Print the reason verbatim from the manifest, with the suite name removed
+    # (reasons may contain `#NNNN`, so take the raw line, not the
+    # comment-stripped one). The key goes through ENVIRON: `awk -v` would
+    # decode backslash escapes.
+    reason=$(n="$key" awk '$1 == ENVIRON["n"] { $1 = ""; sub(/^ +/, ""); print; exit }' "$manifest")
     echo "SKIPPED (listed in $manifest): $name -- ${reason:-<no reason given>}"
     skipped+=("$name")
     continue
