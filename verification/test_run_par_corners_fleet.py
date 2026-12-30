@@ -351,10 +351,10 @@ def stage_files(corner: str) -> dict[str, str]:
     }
 
 
-def expected_index(corner: str) -> dict[str, dict]:
+def expected_index(files: dict[str, str]) -> dict[str, dict]:
     """The index entry the fixture promises for `corner`, hashed here rather than through any of the runner's code."""
     index: dict[str, dict] = {}
-    for relative, text in stage_files(corner).items():
+    for relative, text in files.items():
         if Path(relative).suffix in HASHED_SUFFIXES:
             data = text.encode("utf-8")
             index[relative] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -388,15 +388,16 @@ def check_collection(
     probe_log: Path,
     done: subprocess.CompletedProcess[str],
     shard: list[str],
+    staged: dict[str, dict[str, str]],
     failure: tuple[str, str] | None,
 ) -> list[str]:
-    """Problems in a collected run. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
+    """Problems in a collected run. `staged` maps each corner to the stage files the stub was given. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
     problems = success_problems(done)
     first, second = shard
     wanted_index: dict[str, dict] = {}
     wanted_metrics: dict[str, list[str]] = {}
     for corner in shard:
-        kept = sorted(rel for rel in stage_files(corner) if Path(rel).suffix in KEPT_SUFFIXES)
+        kept = sorted(rel for rel in staged[corner] if Path(rel).suffix in KEPT_SUFFIXES)
         if corner == first and failure:
             kind, relative = failure
             line = f"{COLLECT_LINE.format(first)}: {INJECTED_LINE.format(kind)}"
@@ -405,7 +406,7 @@ def check_collection(
             if kind != "copy":
                 continue
             kept = kept[: kept.index(relative)]
-        wanted_index[corner] = expected_index(corner)
+        wanted_index[corner] = expected_index(staged[corner])
         wanted_metrics[corner] = kept
     if COLLECT_LINE.format(second) in done.stdout:
         problems.append(f"unexpected {COLLECT_LINE.format(second)!r}")
@@ -425,7 +426,7 @@ def check_collection(
             problems.append(f"stage-metrics directory for {corner}, wanted none")
         elif set(found) != set(wanted_metrics[corner]):
             problems.append(f"copied {sorted(found)} for {corner}, wanted {wanted_metrics[corner]}")
-        elif any(found[rel] != stage_files(corner)[rel].encode("utf-8") for rel in found):
+        elif any(found[rel] != staged[corner][rel].encode("utf-8") for rel in found):
             problems.append(f"copied bytes differ from the stage files for {corner}")
     calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     walks = [call for call in calls if call.startswith("rglob ")]
@@ -588,7 +589,8 @@ def main() -> int:
             check(f"case {number}: {label}", not problems, detail)
         routed = [[first, "route"], [second, "route"]]
         routed_reversed = [[second, "route"], [first, "route"]]
-        tree = json.dumps({corner: stage_files(corner) for corner in shard})
+        staged = {corner: stage_files(corner) for corner in shard}
+        tree = json.dumps(staged)
         collection_cases = [
             ("a routed corner is walked once and collected whole over a report whose rows are in reverse order", None, routed_reversed),
             ("a listing failure skips that corner's metrics and index entry", ("walk", ""), routed),
@@ -607,7 +609,7 @@ def main() -> int:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
             done = run_shard(source_root, shard, runs, "ok", env)
-            problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
+            problems = check_collection(source_root, probe_log, done, shard, staged, failure) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         request_cases = [
             ("a reversed subset is the committed request with its corners in the committed order, a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF, and each klt command's JSON and stderr land in separate files", [second, first], [first, second], None),
