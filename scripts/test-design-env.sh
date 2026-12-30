@@ -952,8 +952,43 @@ echo "-- setup-env.sh pip retry hint --"
 # prints would read the same either way.
 RETRY_SB="${SANDBOX}/retry\\path repo"
 RETRY_PY="${RETRY_SB}/.venv/bin/python3"
-PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+# The five pins the fixtures below expect, read with the pin lint's own parser,
+# so an assignment the lint accepts (with an inline comment, say) reads here as
+# the same value. One value per line comes back, in the order named.
+read_setup_pins() {
+  python3 - "${REPO_ROOT}" <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "verification"))
+from check_pins import SCRIPT_REL, ParseError, parse_pin_block
+
+try:
+    pins = parse_pin_block((root / SCRIPT_REL).read_text(encoding="utf-8"))
+except ParseError as exc:
+    sys.exit(f"FATAL: {exc}")
+names = (
+    "CIEL_VERSION",
+    "YOWASP_YOSYS_VERSION",
+    "YOWASP_YOSYS_WASM_SHA256",
+    "CIEL_SKY130_VERSION",
+    "CIEL_PDK_FAMILY",
+)
+missing = [name for name in names if not pins.get(name)]
+if missing:
+    sys.exit(f"FATAL: {SCRIPT_REL}: no value for pin {', '.join(missing)}")
+print(*(pins[name] for name in names), sep="\n")
+PY
+}
+setup_pins="$(read_setup_pins)" || exit 1
+{
+  IFS= read -r PINNED_CIEL_VER
+  IFS= read -r PINNED_YOWASP_VER
+  IFS= read -r PINNED_WASM_SHA
+  IFS= read -r PINNED_PDK_REV
+  IFS= read -r PINNED_PDK_FAMILY
+} <<< "${setup_pins}"
 mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
 cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
@@ -1061,9 +1096,6 @@ echo "-- setup-env.sh PDK fetch and its retry hint --"
 # carry its space and backslash. Every install now succeeds, and the stub
 # answers the Yosys identity probe with the pinned digest, so setup-env.sh
 # reaches the fetch. The ciel stub records its argv, one word per line.
-PINNED_WASM_SHA="$(sed -n 's/^YOWASP_YOSYS_WASM_SHA256="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_PDK_REV="$(sed -n 's/^CIEL_SKY130_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_PDK_FAMILY="$(sed -n 's/^CIEL_PDK_FAMILY="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
 CIEL_LOG="${SANDBOX}/ciel-argv"
 cat > "${RETRY_PY}" <<EOF
 #!/bin/sh
