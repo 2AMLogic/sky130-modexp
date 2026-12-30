@@ -280,30 +280,23 @@ WRONG, CLEAN, INCONCLUSIVE, SKIPPED = "wrong", "clean", "inconclusive", "skipped
 SKIPPED_AFTER_KILL = "not run: an earlier leg already recorded a wrong result"
 
 
-def _leg_cases(mode: str, width: int, cases: int) -> int:
-    """Vectors one leg must run: `cases` for a randomized leg, the whole
-    input domain (`cross_check.exhaustive_case_count`) for an exhaustive one."""
-    return cross_check.exhaustive_case_count(width) if mode == EXHAUSTIVE else cases
-
-
 def _run_copy(
     name: str,
     text: bytes,
     *,
-    legs: list[tuple[str, int]],
-    cases: int,
+    legs: list[tuple[str, int, int]],
     base_seed: int,
     work_root: Path,
     klt: str,
     skip_exhaustive_once_killed: bool = False,
 ) -> list[dict]:
     """Write `text` to `<work_root>/<name>/modexp.v` and run it through the
-    cross-check driver once per `leg`, a `(mode, WIDTH)` pair, in the order
-    given. A randomized leg runs the gate's own testbench on `cases` seeded
-    vectors; an exhaustive leg runs `cross_check_exhaustive_tb.py` on the
-    whole input domain at that `WIDTH`, as the CI exhaustive sweep does. Each
-    mode builds under the copy in its own directory (`LEG_DIR`). Returns one
-    result per leg:
+    cross-check driver once per `leg`, a `(mode, WIDTH, expected)` triple, in
+    the order given. A randomized leg runs the gate's own testbench on
+    `expected` seeded vectors; an exhaustive leg runs
+    `cross_check_exhaustive_tb.py` on the whole input domain at that `WIDTH`,
+    as the CI exhaustive sweep does. Each mode builds under the copy in its
+    own directory (`LEG_DIR`). Returns one result per leg:
 
     - `wrong`: the transcript records at least one result that differs from
       Python's `pow` -- the only state that counts as a kill.
@@ -325,7 +318,7 @@ def _run_copy(
     copy = copy_dir / "modexp.v"
     copy.write_bytes(text)
     results: list[dict] = []
-    for mode, width in legs:
+    for mode, width, expected in legs:
         if mode == EXHAUSTIVE and skip_exhaustive_once_killed and any(
             r["state"] == WRONG for r in results
         ):
@@ -334,7 +327,6 @@ def _run_copy(
             )
             continue
         exhaustive = mode == EXHAUSTIVE
-        expected = _leg_cases(mode, width, cases)
         try:
             summary = cross_check.run_width(
                 width,
@@ -521,10 +513,10 @@ def main(
             f"--exhaustive-widths supports only WIDTH {list(cross_check.EXHAUSTIVE_WIDTHS)}, "
             f"got {unsupported}"
         )
-    legs = [(RANDOMIZED, w) for w in args.widths] + [
-        (EXHAUSTIVE, w) for w in args.exhaustive_widths
+    legs = [(RANDOMIZED, w, args.cases) for w in args.widths] + [
+        (EXHAUSTIVE, w, cross_check.exhaustive_case_count(w)) for w in args.exhaustive_widths
     ]
-    if len(set(legs)) != len(legs):
+    if len({(mode, width) for mode, width, _ in legs}) != len(legs):
         parser.error(
             "--widths / --exhaustive-widths name the same leg twice: each (mode, WIDTH) "
             "is one run, whose transcript path derives from the WIDTH alone"
@@ -630,8 +622,9 @@ def main(
             + str(args.exhaustive_widths)
             + "  vectors: "
             + ", ".join(
-                f"{cross_check.exhaustive_case_count(w)} at WIDTH={w}"
-                for w in args.exhaustive_widths
+                f"{expected} at WIDTH={width}"
+                for mode, width, expected in legs
+                if mode == EXHAUSTIVE
             ),
             flush=True,
         )
@@ -645,7 +638,7 @@ def main(
         print("exhaustive legs: none (no exhaustive sweep is run)", flush=True)
     print(flush=True)
 
-    run = dict(legs=legs, cases=args.cases, base_seed=args.seed, work_root=work_root, klt=klt)
+    run = dict(legs=legs, base_seed=args.seed, work_root=work_root, klt=klt)
     keep: list[Path] = []
     counts = {"killed": 0, "equivalent": 0, "survived": 0, "no-evidence": 0, "refuted": 0}
     ok = True
