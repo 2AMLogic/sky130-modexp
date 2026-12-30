@@ -68,9 +68,6 @@ RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
     echo "FATAL: cannot source $SCRIPT_DIR/runner-assertions.sh -- it must travel with this script." >&2
     exit 1
 }
-ran_lines() { printf '%s\n' "$out" | grep -E '^RAN ' || true; }
-launched_lines() { printf '%s\n' "$out" | grep -E '^== python3 ' || true; }
-skipped_lines() { printf '%s\n' "$out" | grep -E '^-- skip ' || true; }
 
 require_executable_runner "$RUNNER"
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
@@ -209,14 +206,15 @@ git -C "$SANDBOX" add -f -- verification
 run_runner
 
 assert_eq "(q) exit 1" 1 "$rc"
-assert_contains "(r) the bare file is named" "FAIL: verification/test_bare.py" "$out"
-assert_contains "(w) ...and a file whose only guard is inside a docstring" "FAIL: verification/test_doc_guard.py" "$out"
-assert_contains "(z) ...and one whose only cocotb import is inside a docstring" "FAIL: verification/test_doc_cocotb.py" "$out"
-assert_contains "(ag) ...and one whose guard is nested in a function" "FAIL: verification/test_nested_guard.py" "$out"
-assert_contains "(ae) ...and one whose only import is the lookalike \`import cocotbext\`" "FAIL: verification/test_lookalike.py" "$out"
-assert_eq "(s) the runnable self-test alone is launched" "== python3 verification/test_fine.py" "$(launched_lines)"
-assert_eq "(ab) nothing is reported as a cocotb skip" "" "$(skipped_lines)"
-assert_eq "(t) only the runnable self-test ran" "RAN fine" "$(ran_lines)"
+why='is a tracked test_*.py under verification/ with neither an `if __name__ == "__main__":` guard nor a cocotb import -- add the guard so it runs here, or the import if it is a cocotb testbench module'
+assert_eq "(r) the whole transcript: the runnable self-test alone is launched, then every other file is named once, in Git's order, and nothing is skipped" \
+    "== python3 verification/test_fine.py
+RAN fine
+FAIL: verification/test_bare.py $why
+FAIL: verification/test_doc_cocotb.py $why
+FAIL: verification/test_doc_guard.py $why
+FAIL: verification/test_lookalike.py $why
+FAIL: verification/test_nested_guard.py $why" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(H) classification parses the file: a file that does not parse is run"
