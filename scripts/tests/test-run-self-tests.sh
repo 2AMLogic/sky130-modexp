@@ -156,11 +156,6 @@ assert_not_contains "(h) an untracked test_*.py does not run" "untracked" "$out"
 assert_not_contains "(i) a tracked test_*.py under verification/records/ does not run" "RAN frozen" "$out"
 assert_not_contains "(j) ...and records/ is not held to the guard-or-cocotb rule" "test_frozen_bare" "$out"
 
-git -C "$SANDBOX" add -f -- verification/test_untracked.py
-run_runner
-assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
-assert_contains "(l) the same file runs once it is tracked" "RAN untracked" "$out"
-
 # ---------------------------------------------------------------------------
 echo "(C) a failing self-test is fatal"
 new_sandbox
@@ -267,12 +262,15 @@ run_runner
 assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
 
 new_sandbox
+guarded verification/test_hidden.py hidden
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
 
-# The same index, now holding a guarded self-test.
-guarded verification/test_hidden.py hidden
+# (E) The same file, now staged in the same index, runs.
 git -C "$SANDBOX" add -f -- verification
+run_runner
+assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
+assert_contains "(l) the same file runs once it is tracked" "RAN hidden" "$out"
 # A `git` first on $PATH whose `ls-files` lists the index for real and then
 # fails; every other subcommand is the real one, so the run gets as far as
 # the listing. The listing names the staged file, so a runner that dispatched
