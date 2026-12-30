@@ -90,8 +90,9 @@ need a concrete schema to be checkable rather than aspirational:
   `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
   runs; `test_interface_check.py` keeps a private copy, and the module
   docstring says why. It also holds
-  `capture_main()`, the in-process CLI capture that `test_run_equiv.py` and
-  `test_run_rtl_equiv.py` share (issue #910).
+  `capture_main()`, the in-process CLI capture that `test_run_equiv.py`,
+  `test_run_rtl_equiv.py` and `test_gate_level_klt_resolution.py` share
+  (issues #910, #1190).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the

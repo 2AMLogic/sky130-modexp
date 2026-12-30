@@ -136,7 +136,7 @@ def build_request(primitives_v: Path, cells_v: Path, seed: int) -> dict:
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=int, default=DEFAULT_CASES)
     parser.add_argument("--seed", type=int, default=PINNED_BASE_SEED)
@@ -150,7 +150,7 @@ def main() -> int:
             "cross-check transcript (same seed, same case count)"
         ),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     klt = resolve_klt()
     if klt is None:
