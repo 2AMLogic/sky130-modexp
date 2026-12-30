@@ -60,8 +60,10 @@ asked and what became of the envelope:
    `klt`, naming the path;
 8. `$KLT` at another release -> exit 1 before any attestation, naming both
    releases;
-9. no `$KLT` -> `uvx --from klayout-tools==<KLT_VERSION> klt signoff ...`,
-   and an ambient `KLT_VERSION` does not pick the release;
+9. no `$KLT` and a writable `$HOME` -> `uvx --from
+   klayout-tools==<KLT_VERSION> klt signoff ...`, an ambient `KLT_VERSION`
+   does not pick the release, the default cache is kept and the tool directory
+   is still scratch;
 10. no `$KLT` and no `uvx` on `$PATH` -> exit 1, naming `uvx`, no
     attestation;
 11. an unreadable inventory staged beside `README.md` -> exit 1, no
@@ -69,12 +71,10 @@ asked and what became of the envelope:
 12. no `$KLT` and a read-only `$HOME` -> the stub `uvx`, which like the real
     one needs a writable tool directory and cache, gets scratch ones under
     `$TMPDIR`, removed on exit;
-13. no `$KLT` and a writable `$HOME` -> the default cache is kept, the tool
-    directory is still scratch;
-14. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given;
-15. a staged `README.md` with a second inventoried path edited, deleted or
+13. `UV_TOOL_DIR` and `UV_CACHE_DIR` set -> both left as given;
+14. a staged `README.md` with a second inventoried path edited, deleted or
     untracked but not staged -> exit 1 before any `klt`, naming that path;
-16. a staged `README.md` with a worktree-only inventory change (a blank line
+15. a staged `README.md` with a worktree-only inventory change (a blank line
     appended, `README.md` dropped from `hygiene`, or unparsable) -> exit 1
     before any `klt`, naming the inventory.
 
@@ -387,10 +387,10 @@ def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
         fx.git("rm", "-q", "--cached", "--", other)
     rc, out, err = fx.run(klt=fx.stub_klt)
     calls = fx.klt_calls()
-    check(f"15 README.md staged, {other} {how}: exit 1 before any klt",
+    check(f"14 README.md staged, {other} {how}: exit 1 before any klt",
           rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
-    check(f"15 README.md staged, {other} {how}: names the path", other in err, repr(err))
-    check(f"15 README.md staged, {other} {how}: no path printed, envelope untouched",
+    check(f"14 README.md staged, {other} {how}: names the path", other in err, repr(err))
+    check(f"14 README.md staged, {other} {how}: no path printed, envelope untouched",
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
@@ -409,11 +409,11 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
     inventory.write_text(text, encoding="utf-8")
     rc, out, err = fx.run(klt=fx.stub_klt)
     calls = fx.klt_calls()
-    check(f"16 inventory {how}, unstaged: exit 1 before any klt",
+    check(f"15 inventory {how}, unstaged: exit 1 before any klt",
           rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
-    check(f"16 inventory {how}, unstaged: names the inventory",
+    check(f"15 inventory {how}, unstaged: names the inventory",
           str(INVENTORY_REL) in err, repr(err))
-    check(f"16 inventory {how}, unstaged: no path printed, envelope untouched",
+    check(f"15 inventory {how}, unstaged: no path printed, envelope untouched",
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
 
 
@@ -445,6 +445,11 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
     check("9 no $KLT: the envelope klt wrote is the one the tick stages",
           json.loads(fx.envelope.read_text(encoding="utf-8")) == {"stub": "klt", "argv": attest},
           repr(fx.envelope.read_text(encoding="utf-8")))
+    dirs = fx.uvx_dirs()
+    check("9 no $KLT, writable home: the default cache is kept, the tool directory is scratch",
+          len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
+          and fx.tmp in Path(dirs[0]["tool"]).parents,
+          repr(dirs))
 
 
 def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
@@ -487,22 +492,12 @@ def case_uvx_read_only_home(fx: Fixture, uvx_argv: list[str]) -> None:
           list(fx.tmp.iterdir()) == [], repr(list(fx.tmp.iterdir())))
 
 
-def case_uvx_writable_home(fx: Fixture) -> None:
-    fx.stage("README.md", "stand-in README.md, edited\n")
-    rc, _, err = fx.run()
-    dirs = fx.uvx_dirs()
-    check("13 writable home: the default cache is kept, the tool directory is scratch",
-          rc == 0 and len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
-          and fx.tmp in Path(dirs[0]["tool"]).parents,
-          f"rc={rc!r} dirs={dirs!r} err={err!r}")
-
-
 def case_uvx_overrides(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
     rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
     dirs = fx.uvx_dirs()
-    check("14 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
+    check("13 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
           rc == 0 and dirs == [given] and all(Path(p).is_dir() for p in given.values()),
           f"rc={rc!r} dirs={dirs!r} err={err!r}")
 
@@ -571,7 +566,6 @@ def main() -> int:
         run("no uvx", case_no_uvx, klt_ver)
         run("inventory unreadable", case_inventory_unreadable)
         run("read-only home", case_uvx_read_only_home, uvx_argv)
-        run("writable home", case_uvx_writable_home)
         run("uv overrides", case_uvx_overrides)
 
     print()
