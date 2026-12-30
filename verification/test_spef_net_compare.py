@@ -33,6 +33,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check as record, failures
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "flow" / "spef-net-compare.py"
 
@@ -140,15 +142,6 @@ SPEF_B = """*SPEF "ieee 1481-1999"
 1 only_b:1 u8:Y 0.05
 *END
 """
-
-failures: list[str] = []
-
-
-def record(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok else ""))
-    if not ok:
-        failures.append(label)
-
 
 def approx(got, want) -> bool:
     return got is not None and abs(got - want) <= 1e-9
