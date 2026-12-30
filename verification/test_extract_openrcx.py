@@ -263,6 +263,15 @@ def main() -> int:
         extractor = repo / "flow" / "extract-openrcx.sh"
         symlink = repo / "venv" / "bin" / "openroad"
 
+        # The fixture's inputs are the same in every environment; their digests
+        # are taken here, before any extraction could change one.
+        sky130 = pdk / "sky130A"
+        def_sha256 = sha256_of(repo / "layout" / "widget.def", prefix=False)
+        lef_sha256 = [sha256_of(sky130 / "libs.ref" / "sky130_fd_sc_hd" / part, prefix=False)
+                      for part in ("techlef/sky130_fd_sc_hd__nom.tlef", "lef/sky130_fd_sc_hd.lef")]
+        rules_sha256 = {c: sha256_of(sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre", prefix=False)
+                        for c in CORNERS}
+
         def env(overrides: dict[str, str], path: list[Path], **more: str) -> dict[str, str]:
             base = {k: v for k, v in os.environ.items()
                     if not k.startswith("OPENROAD_") and k not in INHERITED}
@@ -338,15 +347,12 @@ def main() -> int:
                   and summary.get("design") == "widget"
                   and summary["openroad"].get("wrapper") == "scripts/openroad-docker.sh"
                   and summary["openroad"].get("version") == VERSION
-                  and summary.get("def") == {"path": "layout/widget.def", "sha256": sha256_of(repo / "layout" / "widget.def", prefix=False)}
+                  and summary.get("def") == {"path": "layout/widget.def", "sha256": def_sha256}
                   and summary.get("rules_family") == "calibre"
-                  and [entry["sha256"] for entry in summary.get("lef", [])]
-                  == [sha256_of(pdk / "sky130A" / "libs.ref" / "sky130_fd_sc_hd" / part, prefix=False)
-                      for part in ("techlef/sky130_fd_sc_hd__nom.tlef", "lef/sky130_fd_sc_hd.lef")]
+                  and [entry["sha256"] for entry in summary.get("lef", [])] == lef_sha256
                   and list(corners) == list(CORNERS)
                   and all(
-                      corners[c]["rules"]["sha256"] == sha256_of(
-                          pdk / "sky130A" / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre", prefix=False)
+                      corners[c]["rules"]["sha256"] == rules_sha256[c]
                       and corners[c]["spef"]["sha256"] == sha256_of(out_dir / f"widget_openrcx_{c}.spef", prefix=False)
                       and corners[c]["spef"]["size"] == (out_dir / f"widget_openrcx_{c}.spef").stat().st_size
                       and corners[c]["spef"]["d_nets"] == 2
