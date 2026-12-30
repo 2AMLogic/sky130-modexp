@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T03:20:26Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T03:32:53Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -33,7 +33,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -46,22 +46,20 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1019**: Share the executable preflight across both runner self-tests
-- **#1024**: Check each successful fleet shard verdict once in the offline self-test
 - **#1025**: Reuse the default wrapper probes in the OpenRCX self-test
-- **#1027**: Read each stub log once per docs post-stage self-test case
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
+- **#1035**: test: reuse the default wrapper probes in the OpenRCX self-test
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1033**: Read each stub log once per docs post-stage self-test case
+_None._
 
 ## Proposed
 
@@ -92,19 +90,9 @@ Issues carrying `loom:curated`.
 - **#931**: Remove the --json second-report option from the synthesis-order sensitivity driver *(hermit)* *(held)*
 - **#950**: Run the exhaustive WIDTH 4 and 5 sweep once in CI instead of twice *(hermit)* *(held)*
 - **#955**: Remove the unused limit argument from klt_error_message and keep the 600-character stderr fallback *(hermit)* *(held)*
-
-
-
-
-
-
-
 - **#971**: Remove the unused limit and per_entry arguments from _failing_tests_block and keep the 600 and 300 bounds *(hermit)* *(held)*
-
-
-
-- **#1015**: Invoke the isolated Python self-test runner directly and retire its Bash wrapper *(hermit)*
-- **#1018**: Fix the shared run_modexp timeout at 20,000 cycles and remove its unused override *(hermit)*
+- **#1015**: Invoke the isolated Python self-test runner directly and retire its Bash wrapper *(hermit)* *(held)*
+- **#1018**: Fix the shared run_modexp timeout at 20,000 cycles and remove its unused override *(hermit)* *(held)*
 - **#1029**: Exercise the real run_width default in the first-mismatch self-test *(hermit)*
 - **#1031**: Share the artifact-store self-test assertion for failed writes *(hermit)*
 - **#1032**: Assert the unclassified discovery transcript once *(hermit)*
@@ -120,12 +108,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 4 |
-| Held, no other bucket | 5 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 3 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 2 |
+| Held, no other bucket | 4 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 2 |
 | Architect / Hermit proposals | 26 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
