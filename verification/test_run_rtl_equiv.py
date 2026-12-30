@@ -45,7 +45,8 @@ Cases:
 16. the two-hot mutant is not proven without `-undef` -> still exit 0
     (that run is informational);
 17. `--require-pins` against the off-pin stubs -> exit 1; without the flag
-    the same run passes and the summary says it was off-pin;
+    the run passes and the summary says it was off-pin (checked on case 1's
+    default run);
 18. `$YOSYS` names no executable -> exit 1 with a `FATAL:` line, no traceback;
 19. the PDK has no such liberty -> exit 1 before any Yosys proof run;
 20. the gate netlist has no cell to mutate -> exit 1, no control proof run;
@@ -378,6 +379,10 @@ def case_default(fx: Fixture) -> None:
     check("1 default: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("1 default: RESULT: PASS", "RESULT: PASS" in out, out)
     summary = fx.summary()
+    check("17 without --require-pins: passes and records off-pin",
+          rc == 0 and summary["on_pins"] is False
+          and summary["pins"]["klt"] == {"pinned": "0.8.0", "observed": "9.9-stub", "match": False},
+          repr(summary["pins"]))
     check("1 default: two genuine pairs, both recorded",
           [p["label"] for p in summary["pairs"]] == ["synth", "as-built"],
           repr(summary.get("pairs")))
@@ -642,12 +647,6 @@ def case_require_pins(fx: Fixture) -> None:
     check("17 --require-pins off-pin: exit 1", rc == 1, f"rc={rc}")
     check("17 --require-pins off-pin: names the klt pin",
           "9.9-stub" in err and "RESULT: FAIL" in out, err)
-    rc, _, _ = fx.run()
-    summary = fx.summary()
-    check("17 without --require-pins: passes and records off-pin",
-          rc == 0 and summary["on_pins"] is False
-          and summary["pins"]["klt"] == {"pinned": "0.8.0", "observed": "9.9-stub", "match": False},
-          repr(summary["pins"]))
 
 
 def case_genuine_deep_induction(fx: Fixture) -> None:

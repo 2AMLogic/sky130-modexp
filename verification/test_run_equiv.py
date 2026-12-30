@@ -39,7 +39,8 @@ Cases:
     exit 1 before any `klt equiv` call, naming it;
 12. the PDK has no such liberty -> exit 1 before any `klt equiv` call;
 13. `--require-pins` against the off-pin stub -> exit 1; without the flag
-    the same run passes and the summary says it was off-pin;
+    the run passes and the summary says it was off-pin (checked on case 1's
+    default run);
 14. `$KLT` names no executable -> exit 1 with a `FATAL:` line, no traceback;
 15. `klt pdk find` resolves no PDK (exit 1, klt's error document on stderr)
     -> exit 1 with one `FATAL:` line carrying klt's message, unwrapped, and
@@ -280,7 +281,11 @@ def case_equivalent(fx: Fixture) -> None:
     check("1 equivalent: envelope re-checked against the request",
           ["equiv", str(fx.request), "--check", str(envelope), "--format", "json"] in calls,
           repr(calls))
-    run = fx.summary()["runs"][0]
+    summary = fx.summary()
+    check("13 without --require-pins: passes and records off-pin",
+          rc == 0 and summary["on_pins"] is False
+          and summary["pins"]["klt"]["observed"] == "9.9-stub", f"rc={rc} {summary.get('pins')}")
+    run = summary["runs"][0]
     check("1 equivalent: summary status and engine",
           (run["status"], run["engine"], run["exit_code"]) == ("equivalent", "yosys-sequential", 0),
           repr(run))
@@ -548,11 +553,6 @@ def case_require_pins(fx: Fixture) -> None:
     check("13 --require-pins off-pin: exit 1", rc == 1, f"rc={rc}")
     check("13 --require-pins off-pin: names the klt pin",
           "9.9-stub" in err and "RESULT: FAIL" in out, err)
-    rc, _, err = fx.run()
-    summary = fx.summary()
-    check("13 without --require-pins: passes and records off-pin",
-          rc == 0 and summary["on_pins"] is False
-          and summary["pins"]["klt"]["observed"] == "9.9-stub", f"rc={rc} {summary.get('pins')}")
 
 
 def case_klt_not_executable(fx: Fixture) -> None:
