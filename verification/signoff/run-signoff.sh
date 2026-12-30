@@ -106,16 +106,14 @@ PY
 check_item6_evidence
 
 run_report() { # $1 = output file
-  set +e
+  local rc=0
   # Grade against the checklist bundled inside the pinned klt wheel (klt's
   # own default resolution). `env -u` clears an inherited `KLT_TIERS_DOC`
   # first: that variable is klt's documented override, so letting it through
   # would let an unrelated environment silently change the rulebook the
   # verdict is graded against. klt still echoes the resolved doc's canonical
   # label and content hash, so the committed report remains reproducible.
-  env -u KLT_TIERS_DOC "$KLT" signoff --manifest "$MANIFEST" --format json > "$1"
-  rc=$?
-  set -e
+  env -u KLT_TIERS_DOC "$KLT" signoff --manifest "$MANIFEST" --format json > "$1" || rc=$?
   # 0 = every T1 item met; 3 = rendered fine but >=1 item unmet (the normal
   # state for a block still climbing the ladder). Anything else is a real
   # failure and must abort -- the report on disk is then an error envelope.

@@ -13,6 +13,88 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **PR #1216**: refactor: keep signoff report status handling local to the klt command
+- **PR #1212**: Reuse the partial-copy shard run for reversed-subset checks
+- **PR #1213**: Set mutation vector counts once per leg and remove _leg_cases
+- **PR #1208**: test: read klt_ver from the fixture in two diagnostic callbacks
+- **PR #1211**: Drop the unused empty-text branch in the pin-check fixture appender
+- **PR #1207**: Resolve host Yosys once before printing its location
+- **PR #1209**: test: reuse test-b.sh for the prefixed manifest's missing-reason assertion
+- **PR #1210**: Pass the design-env test helper and function as Bash arguments
+- **PR #1197**: Drop the basepoint branch from two-commit fixtures
+- **PR #1181**: Use one pip retry stub with a per-run failure selector
+- **PR #1183**: Centralize Bash %q formatting of failed setup commands in setup-env.sh
+- **PR #1164**: test: exercise the docs hook's inventory trigger in the uvx override case
+- **PR #1195**: Read each docs post-stage fixture envelope once per assertion
+- **PR #1193**: Reuse capture_main in the gate-level self-test and drop its sys.argv override
+- **PR #1174**: test: return 7 directly from the self-test simulator stub
+- **PR #1194**: Reuse the saved manifest bytes in the artifact-store self-test
+- **PR #1192**: Use one fresh KLT invocation record in each helper self-test
+- **PR #1191**: test: reuse the baseline command in the fleet stager's submit controls
+- **PR #1163**: Name the four self-test fixture repositories explicitly and drop SANDBOX_SEQ
+- **PR #1170**: Use Bash to match Loom suite names against the loaded manifests
+- **PR #1168**: test: share the _scratch helper across the cross-check suites
+- **PR #1184**: Reuse the shared check reporter in the SPEF and STA matrix self-tests
+- **PR #1172**: fix(docs-post-stage): need scratch only when a uv directory uses it
+- **PR #1169**: Centralize the argument-count check in run-loom-suites.sh
+- **PR #1180**: Resolve the design-env KLT PATH fallback with one lookup
+- **PR #1173**: Use one metadata lookup per artifact collision candidate
+- **PR #1171**: Use streaming file digests for OpenRCX summary inputs
+- **PR #1166**: test: read the retained build root once per assertion
+- **PR #1167**: Derive and quote execution markers in the Loom suite-runner self-test
+- **PR #1165**: test: build each brute-force domain once in the exhaustive self-test
+- **PR #1146**: Generate the gate-level PDK reply fixtures in one Python invocation
+- **PR #1142**: test: count transcript reads in the existing all-killed mutation self-test
+- **PR #1153**: test: snapshot OpenRCX fixture input digests before the override runs
+- **PR #1150**: Delegate fleet stager self-test reporting to shared check(), keeping its counter
+- **PR #1130**: test: reuse successful fleet stager runs for the five quoted paths
+- **PR #1147**: Write one JSONL row per stub uvx invocation
+- **PR #1152**: Reuse the bare SHA-256 helper in the OpenRCX self-test
+- **PR #1151**: Reuse write_executable for the mutation self-test's two tool stubs
+- **PR #1143**: test: inline broken-pin fixture setup and expected diagnostics
+- **PR #1141**: Check live Loom suite logs with the existing mid-list failure fixture
+- **PR #1115**: test: reuse the all-pass cross-check run as the complete-transcript control
+- **Issue #1200** (closed): Keep signoff report status handling local to the klt command
+- **Issue #1206** (closed): Reuse the partial-copy shard run for reversed-subset checks
+- **Issue #1187** (closed): Set mutation vector counts once per leg and remove _leg_cases
+- **Issue #1205** (closed): Remove the duplicate klt_ver argument from two diagnostic callbacks
+- **Issue #1196** (closed): Drop the unused empty-text branch in the pin-check fixture appender
+- **Issue #1204** (closed): Resolve host Yosys once before printing its location
+- **Issue #1201** (closed): Reuse test-b.sh for the prefixed manifest's missing-reason assertion
+- **Issue #1202** (closed): Pass the design-env test helper and function as Bash arguments
+- **Issue #1188** (closed): Drop the basepoint branch from two-commit fixtures
+- **Issue #1175** (closed): Use one pip retry stub with a per-run failure selector
+- **Issue #1177** (closed): Centralize Bash %q formatting of failed setup commands in setup-env.sh
+- **Issue #1154** (closed): Exercise the docs hook’s inventory trigger in the uvx override case
+- **Issue #1189** (closed): Read each docs post-stage fixture envelope once per assertion
+- **Issue #1190** (closed): Reuse capture_main in the gate-level self-test and drop its sys.argv override
+- **Issue #1156** (closed): Return 7 directly from the self-test simulator stub
+- **Issue #1182** (closed): Reuse the saved manifest bytes in the artifact-store self-test
+- **Issue #1185** (closed): Use one fresh KLT invocation record in each helper self-test
+- **Issue #1186** (closed): Reuse the baseline command in the fleet stager’s hand-written submit controls
+- **Issue #1148** (closed): Name the four self-test fixture repositories explicitly and drop SANDBOX_SEQ
+- **Issue #1155** (closed): Use Bash to match Loom suite names against the loaded manifests
+- **Issue #1149** (closed): Consolidate eight TMPDIR mkdir pairs in test_cross_check_fail.py using the exhaustive suite’s _scratch
+- **Issue #1176** (closed): Reuse the shared check reporter in the SPEF and STA matrix self-tests
+- **Issue #1161** (closed): Remove the unused TMPDIR dependency when the uv tool path and default cache are usable
+- **Issue #1162** (closed): Centralize the eight repeated argument counts in the Loom suite runner
+- **Issue #1179** (closed): Resolve the design-env KLT PATH fallback with one lookup
+- **Issue #1159** (closed): Use one metadata lookup per artifact collision candidate
+- **Issue #1160** (closed): Use streaming file digests for OpenRCX summary inputs
+- **Issue #1158** (closed): Read the retained artifact location once for zero cases and malformed klt verdicts
+- **Issue #1157** (closed): Derive and quote execution markers in the Loom suite-runner self-test
+- **Issue #1145** (closed): Build each brute-force domain once for the exhaustive self-test
+- **Issue #1134** (closed): Generate the gate-level PDK reply fixtures in one Python invocation
+- **Issue #1127** (closed): Count transcript reads in the existing all-killed mutation self-test
+- **Issue #1140** (closed): Snapshot OpenRCX fixture input digests before the five override runs
+- **Issue #1137** (closed): Delegate fleet stager self-test reporting to shared check while keeping its counter
+- **Issue #1125** (closed): Reuse successful fleet stager runs for the five quoted paths
+- **Issue #1139** (closed): Write one JSONL row per stub uvx invocation
+- **Issue #1132** (closed): Reuse the bare SHA-256 helper in the OpenRCX self-test
+- **Issue #1135** (closed): Reuse write_executable for the mutation self-test’s two tool stubs
+- **Issue #1136** (closed): Inline broken-pin fixture setup and expected diagnostics in the design-env self-test
+- **Issue #1138** (closed): Check live Loom suite logs with the existing mid-list failure fixture
+- **Issue #1105** (closed): Reuse the all-pass cross-check run as the complete-transcript control
 - **PR #1123**: Check relative REPO_ROOT in the discovery runner happy-path fixture
 - **PR #1131**: test: share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
 - **PR #1128**: test: use the outside-directory verdict for the vendored record checker

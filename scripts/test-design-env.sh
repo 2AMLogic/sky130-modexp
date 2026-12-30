@@ -40,10 +40,10 @@ expect_helper() {
   local out rc
   out="$(env -u DESIGN -u KLT "$@" bash -c '
     set -uo pipefail
-    . "${HELPER}"
-    '"${fn}"'
+    . "$1"
+    "$2"
     printf "DESIGN=%s KLT=%s" "${DESIGN:-}" "${KLT:-}"
-  ' 2>/dev/null)"
+  ' bash "${HELPER}" "${fn}" 2>/dev/null)"
   rc=$?
   if [ "${rc}" -ne "${want_rc}" ]; then
     no "${name}" "exit ${rc}, wanted ${want_rc}"
@@ -75,8 +75,6 @@ cat > "${R}/bin/klt-pinned" <<'STUB'
 cat "$2"
 STUB
 chmod +x "${R}/.venv/bin/klt" "${R}/bin/klt" "${R}/bin/klt-pinned"
-
-export HELPER
 
 echo "-- design_env_require_design --"
 
@@ -231,7 +229,7 @@ echo "-- gate-level Leg 1 runner: one checked decode of the klt pdk find reply (
 # usable path and no `version` printed a traceback, then linked and simulated.
 GL="${SANDBOX}/gatelevel"
 GLV="${GL}/verification/gate-level"
-mkdir -p "${GL}/scripts" "${GL}/rtl" "${GL}/layout/lvs" "${GL}/.venv/bin" "${GL}/bin" "${GLV}"
+mkdir -p "${GL}/scripts" "${GL}/rtl" "${GL}/.venv/bin" "${GL}/bin" "${GLV}"
 git -C "${GL}" init -q
 cp "${HELPER}" "${GL}/scripts/design-env.sh"
 cp "${REPO_ROOT}/verification/gate-level/run-gate-level-sim.sh" "${GLV}/"
@@ -275,6 +273,12 @@ make_pdk() {
   : > "${hd}/verilog/sky130_fd_sc_hd.v"
   : > "${hd}/lef/sky130_fd_sc_hd.lef"
 }
+# The two installed PDK trees the replies name: a path with a space, and one with a space and a
+# newline. Built once; the runner only reads them.
+GL_LIBS_SPACE="${GL}/pdk libs"
+GL_LIBS_NEWLINE="${GL}/pdk libs"$'\n'"ref"
+make_pdk "${GL_LIBS_SPACE}"
+make_pdk "${GL_LIBS_NEWLINE}"
 # run_gate_level <reply file> <klt pdk find exit> [runner options...]: the
 # sandbox's run-gate-level-sim.sh against the stubs, on a fresh scratch directory holding its
 # stdout and stderr and the stubs' logs. TMPDIR is a subdirectory of it, so a record file the
@@ -301,7 +305,6 @@ expect_gate_level_runs() {
   local label="$1" reply="$2" libs_ref="$3" format="$4" regen=1 arg rc why regen_out=""
   shift 4
   for arg in "$@"; do [ "${arg}" = --no-regen ] && regen=0; done
-  make_pdk "${libs_ref}"
   run_gate_level "${reply}" 0 "$@"; rc=$?
   if [ "${regen}" -eq 1 ]; then
     regen_out="
@@ -381,7 +384,7 @@ expect_gate_level_stops() {
 # and one per field and character Bash cannot be handed intact. The text ahead
 # of each bad character names the installed PDK tree, so a truncated path would
 # be linked.
-python3 - "${GL}" "${GL}/pdk libs" "${GL}/pdk libs"$'\n'"ref" <<'PY'
+python3 - "${GL}" "${GL_LIBS_SPACE}" "${GL_LIBS_NEWLINE}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -406,7 +409,6 @@ PY
 
 # The reply the issue found: a usable library path and no version. The PDK
 # tree exists, so only the reply can be what stops the runner.
-make_pdk "${GL}/pdk libs"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
   "${GL}/reply-no-version.json" 0 \
   'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
@@ -437,9 +439,9 @@ FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
 # file checks, the links and the regeneration use, and the run ends with the
 # simulator's own exit status.
 expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a space" \
-  "${GL}/reply-space.json" "${GL}/pdk libs" json
+  "${GL}/reply-space.json" "${GL_LIBS_SPACE}" json
 expect_gate_level_runs "run-gate-level-sim.sh --no-regen --format=text: a reply whose libs.ref has a space and a newline" \
-  "${GL}/reply-newline.json" "${GL}/pdk libs"$'\n'"ref" text --no-regen --format=text
+  "${GL}/reply-newline.json" "${GL_LIBS_NEWLINE}" text --no-regen --format=text
 
 # Assert a pin file, sourced by itself in a clean shell (empty environment and
 # PATH), succeeds and sets its variable. The value lands in <result var> for the

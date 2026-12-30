@@ -117,8 +117,10 @@ def _both(*muts: Mutation) -> Mutation:
 
 
 def _append(s: str, text: str) -> str:
-    """Append *text* on a fresh line (the file may end inside a comment, without a newline)."""
-    return s if not text else (s if s.endswith("\n") or not s else s + "\n") + text
+    """Append nonempty line *text* on a fresh line (the file may end inside a comment, without a newline)."""
+    if s and not s.endswith("\n"):
+        s += "\n"
+    return s + text
 
 
 def _eof_commented(s: str) -> str:
