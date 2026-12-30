@@ -523,20 +523,6 @@ else
   no "run-signoff.sh --check rejects a dev build" "exit ${rc}: ${out}"
 fi
 
-# Synthetic release guaranteed to differ from the active pin (never a real bump target).
-BUMP_VER="99.${CHECK_VER}"
-printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
-out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"
-rc=$?
-# Put the repo's pin back as soon as the run returns, pass or fail, so no
-# later case starts from a leftover bump.
-cp "${KLT_PIN_FILE}" "${PIN_SB}/scripts/klt-pin.sh"
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${BUMP_VER}"; then
-  ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})"
-else
-  no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
-fi
-
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
@@ -749,18 +735,23 @@ fi
 # repo's copy after the bump -- checked, not assumed -- it is the one
 # rewritten pin that the installer and setup-env.sh see moved, so the "only
 # scripts/<pin>-pin.sh edited" the case reports is a verified finding. The
-# pin file is put back as soon as both runs return, pass or fail, so no
+# klt case also runs the signoff check against the same bumped file, with its
+# stub still reporting $CHECK_VER, and requires that release to be rejected.
+# The pin file is put back as soon as the runs return, pass or fail, so no
 # later case starts from a leftover bump and neither bump case depends on
 # the other having run first.
 pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip package, $4 = variable, $5 = pinned release, $6 = bumped release
   local installer="$1" pin="$2" package="$3" var="$4" pinned="$5" bumped="$6"
-  local other stale="" install_out install_rc setup_out setup_rc
+  local other stale="" install_out install_rc setup_out setup_rc signoff_out signoff_rc signoff_name
   printf '%s="%s"\n' "${var}" "${bumped}" > "${PIN_SB}/scripts/${pin}-pin.sh"
   for other in "${PIN_SB}/scripts/"*-pin.sh; do
     [ "${other}" = "${PIN_SB}/scripts/${pin}-pin.sh" ] || cmp -s "${other}" "${REPO_ROOT}/scripts/${other##*/}" || stale="${stale} scripts/${other##*/}"
   done
   install_out="$(run_installer "${installer}")"; install_rc=$?
   setup_out="$(run_setup_env)"; setup_rc=$?
+  if [ "${pin}" = klt ]; then
+    signoff_out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"; signoff_rc=$?
+  fi
   cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
   if [ -z "${stale}" ] && [ "${install_rc}" -eq 0 ] && [ "$(pip_args "${package}" "${install_out}")" = "${package}==${bumped}" ] \
     && [ "${setup_rc}" -eq 1 ] && [ "$(pip_args "${package}" "${setup_out}")" = "${package}==${bumped}" ]; then
@@ -768,6 +759,13 @@ pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip pa
   else
     no "setup-env.sh and ${installer} track a ${var} bump" \
       "installer exit ${install_rc}, setup exit ${setup_rc}, other pin files not at baseline:${stale:- none}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
+  fi
+  [ "${pin}" = klt ] || return 0
+  signoff_name="run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${bumped})"
+  if [ "${signoff_rc}" -eq 1 ] && printf '%s' "${signoff_out}" | grep -q "pinned to klayout-tools==${bumped}"; then
+    ok "${signoff_name}"
+  else
+    no "${signoff_name}" "exit ${signoff_rc}: ${signoff_out}"
   fi
 }
 
