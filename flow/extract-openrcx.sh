@@ -155,7 +155,7 @@ if ! OPENROAD_VERSION="$(cd "${REPO_ROOT}" && "${WRAPPER}" -version 2>&1)"; then
   printf '%s\n' "${OPENROAD_VERSION}" >&2
   exit 1
 fi
-OPENROAD_VERSION="$(printf '%s\n' "${OPENROAD_VERSION}" | tail -1 | tr -d '[:space:]')"
+OPENROAD_VERSION="$(tr -d '[:space:]' <<< "${OPENROAD_VERSION##*$'\n'}")"
 # The image reference the wrapper resolved -- the one it gives Docker for the
 # version call above and every corner below, $OPENROAD_DOCKER_IMAGE and
 # $OPENROAD_DOCKER_DIGEST included -- read from the wrapper itself so the
