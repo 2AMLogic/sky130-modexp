@@ -22,6 +22,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -29,7 +30,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -453,12 +454,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 ]
 
 
-def run_case(mutation: Mutation) -> tuple[int, str]:
+@contextlib.contextmanager
+def _fixture_root() -> Iterator[Path]:
+    """A fresh temp root holding copies of `FIXTURE_FILES`, removed on exit."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
         for rel in FIXTURE_FILES:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
+        yield root
+
+
+def run_case(mutation: Mutation) -> tuple[int, str]:
+    with _fixture_root() as root:
         mutation(root)
         res = subprocess.run(
             [sys.executable, str(CHECKER), "--repo-root", str(root)],
@@ -478,18 +486,14 @@ def run_nested_copy_case() -> tuple[bool, str]:
     "the pair travels together". The resolver's own branches are covered
     directly, once, in `test_repo_utils.py`; what this case adds is that
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
-    with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
-        root = Path(tmp)
-        for rel in FIXTURE_FILES:
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO_ROOT / rel, root / rel)
+    with _fixture_root() as root:
         (root / "common").mkdir()
         nested = root / "common" / "check_pins.py"
         shutil.copyfile(CHECKER, nested)
         shutil.copyfile(REPO_UTILS, root / "common" / "_repo_utils.py")
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=tmp)
+        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
         out = res.stdout + res.stderr
         if res.returncode != 0 or "PASS" not in out:
             return False, f"nested copy did not check the enclosing repo (exit {res.returncode}): {out.strip()}"
@@ -497,7 +501,7 @@ def run_nested_copy_case() -> tuple[bool, str]:
         empty = root / "empty"
         empty.mkdir()
         env["REPO_ROOT"] = str(empty)
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=tmp)
+        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
         if res.returncode != 2:
             return False, f"REPO_ROOT override ignored (exit {res.returncode}, want 2)"
     return True, ""
