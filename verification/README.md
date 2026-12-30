@@ -112,18 +112,6 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
-- `test_spef_net_compare.py` — the per-net SPEF comparison's self-test
-  (`flow/spef-net-compare.py`, issue #796): two hand-written SPEFs, one in
-  the `klt extract` shape and one in OpenROAD's name-mapped shape, compared
-  through the real functions against hand-computed totals; one negative case
-  per file the module refuses; and each input read once, with its `sha256`
-  and `size` checked to describe the bytes its nets came from while the file
-  is armed to be replaced on a reopen (issue #857).
-- `test_sta_matrix_report.py` — the STA matrix report's self-test
-  (`flow/sta-matrix-report.py`, issue #796): synthetic `klt sta` envelopes
-  checked against hand-computed counts, then one negative case per envelope
-  property the report must name (a drifted control, a missing, unannotated or
-  failed entry, a shared SPEF hash, another build or period map).
 - `test_extract_openrcx.py` — the OpenRCX extractor's self-test
   (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
   `--print-image-reference`, issue #837): the real extractor and wrapper in a

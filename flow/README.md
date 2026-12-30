@@ -316,30 +316,18 @@ OpenRCX does not write the DEF's power and ground nets, so `klt sta` reports
 `annotation_complete: false`; a record that uses them says so. `write_spef`
 stamps the time in `*DATE`, so a re-run gives new SPEF hashes.
 
-Two derivations turn the outputs into a record's numbers, so the record is
-not transcribed by hand:
-
-- `flow/spef-net-compare.py A.spef B.spef` -- per-net total capacitance
-  (every `*CAP` of the net, grounded and coupling) and total resistance (every
-  `*RES`), each read in its file's own units, with the largest differences
-  listed and a writer-neutral count of how each file builds its RC network.
-  It is what showed that the `klt extract` default puts every pin at 0 ohm
-  from its net's capacitance and leaves its non-zero resistors on dangling
-  stubs (klayout-tools#11265), so a "total resistance per net" comparison
-  across the two writers is not a wire-resistance comparison.
-- `flow/sta-matrix-report.py --reference R.json --control C.json --matrix M.json`
-  -- reduces three `klt sta` envelopes (the stored run, its re-timed
-  control, and the map-form `spef` matrix over the OpenRCX corners) to the
-  per-corner table, after checking that the control reproduces the reference,
-  that every matrix entry is annotated and constrained, that one SPEF hash
-  belongs to each interconnect corner, and that all three ran on the same
-  builds. It exits 1 and names every check that failed.
-
-Both have a self-test under `verification/` that `npm run lint` runs
-(`test_spef_net_compare.py`, `test_sta_matrix_report.py`). The measurement
-itself is record
+The two one-off reducers that turned these outputs into the tables of record
 [`20261225-200326-693dcae`](../verification/records/sta-corner-sweep/records/20261225-200326-693dcae.md)
-and proposed decision record
+(`spef-net-compare.py` and `sta-matrix-report.py`) were retired by issue #865.
+They are retrievable from commit `815d48bf`
+(`git show 815d48bf:flow/spef-net-compare.py`,
+`git show 815d48bf:flow/sta-matrix-report.py`).
+
+The per-net comparison showed that the `klt extract` default puts every pin at
+0 ohm from its net's capacitance and leaves its non-zero resistors on dangling
+stubs (klayout-tools#11265), so a "total resistance per net" comparison across
+the two writers is not a wire-resistance comparison. The measurement itself is
+in that record and proposed decision record
 [`0027`](../spec/decision-records/0027-the-openrcx-cross-check-confirms-the-eight-slow-corner-misses-and-finds-a-ninth-at-max-rc-the-choice-stays-the-operators.md);
 this page does not restate them.
 
