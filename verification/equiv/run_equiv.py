@@ -228,7 +228,7 @@ def from_pdk(liberty: str | None) -> bool:
     return liberty is not None and LIBERTY_NAME.fullmatch(liberty) is not None
 
 
-def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> Path:
+def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str) -> Path:
     """Copy the PDK's `<name>.lib` to `dest_dir` as `pdk-<name>.lib`.
 
     `<name>.lib` is looked up in the cell library its name starts with. The
@@ -246,7 +246,7 @@ def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> 
 
 
 def stage_liberties(
-    request: dict, request_path: Path, libs_ref: Path, pdk: str = PDK
+    request: dict, request_path: Path, libs_ref: Path, pdk: str
 ) -> list[Path]:
     """Copy each PDK liberty the request names to beside the request.
 
