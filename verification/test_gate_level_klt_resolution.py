@@ -213,15 +213,7 @@ def _comparison_line(text: str, marker: str) -> str:
     return ""
 
 
-def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
-    # `main()` refuses to run unless both cell-model files exist under the
-    # stub's `libs_ref`; their contents are never read.
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
-
+def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> None:
     gl_dir = tmp / "gl"
     rtl_dir = tmp / "rtl"
     rtl_dir.mkdir()
@@ -334,14 +326,9 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Pat
     )
 
 
-def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """`--cases 0` (issue #693): klt passes vacuously and the transcript is
     "complete" at 0 of 0, yet the driver must not report a pass."""
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     empty = tmp / "zero" / "empty.jsonl"
     empty.parent.mkdir(exist_ok=True)
     empty.write_text("", encoding="utf-8")
@@ -363,16 +350,11 @@ def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Pat
     check("zero cases: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """klt exits 3 with `[]` / `null` on stdout (issue #753): no verdict, so
     the driver must print its FATAL from the shared runner's
     `KltInvocationError`, naming what klt printed, and exit 1 -- not crash
     on `envelope.get`."""
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     gl_dir = tmp / "gl-non-object"
 
     for text, printed in (("[]", "list"), ("null", "NoneType")):
@@ -389,13 +371,11 @@ def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, prim: Pa
         check(f"{printed} stdout: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path) -> None:
+def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """`klt pdk find` exits 1 with its error document on stderr (issue
     #764): no PDK, so the driver must print one FATAL carrying klt's
     message and the provisioning hint, and exit 1 -- not die in a
     `CalledProcessError` traceback that drops the reason."""
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     message = (
         "no supported-layout PDK install providing variant 'sky130A' was found. "
         "Searched, in order: PDK_ROOT environment variable (/nowhere)."
@@ -456,10 +436,19 @@ def main() -> int:
             f"got {prim}, {cells}",
         )
 
-        _test_compare_rtl_display_path(tmp, stub, prim, cells)
-        _test_zero_cases_is_not_a_pass(tmp, stub, prim, cells)
-        _test_non_object_stdout_is_a_handled_failure(tmp, stub, prim, cells)
-        _test_unresolved_pdk_is_a_handled_failure(tmp, stub)
+        # `main()` refuses to run unless `iverilog` resolves on `$PATH` and
+        # both cell-model files exist under the stub's `libs_ref`; the models'
+        # contents are never read.
+        for model in (prim, cells):
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.write_text("// stub\n", encoding="utf-8")
+        stub_bin = tmp / "stub-bin"
+        _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+
+        _test_compare_rtl_display_path(tmp, stub, stub_bin)
+        _test_zero_cases_is_not_a_pass(tmp, stub, stub_bin)
+        _test_non_object_stdout_is_a_handled_failure(tmp, stub, stub_bin)
+        _test_unresolved_pdk_is_a_handled_failure(tmp, stub, stub_bin)
 
     print()
     if failures:
