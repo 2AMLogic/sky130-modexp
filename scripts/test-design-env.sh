@@ -886,10 +886,13 @@ echo "-- setup-env.sh launcher selection --"
 # the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
 # the first provisioning step (pip follows it): the stub records it and fails,
 # which stops the script there. The sandbox path contains a space, so an
-# unquoted expansion of the selected interpreter cannot pass.
-LAUNCH_SB="${SANDBOX}/launcher repo"
+# unquoted expansion of the selected interpreter cannot pass, and a backslash,
+# so neither can a stub that records the venv call with an `echo` that expands
+# it. REAL_PY is the interpreter itself, not `command -v python3`: that can be a
+# shim whose shebang needs tools the stripped PATH does not have.
+LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
 LAUNCH_VENV_LOG="${LAUNCH_SB}/venv-log"
-REAL_PY="$(command -v python3)"
+REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
 mkdir -p "${LAUNCH_SB}/scripts"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
   "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${LAUNCH_SB}/scripts/"
@@ -906,7 +909,7 @@ case "\${1:-}" in
   --version) echo "Python $2.0"; exit 0 ;;
   -c) ${probe} ;;
 esac
-echo "\$0 \$*" >> "${LAUNCH_VENV_LOG}"
+printf '%s\\n' "\$0 \$*" >> "${LAUNCH_VENV_LOG}"
 exit 1
 EOF
   chmod +x "$1"
