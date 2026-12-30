@@ -373,16 +373,6 @@ def copied(source_root: Path, corner: str) -> dict[str, bytes] | None:
     }
 
 
-def success_problems(done: subprocess.CompletedProcess[str]) -> list[str]:
-    """Problems in the verdict of a run that must succeed: it must exit 0 with the verdict and no traceback."""
-    problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
-    return problems
-
-
 def check_collection(
     source_root: Path,
     calls: list[str],
@@ -392,7 +382,11 @@ def check_collection(
     failure: tuple[str, str] | None,
 ) -> list[str]:
     """Problems in a collected run. `staged` maps each corner to the stage files the stub was given. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
-    problems = success_problems(done)
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
     first, second = shard
     wanted_index: dict[str, dict] = {}
     wanted_metrics: dict[str, list[str]] = {}
