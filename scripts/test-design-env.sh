@@ -252,7 +252,7 @@ if [ "$1" = pdk ] && [ "$2" = find ] && [ "$3" = --pdk ] && [ "$4" = sky130A ] \
 fi
 if [ "$1" = functional-verification ] && [ "$3" = --format ]; then
   printf '%s\n' "$2" "$4" >> "${STUB_LOG}/sim.args"
-  exit "${STUB_SIM_RC}"
+  exit 7
 fi
 exit 98
 STUB
@@ -275,17 +275,17 @@ make_pdk() {
   : > "${hd}/verilog/sky130_fd_sc_hd.v"
   : > "${hd}/lef/sky130_fd_sc_hd.lef"
 }
-# run_gate_level <reply file> <klt pdk find exit> <simulator exit> [runner options...]: the
+# run_gate_level <reply file> <klt pdk find exit> [runner options...]: the
 # sandbox's run-gate-level-sim.sh against the stubs, on a fresh scratch directory holding its
 # stdout and stderr and the stubs' logs. TMPDIR is a subdirectory of it, so a record file the
 # runner forgot to remove would show up there.
 run_gate_level() {
-  local reply="$1" pdk_rc="$2" sim_rc="$3"; shift 3
+  local reply="$1" pdk_rc="$2"; shift 2
   rm -rf "${GL}/scratch"
   mkdir -p "${GL}/scratch/tmp"
   rm -f "${GLV}/pdk-primitives.v" "${GLV}/pdk-sky130_fd_sc_hd.v" "${GLV}/gadget_post_route.v"
   env -u REPO_ROOT -u DESIGN -u KLT PATH="/usr/bin:/bin" KLT="${GL}/bin/klt" TMPDIR="${GL}/scratch/tmp" \
-    STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" STUB_SIM_RC="${sim_rc}" \
+    STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" \
     "${GLV}/run-gate-level-sim.sh" "$@" > "${GL}/scratch/stdout" 2> "${GL}/scratch/stderr"
 }
 # gl_diff <what> <got> <wanted>: adds "what is <got>, wanted <wanted>" to the caller's why
@@ -302,7 +302,7 @@ expect_gate_level_runs() {
   shift 4
   for arg in "$@"; do [ "${arg}" = --no-regen ] && regen=0; done
   make_pdk "${libs_ref}"
-  run_gate_level "${reply}" 0 7 "$@"; rc=$?
+  run_gate_level "${reply}" 0 "$@"; rc=$?
   if [ "${regen}" -eq 1 ]; then
     regen_out="
 == regenerating gadget_post_route.v from the layout extraction ==
@@ -356,7 +356,7 @@ ${GLV}/spice_to_verilog.py"
 expect_gate_level_stops() {
   local label="$1" reply="$2" pdk_rc="$3" want_err="$4" want_py="-c" rc why
   [ "${pdk_rc}" -eq 0 ] || want_py=""
-  run_gate_level "${reply}" "${pdk_rc}" 7; rc=$?
+  run_gate_level "${reply}" "${pdk_rc}"; rc=$?
   why=""
   [ "${rc}" -eq 1 ] || why="exit ${rc}, wanted 1"
   gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" "${want_err}"
