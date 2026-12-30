@@ -692,10 +692,15 @@ for installer in "${CI_INSTALLERS[@]}"; do
   fi
 done
 
-# Regression: fixed workflow fixtures (never edits of the real workflow, so a
-# formatting change to ci.yml cannot make a control a no-op). The target job
-# gets the variant's step; the other required jobs get the plain call.
-fixture_step() { # $1 = installer, $2 = variant; the target job's step lines
+# Regression: one fixed workflow fixture (never an edit of the real workflow,
+# so a formatting change to ci.yml cannot make a control a no-op), with one job
+# per command variant and, in each job, that variant's step for each installer.
+# Read once per installer, the rejected jobs must be exactly the rejected
+# variants: an accepted form that is flagged and a rejected form that passes
+# both change the list. The KLT installer's steps in the `plain` and `none`
+# jobs are swapped, so the two installers expect different lists and a parser
+# that reads the wrong installer's lines fails.
+fixture_step() { # $1 = installer, $2 = variant; that variant's step lines
   local inst="$1"
   case "$2" in
     plain)    printf '      - run: ./%s\n' "${inst}" ;;
@@ -712,31 +717,34 @@ fixture_step() { # $1 = installer, $2 = variant; the target job's step lines
     none)     printf '      - run: echo hi\n' ;;
   esac
 }
-wiring_fixture() { # $1 = installer, $2 = target job, $3 = variant; prints wiring_failures for the fixture
-  local f="${SANDBOX}/ci-fixture.yml" j
-  { printf 'name: ci\non: [push]\njobs:\n'
-    for j in "${CI_JOBS[@]}"; do
-      printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${j}"
-      if [ "${j}" = "$2" ]; then fixture_step "$1" "$3"; else fixture_step "$1" plain; fi
-    done
-  } > "${f}"
-  wiring_failures "${f}" "$1"
-}
-for installer in "${CI_INSTALLERS[@]}"; do
-  for job in "${CI_JOBS[@]}"; do
-    for v in plain spaced quoted bare block; do
-      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
-      if [ -z "${w}" ]; then ok "wiring check accepts ${job} with ${installer} as a '${v}' run step"
-      else no "wiring check accepts ${job} with ${installer} as a '${v}' run step" "got: ${w}"; fi
-    done
-    for v in echo twice twosteps envblock envinline comment none; do
-      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
-      case "${w}" in
-        *"${job}"*) ok "wiring check rejects ${job} with a '${v}' ${installer} step" ;;
-        *) no "wiring check rejects ${job} with a '${v}' ${installer} step" "got: ${w:-<pass>}" ;;
-      esac
+WIRING_ACCEPTED=(plain spaced quoted bare block)
+WIRING_REJECTED=(echo twice twosteps envblock envinline comment none)
+WIRING_FIXTURE="${SANDBOX}/ci-fixture.yml"
+{ printf 'name: ci\non: [push]\njobs:\n'
+  for v in "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"; do
+    printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${v}"
+    for installer in "${CI_INSTALLERS[@]}"; do
+      form="${v}"
+      if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+        case "${v}" in plain) form=none ;; none) form=plain ;; esac
+      fi
+      fixture_step "${installer}" "${form}"
     done
   done
+} > "${WIRING_FIXTURE}"
+for installer in "${CI_INSTALLERS[@]}"; do
+  expected=("${WIRING_REJECTED[@]}")
+  # The swapped KLT steps: job `plain` is rejected and job `none` is accepted.
+  if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+    expected=(plain "${WIRING_REJECTED[@]:0:${#WIRING_REJECTED[@]}-1}")
+  fi
+  # The subshell swaps the required jobs for the fixture's variant jobs.
+  w="$(CI_JOBS=("${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"); wiring_failures "${WIRING_FIXTURE}" "${installer}")"
+  if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
+    ok "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms"
+  else
+    no "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms" "got: ${w:-<pass>}"
+  fi
 done
 
 out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
