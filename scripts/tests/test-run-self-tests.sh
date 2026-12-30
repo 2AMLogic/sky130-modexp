@@ -170,18 +170,16 @@ assert_contains "(n) the ones before it ran" "RAN first" "$out"
 assert_contains "(o) the failing one is named" "FAIL: verification/test_bbb_broken.py" "$out"
 assert_not_contains "(p) the ones after it did not run" "after" "$out"
 
-new_sandbox
-guarded verification/test_aaa_first.py first
-write_py verification/test_bbb_signal.py \
+# The middle path is already staged and the runner reads its contents from the
+# worktree, so overwriting it is all the signal case needs.
+write_py verification/test_bbb_broken.py \
     'import os, signal' \
     'if __name__ == "__main__":' \
     '    os.kill(os.getpid(), signal.SIGTERM)'
-guarded verification/test_ccc_after.py after
-git -C "$SANDBOX" add -f -- verification
 run_runner
 
 assert_eq "(am) a self-test killed by a signal ends the run with the shell's status for it, 128 + 15" 143 "$rc"
-assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_signal.py exited 143" "$out"
+assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_broken.py exited 143" "$out"
 assert_not_contains "(ao) ...and the ones after it did not run" "after" "$out"
 
 # ---------------------------------------------------------------------------
