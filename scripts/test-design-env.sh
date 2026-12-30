@@ -868,16 +868,16 @@ broken_pin_cases cocotb COCOTB_VERSION "${COCOTB_PIN_CONSUMERS[@]}"
 
 # The helper itself must travel with each of them: with scripts/pin-env.sh
 # gone from the sandbox, each stops with exit 1 and says why.
+mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
 for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
-  mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
   out="$(run_entry_point "${entry_point}")"; rc=$?
-  mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
   if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
     ok "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why"
   else
     no "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
   fi
 done
+mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 
 echo "-- setup-env.sh pip retry hint --"
 
