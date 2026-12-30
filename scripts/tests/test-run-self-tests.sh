@@ -73,8 +73,7 @@ require_executable_runner "$RUNNER"
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 REAL_GIT="$(command -v git)"
 
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+create_tmproot
 
 write_py() { # <path relative to the sandbox> <source lines...>
     local rel=$1

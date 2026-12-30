@@ -49,8 +49,7 @@ RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
 
 require_executable_runner "$RUNNER"
 
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+create_tmproot
 
 # ---------------------------------------------------------------------------
 # Sandbox: a fake consumer repo with a fake suite directory and both manifests.
