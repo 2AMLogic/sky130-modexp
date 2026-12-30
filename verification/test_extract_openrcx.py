@@ -28,12 +28,14 @@ Cases:
     every `docker run` argv (the version call and one per corner); the
     query alone prints the same and calls no Docker; the schema, summary
     keys, version, hashes and per-corner results are otherwise as before;
- 2. the version call's `docker run` argv, pinned whole (platform, both
-    mounts, working directory, forwarded env allowlist, reference, script,
-    arguments), and `OPENROAD_DOCKER_MOUNT` as the mount and working
-    directory;
+ 2. the version call's `docker run` argv, taken from the first extraction
+    and pinned whole (platform, both mounts, working directory, forwarded
+    env allowlist, reference, script, arguments), one `docker info` before
+    each of that extraction's `docker run` calls, and
+    `OPENROAD_DOCKER_MOUNT` as the mount and working directory;
  3. the query alone, from a directory of its own, against tripwire `docker`
-    and `klt` executables that are never called;
+    and `klt` executables that are never called (this is also case 1's query
+    with neither override set);
  4. the query and the version call through the `openroad` symlink
     `scripts/setup-env.sh` installs, with an override;
  5. `--print-image-reference` with another argument is forwarded to OpenROAD
@@ -330,7 +332,8 @@ def main() -> int:
                   [summary.get("openroad", {}).get(k) for k in ("image", "digest")] == [image, digest],
                   json.dumps(summary.get("openroad")))
 
-            calls = docker_runs(logged(docker_log))
+            transcript = logged(docker_log)
+            calls = docker_runs(transcript)
             wanted = [["-version"]] + [["-no_init", "-exit", str(out_dir / f"widget_openrcx_{c}.tcl")]
                                        for c in CORNERS]
             check(f"{label}: every docker run named {ref} -- the version call and one per corner",
@@ -363,19 +366,19 @@ def main() -> int:
                       for c in CORNERS),
                   json.dumps(summary)[:600])
 
-            fresh()
-            rc, out, err = run([str(wrapper), "--print-image-reference"], env(overrides, [tripwire]))
-            check(f"{label}: query alone prints {ref} and calls no Docker",
-                  rc == 0 and out == ref + "\n" and not err and not tripped(tripwire_log),
-                  f"rc={rc} stdout={out!r} stderr={err!r} tripwire={tripped(tripwire_log)}")
+            # The query with neither override set is case 3, above.
+            if overrides:
+                fresh()
+                rc, out, err = run([str(wrapper), "--print-image-reference"], env(overrides, [tripwire]))
+                check(f"{label}: query alone prints {ref} and calls no Docker",
+                      rc == 0 and out == ref + "\n" and not err and not tripped(tripwire_log),
+                      f"rc={rc} stdout={out!r} stderr={err!r} tripwire={tripped(tripwire_log)}")
 
             if index == 0:
                 # 2. The version call's whole docker argv.
-                fresh()
-                rc, out, err = run([str(wrapper), "-version"], env({}, [stubs]), cwd=str(repo))
-                first = [argv for argv in logged(docker_log) if argv[0] == "run"]
+                first = [argv for argv in transcript if argv[0] == "run"][:1]
                 check("version call: the whole docker run argv is as pinned",
-                      rc == 0 and last_line(out) == VERSION and first == [[
+                      first == [[
                           "run", "--rm", "--platform", "linux/amd64",
                           "-v", f"{repo}:{repo}", "-v", f"{pdk}:{pdk}",
                           "-w", str(repo),
@@ -383,8 +386,10 @@ def main() -> int:
                           default_ref,
                           "bash", "-lc", OPENROAD_SCRIPT, "bash", "-version",
                       ]], json.dumps(first))
-                check("version call: docker info was asked once per invocation",
-                      [argv for argv in logged(docker_log) if argv[0] == "info"] == [["info"]])
+                check("docker info was asked once before each docker run",
+                      transcript[0::2] == [["info"]] * len(wanted)
+                      and [argv[0] for argv in transcript[1::2]] == ["run"] * len(wanted),
+                      json.dumps([argv[:1] for argv in transcript]))
 
                 fresh()
                 mount = root / "elsewhere"
