@@ -721,14 +721,6 @@ for installer in "${CI_INSTALLERS[@]}"; do
   fi
 done
 
-out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
-  ok "${COCOTB_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
-else
-  no "${COCOTB_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}" \
-    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
-fi
-
 # One bump case (issue #849). With every other sandbox pin file still the
 # repo's copy after the bump -- checked, not assumed -- it is the one
 # rewritten pin that the installer and setup-env.sh see moved, so the "only
@@ -772,32 +764,36 @@ pin_bump_case "${COCOTB_INSTALLER}" cocotb cocotb COCOTB_VERSION "${PINNED_COCOT
 
 echo "-- shared klt CI installer (scripts/install-klt.sh) --"
 
-out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
-  ok "${KLT_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored)"
-else
-  no "${KLT_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub" \
-    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
-fi
-
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
 pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER}" "${BUMPED_KLT_VER}"
 
 # Both installers install through pin_env_ci_install, the one CI pip step in
-# scripts/pin-env.sh (issue #856), so pip's failure is the installer's: when
-# pip refuses the install, each exits with pip's status -- 3 here, not the
-# FATAL 1 of a broken pin -- after that one command and before anything else,
-# klt's version probe included, runs.
-for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
-             "scripts/install-klt.sh klayout-tools==${PINNED_KLT_VER}"; do
+# scripts/pin-env.sh (issue #856). On success each runs that one pip command,
+# followed for klt alone by its version probe; the ambient pin variables
+# run_installer sets are ignored. pip's failure is the installer's: when pip
+# refuses the install, each exits with pip's status -- 3 here, not the FATAL 1
+# of a broken pin -- after that one command and before anything else, klt's
+# version probe included, runs.
+for entry in "${COCOTB_INSTALLER} cocotb==${PINNED_COCOTB_VER}" \
+             "${KLT_INSTALLER} klayout-tools==${PINNED_KLT_VER}"; do
   read -r installer requirement <<< "${entry}"
+  pip_line="$(ci_pip_cmd "${requirement}")"
+  transcript="${pip_line}"
+  [ "${installer}" != "${KLT_INSTALLER}" ] || transcript+=$'\nklt 0.0.0-stub'
+  out="$(run_installer "${installer}")"; rc=$?
+  name="${installer} (both CI jobs' install) exits 0 and its whole stub transcript is ${transcript//$'\n'/, then } (pin from scripts/, ambient value ignored)"
+  if [ "${rc}" -eq 0 ] && [ "${out}" = "${transcript}" ]; then
+    ok "${name}"
+  else
+    no "${name}" "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
+  fi
   # 3 is a status no FATAL path uses
   out="$(run_installer "${installer}" 3)"; rc=$?
-  if [ "${rc}" -eq 3 ] && [ "${out}" = "$(ci_pip_cmd "${requirement}")" ]; then
-    ok "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  name="${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  if [ "${rc}" -eq 3 ] && [ "${out}" = "${pip_line}" ]; then
+    ok "${name}"
   else
-    no "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it" \
-      "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+    no "${name}" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
   fi
 done
 
