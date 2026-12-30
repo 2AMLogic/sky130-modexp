@@ -186,21 +186,27 @@ def copy_fixture_repo(base: Path, tmp: Path) -> Path:
 
 
 def run_linter(
-    repo: Path, base_ref: str = BASE_REF, script: Path | None = None
+    cwd: Path,
+    base_ref: str = BASE_REF,
+    script: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
-    """Run the fixture's copied linter (or `script`, a driver placed beside
-    it) with the flags CI uses; returns its exit code and combined output."""
+    """Run the linter from `cwd` with the flags CI uses; returns its exit code
+    and combined output. The linter is the copy in the fixture repo at `cwd`
+    unless `script` names another one (a nested copy, or a driver placed
+    beside it). `env`, if given, replaces the inherited environment."""
     result = subprocess.run(
         [
             sys.executable,
-            str(script or repo / "verification" / "check_records.py"),
+            str(script or cwd / "verification" / "check_records.py"),
             "--base-ref",
             base_ref,
             "--require-append-only",
         ],
-        cwd=repo,
+        cwd=cwd,
         capture_output=True,
         text=True,
+        env=env,
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -311,21 +317,6 @@ def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
         repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
         "fixture: supersede the first record", rtl=new_rtl,
     )
-
-
-def case_shared_input_stale_for_each_live_record(repo: Path) -> None:
-    """Two live records minted against different earlier revisions of one
-    file (the semantic-merge shape `verification/README.md` describes) are
-    each compared against that file's one current digest: both go stale, and
-    each diagnostic carries its own record's recorded hash."""
-    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
-    _add_record(
-        repo, "20260119-000000-abc1234", None, "fixture: record minted against v2",
-        rtl=V2_RTL,
-    )
-    (repo / "rtl" / "dut.v").write_text(V3_RTL, encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
 
 
 def case_missing_input_reported_per_record(repo: Path) -> None:
@@ -716,15 +707,6 @@ CASES = [
         "PASS: all records valid",
     ),
     (
-        "two live records stale on one shared input each report their own diagnostic",
-        case_shared_input_stale_for_each_live_record,
-        1,
-        (
-            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V3_RTL),
-            stale_diagnostic("20260119-000000-abc1234", V2_RTL, V3_RTL),
-        ),
-    ),
-    (
         "a cited input missing from the working tree is reported by each record citing it",
         case_missing_input_reported_per_record,
         1,
@@ -915,21 +897,11 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     nested.mkdir()
     shutil.copyfile(LINTER, nested / "check_records.py")
     shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-    args = ["--base-ref", BASE_REF, "--require-append-only"]
-
-    def run(script: Path, cwd: Path, env_root: Path | None = None):
-        env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        if env_root is not None:
-            env["REPO_ROOT"] = str(env_root)
-        res = subprocess.run(
-            [sys.executable, str(script), *args],
-            cwd=cwd, capture_output=True, text=True, env=env,
-        )
-        return res.returncode, res.stdout + res.stderr
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
 
     # Run from outside the repo: git toplevel comes from the script's own
     # directory, not the caller's cwd, and the enclosing repo is linted.
-    rc, out = run(nested / "check_records.py", repo.parent)
+    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
     if (
         rc != 0
         or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
@@ -940,7 +912,11 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     # records dir must fail, proving the override is honoured.
     empty = repo.parent / "empty"
     empty.mkdir()
-    rc, out = run(nested / "check_records.py", repo, env_root=empty)
+    rc, out = run_linter(
+        repo,
+        script=nested / "check_records.py",
+        env={**env, "REPO_ROOT": str(empty)},
+    )
     if rc == 0:
         problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
@@ -1090,11 +1066,14 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     invocation, and only the digest is shared: each record is still compared
     against its own recorded hash and keeps its own diagnostic. The fixture's
     record was minted against the committed RTL and a second live record
-    against a later revision, so with that revision checked out the first is
-    stale and the second fresh; once the driver edits the source again, both
-    are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()` twice in one
-    process to prove the lookup is per invocation: the second call must hash
-    the edited file again, not reuse the first call's digest."""
+    against a later revision (the semantic-merge shape
+    `verification/README.md` describes), so with that revision checked out the
+    first is stale and the second fresh; once the driver edits the source
+    again, both are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()`
+    twice in one process to prove the lookup is per invocation: the second
+    call must hash the edited file again, not reuse the first call's digest.
+    That edit is then committed and the stock CLI run on it: it must fail with
+    both records' diagnostics."""
     problems = []
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
@@ -1125,7 +1104,10 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
             )
 
     minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
-    edited_rtl = (repo / "rtl" / "dut.v").read_text(encoding="utf-8")
+    both_stale = (
+        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V3_RTL),
+        stale_diagnostic("20260119-000000-abc1234", V2_RTL, V3_RTL),
+    )
     for substring in (
         # first invocation: the early record is stale, the later one fresh
         "FAIL: 1 record-lint error(s)",
@@ -1133,15 +1115,70 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
         f"OK:   {minted_later.relative_to(repo)}",
         # second invocation: both stale against the edited file
         "FAIL: 2 record-lint error(s)",
-        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, edited_rtl),
-        stale_diagnostic("20260119-000000-abc1234", V2_RTL, edited_rtl),
+        *both_stale,
     ):
         if substring not in output:
             problems.append(f"output missing {substring!r}")
+
+    # Commit the edited source alone: the driver stays out of the index.
+    _git(repo, "add", "rtl/dut.v")
+    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
+    exit_code, output = run_linter(repo)
+    if exit_code != 1:
+        problems.append(
+            f"committed-v3 run exited {exit_code}, expected 1: {output.strip()}"
+        )
+    for substring in both_stale:
+        if substring not in output:
+            problems.append(f"committed-v3 output missing {substring!r}")
+    return problems
+
+
+SEARCH_COUNTING_DRIVER = """\
+import check_records as linter
+
+searched = []
+list_wrap_re = linter._LIST_WRAP_RE
+
+
+class CountingPattern:
+    def search(self, value):
+        searched.append(value)
+        return list_wrap_re.search(value)
+
+
+linter._LIST_WRAP_RE = CountingPattern()
+fields = linter._extract_prose_fields(
+    "- **Inline**: first,\\n  second\\n  prose one\\n  prose, and\\n"
+    "- **Empty**:\\n  alpha\\n  beta\\n"
+)
+print("FIELDS=" + repr(fields))
+print("SEARCHED=" + repr(searched))
+"""
+
+
+def check_list_separator_search_stops_at_first_miss(repo: Path) -> list[str]:
+    """Once a line of an inline field ends without a list separator, the prose
+    after it is skipped without searching again, even if it ends in one. A
+    bullet with no inline text takes its whole block and searches nothing."""
+    driver = repo / "verification" / "count_separator_searches.py"
+    driver.write_text(SEARCH_COUNTING_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+    fields = {"Inline": "first, second", "Empty": "alpha beta"}
+    problems = []
+    if exit_code != 0:
+        problems.append(f"instrumented run exited {exit_code}: {output.strip()}")
+    for substring in (f"FIELDS={fields!r}", f"SEARCHED={['first,', 'second']!r}"):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}: {output.strip()}")
     return problems
 
 
 EXTRA_CHECKS = [
+    (
+        "the list-separator search stops at a field's first miss",
+        check_list_separator_search_stops_at_first_miss,
+    ),
     (
         "nested copy resolves the repo root via git; REPO_ROOT overrides",
         check_nested_copy_resolves_toplevel,

@@ -247,25 +247,19 @@ class Fixture:
         }
         return env
 
-    def launches(self) -> list[dict]:
-        rows = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] \
-            if self.log.exists() else []
-        self.log.unlink(missing_ok=True)
-        return rows
-
 
 FIXTURE_ARGS = ("--rtl", "rtl/tiny.v", "--request", "flow/synthesize-tiny.json")
 
 
-def run_cli(fx: Fixture, cwd: Path, *args: str, **env_extra: str) -> tuple[int, str, list[dict]]:
+def run_cli(fx: Fixture, cwd: Path, *args: str, **env_extra: str) -> tuple[int, str]:
     """Run the real script against the fixture from `cwd` (never the fixture
-    root): `(exit code, combined output, stub launches)`. `FIXTURE_ARGS` come
+    root): `(exit code, combined output)`. `FIXTURE_ARGS` come
     first, so a case's own `--rtl` / `--request` wins argparse's last word."""
     env = fx.env(**env_extra)
     completed = subprocess.run(
         [sys.executable, str(SCRIPT), *FIXTURE_ARGS, *args], capture_output=True, text=True,
         env=env, cwd=cwd)
-    return completed.returncode, completed.stdout + completed.stderr, fx.launches()
+    return completed.returncode, completed.stdout + completed.stderr
 
 
 def unit_cases() -> None:
@@ -396,7 +390,10 @@ def cli_cases() -> None:
         rtl_hash = hashlib.sha256(FIXTURE_RTL.encode("utf-8")).hexdigest()
         work = (fx.root / ".klt" / "synth-order-sensitivity").resolve()
 
-        rc, out, launches = run_cli(fx, cwd, "--seed", "7", "--variants", "3")
+        rc, out = run_cli(fx, cwd, "--seed", "7", "--variants", "3")
+        # Read now: later runs append their own launches to the same log.
+        launches = [json.loads(line) for line in fx.log.read_text(encoding="utf-8").splitlines()] \
+            if fx.log.exists() else []
         report = work / "report.json"
         check("cli: a clean run exits 0 and writes its report into the work dir",
               rc == 0 and report.is_file(), out[-600:])
@@ -487,8 +484,8 @@ def cli_cases() -> None:
         check("cli: nothing was written under rtl/",
               sorted(p.name for p in (fx.root / "rtl").iterdir()) == ["bare.v", "tiny.v"])
 
-        rc2, out2, _ = run_cli(fx, cwd, "--seed", "7", "--variants", "3",
-                               "--work-dir", ".klt/again", "--json", "out.json")
+        rc2, out2 = run_cli(fx, cwd, "--seed", "7", "--variants", "3",
+                              "--work-dir", ".klt/again", "--json", "out.json")
         doc2 = load(fx.root / "out.json")
         check("cli: --json writes the report where asked",
               rc2 == 0 and (fx.root / "out.json").is_file()
@@ -507,13 +504,13 @@ def cli_cases() -> None:
               bool(variants) and len(doc3.get("variants", [])) == len(variants)
               and [v["order"] for v in doc3["variants"][1:]] != [v["order"] for v in variants[1:]])
 
-        _, out4, _ = run_cli(fx, cwd, "--variants", "0", "--work-dir", ".klt/control-only")
+        _, out4 = run_cli(fx, cwd, "--variants", "0", "--work-dir", ".klt/control-only")
         doc4 = load(fx.root / ".klt" / "control-only" / "report.json")
         check("cli: --variants 0 measures the as-written control alone",
               len(doc4["variants"]) == 1 and doc4["summary"]["variant_count"] == 1, out4[-300:])
 
         def refusal(label: str, needle: str, *args: str, **flags: str) -> None:
-            rc, out, _ = run_cli(fx, cwd, *args, **flags)
+            rc, out = run_cli(fx, cwd, *args, **flags)
             check(label, rc == 1 and needle in out, f"rc={rc} output tail {out[-300:]!r}")
 
         refusal("cli: an existing work dir is refused, nothing overwritten", "already exists",

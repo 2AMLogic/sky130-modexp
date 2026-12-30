@@ -99,8 +99,8 @@ and [gate-level verification guide](verification/gate-level/README.md).
 
 What the evidence has to do next is laid out in the T1→T4 ladder at
 [`2AMLogic/klayout-tools`'s `docs/design-evidence-tiers.md`
-(v0.8.0)](https://github.com/2AMLogic/klayout-tools/blob/v0.8.0/docs/design-evidence-tiers.md),
-bundled inside the pinned `klayout-tools==0.8.0` wheel that grades
+(v0.10.15)](https://github.com/2AMLogic/klayout-tools/blob/v0.10.15/docs/design-evidence-tiers.md),
+bundled inside the pinned `klayout-tools==0.10.15` wheel that grades
 [`verification/signoff/tier-report.json`](verification/signoff/tier-report.json).
 
 ## Reproducing it

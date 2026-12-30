@@ -115,7 +115,6 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 from __future__ import annotations
 
 import ast
-import contextlib
 import hashlib
 import json
 import os
@@ -124,8 +123,8 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
 from pathlib import Path
+from unittest import mock
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 
@@ -141,24 +140,6 @@ def record(label: str, ok: bool, detail: str = "") -> None:
         failures.append(label)
         if detail:
             print("  " + detail.strip().replace("\n", "\n  "))
-
-
-@contextlib.contextmanager
-def _env(**overrides: str) -> Iterator[None]:
-    """Overlay `overrides` onto `os.environ` for the duration of the block.
-
-    Restores the whole mapping on exit, including anything added or removed
-    inside the block, so a `CROSS_CHECK_*` value planted here to prove the
-    runner overrides it cannot leak into a later case. The precedence case's
-    resolver probe relies on the same cleanup for its `PATH` and `KLT`.
-    """
-    saved = dict(os.environ)
-    os.environ.update(overrides)
-    try:
-        yield
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
 
 
 def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) -> tuple[int, str]:
@@ -433,7 +414,7 @@ def case_resolve_klt_precedence() -> None:
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
         saved_executable = sys.executable
-        with _env(PATH=path_env):
+        with mock.patch.dict(os.environ, PATH=path_env):
             try:
                 if klt is None:
                     os.environ.pop("KLT", None)
@@ -819,8 +800,13 @@ def case_run_klt_cross_check() -> None:
                 transcript.write_text('{"got": "stale", "want": "stale"}\n')
             # An inherited CROSS_CHECK_* value must lose to what the runner
             # sets for this run; the stub echoes what it actually saw.
-            with _env(STUB_MODE=mode, CROSS_CHECK_SEED="inherited",
-                      CROSS_CHECK_CASES="inherited", CROSS_CHECK_TRANSCRIPT="inherited"):
+            with mock.patch.dict(
+                os.environ,
+                STUB_MODE=mode,
+                CROSS_CHECK_SEED="inherited",
+                CROSS_CHECK_CASES="inherited",
+                CROSS_CHECK_TRANSCRIPT="inherited",
+            ):
                 try:
                     outcome = run_klt_cross_check(
                         str(stub), request, run_dir=run_dir,
@@ -965,8 +951,14 @@ def case_run_klt_functional_verification() -> None:
             what the stub logged for that invocation. `env` is given as an
             overlay on the test's own environment, the way the cross-check
             runner passes its `CROSS_CHECK_*` additions."""
-            with _env(STUB_LOG=str(log), STUB_STDOUT=stdout, STUB_EXIT=str(exit),
-                      STUB_STDERR=stderr, STUB_MARKER="inherited"):
+            with mock.patch.dict(
+                os.environ,
+                STUB_LOG=str(log),
+                STUB_STDOUT=stdout,
+                STUB_EXIT=str(exit),
+                STUB_STDERR=stderr,
+                STUB_MARKER="inherited",
+            ):
                 log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_functional_verification(
@@ -1103,9 +1095,14 @@ def case_run_klt_pdk_find() -> None:
         ):
             """One helper call. Returns `(outcome, call)`: the report or the
             `KltPdkFindError` raised, and what the stub logged for it."""
-            with _env(STUB_LOG=str(log), STUB_EXIT=str(exit), STUB_STDERR=stderr,
-                      STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
-                      STUB_MARKER="inherited"):
+            with mock.patch.dict(
+                os.environ,
+                STUB_LOG=str(log),
+                STUB_EXIT=str(exit),
+                STUB_STDERR=stderr,
+                STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
+                STUB_MARKER="inherited",
+            ):
                 log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_pdk_find(

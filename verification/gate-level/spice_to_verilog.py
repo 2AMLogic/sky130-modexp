@@ -319,11 +319,10 @@ def repo_relative(path: Path) -> str:
 # Conversion
 # --------------------------------------------------------------------------
 class Conversion:
-    def __init__(self, top_pins, instances, subckt_pins, pin_dirs, top_cell):
+    def __init__(self, top_pins, instances, pin_dirs, top_cell):
         self.top_cell = top_cell
         self.top_pins = top_pins
         self.instances = instances
-        self.subckt_pins = subckt_pins
         self.pin_dirs = pin_dirs
 
         self.cell_types = OrderedDict()
@@ -359,8 +358,6 @@ class Conversion:
                 else:
                     readers[net].append((inst, pin))
 
-        self.drivers = drivers
-        self.readers = readers
         self.power_nets = power_nets
         self.signal_nets = signal_nets
 
@@ -622,7 +619,7 @@ def main(argv=None) -> int:
                 f"LEF signal pins {sorted(lef_signal)}"
             )
 
-    conv = Conversion(top_pins, instances, subckt_pins, pin_dirs, args.top)
+    conv = Conversion(top_pins, instances, pin_dirs, args.top)
 
     report_errors = []
     if args.report:
