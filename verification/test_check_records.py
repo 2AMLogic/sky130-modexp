@@ -938,13 +938,14 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
         )
         return res.returncode, res.stdout + res.stderr
 
-    rc, out = run(nested / "check_records.py", repo)
-    if rc != 0 or "verification/records/demo/records/20260101-000000-abc1234.md" not in out:
-        problems.append(f"nested copy did not lint the enclosing repo (exit {rc}): {out.strip()}")
-    # Same bytes, run from outside the repo: git toplevel comes from the
-    # script's own directory, not the caller's cwd.
+    # Run from outside the repo: git toplevel comes from the script's own
+    # directory, not the caller's cwd, and the enclosing repo is linted.
     rc, out = run(nested / "check_records.py", repo.parent)
-    if rc != 0 or "PASS: all records valid" not in out:
+    if (
+        rc != 0
+        or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
+        or "PASS: all records valid" not in out
+    ):
         problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
     # $REPO_ROOT beats the git lookup: pointing it at a repo with no
     # records dir must fail, proving the override is honoured.
