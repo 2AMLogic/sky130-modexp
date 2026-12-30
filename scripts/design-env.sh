@@ -86,9 +86,7 @@ design_env_require_klt() {
   fi
   if [ -x "${REPO_ROOT}/.venv/bin/klt" ]; then
     KLT="${REPO_ROOT}/.venv/bin/klt"
-  elif command -v klt >/dev/null 2>&1; then
-    KLT="$(command -v klt)"
-  else
+  elif ! KLT="$(command -v klt)"; then
     echo "FATAL: no 'klt' found -- set \$KLT, or run ./scripts/setup-env.sh first." >&2
     exit 1
   fi
