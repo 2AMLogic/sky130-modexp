@@ -625,16 +625,12 @@ def main() -> int:
                 problems = refusal_problems(source_root, done, refusal)
             problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
-        environment_cases = [
-            ("a write failure on the snapshot stops the shard before the probes", "write"),
-        ]
-        for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}", probe=True)
-            probe_log = Path(tmp) / f"case-{number}.probe"
-            done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, failed))
-            problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
-            check(f"case {number}: {label}", not problems, "; ".join(problems))
-    total = len(cases) + len(collection_cases) + len(request_cases) + len(environment_cases)
+        total = len(cases) + len(collection_cases) + len(request_cases) + 1
+        source_root = stage(Path(tmp) / f"case-{total}", probe=True)
+        probe_log = Path(tmp) / f"case-{total}.probe"
+        done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, "write"))
+        problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
+        check(f"case {total}: a write failure on the snapshot stops the shard before the probes", not problems, "; ".join(problems))
     print(f"{total - len(failures)}/{total} cases passed")
     return 1 if failures else 0
 
