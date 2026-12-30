@@ -214,11 +214,12 @@ echo "== 3/4 yosys (YoWASP ${YOWASP_YOSYS_VERSION}) =="
 # file. The check below is the load-bearing half -- it verifies the *content*
 # of the WebAssembly module (Yosys + its embedded `abc`), which is the mapper
 # identity `yosys -V` does not expose.
-if ! "${VENV_PY}" -m pip install --quiet "yowasp-yosys==${YOWASP_YOSYS_VERSION}"; then
-  echo "FATAL: failed to install yowasp-yosys==${YOWASP_YOSYS_VERSION} into ${VENV_DIR}."
+YOWASP_REQUIREMENT="yowasp-yosys==${YOWASP_YOSYS_VERSION}"
+if ! "${VENV_PY}" -m pip install --quiet "${YOWASP_REQUIREMENT}"; then
+  echo "FATAL: failed to install ${YOWASP_REQUIREMENT} into ${VENV_DIR}."
   echo "  -> common causes: no network access to PyPI, or a proxy that"
   echo "     rejects the ~40 MB wheel download."
-  pip_retry_hint "yowasp-yosys==${YOWASP_YOSYS_VERSION}"
+  pip_retry_hint "${YOWASP_REQUIREMENT}"
   exit 1
 fi
 
