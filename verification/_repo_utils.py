@@ -95,6 +95,7 @@ def find_repo_root(*, strict: bool = True) -> Path | None:
 
 
 _REPO_ROOT_CACHE: Path | None = None
+_VENV_PYTHON_RELPATH = Path(".venv", "bin", "python3")
 
 
 def _repo_root() -> Path:
@@ -117,7 +118,7 @@ def __getattr__(name: str):
     if name == "REPO_ROOT":
         return _repo_root()
     if name == "VENV_PYTHON":
-        return _repo_root() / ".venv" / "bin" / "python3"
+        return _repo_root() / _VENV_PYTHON_RELPATH
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -191,7 +192,7 @@ def reexec_into_venv_if_needed(script_path: Path, no_reexec_env: str) -> None:
     except ImportError:
         pass
 
-    venv_python = globals().get("VENV_PYTHON") or _repo_root() / ".venv" / "bin" / "python3"
+    venv_python = globals().get("VENV_PYTHON") or _repo_root() / _VENV_PYTHON_RELPATH
     if not venv_python.exists():
         return
     # Compare the interpreter *directory*, not the resolved binary: a venv's
