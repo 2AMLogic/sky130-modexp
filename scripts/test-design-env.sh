@@ -275,17 +275,6 @@ make_pdk() {
   : > "${hd}/verilog/sky130_fd_sc_hd.v"
   : > "${hd}/lef/sky130_fd_sc_hd.lef"
 }
-# reply_ok <file> <libs.ref> <version>: a well-formed `klt pdk find` report
-reply_ok() {
-  python3 - "$1" "$2" "$3" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-report = {"assets": {"libs_ref": sys.argv[2]}, "version": sys.argv[3]}
-Path(sys.argv[1]).write_text(json.dumps(report))
-PY
-}
 # run_gate_level <reply file> <klt pdk find exit> <simulator exit> [runner options...]: the
 # sandbox's run-gate-level-sim.sh against the stubs, on a fresh scratch directory holding its
 # stdout and stderr and the stubs' logs. TMPDIR is a subdirectory of it, so a record file the
@@ -304,16 +293,16 @@ run_gate_level() {
 gl_diff() {
   [ "$2" = "$3" ] || why="${why:+${why}; }$1 is $(printf '%q' "$2"), wanted $(printf '%q' "$3")"
 }
-# expect_gate_level_runs <label> <libs.ref> <format> [runner options...]: a usable reply carries
-# the runner through to the simulator -- exit 7, the simulator stub's own status -- with the
-# path intact, after exactly one decode; the netlist is regenerated unless --no-regen is given
+# expect_gate_level_runs <label> <reply file> <libs.ref> <format> [runner options...]: a usable
+# reply carries the runner through to the simulator -- exit 7, the simulator stub's own status
+# -- with the path intact, after exactly one decode; the netlist is regenerated unless
+# --no-regen is given
 expect_gate_level_runs() {
-  local label="$1" libs_ref="$2" format="$3" regen=1 arg rc why regen_out=""
-  shift 3
+  local label="$1" reply="$2" libs_ref="$3" format="$4" regen=1 arg rc why regen_out=""
+  shift 4
   for arg in "$@"; do [ "${arg}" = --no-regen ] && regen=0; done
   make_pdk "${libs_ref}"
-  reply_ok "${GL}/reply.json" "${libs_ref}" "stub v1"
-  run_gate_level "${GL}/reply.json" 0 7 "$@"; rc=$?
+  run_gate_level "${reply}" 0 7 "$@"; rc=$?
   if [ "${regen}" -eq 1 ]; then
     regen_out="
 == regenerating gadget_post_route.v from the layout extraction ==
@@ -387,11 +376,37 @@ expect_gate_level_stops() {
   fi
 }
 
+# The generated `klt pdk find` reports, written in one interpreter run: the two
+# usable ones (reply-space.json, reply-newline.json), the one with no version,
+# and one per field and character Bash cannot be handed intact. The text ahead
+# of each bad character names the installed PDK tree, so a truncated path would
+# be linked.
+python3 - "${GL}" "${GL}/pdk libs" "${GL}/pdk libs"$'\n'"ref" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+out, space, newline = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+
+
+def write(name, libs_ref, version="stub v1"):
+    report = {"assets": {"libs_ref": libs_ref}}
+    if version is not None:
+        report["version"] = version
+    (out / name).write_text(json.dumps(report))
+
+
+write("reply-space.json", space)
+write("reply-newline.json", newline)
+write("reply-no-version.json", space, version=None)
+for kind, char in (("NUL", "\0"), ("surrogate", "\ud800")):
+    write(f"reply-libs_ref-{kind}.json", space + char + "suffix")
+    write(f"reply-version-{kind}.json", space, "stub v1" + char + "suffix")
+PY
+
 # The reply the issue found: a usable library path and no version. The PDK
 # tree exists, so only the reply can be what stops the runner.
 make_pdk "${GL}/pdk libs"
-python3 -c 'import json, sys; print(json.dumps({"assets": {"libs_ref": sys.argv[1]}}))' \
-  "${GL}/pdk libs" > "${GL}/reply-no-version.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
   "${GL}/reply-no-version.json" 0 \
   'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
@@ -403,24 +418,13 @@ printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-
 expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
   "${GL}/reply-libs-ref-not-a-path.json" 0 \
   'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report names no `assets.libs_ref` -- run ./scripts/setup-env.sh.'
-# A field Bash cannot be handed intact. The text ahead of each bad character
-# names the installed PDK tree, so a truncated path would be linked.
-for bad in 'libs_ref NUL 0' 'version NUL 0' 'libs_ref surrogate 55296' 'version surrogate 55296'; do
-  read -r field kind code <<< "${bad}"
-  python3 - "${GL}/reply-unhandable.json" "${GL}/pdk libs" "${field}" "${code}" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-values = {"libs_ref": sys.argv[2], "version": "stub v1"}
-values[sys.argv[3]] += chr(int(sys.argv[4])) + "suffix"
-report = {"assets": {"libs_ref": values["libs_ref"]}, "version": values["version"]}
-Path(sys.argv[1]).write_text(json.dumps(report))
-PY
+# A field Bash cannot be handed intact.
+for bad in 'libs_ref NUL' 'version NUL' 'libs_ref surrogate' 'version surrogate'; do
+  read -r field kind <<< "${bad}"
   name="${field}"
   [ "${field}" = version ] || name="assets.${field}"
   expect_gate_level_stops "run-gate-level-sim.sh: a reply with a ${kind} in ${name}" \
-    "${GL}/reply-unhandable.json" 0 \
+    "${GL}/reply-${field}-${kind}.json" 0 \
     'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
 done
 # A failed lookup keeps its own message, with klt's diagnosis passing through.
@@ -433,9 +437,9 @@ FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
 # file checks, the links and the regeneration use, and the run ends with the
 # simulator's own exit status.
 expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a space" \
-  "${GL}/pdk libs" json
+  "${GL}/reply-space.json" "${GL}/pdk libs" json
 expect_gate_level_runs "run-gate-level-sim.sh --no-regen --format=text: a reply whose libs.ref has a space and a newline" \
-  "${GL}/pdk libs"$'\n'"ref" text --no-regen --format=text
+  "${GL}/reply-newline.json" "${GL}/pdk libs"$'\n'"ref" text --no-regen --format=text
 
 # Assert a pin file, sourced by itself in a clean shell (empty environment and
 # PATH), succeeds and sets its variable. The value lands in <result var> for the
