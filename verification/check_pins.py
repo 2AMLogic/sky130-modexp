@@ -290,6 +290,18 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     pin_values = set(setup_pins.values())
     if klt_version:
         pin_values.add(klt_version)
+    # (spec regex, package, pin source, constant, pinned value), in report order.
+    package_specs = (
+        (KLT_SPEC, "klayout-tools", KLT_PIN_REL, "KLT_VERSION", klt_version),
+        (
+            YOWASP_SPEC,
+            "yowasp-yosys",
+            SCRIPT_REL,
+            "YOWASP_YOSYS_VERSION",
+            setup_pins.get("YOWASP_YOSYS_VERSION"),
+        ),
+        (COCOTB_SPEC, "cocotb", COCOTB_PIN_REL, "COCOTB_VERSION", cocotb_version),
+    )
     for row in rows:
         component = _first_cell(row)
         if component.startswith(EXTERNALLY_PINNED_ROWS):
@@ -300,25 +312,13 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
                     f"{DOC_REL}: row '{component}' names {tok}, which matches no "
                     f"pin constant in {SCRIPT_REL} (stale or unsynced pin)"
                 )
-        for ver in sorted(set(KLT_SPEC.findall(row))):
-            if ver != klt_version:
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names klayout-tools=={ver}, but "
-                    f"{KLT_PIN_REL} pins KLT_VERSION={klt_version!r}"
-                )
-        for ver in sorted(set(YOWASP_SPEC.findall(row))):
-            if ver != setup_pins.get("YOWASP_YOSYS_VERSION"):
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names yowasp-yosys=={ver}, but "
-                    f"{SCRIPT_REL} pins YOWASP_YOSYS_VERSION="
-                    f"{setup_pins.get('YOWASP_YOSYS_VERSION')!r}"
-                )
-        for ver in sorted(set(COCOTB_SPEC.findall(row))):
-            if ver != cocotb_version:
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names cocotb=={ver}, but "
-                    f"{COCOTB_PIN_REL} pins COCOTB_VERSION={cocotb_version!r}"
-                )
+        for spec, package, source, name, pinned in package_specs:
+            for ver in sorted(set(spec.findall(row))):
+                if ver != pinned:
+                    errors.append(
+                        f"{DOC_REL}: row '{component}' names {package}=={ver}, but "
+                        f"{source} pins {name}={pinned!r}"
+                    )
     return errors, notes
 
 
