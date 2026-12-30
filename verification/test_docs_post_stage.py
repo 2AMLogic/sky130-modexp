@@ -31,12 +31,12 @@ The hook's contract, each part held to here:
 Method: lay out a throwaway checkout -- the real hook, the real
 `scripts/pin-env.sh`, `scripts/klt-pin.sh` and `inventory-item10.json`, a
 stand-in for every path the inventory attests, and a placeholder envelope --
-as a git repository with one commit. That seed is built once, as is one
-directory of symlinks to the allowlisted host commands (`TOOLS`); every case
-copies the seed, `.git` included, and runs the real hook in its own copy as a
-child with a fixture-only environment: a `$PATH` of that shared directory,
-plus its own stub directory holding `uvx` for the cases that leave `$KLT`
-unset, so no host `klt` or `uvx` can be reached. The stub `klt` answers
+as a git repository with one commit. That seed is built once, as are one
+directory of symlinks to the allowlisted host commands (`TOOLS`) and one of
+stub `klt` and `uvx`; every case copies the seed, `.git` included, and runs
+the real hook in its own copy as a child with a fixture-only environment: a
+`$PATH` of the tool directory, preceded by the stub directory except in the
+no-`uvx` case, so no host `klt` or `uvx` can be reached. The stub `klt` answers
 `--version` and the one `signoff --attest` argv and hard-errors on anything
 else; like the pinned klt it prints its report to stdout and writes the
 envelope only on a pass (exit 3 on a failing check). The expected release is
@@ -218,10 +218,21 @@ def build_tools(root: Path) -> Path:
     return tools
 
 
-class Fixture:
-    """One case's private copy of the seed checkout, with its own stubs."""
+def build_stubs(root: Path) -> Path:
+    """The directory of stub `klt` and `uvx` that every case shares."""
+    stubs = root / "stubs"
+    stubs.mkdir()
+    for name, text in (("klt", STUB_KLT), ("uvx", STUB_UVX)):
+        path = stubs / name
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+    return stubs
 
-    def __init__(self, root: Path, seed: Path, tools: Path, klt_ver: str) -> None:
+
+class Fixture:
+    """One case's private copy of the seed checkout, home, scratch and logs."""
+
+    def __init__(self, root: Path, seed: Path, tools: Path, stubs: Path, klt_ver: str) -> None:
         self.klt_ver = klt_ver
         self.repo = root / "checkout"
         self.home = root / "home"
@@ -230,21 +241,13 @@ class Fixture:
         self.hook = self.repo / HOOK_REL
         self.envelope = self.repo / ENVELOPE_REL
         self.tools = tools
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        self.stub_klt = self._install(self.bin / "klt", STUB_KLT)
-        self._install(self.bin / "uvx", STUB_UVX)
+        self.stubs = stubs
+        self.stub_klt = stubs / "klt"
         self.tmp = root / "tmp"
         self.tmp.mkdir()
         self.uvx_dirs_log = root / "uvx-dirs.log"
         self.klt_log = root / "klt.log"
         self.uvx_log = root / "uvx.log"
-
-    @staticmethod
-    def _install(path: Path, text: str) -> Path:
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
-        return path
 
     def git(self, *args: str) -> None:
         _git(self.repo, self.home, *args)
@@ -259,12 +262,12 @@ class Fixture:
         """Run the real hook in the checkout; return (exit status, stdout, stderr).
 
         The child's whole environment is the fixture's: a `$PATH` holding
-        only the shared tool directory and, when `uvx` is set, the stub directory,
-        what the stubs read, and `$KLT` when the case gives one. Nothing is
+        only the shared tool directory and, when `uvx` is set, the shared stub
+        directory, what the stubs read, and `$KLT` when the case gives one. Nothing is
         inherited, so a host `klt` or `uvx` is unreachable whatever is
         installed."""
         env = {
-            "PATH": os.pathsep.join(([str(self.bin)] if uvx else []) + [str(self.tools)]),
+            "PATH": os.pathsep.join(([str(self.stubs)] if uvx else []) + [str(self.tools)]),
             "HOME": str(self.home), "TMPDIR": str(self.tmp),
             "STUB_UVX_DIRS": str(self.uvx_dirs_log),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C",
@@ -545,8 +548,9 @@ def main() -> int:
         try:
             seed = build_seed(Path(seed_dir).resolve(), hygiene)
             tools = build_tools(Path(seed_dir).resolve())
+            stubs = build_stubs(Path(seed_dir).resolve())
         except Exception:
-            check("the seed checkout and tool directory can be built", False, traceback.format_exc(limit=3))
+            check("the seed checkout, tool and stub directories can be built", False, traceback.format_exc(limit=3))
             print()
             print(f"{len(failures)} check(s) FAILED")
             return 1
@@ -554,7 +558,7 @@ def main() -> int:
         def run(name: str, body, *extra) -> None:
             with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
                 try:
-                    body(Fixture(Path(td).resolve(), seed, tools, klt_ver), *extra)
+                    body(Fixture(Path(td).resolve(), seed, tools, stubs, klt_ver), *extra)
                 except Exception:
                     check(f"{name}: no exception", False, traceback.format_exc(limit=3))
 
