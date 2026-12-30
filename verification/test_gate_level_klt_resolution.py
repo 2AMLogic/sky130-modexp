@@ -80,6 +80,7 @@ sys.path.insert(0, str(GATE_LEVEL_DIR))
 
 import gate_level_cross_check as gl  # noqa: E402
 from _check import capture_main, check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 VERSION_STUB = "9.9-pin-stub"
 
@@ -125,15 +126,8 @@ sys.exit(f"stub klt: unexpected argv {argv}")
 '''
 
 
-def _write_exec(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o755)
-    return path
-
-
 def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
-    return _write_exec(
+    return write_executable(
         path,
         STUB_KLT.replace("__LIBS_REF__", repr(str(libs_ref))).replace(
             "__VERSION__", repr(version)
@@ -431,7 +425,7 @@ def main() -> int:
             model.parent.mkdir(parents=True, exist_ok=True)
             model.write_text("// stub\n", encoding="utf-8")
         stub_bin = tmp / "stub-bin"
-        _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+        write_executable(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
 
         _test_compare_rtl_display_path(tmp, stub, stub_bin)
         _test_zero_cases_is_not_a_pass(tmp, stub, stub_bin)

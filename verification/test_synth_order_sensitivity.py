@@ -53,6 +53,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
 from _check import check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
 REAL_RTL = SCRIPT_DIR.parent / "rtl" / "modexp.v"
@@ -200,11 +201,6 @@ sys.exit(1 if os.environ.get("STUB_GIT_NOT_IGNORED") else 0)
 """
 
 
-def write_executable(path: Path, text: str) -> None:
-    path.write_text(text.replace("@@PY@@", sys.executable), encoding="utf-8")
-    path.chmod(0o755)
-
-
 def stub_cells(content_hash_hex: str) -> int:
     """The stub `klt`'s instance count for a source with this sha256."""
     return 700 + int(content_hash_hex[:4], 16) % 40
@@ -236,9 +232,9 @@ class Fixture:
             {**REQUEST, "sources": ["../rtl/bare.v"]}), encoding="utf-8")
         self.bin = tmp / "bin"
         self.bin.mkdir()
-        write_executable(self.bin / "klt", STUB_KLT)
-        write_executable(self.bin / "iverilog", STUB_IVERILOG)
-        write_executable(self.bin / "git", STUB_GIT)
+        write_executable(self.bin / "klt", STUB_KLT.replace("@@PY@@", sys.executable))
+        write_executable(self.bin / "iverilog", STUB_IVERILOG.replace("@@PY@@", sys.executable))
+        write_executable(self.bin / "git", STUB_GIT.replace("@@PY@@", sys.executable))
         self.log = tmp / "stub.log"
 
     def env(self, **flags: str) -> dict[str, str]:
@@ -546,11 +542,11 @@ def cli_cases() -> None:
         (fx.bin / "klt").unlink()
         refusal("cli: no klt anywhere is a FATAL that points at setup-env.sh", "./scripts/setup-env.sh",
                 "--variants", "1", "--work-dir", ".klt/no-klt")
-        write_executable(fx.bin / "klt", STUB_KLT)
+        write_executable(fx.bin / "klt", STUB_KLT.replace("@@PY@@", sys.executable))
         (fx.bin / "iverilog").unlink()
         refusal("cli: no iverilog on PATH is a FATAL that names it", "iverilog",
                 "--variants", "1", "--work-dir", ".klt/no-iverilog")
-        write_executable(fx.bin / "iverilog", STUB_IVERILOG)
+        write_executable(fx.bin / "iverilog", STUB_IVERILOG.replace("@@PY@@", sys.executable))
         check("cli: a pre-flight refusal creates no work dir",
               not any((fx.root / ".klt" / d).exists() for d in
                       ["other", "bare", "none", "no-klt", "no-iverilog"]))

@@ -97,6 +97,7 @@ import traceback
 from pathlib import Path
 
 from _check import check, failures
+from _exec_stub import write_executable
 from check_pins import KLT_PIN_REL, parse_pin_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -223,9 +224,7 @@ def build_stubs(root: Path) -> Path:
     stubs = root / "stubs"
     stubs.mkdir()
     for name, text in (("klt", STUB_KLT), ("uvx", STUB_UVX)):
-        path = stubs / name
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
+        write_executable(stubs / name, text)
     return stubs
 
 
