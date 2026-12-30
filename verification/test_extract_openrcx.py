@@ -72,6 +72,7 @@ WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
 EXTRACTOR = REPO_ROOT / "flow" / "extract-openrcx.sh"
 DESIGN_ENV = REPO_ROOT / "scripts" / "design-env.sh"
 TCL_TEMPLATE = REPO_ROOT / "flow" / "extract-openrcx.tcl"
+DIGEST_HELPER = REPO_ROOT / "verification" / "_repo_utils.py"
 
 VERSION = "STUB-26Q3-1260-g06a5a02279"
 PIN_REV = "0123456789abcdef"
@@ -191,17 +192,18 @@ def write_executable(path: Path, text: str) -> None:
 
 
 def build_scratch(root: Path) -> tuple[Path, Path]:
-    """A scratch checkout of the four files the extractor reads, a synthetic
+    """A scratch checkout of the files the extractor reads, a synthetic
     design, and a PDK tree at the pin its setup-env.sh declares. Returns
     (<repo>, <pdk root>)."""
     repo, pdk = root / "repo", root / "pdk"
-    for directory in ("scripts", "flow", "rtl", "layout", "venv/bin"):
+    for directory in ("scripts", "flow", "rtl", "layout", "verification", "venv/bin"):
         (repo / directory).mkdir(parents=True)
     for source, target in (
         (WRAPPER, repo / "scripts" / "openroad-docker.sh"),
         (EXTRACTOR, repo / "flow" / "extract-openrcx.sh"),
         (DESIGN_ENV, repo / "scripts" / "design-env.sh"),
         (TCL_TEMPLATE, repo / "flow" / "extract-openrcx.tcl"),
+        (DIGEST_HELPER, repo / "verification" / "_repo_utils.py"),
     ):
         shutil.copy(source, target)
     (repo / "scripts" / "setup-env.sh").write_text(f'CIEL_SKY130_VERSION="{PIN_REV}"\n', encoding="utf-8")
@@ -264,12 +266,13 @@ def main() -> int:
         symlink = repo / "venv" / "bin" / "openroad"
 
         # The fixture's inputs are the same in every environment; their digests
-        # are taken here, before any extraction could change one.
+        # are taken here, before any extraction could change one, with hashlib
+        # rather than the helper the extractor uses, so a wrong helper shows.
         sky130 = pdk / "sky130A"
-        def_sha256 = sha256_of(repo / "layout" / "widget.def", prefix=False)
-        lef_sha256 = [sha256_of(sky130 / "libs.ref" / "sky130_fd_sc_hd" / part, prefix=False)
+        def_sha256 = hashlib.sha256((repo / "layout" / "widget.def").read_bytes()).hexdigest()
+        lef_sha256 = [hashlib.sha256((sky130 / "libs.ref" / "sky130_fd_sc_hd" / part).read_bytes()).hexdigest()
                       for part in ("techlef/sky130_fd_sc_hd__nom.tlef", "lef/sky130_fd_sc_hd.lef")]
-        rules_sha256 = {c: sha256_of(sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre", prefix=False)
+        rules_sha256 = {c: hashlib.sha256((sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre").read_bytes()).hexdigest()
                         for c in CORNERS}
 
         def env(overrides: dict[str, str], path: list[Path], **more: str) -> dict[str, str]:
