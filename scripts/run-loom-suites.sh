@@ -168,7 +168,6 @@ if [[ "${#suites[@]}" -eq 0 ]]; then
 fi
 
 overall_fail=0
-ran=()
 skipped=()
 for f in "${suites[@]}"; do
   name=${f##*/}
@@ -187,7 +186,6 @@ for f in "${suites[@]}"; do
     continue
   fi
 
-  ran+=("$name")
   if [[ "$dry_run" -eq 1 ]]; then
     continue
   fi
@@ -212,15 +210,18 @@ for f in "${suites[@]}"; do
     overall_fail=1
   fi
 done
+# Every matched suite that was not skipped counts as run, failures and dry
+# runs included.
+ran_count=$((${#suites[@]} - ${#skipped[@]}))
 
 echo
-echo "Summary: ran ${#ran[@]} suite(s), skipped ${#skipped[@]} suite(s) listed in $excluded_manifest or $consumer_skips"
+echo "Summary: ran $ran_count suite(s), skipped ${#skipped[@]} suite(s) listed in $excluded_manifest or $consumer_skips"
 for s in ${skipped[@]+"${skipped[@]}"}; do
   echo "  not run ($skip_note): $s"
 done
 # Don't let the job go green having run nothing (e.g. a resync that moves every
 # suite in this glob into a skip list).
-if [[ "${#ran[@]}" -eq 0 ]]; then
+if [[ "$ran_count" -eq 0 ]]; then
   echo "::error::no $label suite was run -- $empty_note"
   exit 1
 fi
