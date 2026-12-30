@@ -507,7 +507,9 @@ def main() -> int:
 
         # 7. Raw bytes for digest and size, translated text for the fields.
         # Run before case 6, which replaces the wrapper.
-        mixed = (SPEF.encode("utf-8")
+        # A marker counts only at a line start and with its trailing space: the
+        # first line counts, an embedded token and a tabbed one do not.
+        mixed = ((b"*D_NET first\n" + SPEF.encode("utf-8") + b"// *D_NET embedded\n*D_NET\ttab\n")
                  .replace(VERSION.encode() + b'"\n', VERSION.encode() + b'\xff"\r\n')
                  .replace(b"\n*D_NET a", b"\r*D_NET a")
                  .replace(b"\n*D_NET b", b"\r\n*D_NET b"))
@@ -522,7 +524,7 @@ def main() -> int:
         check("mixed bytes: raw digest and size, translated net count, replacement-decoded version",
               rc == 0
               and [entry.get(k) for k in ("sha256", "size", "d_nets", "version")]
-              == [hashlib.sha256(mixed).hexdigest(), len(mixed), 2, VERSION + "\ufffd"],
+              == [hashlib.sha256(mixed).hexdigest(), len(mixed), 3, VERSION + "\ufffd"],
               f"rc={rc} spef={entry} stderr={err[-300:]}")
 
         # 6. A malformed reply is refused before a previous run's artifacts in
