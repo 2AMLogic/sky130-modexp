@@ -255,7 +255,7 @@ def run_converter(spice: str, report: dict | None, extra=(), top="tiny", lef=FIX
             report_path = workdir / "report.json"
             report_path.write_text(json.dumps(report))
             argv += ["--report", str(report_path)]
-        argv += list(extra)
+        argv.extend(extra)
         proc = subprocess.run(argv, capture_output=True, text=True)
         verilog = out_path.read_text() if out_path.exists() else ""
     return proc.returncode, proc.stdout + proc.stderr, verilog
