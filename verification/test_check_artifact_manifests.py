@@ -37,6 +37,7 @@ GOOD = {
         "uri": f"artifact:evidence/o__r/{SHA[:2]}/{SHA}", "name": "r/a.jsonl",
     }],
 }
+IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
 failures: list[str] = []
 
 
@@ -74,13 +75,11 @@ def run_base_case(
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-        subprocess.run(git + ["config", "user.name", "test"], check=True)
         for rel, data in base.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
         subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-qm", "base"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
         for rel, data in (after or {}).items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -89,7 +88,7 @@ def run_base_case(
         d.mkdir(parents=True, exist_ok=True)
         (d / "t.manifest.json").write_text(json.dumps(GOOD))
         subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-qm", "branch work"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
         proc = subprocess.run(
             [
@@ -115,9 +114,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-        subprocess.run(git + ["config", "user.name", "test"], check=True)
-        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
 
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True)
@@ -125,7 +122,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         (root / "genuine.jsonl").write_bytes(BLOB)
         (root / "link.jsonl").symlink_to("untracked.jsonl")
         subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-qm", "branch work"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
         (root / "untracked.jsonl").write_bytes(BLOB)
 
         proc = subprocess.run(
