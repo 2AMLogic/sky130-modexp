@@ -202,30 +202,25 @@ def _extract_prose_fields(text: str) -> dict:
             continue
         name = m.group(1).strip()
         value = m.group(2).strip()
+        inline = bool(value)
+        parts = [value] if inline else []
         j = i + 1
-        sub_content = []
         while j < len(lines):
             nxt = lines[j]
             continuation = nxt.strip()
             # A blank or non-indented line ends this field's block.
             if not continuation or not nxt.startswith((" ", "\t")):
                 break
-            sub_content.append(continuation)
+            # An empty bullet takes its whole block. When the bullet line
+            # has text, continuation lines still belong to the value while a
+            # list is visibly wrapping (the previous line ends in a list
+            # separator, e.g. a wrapped `Supersedes` id list). Once a line
+            # ends without one, what follows is explanatory prose and stays
+            # out of the value.
+            if not inline or _LIST_WRAP_RE.search(parts[-1]):
+                parts.append(continuation)
             j += 1
-        if not value and sub_content:
-            value = " ".join(sub_content)
-        elif value and sub_content:
-            # The bullet line has text: continuation lines still belong to
-            # the value while a list is visibly wrapping (the previous line
-            # ends in a list separator, e.g. a wrapped `Supersedes` id
-            # list). Once a line ends without one, what follows is
-            # explanatory prose and stays out of the value.
-            parts = [value]
-            for line in sub_content:
-                if not _LIST_WRAP_RE.search(parts[-1]):
-                    break
-                parts.append(line)
-            value = " ".join(parts)
+        value = " ".join(parts)
         fields[name] = value
         i = j
     return fields
