@@ -60,18 +60,17 @@ mkdir -p "$SANDBOX/suites"
 make_suite() { # <name> <exit-code> [marker]
     local name=$1 rc=$2 marker=${3:-}
     cat >"$SANDBOX/suites/$name" <<EOF
-#!/usr/bin/env bash
 echo "output of $name"
 ${marker:+touch "\$MARKER_DIR/$marker"}
 exit $rc
 EOF
-    chmod +x "$SANDBOX/suites/$name"
 }
 
 # Glob order is lexical, so these names fix the execution order:
-#   test-a (pass) -> test-b (FAIL) -> test-c (pass) -> test-d (pass)
+#   test-a (pass) -> test-b -> test-c (pass) -> test-d (pass)
+# test-b passes for phase A and is rewritten to FAIL right after it.
 make_suite test-a.sh 0 ran-a
-make_suite test-b.sh 1 ran-b
+make_suite test-b.sh 0 ran-b
 make_suite test-c.sh 0 ran-c
 make_suite test-d.sh 0 ran-d
 
@@ -137,7 +136,6 @@ echo "(A) happy path: no skips, every suite runs, exit 0"
 fresh_markers
 printf '# empty\n' >"$SANDBOX/empty-excluded.txt"
 printf '# empty\n' >"$SANDBOX/empty-consumer.txt"
-make_suite test-b.sh 0 ran-b   # temporarily make the failing suite pass
 out=$(run_runner --excluded-manifest empty-excluded.txt --consumer-skips empty-consumer.txt)
 rc=$?
 assert_eq "(a) exit 0 when every suite passes" "0" "$rc"
@@ -151,7 +149,7 @@ assert_not_contains "(g) no ::error:: line" "::error::" "$out"
 for m in ran-a ran-b ran-c ran-d; do
     if [[ -f "$MARKER_DIR/$m" ]]; then ok "(h) $m executed"; else bad "(h) $m executed" "marker absent"; fi
 done
-make_suite test-b.sh 1 ran-b   # restore the failing suite
+make_suite test-b.sh 1 ran-b   # from here on the mid-list suite fails
 
 # ---------------------------------------------------------------------------
 echo "(B) the #107 invariant: a mid-list failure must not stop later suites"
