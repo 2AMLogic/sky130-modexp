@@ -430,9 +430,6 @@ class Staged:
     # The submit command as the CLI printed it.
     printed_command: str = ""
     archive_path: Path | None = None
-    # The sealed directory the printed command runs in (`seal`), for a
-    # case that staged.
-    shell_dir: Path | None = None
     # The `$KLT` the stager was given, when it was given one.
     override: str = ""
     # Whether a second, working `klt` candidate was started, and whether `--out` was created.
@@ -515,9 +512,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     checkout's `.venv/bin/klt`; `path` leaves `$KLT` unset with the stub the
     only `klt` on `$PATH` and a copy without its execute bit at the
     checkout's `.venv/bin/klt`; `none` is the same without the stub on
-    `$PATH`, so nothing resolves. A case that stages also gets `shell_dir`
-    under `case_dir`: the sealed directory its printed command runs in
-    (`seal`)."""
+    `$PATH`, so nothing resolves."""
     checkout = case_dir / "checkout"
     for rel in CHECKOUT_FILES:
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -632,7 +627,6 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         # there, and a diagnostic on stderr must not reach a shell. A command
         # that is missing from stdout is left empty, which fails the checks.
         staged.printed_command = printed_command_of(stdout)
-        staged.shell_dir = seal(case_dir / "shell")
     return staged
 
 
@@ -675,18 +669,6 @@ LAUNCHES = Path("launches.jsonl")
 BASH = shutil.which("bash")
 if BASH is None:
     raise RuntimeError("no bash on $PATH; self-test fixture cannot be built")
-
-
-def seal(directory: Path) -> Path:
-    """Make `directory`, which must not exist, the sealed home of one printed command, and return it.
-
-    It holds one executable, the stand-in submitter at its relative path, written the way `install_klt` writes the stub `klt`. The run's environment (`submitter_problems`) names a `$PATH` that does not exist, so Bash can start nothing but its builtins, the stand-in, and a program the text spells out by path."""
-    directory.mkdir()
-    submitter = directory / SUBMITTER
-    submitter.parent.mkdir(parents=True)
-    submitter.write_text(f"#!{sys.executable}\n" + STUB_SUBMITTER, encoding="utf-8")
-    submitter.chmod(0o755)
-    return directory
 
 
 def recorded_launches(shell_dir: Path) -> list[list[str]]:
@@ -737,10 +719,15 @@ def argument_difference(got: list[str], want: list[str]) -> str:
     return f"{len(got)} arguments, wanted {len(want)}"
 
 
-def submitter_problems(command: str, stage_dir: Path, shell_dir: Path) -> list[str]:
+def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     """What is wrong with a printed submit command once Bash has read and run it (empty if nothing).
 
-    `command` is the command as the shell would receive it and `stage_dir` the stager's `--out`, whose tarball and run directory its two paths must name; a hand-written command may name a directory that was never staged. `shell_dir` is a directory `seal` made. Bash runs the text from there as an operator's shell reads a pasted line, and nothing is parsed here: the command is right when Bash exits 0 having printed nothing of its own, and the stand-in was launched exactly once with the arguments `expected_argv` builds. Bash executes the text -- its builtins and redirections included, with this test's permissions -- the trade issue #781 made for a check that holds every argument; the text is the stager's own constants and a path whose only shell characters are the fixture's own names."""
+    `command` is the command as the shell would receive it and `stage_dir` the stager's `--out`, whose tarball and run directory its two paths must name; a hand-written command may name a directory that was never staged. Each call makes a fresh, sealed directory under `tmp` holding one executable, the stand-in submitter at its relative path, written the way `install_klt` writes the stub `klt`. The run's environment names a `$PATH` that does not exist, so Bash can start nothing but its builtins, the stand-in, and a program the text spells out by path. Bash runs the text from that directory as an operator's shell reads a pasted line, and nothing is parsed here: the command is right when Bash exits 0 having printed nothing of its own, and the stand-in was launched exactly once with the arguments `expected_argv` builds. Bash executes the text -- its builtins and redirections included, with this test's permissions -- the trade issue #781 made for a check that holds every argument; the text is the stager's own constants and a path whose only shell characters are the fixture's own names."""
+    shell_dir = Path(tempfile.mkdtemp(prefix="shell-", dir=tmp))
+    submitter = shell_dir / SUBMITTER
+    submitter.parent.mkdir(parents=True)
+    submitter.write_text(f"#!{sys.executable}\n" + STUB_SUBMITTER, encoding="utf-8")
+    submitter.chmod(0o755)
     done = subprocess.run(
         [BASH, "--noprofile", "--norc", "-c", command],
         cwd=shell_dir,
@@ -779,12 +766,12 @@ def bare_path_problems(command: str, stage_dir: Path) -> list[str]:
     return problems
 
 
-def check_submit_command(label: str, staged: Staged, plain: bool = False) -> None:
-    """The command the stager printed, run by Bash in the directory `stage` sealed, hands the stand-in submitter the arguments the stager owes it; `plain` also holds each shell-safe path to printing bare."""
-    if not staged.printed_command or staged.shell_dir is None:
+def check_submit_command(label: str, staged: Staged, tmp: Path, plain: bool = False) -> None:
+    """The command the stager printed, run by Bash in a sealed directory under `tmp`, hands the stand-in submitter the arguments the stager owes it; `plain` also holds each shell-safe path to printing bare."""
+    if not staged.printed_command:
         check(label, False, "no submit command on the stager's stdout | output: " + staged.out.strip()[-300:])
         return
-    problems = submitter_problems(staged.printed_command, staged.stage_dir, staged.shell_dir)
+    problems = submitter_problems(staged.printed_command, staged.stage_dir, tmp)
     if plain:
         problems += bare_path_problems(staged.printed_command, staged.stage_dir)
     check(label, not problems, " / ".join(problems) + f" | printed: {staged.printed_command}")
@@ -952,12 +939,14 @@ def main() -> int:
         check_submit_command(
             "the submit command for a plain staging directory hands the submitter its arguments, both paths bare",
             base,
+            Path(tmp),
             plain=True,
         )
         for label, (carries, _) in quoted.items():
             check_submit_command(
                 f"the submit command for a staging directory with {carries} hands the submitter its arguments",
                 results[label],
+                Path(tmp),
             )
         # The check is shown able to fail, on hand-written commands built
         # from the arguments owed for a directory that is only named, never
@@ -976,8 +965,8 @@ def main() -> int:
             ("smuggles a backslash-newline into each single-quoted path", hand_built(control_dir, smuggle), "the submitter receives"),
             ("launches the submitter a second time", "\n".join([baseline] * 2), "launched 2 times"),
         ]
-        for number, (defect, command, problem) in enumerate(controls, 1):
-            found = submitter_problems(command, control_dir, seal(Path(tmp) / f"control-{number}"))
+        for defect, command, problem in controls:
+            found = submitter_problems(command, control_dir, Path(tmp))
             if problem:
                 check(
                     f"a hand-written command that {defect} is flagged",
