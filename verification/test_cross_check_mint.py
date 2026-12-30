@@ -209,10 +209,11 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
                 os.environ[k] = v
 
 
-def _mint(root: Path, klt: Path, *, now: datetime.datetime, **kwargs) -> Path:
-    """Run `mint_record` against the throwaway checkout at `root`, with the
-    clock frozen at `now`."""
-    summaries = _summaries(root)
+def _mint(
+    root: Path, klt: Path, summaries: list[dict], *, now: datetime.datetime, **kwargs
+) -> Path:
+    """Run `mint_record` over `summaries` against the throwaway checkout at
+    `root`, with the clock frozen at `now`."""
     with _offline_checkout(root, klt, now):
         return cross_check.mint_record(
             summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
@@ -269,7 +270,10 @@ def test_mint_statistical_convention() -> None:
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", STUB)
 
-        record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
+        record = _mint(
+            root, klt, _summaries(root), now=_tick(0),
+            author="convention-test (issue #678)",
+        )
         text = record.read_text(encoding="utf-8")
         convention = _bullet(text, "Statistical convention")
         check("statistical convention bullet is present", bool(convention))
@@ -296,7 +300,11 @@ def test_mint_with_supersedes() -> None:
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", STUB)
 
-        record = _mint(root, klt, now=_tick(0), author="test-author (issue #315)")
+        summaries = _summaries(root)
+
+        record = _mint(
+            root, klt, summaries, now=_tick(0), author="test-author (issue #315)"
+        )
         meta = _meta(record)
         text = record.read_text(encoding="utf-8")
         check("plain mint: supersedes is null in metadata", meta["supersedes"] is None,
@@ -313,7 +321,8 @@ def test_mint_with_supersedes() -> None:
         prior_id = meta["record_id"]
         prior_bytes = record.read_bytes()
         superseding = _mint(
-            root, klt, now=_tick(1), author="other (issue #315)", supersedes=prior_id
+            root, klt, summaries, now=_tick(1), author="other (issue #315)",
+            supersedes=prior_id,
         )
         meta2 = _meta(superseding)
         text2 = superseding.read_text(encoding="utf-8")
@@ -329,7 +338,7 @@ def test_mint_with_supersedes() -> None:
         # Several live ancestors at once -> list form; one id stays scalar.
         id2 = meta2["record_id"]
         multi = _mint(
-            root, klt, now=_tick(2), author="third (issue #336)",
+            root, klt, summaries, now=_tick(2), author="third (issue #336)",
             supersedes=[prior_id, id2],
         )
         meta3 = _meta(multi)
@@ -339,7 +348,8 @@ def test_mint_with_supersedes() -> None:
         check("multi-supersede mint: bullet lists both ids",
               f"- **Supersedes**: {prior_id}, {id2}" in text3)
         single = _meta(_mint(
-            root, klt, now=_tick(3), author="fourth (issue #336)", supersedes=[prior_id]
+            root, klt, summaries, now=_tick(3), author="fourth (issue #336)",
+            supersedes=[prior_id],
         ))
         check("one-element list mints the legacy scalar",
               single["supersedes"] == prior_id, repr(single["supersedes"]))
@@ -361,14 +371,16 @@ def test_mint_with_supersedes() -> None:
             cross_check.REPO_ROOT, _repo_utils.REPO_ROOT = saved
 
 
-def _refused(label: str, root: Path, klt: Path, **mint_kwargs) -> None:
+def _refused(
+    label: str, root: Path, klt: Path, summaries: list[dict], **mint_kwargs
+) -> None:
     """A mint on a taken id must raise `RecordIdCollisionError` naming the
     id, having asked `klt` for nothing -- no upload, not even the probe."""
     log = klt.parent / "calls.log"
     calls_before = _calls(log)
     rid = f"{mint_kwargs['now']:%Y%m%d-%H%M%S}-{_short_sha(root)}"
     try:
-        _mint(root, klt, **mint_kwargs)
+        _mint(root, klt, summaries, **mint_kwargs)
     except cross_check.RecordIdCollisionError as exc:
         check(f"{label}: refused as a record-id collision", True)
         check(f"{label}: the error names the id", rid in str(exc), str(exc))
@@ -396,7 +408,11 @@ def test_mint_refuses_taken_record_id() -> None:
         manifests = root / "manifests" / "artifacts"
         staging = root / cross_check.ARTIFACT_STAGING_DIR
 
-        first = _mint(root, klt, now=_tick(0), author="first (issue #677)")
+        summaries = _summaries(root)
+
+        first = _mint(
+            root, klt, summaries, now=_tick(0), author="first (issue #677)"
+        )
         first_id = first.stem
         check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
               first_id == f"20260102-030405-{sha}", first_id)
@@ -407,7 +423,7 @@ def test_mint_refuses_taken_record_id() -> None:
         record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
 
         # Same second, same revision: the id is taken by a record + manifest.
-        _refused("same-second mint", root, klt, now=_tick(0),
+        _refused("same-second mint", root, klt, summaries, now=_tick(0),
                  author="second (issue #677)", supersedes=first_id)
         check("same-second mint: first record is byte-identical",
               first.read_bytes() == record_bytes)
@@ -424,7 +440,8 @@ def test_mint_refuses_taken_record_id() -> None:
         lone_id = f"{_tick(5):%Y%m%d-%H%M%S}-{sha}"
         lone = manifests / f"{cross_check.EXPERIMENT_SLUG}-{lone_id}.manifest.json"
         lone.write_text('{"schema_version": 1, "entries": []}\n')
-        _refused("manifest-only id", root, klt, now=_tick(5), author="x (issue #677)")
+        _refused("manifest-only id", root, klt, summaries, now=_tick(5),
+                 author="x (issue #677)")
         check("manifest-only id: manifest is byte-identical",
               lone.read_text() == '{"schema_version": 1, "entries": []}\n')
         check("manifest-only id: no record written",
@@ -436,8 +453,8 @@ def test_mint_refuses_taken_record_id() -> None:
         held = staging / held_id
         held.mkdir(parents=True)
         (held / "width-4.jsonl").write_text("the holder's staged transcript\n")
-        _refused("id held by another writer", root, klt, now=_tick(6),
-                 author="x (issue #677)")
+        _refused("id held by another writer", root, klt, summaries,
+                 now=_tick(6), author="x (issue #677)")
         check("id held by another writer: its staged bytes survive",
               (held / "width-4.jsonl").is_file()
               and (held / "width-4.jsonl").read_text() == "the holder's staged transcript\n")
@@ -447,7 +464,7 @@ def test_mint_refuses_taken_record_id() -> None:
 
         # One second later the retry derives its own id, so both records
         # exist and the second can supersede the first.
-        retry = _mint(root, klt, now=_tick(1), author="second (issue #677)",
+        retry = _mint(root, klt, summaries, now=_tick(1), author="second (issue #677)",
                       supersedes=first_id)
         check("later-second retry: mints its own record",
               retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
