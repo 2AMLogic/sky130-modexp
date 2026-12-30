@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T03:32:53Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T03:56:28Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -46,14 +46,12 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1025**: Reuse the default wrapper probes in the OpenRCX self-test
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
-- **#1035**: test: reuse the default wrapper probes in the OpenRCX self-test
 
 ## Approved (Awaiting Merge)
 
@@ -96,6 +94,8 @@ Issues carrying `loom:curated`.
 - **#1029**: Exercise the real run_width default in the first-mismatch self-test *(hermit)*
 - **#1031**: Share the artifact-store self-test assertion for failed writes *(hermit)*
 - **#1032**: Assert the unclassified discovery transcript once *(hermit)*
+- **#1038**: Use the exact retry fixture as the setup-env pin baseline *(hermit)*
+- **#1039**: Reuse the populated discovery fixture for the self-test root lookup checks *(hermit)*
 
 ## Epics
 
@@ -109,11 +109,11 @@ _None._
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 4 |
-| PRs awaiting review | 2 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 2 |
-| Architect / Hermit proposals | 26 |
+| Architect / Hermit proposals | 28 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

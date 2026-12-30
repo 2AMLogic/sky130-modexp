@@ -2,6 +2,18 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-30
+
+- **Issue #271** (closed): T1 item 5: build out the carry-save Montgomery datapath (DR-0011's open lead) and measure ss_n40C_1v28 at 100 MHz
+
+### 2026-10-29
+
+- **PR #282**: docs: price pipelined column halves at 2 cycles per Montgomery iteration, propose contingent 0001 latency supersession (DR-0017)
+- **Issue #280** (closed): T1 item 5: price pipelined column halves and propose supersession of 0001 Decision 3 (operator ruling branch c)
+- **PR #281**: docs: record q-loop single-mux2 kernel probe P12 and DR-0016; probe (b) fails
+- **PR #279**: docs: condense layout/README to current state and fix stale no-PDN citation
+- **Issue #278** (closed): Condense layout/README.md: stale 'LVS mismatch / signoff not met' and superseded-layout history contradict the current verdict
+- **Issue #135** (closed): README: embed the fleet burndown chart (one line)
 ### 2026-10-28
 
 - **PR #277**: docs: record depth-lever kernel probes P10-P11c; quotient recurrence binds, no kernel closes
