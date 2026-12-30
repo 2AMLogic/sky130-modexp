@@ -151,7 +151,6 @@ def _summaries(root: Path) -> list[dict]:
     transcripts = root / "transcripts"
     transcripts.mkdir(exist_ok=True)
     sim_bin = root / "simulator-bin"
-    sim_bin.mkdir(exist_ok=True)
     simulator = write_executable(sim_bin / "klt", SIM_KLT_STUB)
     summaries = [
         cross_check.run_width(
@@ -271,7 +270,6 @@ def test_mint_statistical_convention() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", STUB)
 
         record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
@@ -299,7 +297,6 @@ def test_mint_with_supersedes() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", STUB)
 
         record = _mint(root, klt, now=_tick(0), author="test-author (issue #315)")
@@ -394,7 +391,6 @@ def test_mint_refuses_taken_record_id() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         log = bin_dir / "calls.log"
         sha = _short_sha(root)
@@ -477,7 +473,6 @@ def test_overlapping_mints_claim_one_id() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
@@ -564,7 +559,6 @@ def test_mint_cites_one_revision() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", STUB)
 
         before = _head_revision(root)
@@ -676,7 +670,6 @@ def test_mint_pins_shared_dut_driver() -> None:
         ).stdout.strip()
 
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
         klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
         with _offline_checkout(root, klt, _tick(0)):
@@ -878,7 +871,6 @@ def test_cli_mints_repeated_supersedes() -> None:
             (recs / f"{rid}.md").write_text(f"<!-- record-meta -->\n# {rid}\n")
 
         selected_dir = root / "selected-bin"
-        selected_dir.mkdir()
         selected_log = selected_dir / "calls.log"
         selected = write_executable(
             selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
@@ -888,7 +880,6 @@ def test_cli_mints_repeated_supersedes() -> None:
         # -- a mint that reached it would still "succeed", leaving a record
         # whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
-        path_dir.mkdir()
         path_log = path_dir / "calls.log"
         write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
         write_executable(path_dir / "iverilog", IVERILOG_STUB)
@@ -988,7 +979,6 @@ def _fresh_repo_cli(
     root.mkdir()
     _init_repo(root)
     klt_dir = root / "stub-bin"
-    klt_dir.mkdir()
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
@@ -1237,7 +1227,6 @@ def test_cli_reports_taken_record_id() -> None:
         before = {p.name: p.read_bytes() for p in recs.iterdir()}
 
         klt_dir = root / "stub-bin"
-        klt_dir.mkdir()
         klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
         write_executable(klt_dir / "iverilog", IVERILOG_STUB)
         log = klt_dir / "calls.log"

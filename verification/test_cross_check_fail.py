@@ -143,7 +143,6 @@ sys.exit(0)
 
 def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
     stub_bin = tmp / "stub-bin"
-    stub_bin.mkdir()
     write_executable(stub_bin / "klt", klt)
     write_executable(stub_bin / "iverilog", STUB_IVERILOG)
     return stub_bin
@@ -414,7 +413,6 @@ def test_first_mismatch_is_opt_in() -> None:
     key, the mutant check does."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
         klt = str(write_executable(stub_bin / "klt", STUB_KLT))
         build_root = Path(tmp) / "build"
 
