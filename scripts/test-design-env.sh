@@ -64,11 +64,9 @@ R="${SANDBOX}/repo"
 
 # A sandbox repo: one rtl/widget.v, a .venv klt and a PATH klt that each
 # announce which one they are, and an explicit klt that returns its request.
-mkdir -p "${R}/scripts" "${R}/rtl" "${R}/layout" "${R}/flow" \
-         "${R}/.venv/bin" "${R}/bin"
+mkdir -p "${R}/scripts" "${R}/rtl" "${R}/.venv/bin" "${R}/bin"
 cp "${HELPER}" "${R}/scripts/design-env.sh"
 : > "${R}/rtl/widget.v"
-: > "${R}/layout/widget.def"
 printf '#!/bin/sh\necho "STUB-venv"\nexit 0\n' > "${R}/.venv/bin/klt"
 printf '#!/bin/sh\necho "STUB-path"\nexit 0\n' > "${R}/bin/klt"
 cat > "${R}/bin/klt-pinned" <<'STUB'
@@ -123,7 +121,6 @@ expect_helper "PATH klt is the last resort" \
 expect_helper "no klt anywhere is fatal with exit 1" \
   1 "" design_env_require_klt \
   REPO_ROOT="${R}" PATH="/usr/bin:/bin"
-mv "${R}/.venv/bin/klt.disabled" "${R}/.venv/bin/klt"
 
 echo "-- the runners agree (the drift issue #337 found) --"
 
