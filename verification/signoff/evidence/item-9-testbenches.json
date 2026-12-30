@@ -45,7 +45,7 @@
         "role": "testbench",
         "path": "verification/interface_check.py",
         "passed": true,
-        "content_hash": "sha256:5115ebac6d3d0f6d2bed5d6529d52f9b66dd0e64ad57c995ff028f355df3f3d9"
+        "content_hash": "sha256:a9bd726a165f45e6e9bd89dc2d3b8f5a29cd297f20e836974d16331a9f8d836f"
       },
       {
         "check": "present",
