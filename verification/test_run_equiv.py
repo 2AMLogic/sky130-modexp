@@ -246,11 +246,13 @@ class Fixture:
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
-    def equiv_runs(self) -> list[list[str]]:
-        return [c for c in self.calls() if c[:1] == ["equiv"] and "--check" not in c]
-
     def summary(self) -> dict:
         return json.loads((self.out / "run-summary.json").read_text(encoding="utf-8"))
+
+
+def equiv_runs(calls: list[list[str]]) -> list[list[str]]:
+    """The proof runs among `calls`: every `klt equiv` that is not a `--check`."""
+    return [c for c in calls if c[:1] == ["equiv"] and "--check" not in c]
 
 
 def case(name: str, body, **fixture_kwargs) -> None:
@@ -269,14 +271,15 @@ def case_equivalent(fx: Fixture) -> None:
     staged = fx.req_dir / "pdk-fakelib__tt.lib"
     check("1 equivalent: liberty staged as a regular file with the PDK's bytes",
           staged.is_file() and not staged.is_symlink() and staged.read_bytes() == LIBERTY_BYTES)
-    runs = fx.equiv_runs()
+    calls = fx.calls()
+    runs = equiv_runs(calls)
     check("1 equivalent: one `klt equiv <request> --format json` call",
           runs == [["equiv", str(fx.request), "--format", "json"]], repr(runs))
     envelope = fx.out / "fixture-envelope.json"
     check("1 equivalent: envelope written", envelope.is_file())
     check("1 equivalent: envelope re-checked against the request",
-          ["equiv", str(fx.request), "--check", str(envelope), "--format", "json"] in fx.calls(),
-          repr(fx.calls()))
+          ["equiv", str(fx.request), "--check", str(envelope), "--format", "json"] in calls,
+          repr(calls))
     run = fx.summary()["runs"][0]
     check("1 equivalent: summary status and engine",
           (run["status"], run["engine"], run["exit_code"]) == ("equivalent", "yosys-sequential", 0),
@@ -323,7 +326,7 @@ def case_control_inconclusive(fx: Fixture) -> None:
                         STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
     check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
-    runs = fx.equiv_runs()
+    runs = equiv_runs(fx.calls())
     check("5 control inconclusive: two equiv runs, the second on a mutant request",
           len(runs) == 2 and "negative-control" in Path(runs[1][1]).parts, repr(runs))
     control = fx.summary()["runs"][0]["negative_control"]
@@ -394,7 +397,8 @@ def case_control_nothing_to_mutate(fx: Fixture) -> None:
     check("10 nothing to mutate: exit 1", rc == 1, f"rc={rc}")
     check("10 nothing to mutate: names the missing cell",
           "sky130_fd_sc_hd__nand2_1" in err, err)
-    check("10 nothing to mutate: no mutant run", len(fx.equiv_runs()) == 1, repr(fx.equiv_runs()))
+    runs = equiv_runs(fx.calls())
+    check("10 nothing to mutate: no mutant run", len(runs) == 1, repr(runs))
 
 
 def case_bad_liberty_name(fx: Fixture) -> None:
@@ -402,8 +406,9 @@ def case_bad_liberty_name(fx: Fixture) -> None:
     check("11 unusable liberty: exit 1", rc == 1, f"rc={rc}")
     check("11 unusable liberty: FATAL names the liberty, no traceback",
           "FATAL" in err and "liberty" in err and "Traceback" not in err, err)
+    runs = equiv_runs(fx.calls())
     check("11 unusable liberty: no klt equiv call",
-          fx.equiv_runs() == [], repr(fx.equiv_runs()))
+          runs == [], repr(runs))
 
 
 def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
@@ -429,9 +434,10 @@ def case_caller_inputs(fx: Fixture) -> None:
     rc, out, err = fx.run("--negative-control", request=request,
                           STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    calls = fx.calls()
     check("17 caller inputs, no PDK: PDK resolution not called",
-          not any(c[:2] == ["pdk", "find"] for c in fx.calls()), repr(fx.calls()))
-    runs = fx.equiv_runs()
+          not any(c[:2] == ["pdk", "find"] for c in calls), repr(calls))
+    runs = equiv_runs(calls)
     staged_root = fx.req_dir / ".klt" / "staged"
     check("17 caller inputs: the run and the mutant use requests under .klt/staged/",
           len(runs) == 2 and all(staged_root in Path(r[1]).parents for r in runs), repr(runs))
@@ -474,7 +480,7 @@ def case_symlinked_netlist(fx: Fixture) -> None:
     fx.gate.unlink()
     fx.gate.symlink_to(real)
     rc, _, err = fx.run()
-    staged = Path(fx.equiv_runs()[0][1])
+    staged = Path(equiv_runs(fx.calls())[0][1])
     check("18 symlinked netlist: exit 0, staged as a regular file",
           rc == 0 and fx.req_dir / ".klt" / "staged" in staged.parents
           and (staged.parent / "gate-0.v").is_file()
@@ -493,7 +499,8 @@ def case_unreadable_inputs(fx: Fixture) -> None:
     rc, _, err = fx.run(request=request)
     check("19 missing liberty: exit 1, FATAL names the file",
           rc == 1 and "FATAL" in err and "absent.lib" in err and "Traceback" not in err, err)
-    check("19 missing inputs: no klt equiv call", fx.equiv_runs() == [], repr(fx.equiv_runs()))
+    runs = equiv_runs(fx.calls())
+    check("19 missing inputs: no klt equiv call", runs == [], repr(runs))
 
 
 def case_pdk_option(fx: Fixture) -> None:
@@ -531,8 +538,9 @@ def case_missing_pdk_liberty(fx: Fixture) -> None:
     check("12 PDK lacks the liberty: exit 1", rc == 1, f"rc={rc}")
     check("12 PDK lacks the liberty: FATAL names the file",
           "FATAL" in err and "fakelib__tt.lib" in err, err)
+    runs = equiv_runs(fx.calls())
     check("12 PDK lacks the liberty: no klt equiv call",
-          fx.equiv_runs() == [], repr(fx.equiv_runs()))
+          runs == [], repr(runs))
 
 
 def case_require_pins(fx: Fixture) -> None:
@@ -572,7 +580,8 @@ def case_no_pdk(fx: Fixture) -> None:
     check("15 no PDK: one FATAL line carries klt's message and the setup-env hint",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
                  f"({NO_PDK_MESSAGE}) -- run ./scripts/setup-env.sh\n", err)
-    check("15 no PDK: no klt equiv call", fx.equiv_runs() == [], repr(fx.equiv_runs()))
+    runs = equiv_runs(fx.calls())
+    check("15 no PDK: no klt equiv call", runs == [], repr(runs))
 
 
 def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
@@ -582,9 +591,10 @@ def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
     check("16 pdk find exits non-zero beside a report: FATAL names klt's stderr, no traceback",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
                  "(klt: PDK version expectation mismatch) -- run ./scripts/setup-env.sh\n", err)
+    runs = equiv_runs(fx.calls())
     check("16 pdk find exits non-zero beside a report: no liberty staged, no klt equiv call",
-          not (fx.req_dir / "pdk-fakelib__tt.lib").exists() and fx.equiv_runs() == [],
-          repr(fx.equiv_runs()))
+          not (fx.req_dir / "pdk-fakelib__tt.lib").exists() and runs == [],
+          repr(runs))
 
 
 def case_two_requests(fx: Fixture) -> None:
@@ -623,7 +633,7 @@ def case_work_dir(fx: Fixture) -> None:
                              if before.get(k) != after.get(k))
             check(f"23 --work-dir, {label} request: the tree is untouched",
                   changed == [], repr(changed))
-            runs = fx.equiv_runs()[-2:]
+            runs = equiv_runs(fx.calls())[-2:]
             check(f"23 --work-dir, {label} request: request and mutant run under it",
                   all(work / "staged" in Path(r[1]).parents for r in runs), repr(runs))
             run = fx.summary()["runs"][0]
@@ -646,7 +656,7 @@ def case_work_dir_shared_stem(fx: Fixture) -> None:
     work = fx.root / "work"
     rc, _, err = fx.run("--work-dir", str(work), "--request", str(other / fx.request.name),
                         "--negative-control", STUB_MUTANT_STATUS="inconclusive")
-    runs = [Path(r[1]) for r in fx.equiv_runs()]
+    runs = [Path(r[1]) for r in equiv_runs(fx.calls())]
     check("24 shared stem: exit 0, two requests and two mutants in distinct directories",
           rc == 0 and len(runs) == 4 and len({r.parent for r in runs}) == 4,
           f"rc={rc} {err} {runs}")
