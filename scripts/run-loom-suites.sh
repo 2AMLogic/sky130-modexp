@@ -145,15 +145,20 @@ fi
 
 # Same parse as check-ci-suite-manifest.sh's manifest_names(): strip `#`
 # comments, first whitespace-delimited token is the suite name. With a
-# --manifest-prefix, only entries under that prefix can name a suite in this
+# non-empty prefix, only entries under that prefix can name a suite in this
 # job's glob, so match those by basename.
-if [[ -n "$manifest_prefix" ]]; then
-  excluded_names=$(sed -E 's/#.*$//' "$excluded_manifest" \
-    | awk -v p="$manifest_prefix" 'index($1, p) == 1 { n = $1; sub(/.*\//, "", n); print n }')
-else
-  excluded_names=$(sed -E 's/#.*$//' "$excluded_manifest" | awk 'NF { print $1 }')
-fi
-consumer_names=$(sed -E 's/#.*$//' "$consumer_skips" | awk 'NF { print $1 }')
+manifest_names() {
+  # $1 = manifest file, $2 = literal prefix ("" = every entry, verbatim)
+  awk -v p="$2" '
+    { sub(/#.*/, "") }
+    !NF { next }
+    p == "" { print $1; next }
+    index($1, p) == 1 { n = $1; sub(/.*\//, "", n); print n }
+  ' <"$1"
+}
+excluded_names=$(manifest_names "$excluded_manifest" "$manifest_prefix")
+# Consumer skips are always bare suite names, whatever --manifest-prefix says.
+consumer_names=$(manifest_names "$consumer_skips" "")
 
 # Expand the glob ourselves, with nullglob so an unmatched pattern becomes an
 # explicit error below instead of being handed to `bash` as a literal filename.
