@@ -139,10 +139,6 @@ need a concrete schema to be checkable rather than aspirational:
   for `rtl/modexp.v` is under `records/synthesis-baseline/`.
 - `test_synth_order_sensitivity.py` — that script's self-test. Its module
   docstring lists the cases.
-- `test_docs_post_stage.py` — `.loom/docs-post-stage.sh`'s self-test: the
-  Guide docs tick's post-stage hook, which re-attests T1 item 10 when a
-  staged path is in that item's inventory, run against a stub `klt` and a
-  stub `uvx` in a fixture-only environment (see `signoff/README.md`).
 - `cycle-price/` — a throwaway, schedule-only Verilog model and testbench that
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
@@ -502,7 +498,7 @@ leg covers the step from the synthesized netlist to the layout:
 | Request (`verification/equiv/`) | `gold` | `gate` |
 |---|---|---|
 | `request-synth-vs-as-built.json` | the post-tie synthesized netlist place-and-route consumed, `records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v` | the as-built netlist place-and-route wrote, `layout/modexp.v` |
-| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v` |
+| `request-synth-vs-extracted.json` | the same | the netlist derived from the layout extraction, `gate-level/modexp_post_route.v`, plus `equiv/physical_only_cells.v`, empty definitions of its portless tap and fill cells, which the liberty does not list |
 
 Run both, with the negative control, from the provisioned environment:
 
@@ -523,7 +519,7 @@ requests name).
   130 flip-flops against the RTL's 127 register bits. That pair has no 1:1
   register correspondence, so it is outside this engine
   ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)),
-  and the pinned klt reports it as a Yosys parse error instead of a verdict
+  and klt 0.8.0 reports it as a Yosys parse error instead of a verdict
   ([klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
   Leg 2 below covers that step, with its own limits. Before leg 2, the
   RTL-to-netlist step rested on the simulation legs above alone.
@@ -562,16 +558,18 @@ python3 verification/equiv/run_equiv.py --negative-control --require-pins \
     --work-dir "$HOME/equiv-run/work" --out "$HOME/equiv-run/out"
 ```
 
-**Why a wrapper and not a bare `klt equiv`.** A `klt equiv` request names
-its liberty by path only; it has no PDK block
+**Why a wrapper and not a bare `klt equiv`.** The wrapper was written
+against klt 0.8.0, whose `klt equiv` request names its liberty by path only,
+with no PDK block
 ([klayout-tools#10194](https://github.com/2AMLogic/klayout-tools/issues/10194)).
 So that the committed requests carry no host path, each names its liberty as
 a bare `pdk-<name>.lib`, and `run_equiv.py` copies that file from the
 resolved PDK to beside the request (gitignored). It is a copy because the
 pinned WASI Yosys cannot open a link with an absolute target
 ([klayout-tools#10195](https://github.com/2AMLogic/klayout-tools/issues/10195)).
-The pinned klt's envelope hashes the two netlists and not the liberty, so
-the runner's `run-summary.json` records the sha256 of the liberty bytes
+klt 0.8.0's envelope hashes the two netlists and not the liberty. 0.10.15
+also hashes the liberty (`provenance.input.aux_content_hash`), and
+`klt equiv --check` exits 3 after a liberty edit. The runner's `run-summary.json` records the sha256 of the liberty bytes
 Yosys read, next to both netlist hashes, the proof tally and whether klt,
 Yosys and the PDK are the pinned builds.
 
@@ -673,11 +671,14 @@ shows the reset check can fail.
   this Yosys build; an RTL edit that moves an FSM state needs a fresh run.
 
 **A bounded stopgap, and when it retires.** `CLAUDE.md` directs engines
-through `klt`. This leg departs from that, because the pinned klt has no
-field for the FSM encoding map and reports the RTL pair as a Yosys parse
+through `klt`. This leg departs from that, because klt 0.8.0, the pin when
+the leg was written, has no field for the FSM encoding map and reports the RTL pair as a Yosys parse
 error
 ([klayout-tools#10176](https://github.com/2AMLogic/klayout-tools/issues/10176),
-open, and [klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
+and [klayout-tools#10173](https://github.com/2AMLogic/klayout-tools/issues/10173)).
+klt 0.10.15's `yosys-sequential` engine accepts a `request.fsm_encoding`
+map; this leg has not been moved onto it or evaluated against the condition
+below.
 Two precedents were put to Champion when issue #697 was promoted. "Why a
 separate cross-check driver" above records an earlier bypass of `klt` as a
 stopgap with a filed gap and an explicit exit condition, which was later
@@ -1012,7 +1013,7 @@ twin `20260817-002415-4dd3bfa.md` for the worked example of the old form.
 ## What CI runs vs. what stays local (explicit split)
 
 CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**, on the
-same `klayout-tools==0.8.0` / `cocotb==2.1.0` pins as the local environment
+same `klayout-tools==0.10.15` / `cocotb==2.1.0` pins as the local environment
 (`docs/environment.md` → "Pinned versions"; one klt release for every leg
 since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 

@@ -15,4 +15,4 @@
 # form naming an exact PyPI release (not a git revision or dev build).
 
 # shellcheck disable=SC2034
-KLT_VERSION="0.8.0"
+KLT_VERSION="0.10.15"

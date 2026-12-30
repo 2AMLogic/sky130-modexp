@@ -9,7 +9,7 @@
   },
   "gate": {
     "top": "modexp",
-    "sources": ["../gate-level/modexp_post_route.v"],
+    "sources": ["../gate-level/modexp_post_route.v", "physical_only_cells.v"],
     "liberty": "pdk-sky130_fd_sc_hd__tt_025C_1v80.lib"
   }
 }

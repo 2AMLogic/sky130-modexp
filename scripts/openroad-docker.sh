@@ -142,7 +142,7 @@ else
 fi
 PIN_REV=""
 if [ -n "${PIN_FILE}" ]; then
-  PIN_REV="$(sed -n 's/^CIEL_SKY130_VERSION="\([0-9a-f]*\)".*/\1/p' "${PIN_FILE}" | head -1)"
+  PIN_REV="$(sed -n '/^CIEL_SKY130_VERSION="\([0-9a-f]*\)".*/{s//\1/p;q;}' "${PIN_FILE}")"
   if [ -z "${PIN_REV}" ]; then
     echo "FATAL: no CIEL_SKY130_VERSION=\"<rev>\" line in ${PIN_FILE}." >&2
     exit 1

@@ -81,7 +81,7 @@ the record is
 > **Added (issue #790, 2026-12-24) — the PDK's own decks, same GDS
 > (`sha256:cc970173…`).** The pinned sky130A PDK's `sky130A_mr.drc` with the
 > FEOL, BEOL and off-grid groups on reports **0 violations across 256 rule
-> categories** at the pinned `klt` 0.8.0 (`status: clean`), and its
+> categories** at `klt` 0.8.0, the pin at the time (`status: clean`), and its
 > `met_min_ca_density.lydrc` reports **0 violations** on every layer it
 > covers. Record
 > `verification/records/drc-lvs/records/20261224-111617-aca46a5.md`. This
@@ -92,7 +92,7 @@ the record is
 > **Added (issue #797, 2026-12-25) — the same deck with its floating-metal
 > group on, same GDS.** `sky130A_mr.drc` with the FEOL, BEOL, off-grid,
 > seal-ring **and floating-metal** checks on reports **0 violations across
-> 261 rule categories** at the pinned `klt` 0.8.0 (`status: clean`); `m1.x`
+> 261 rule categories** at `klt` 0.8.0, the pin at the time (`status: clean`); `m1.x`
 > to `m5.x` report 0, a planted floating shape on each metal is reported by
 > its rule at the planted location, and an independent flat check finds all
 > 4,594 merged metal islands overlapping an adjacent cut. Record
@@ -135,8 +135,8 @@ bounds the JSON does not carry are stated here:
   rule and takes one number over the 150.87 um die, so it is **not** evidence
   that a minimum-density or CMP-fill requirement is met, and metal fill is
   still absent (below). **Antenna evidence exists, bounded**, and is a
-  separate claim from the DRC verdict: `klt erc --pdk sky130` at the pinned
-  klt passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
+  separate claim from the DRC verdict: `klt erc --pdk sky130` at klt 0.8.0,
+  the pin at the time, passes every gate on `li1`, `met1` and `met2` (worst ratio 81.79
   against 400; 18.35 against 75 on `li1`), while `met3` to `met5` are not
   graded by klt and rest on OpenROAD's `antenna_violation_count: 0` from the
   committed-layout place-and-route records alone. Record

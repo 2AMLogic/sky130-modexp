@@ -95,7 +95,11 @@ def normalize_supersedes(value) -> list[str]:
     )
 
 
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
+# The record-id syntax, shared by both matchers: filenames anchor it, prose
+# mentions bound it on word boundaries.
+_RECORD_ID_PATTERN = r"\d{8}-\d{6}-[0-9a-f]{7,40}"
+
+RECORD_ID_RE = re.compile(r"^" + _RECORD_ID_PATTERN + r"$")
 
 # Record ids mentioned anywhere in a **Supersedes** bullet's value, and the
 # phrasing ("does **not** supersede", "not superseded by", ...) that marks a
@@ -103,7 +107,7 @@ RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
 # retire. Committed records do name non-targets this way (frozen history,
 # append-only), so the bullet-vs-meta check exempts ids that appear after
 # such a cue instead of failing on them.
-_SUPERSEDES_BULLET_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{7,40}\b")
+_SUPERSEDES_BULLET_ID_RE = re.compile(r"\b" + _RECORD_ID_PATTERN + r"\b")
 _NEGATED_SUPERSEDE_RE = re.compile(r"not\*{0,2}\s*supersede", re.IGNORECASE)
 _LIST_WRAP_RE = re.compile(r"(?:[,;&]|\b(?:and|or))\s*$", re.IGNORECASE)
 _SENTENCE_BREAK_RE = re.compile(r"[.;]\s|[.;]$")
@@ -202,30 +206,29 @@ def _extract_prose_fields(text: str) -> dict:
             continue
         name = m.group(1).strip()
         value = m.group(2).strip()
+        inline = bool(value)
+        parts = [value] if inline else []
+        wrapping = True
         j = i + 1
-        sub_content = []
         while j < len(lines):
             nxt = lines[j]
             continuation = nxt.strip()
             # A blank or non-indented line ends this field's block.
             if not continuation or not nxt.startswith((" ", "\t")):
                 break
-            sub_content.append(continuation)
+            # An empty bullet takes its whole block. When the bullet line
+            # has text, continuation lines still belong to the value while a
+            # list is visibly wrapping (the previous line ends in a list
+            # separator, e.g. a wrapped `Supersedes` id list). Once a line
+            # ends without one, what follows is explanatory prose and stays
+            # out of the value. The first miss is final (`parts` stops
+            # growing), so the separator is not searched for again.
+            if inline and wrapping:
+                wrapping = _LIST_WRAP_RE.search(parts[-1]) is not None
+            if wrapping:
+                parts.append(continuation)
             j += 1
-        if not value and sub_content:
-            value = " ".join(sub_content)
-        elif value and sub_content:
-            # The bullet line has text: continuation lines still belong to
-            # the value while a list is visibly wrapping (the previous line
-            # ends in a list separator, e.g. a wrapped `Supersedes` id
-            # list). Once a line ends without one, what follows is
-            # explanatory prose and stays out of the value.
-            parts = [value]
-            for line in sub_content:
-                if not _LIST_WRAP_RE.search(parts[-1]):
-                    break
-                parts.append(line)
-            value = " ".join(parts)
+        value = " ".join(parts)
         fields[name] = value
         i = j
     return fields
@@ -253,16 +256,19 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     def negated(id_start: int) -> bool:
         # An id is negated only if a cue precedes it within the same
         # sentence; a sentence break re-opens affirmative claims.
-        prior = [c for c in cues if c.end() <= id_start]
-        if not prior:
-            return False
-        return _SENTENCE_BREAK_RE.search(bullet, prior[-1].end(), id_start) is None
+        for cue in reversed(cues):
+            if cue.end() <= id_start:
+                return _SENTENCE_BREAK_RE.search(bullet, cue.end(), id_start) is None
+        return False
 
-    ids = list(_SUPERSEDES_BULLET_ID_RE.finditer(bullet))
     # Exemption is per occurrence: an id affirmed in one sentence stays
     # claimed even if a later sentence negates (or merely mentions) it, and
     # an affirmed id is not retracted by a separate negated mention.
-    claimed = {m.group(0) for m in ids if not negated(m.start())}
+    claimed = {
+        m.group(0)
+        for m in _SUPERSEDES_BULLET_ID_RE.finditer(bullet)
+        if not negated(m.start())
+    }
     meta_set = set(meta_ids)
     errors = []
     missing = sorted(meta_set - claimed)
@@ -460,7 +466,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    all_errors: list[str] = []
+    error_count = 0
+    tree_error: str | None = None
 
     # NOTE: an empty/absent records tree must NOT short-circuit -- deleting
     # every record is itself the most severe append-only violation there is,
@@ -469,17 +476,16 @@ def main() -> int:
     # append-only check below still runs and names the deleted paths.
     record_files: list[Path] = []
     if not RECORDS_ROOT.exists():
-        all_errors.append(f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist")
+        tree_error = f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist"
     else:
         record_files = _tracked_record_files()
         if not record_files:
-            all_errors.append(
-                "no tracked records under verification/records/**/records/*.md"
-            )
+            tree_error = "no tracked records under verification/records/**/records/*.md"
 
     print(f"== linting {len(record_files)} record(s) ==")
-    for error in all_errors:
-        print(f"  - {error}")
+    if tree_error is not None:
+        print(f"  - {tree_error}")
+        error_count += 1
 
     records = [_load_record(path) for path in record_files]
 
@@ -511,18 +517,18 @@ def main() -> int:
                 print(f"  - {e}")
         else:
             print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
-        all_errors.extend(errors)
+        error_count += len(errors)
 
     print()
     print("== append-only check ==")
     append_errors = check_append_only(args.base_ref, args.require_append_only)
     for e in append_errors:
         print(f"  - {e}")
-    all_errors.extend(append_errors)
+    error_count += len(append_errors)
 
     print()
-    if all_errors:
-        print(f"FAIL: {len(all_errors)} record-lint error(s)")
+    if error_count:
+        print(f"FAIL: {error_count} record-lint error(s)")
         return 1
     print("PASS: all records valid")
     return 0
