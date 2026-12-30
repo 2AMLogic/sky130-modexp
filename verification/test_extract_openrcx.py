@@ -47,7 +47,10 @@ Cases:
  7. a SPEF with CRLF and lone-CR line ends and invalid UTF-8 keeps the digest
     and size of its raw bytes, while the net count and the replacement-decoded
     version are read as from translated lines;
- 8. both entry points pass `bash -n`.
+ 8. both entry points pass `bash -n`;
+ 9. an <out-dir> that is a symlink in the repository to a directory outside
+    it -> exit 2 with `FATAL:` naming the resolved directory, no `docker`
+    call and nothing written there.
 
 Usage: python3 verification/test_extract_openrcx.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -426,6 +429,18 @@ def main() -> int:
               docker_runs(logged(docker_log)) == [(default_ref, ["--print-image-reference", "-version"])]
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
+
+        # 9. Containment is checked on the resolved path.
+        outside = root / "outside"
+        outside.mkdir()
+        os.symlink(outside, repo / "escape")
+        fresh()
+        rc, _, err = run([str(extractor), str(repo / "escape")], env({}, [stubs]), cwd=str(repo))
+        check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
+              rc == 2
+              and err == f"FATAL: <out-dir> must be under the repository root {repo}: {outside}\n"
+              and not logged(docker_log) and not list(outside.iterdir()),
+              f"rc={rc} stderr={err[-300:]}")
 
         # 7. Raw bytes for digest and size, translated text for the fields.
         # Run before case 6, which replaces the wrapper.

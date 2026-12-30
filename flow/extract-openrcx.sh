@@ -132,12 +132,17 @@ PDK_DIR="${PDK_ROOT}/${PDK}"
 SOURCES_FILE="${PDK_DIR}/SOURCES"
 [ -f "${SOURCES_FILE}" ] || { echo "FATAL: ${SOURCES_FILE} not found under PDK_ROOT=${PDK_ROOT}" >&2; exit 1; }
 
-OUT_DIR="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${OUT_DIR}")"
-if ! python3 -c 'import os, sys; sys.exit(0 if os.path.commonpath([sys.argv[1], sys.argv[2]]) == sys.argv[1] else 1)' \
-    "${REPO_ROOT}" "${OUT_DIR}"; then
-  echo "FATAL: <out-dir> must be under the repository root ${REPO_ROOT}: ${OUT_DIR}" >&2
-  exit 2
-fi
+# Resolve and check in one process. The trailing newlines `$(...)` would drop
+# are stripped first, so the path checked is the path used.
+OUT_DIR="$(python3 -c '
+import os, sys
+root, out = sys.argv[1], os.path.realpath(sys.argv[2]).rstrip("\n")
+if not os.path.isabs(root) or os.path.commonpath([root, out]) != root:
+    message = f"FATAL: <out-dir> must be under the repository root {root}: {out}\n"
+    sys.stderr.buffer.write(os.fsencode(message))
+    sys.exit(2)
+print(out)
+' "${REPO_ROOT}" "${OUT_DIR}")"
 mkdir -p "${OUT_DIR}"
 
 if ! OPENROAD_VERSION="$(cd "${REPO_ROOT}" && "${WRAPPER}" -version 2>&1)"; then
