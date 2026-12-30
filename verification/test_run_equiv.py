@@ -91,6 +91,7 @@ sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 import run_equiv  # noqa: E402
 from _check import capture_main, check, failures  # noqa: E402
 from _check import expected_sha256 as _sha  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -217,10 +218,7 @@ class Fixture:
         self.out = root / "out"
         self.log = root / "stub.log"
         self.log.write_text("", encoding="utf-8")
-        self.stub = root / "bin" / "klt"
-        self.stub.parent.mkdir()
-        self.stub.write_text(STUB_KLT, encoding="utf-8")
-        self.stub.chmod(0o755)
+        self.stub = write_executable(root / "bin" / "klt", STUB_KLT)
 
     def run(self, *flags: str, request: Path | None = None,
             klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
