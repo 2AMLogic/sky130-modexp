@@ -87,7 +87,7 @@ the tie carries `tap_is_dedicated: true` and is graded as checked work:
 `erc_coverage.skipped` is empty, and `erc_finding_count` is 0. This replaces
 the earlier omission of `ties[]`, which was a workaround for
 klayout-tools#2169 (a declared tie collapsing the design into one island and
-reporting a false `erc.supply_short`); the pinned klt (`0.8.0`) no longer
+reporting a false `erc.supply_short`); klt `0.8.0` no longer
 does that on this layout -- `VPWR` and `VGND` still resolve to one island
 each, with no `erc.supply_short`.
 

@@ -67,8 +67,6 @@ from check_pins import (  # noqa: E402
 
 REQUEST = Path("flow/par-modexp-corners.json")
 RUNNER = Path("flow/run-par-corners-fleet.py")
-SETUP_ENV = SCRIPT_REL
-KLT_PIN = KLT_PIN_REL
 PDK_VARIANT = "sky130A"
 MARKER = ".par-corners-stage"
 VIEWS = ("lef", "techlef", "gds")
@@ -109,9 +107,6 @@ def klt() -> str:
     private candidate loop this replaced did. The two automatic legs are
     executable-checked by the resolver itself."""
     venv_klt = REPO_ROOT / ".venv" / "bin" / "klt"
-    resolved = resolve_klt(preferred=venv_klt)
-    if resolved is None:
-        die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     override = os.environ.get("KLT", "")
     if override:
         # Launch the exact file that was checked: a bare name handed to
@@ -124,10 +119,13 @@ def klt() -> str:
                 f"or unset it to stage with {venv_klt} or the klt on $PATH"
             )
         return launch
+    resolved = resolve_klt(preferred=venv_klt)
+    if resolved is None:
+        die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     return resolved
 
 
-def pinned(name: str, pin_file: Path = SETUP_ENV) -> str:
+def pinned(name: str, pin_file: Path = SCRIPT_REL) -> str:
     """`name`'s value in `pin_file`, read the way `verification/check_pins.py` reads it.
 
     A shared pin file (`scripts/klt-pin.sh`) is held to its canonical
@@ -227,7 +225,7 @@ def main() -> int:
         die(f"{netlist} hashes to {netlist_hash}, expected {args.expect_netlist_sha256}")
 
     variant_root, version = resolve_pdk()
-    klt_version = pinned("KLT_VERSION", KLT_PIN)
+    klt_version = pinned("KLT_VERSION", KLT_PIN_REL)
     out = Path(args.out).resolve()
     src, tarball, marker = out / "src", out / "source.tar.gz", out / MARKER
     if out.exists() and any(out.iterdir()) and not marker.is_file():

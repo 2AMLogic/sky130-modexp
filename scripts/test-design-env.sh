@@ -651,7 +651,8 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
-  printf '%s\n' "$2" | grep -E '^(python3|venv-python3) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
+  printf '%s\n' "$2" | awk -v package="$1" '
+    /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }'
 }
 ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
   printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
@@ -721,14 +722,6 @@ for installer in "${CI_INSTALLERS[@]}"; do
   fi
 done
 
-out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
-  ok "${COCOTB_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
-else
-  no "${COCOTB_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}" \
-    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
-fi
-
 # One bump case (issue #849). With every other sandbox pin file still the
 # repo's copy after the bump -- checked, not assumed -- it is the one
 # rewritten pin that the installer and setup-env.sh see moved, so the "only
@@ -772,32 +765,36 @@ pin_bump_case "${COCOTB_INSTALLER}" cocotb cocotb COCOTB_VERSION "${PINNED_COCOT
 
 echo "-- shared klt CI installer (scripts/install-klt.sh) --"
 
-out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
-  ok "${KLT_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored)"
-else
-  no "${KLT_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub" \
-    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
-fi
-
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
 pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER}" "${BUMPED_KLT_VER}"
 
 # Both installers install through pin_env_ci_install, the one CI pip step in
-# scripts/pin-env.sh (issue #856), so pip's failure is the installer's: when
-# pip refuses the install, each exits with pip's status -- 3 here, not the
-# FATAL 1 of a broken pin -- after that one command and before anything else,
-# klt's version probe included, runs.
-for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
-             "scripts/install-klt.sh klayout-tools==${PINNED_KLT_VER}"; do
+# scripts/pin-env.sh (issue #856). On success each runs that one pip command,
+# followed for klt alone by its version probe; the ambient pin variables
+# run_installer sets are ignored. pip's failure is the installer's: when pip
+# refuses the install, each exits with pip's status -- 3 here, not the FATAL 1
+# of a broken pin -- after that one command and before anything else, klt's
+# version probe included, runs.
+for entry in "${COCOTB_INSTALLER} cocotb==${PINNED_COCOTB_VER}" \
+             "${KLT_INSTALLER} klayout-tools==${PINNED_KLT_VER}"; do
   read -r installer requirement <<< "${entry}"
+  pip_line="$(ci_pip_cmd "${requirement}")"
+  transcript="${pip_line}"
+  [ "${installer}" != "${KLT_INSTALLER}" ] || transcript+=$'\nklt 0.0.0-stub'
+  out="$(run_installer "${installer}")"; rc=$?
+  name="${installer} (both CI jobs' install) exits 0 and its whole stub transcript is ${transcript//$'\n'/, then } (pin from scripts/, ambient value ignored)"
+  if [ "${rc}" -eq 0 ] && [ "${out}" = "${transcript}" ]; then
+    ok "${name}"
+  else
+    no "${name}" "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
+  fi
   # 3 is a status no FATAL path uses
   out="$(run_installer "${installer}" 3)"; rc=$?
-  if [ "${rc}" -eq 3 ] && [ "${out}" = "$(ci_pip_cmd "${requirement}")" ]; then
-    ok "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  name="${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  if [ "${rc}" -eq 3 ] && [ "${out}" = "${pip_line}" ]; then
+    ok "${name}"
   else
-    no "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it" \
-      "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+    no "${name}" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
   fi
 done
 
@@ -955,8 +952,43 @@ echo "-- setup-env.sh pip retry hint --"
 # prints would read the same either way.
 RETRY_SB="${SANDBOX}/retry\\path repo"
 RETRY_PY="${RETRY_SB}/.venv/bin/python3"
-PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+# The five pins the fixtures below expect, read with the pin lint's own parser,
+# so an assignment the lint accepts (with an inline comment, say) reads here as
+# the same value. One value per line comes back, in the order named.
+read_setup_pins() {
+  python3 - "${REPO_ROOT}" <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "verification"))
+from check_pins import SCRIPT_REL, ParseError, parse_pin_block
+
+try:
+    pins = parse_pin_block((root / SCRIPT_REL).read_text(encoding="utf-8"))
+except ParseError as exc:
+    sys.exit(f"FATAL: {exc}")
+names = (
+    "CIEL_VERSION",
+    "YOWASP_YOSYS_VERSION",
+    "YOWASP_YOSYS_WASM_SHA256",
+    "CIEL_SKY130_VERSION",
+    "CIEL_PDK_FAMILY",
+)
+missing = [name for name in names if not pins.get(name)]
+if missing:
+    sys.exit(f"FATAL: {SCRIPT_REL}: no value for pin {', '.join(missing)}")
+print(*(pins[name] for name in names), sep="\n")
+PY
+}
+setup_pins="$(read_setup_pins)" || exit 1
+{
+  IFS= read -r PINNED_CIEL_VER
+  IFS= read -r PINNED_YOWASP_VER
+  IFS= read -r PINNED_WASM_SHA
+  IFS= read -r PINNED_PDK_REV
+  IFS= read -r PINNED_PDK_FAMILY
+} <<< "${setup_pins}"
 mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
 cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
@@ -1064,9 +1096,6 @@ echo "-- setup-env.sh PDK fetch and its retry hint --"
 # carry its space and backslash. Every install now succeeds, and the stub
 # answers the Yosys identity probe with the pinned digest, so setup-env.sh
 # reaches the fetch. The ciel stub records its argv, one word per line.
-PINNED_WASM_SHA="$(sed -n 's/^YOWASP_YOSYS_WASM_SHA256="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_PDK_REV="$(sed -n 's/^CIEL_SKY130_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-PINNED_PDK_FAMILY="$(sed -n 's/^CIEL_PDK_FAMILY="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
 CIEL_LOG="${SANDBOX}/ciel-argv"
 cat > "${RETRY_PY}" <<EOF
 #!/bin/sh

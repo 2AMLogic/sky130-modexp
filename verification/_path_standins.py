@@ -33,6 +33,7 @@ import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from unittest import mock
 
 
 @contextlib.contextmanager
@@ -41,7 +42,8 @@ def standins_on_parent_path(directory: Path, tools: tuple[str, ...]) -> Iterator
     parent environment a child of the test would inherit, where a host's own install
     sits -- for the block, and yield the log the stand-ins write when launched.
 
-    `$PATH` is restored on exit: to what it was, or unset if it was unset."""
+    `os.environ` is restored on exit, so `$PATH` returns to what it was, or unset if
+    it was unset."""
     directory.mkdir(parents=True, exist_ok=True)
     log = directory / "launched.log"
     for name in tools:
@@ -56,14 +58,9 @@ def standins_on_parent_path(directory: Path, tools: tuple[str, ...]) -> Iterator
         )
         path.chmod(0o755)
     parent = os.environ.get("PATH")
-    os.environ["PATH"] = str(directory) + (os.pathsep + parent if parent is not None else "")
-    try:
+    path = str(directory) + (os.pathsep + parent if parent is not None else "")
+    with mock.patch.dict(os.environ, {"PATH": path}):
         yield log
-    finally:
-        if parent is None:
-            del os.environ["PATH"]
-        else:
-            os.environ["PATH"] = parent
 
 
 def launches(log: Path) -> list[str]:

@@ -42,6 +42,7 @@ import sys
 import tempfile
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -144,18 +145,15 @@ def _run_testbench(tb, dut: _FakeDut, transcript: Path, **env: str):
     """Drive the testbench's one test against `dut`; return the exception it
     raised, or `None`. `CROSS_CHECK_CASES` / `CROSS_CHECK_SEED` are removed
     unless passed in `env`."""
-    saved = dict(os.environ)
     try:
-        for name in ("CROSS_CHECK_CASES", "CROSS_CHECK_SEED"):
-            os.environ.pop(name, None)
-        os.environ["CROSS_CHECK_TRANSCRIPT"] = str(transcript)
-        os.environ.update(env)
-        _drive(tb.test_cross_check_exhaustive(dut))
+        with patch.dict(os.environ):
+            for name in ("CROSS_CHECK_CASES", "CROSS_CHECK_SEED"):
+                os.environ.pop(name, None)
+            os.environ["CROSS_CHECK_TRANSCRIPT"] = str(transcript)
+            os.environ.update(env)
+            _drive(tb.test_cross_check_exhaustive(dut))
     except Exception as exc:  # noqa: BLE001 -- the caller asserts on the type
         return exc
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
     return None
 
 

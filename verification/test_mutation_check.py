@@ -292,17 +292,18 @@ class Fixture:
     def requests(self) -> list[dict]:
         return [json.loads(line) for line in self.log.read_text().splitlines() if line]
 
-    def legs_of(self, name: str) -> list[tuple[str, int, int]]:
-        """`(testbench module, WIDTH, vectors)` of each run of the copy
-        `name`, in order, as the stub was handed it."""
-        return [
-            (r["module"], r["width"], r["cases"])
-            for r in self.requests()
-            if f"/{name}/" in r["source"]
-        ]
-
     def work_roots(self) -> list[Path]:
         return sorted(self.scratch.glob("modexp-mutation-check-*"))
+
+
+def legs_of(reqs: list[dict], name: str) -> list[tuple[str, int, int]]:
+    """`(testbench module, WIDTH, vectors)` of each run of the copy `name`
+    in `reqs`, in order, as the stub was handed it."""
+    return [
+        (r["module"], r["width"], r["cases"])
+        for r in reqs
+        if f"/{name}/" in r["source"]
+    ]
 
 
 @contextlib.contextmanager
@@ -395,11 +396,11 @@ def test_all_killed_exits_0() -> None:
         check("the first source simulated is the unmodified copy",
               "/baseline/" in reqs[0]["source"], reqs[0]["source"])
         check("the unmodified copy runs the gate's legs, then the exhaustive WIDTH=4 leg",
-              fx.legs_of("baseline") == DEFAULT_LEGS, str(fx.legs_of("baseline")))
+              legs_of(reqs, "baseline") == DEFAULT_LEGS, str(legs_of(reqs, "baseline")))
         check("a mutant a randomized leg killed runs the exhaustive leg too",
-              fx.legs_of("kill-both") == DEFAULT_LEGS
-              and fx.legs_of("kill-six") == DEFAULT_LEGS,
-              str(fx.legs_of("kill-both") + fx.legs_of("kill-six")))
+              legs_of(reqs, "kill-both") == DEFAULT_LEGS
+              and legs_of(reqs, "kill-six") == DEFAULT_LEGS,
+              str(legs_of(reqs, "kill-both") + legs_of(reqs, "kill-six")))
         check("its exhaustive kill count is reported, no leg skipped",
               f"WIDTH=4 exhaustive: {DOMAIN_4 - 2}/{DOMAIN_4} wrong" in out
               and "not run" not in out, out[-1500:])
@@ -468,10 +469,11 @@ def test_documented_equivalent_exits_0() -> None:
               "fixture argument: the comment is never read" in out, out[-600:])
         check("documented equivalent: summary counts",
               "2 mutants -- 1 killed, 1 documented equivalent, 0 survived" in out, out[-300:])
+        reqs = fx.requests()
         check("documented equivalent: the argument held on the exhaustive leg as well",
               f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" in out
-              and fx.legs_of("equivalent") == DEFAULT_LEGS,
-              str(fx.legs_of("equivalent")))
+              and legs_of(reqs, "equivalent") == DEFAULT_LEGS,
+              str(legs_of(reqs, "equivalent")))
         rc, out = fx.run([*ARGS, "--ignore-equivalence-arguments"], (KILL_BOTH, EQUIVALENT))
         check("--ignore-equivalence-arguments: the same survivor exits 1", rc == 1, out[-600:])
         check("--ignore-equivalence-arguments: reported SURVIVED",
@@ -518,10 +520,11 @@ def test_wrong_width_is_no_evidence() -> None:
             check(f"baseline {behaviour}: width diagnostic printed",
                   "WRONG WIDTH" in out and "reports width 16, expected width 4" in out,
                   out[-900:])
+            reqs = fx.requests()
             check(f"baseline {behaviour}: no mutant run (the baseline's 2 WIDTH=4 legs only)",
-                  len(fx.requests()) == 2
-                  and all("/baseline/" in r["source"] for r in fx.requests()),
-                  str(fx.requests()))
+                  len(reqs) == 2
+                  and all("/baseline/" in r["source"] for r in reqs),
+                  str(reqs))
         for equivalent in (None, "fixture argument"):
             mutant = Mutant("off-width", "fixture: elaborated at another width",
                             "ANCHOR-A", f"STUB:{behaviour}:4", equivalent=equivalent)
@@ -550,11 +553,12 @@ def test_exhaustive_legs() -> None:
               out[-900:])
         check("exhaustive-only kill: summary counts",
               "1 mutants -- 1 killed, 0 documented equivalent, 0 survived" in out, out[-300:])
+        reqs = fx.requests()
         check("exhaustive module selection: the gate's testbench for --cases vectors, "
               "then the exhaustive one for the whole domain, for each copy",
-              fx.legs_of("baseline") == DEFAULT_LEGS and fx.legs_of("xkill") == DEFAULT_LEGS,
-              str(fx.legs_of("baseline") + fx.legs_of("xkill")))
-        sources = [r["source"] for r in fx.requests() if "/xkill/" in r["source"]]
+              legs_of(reqs, "baseline") == DEFAULT_LEGS and legs_of(reqs, "xkill") == DEFAULT_LEGS,
+              str(legs_of(reqs, "baseline") + legs_of(reqs, "xkill")))
+        sources = [r["source"] for r in reqs if "/xkill/" in r["source"]]
         check("alternate source: every leg of a mutant elaborates its own copy, "
               "the exhaustive leg included",
               len(sources) == 3 and len(set(sources)) == 1 and "/xkill/" in sources[0],
@@ -603,10 +607,11 @@ def test_exhaustive_legs() -> None:
                   "the exhaustive leg names the cause",
                   needle in out and f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" not in out,
                   out[:1500])
+            reqs = fx.requests()
             check(f"baseline {label} on the exhaustive leg only: no mutant run",
-                  len(fx.requests()) == 3
-                  and all("/baseline/" in r["source"] for r in fx.requests()),
-                  str(fx.requests()))
+                  len(reqs) == 3
+                  and all("/baseline/" in r["source"] for r in reqs),
+                  str(reqs))
 
     # A mutant whose exhaustive leg is at another WIDTH or incomplete is NO
     # EVIDENCE -- never a survivor, never a documented equivalent -- with an
@@ -650,18 +655,19 @@ def test_exhaustive_legs() -> None:
     with fixture() as fx:
         rc, out = fx.run([*ARGS, "--exhaustive-widths", "4", "5"], (XKILL,))
         check("a kill on an exhaustive leg still runs the next exhaustive leg",
-              rc == 0 and len(fx.legs_of("xkill")) == len(DEFAULT_LEGS) + 1
+              rc == 0 and len(legs_of(fx.requests(), "xkill")) == len(DEFAULT_LEGS) + 1
               and "not run" not in out, out[-900:])
 
     # --skip-exhaustive-after-kill opts in to the skip, after a kill on a
     # randomized or an earlier exhaustive leg, and says so.
     with fixture() as fx:
         rc, out = fx.run([*ARGS, "--skip-exhaustive-after-kill"], (KILL_BOTH, KILL_SIX))
+        reqs = fx.requests()
         check("--skip-exhaustive-after-kill: a killed mutant runs no exhaustive leg",
-              rc == 0 and fx.legs_of("kill-both") == RANDOMIZED_LEGS
-              and fx.legs_of("kill-six") == RANDOMIZED_LEGS
-              and fx.legs_of("baseline") == DEFAULT_LEGS,
-              str(fx.requests()))
+              rc == 0 and legs_of(reqs, "kill-both") == RANDOMIZED_LEGS
+              and legs_of(reqs, "kill-six") == RANDOMIZED_LEGS
+              and legs_of(reqs, "baseline") == DEFAULT_LEGS,
+              str(reqs))
         check("--skip-exhaustive-after-kill: each skipped leg is reported, once per mutant",
               out.count("WIDTH=4 exhaustive: not run: an earlier leg already recorded "
                         "a wrong result") == 2, out[-1500:])
@@ -669,7 +675,7 @@ def test_exhaustive_legs() -> None:
         rc, out = fx.run(
             [*ARGS, "--exhaustive-widths", "4", "5", "--skip-exhaustive-after-kill"], (XKILL,))
         check("--skip-exhaustive-after-kill: an exhaustive kill skips the next exhaustive leg",
-              rc == 0 and fx.legs_of("xkill") == DEFAULT_LEGS
+              rc == 0 and legs_of(fx.requests(), "xkill") == DEFAULT_LEGS
               and "WIDTH=5 exhaustive: not run: an earlier leg already recorded "
               "a wrong result" in out,
               out[-900:])
@@ -677,10 +683,11 @@ def test_exhaustive_legs() -> None:
     # --exhaustive-widths selects the exhaustive legs; none means none.
     with fixture() as fx:
         rc, out = fx.run([*ARGS, "--exhaustive-widths"], (SURVIVOR,))
+        reqs = fx.requests()
         check("--exhaustive-widths with no WIDTH: no exhaustive leg runs",
-              rc == 1 and fx.legs_of("baseline") == RANDOMIZED_LEGS
-              and fx.legs_of("survivor") == RANDOMIZED_LEGS,
-              str(fx.requests()))
+              rc == 1 and legs_of(reqs, "baseline") == RANDOMIZED_LEGS
+              and legs_of(reqs, "survivor") == RANDOMIZED_LEGS,
+              str(reqs))
         check("--exhaustive-widths with no WIDTH: the header says so",
               "exhaustive legs: none" in out, out[:900])
         check("--exhaustive-widths with no WIDTH: a survivor's hint says no exhaustive leg ran",
@@ -688,11 +695,12 @@ def test_exhaustive_legs() -> None:
               and "No exhaustive leg ran: --exhaustive-widths names none." in out, out[-900:])
     with fixture() as fx:
         rc, out = fx.run([*ARGS, "--exhaustive-widths", "5", "4"], (EQUIVALENT,))
+        reqs = fx.requests()
         check("--exhaustive-widths 5 4: each WIDTH runs the exhaustive testbench for its own "
               "domain size, in the order given",
-              rc == 0 and fx.legs_of("equivalent") == [
+              rc == 0 and legs_of(reqs, "equivalent") == [
                   *RANDOMIZED_LEGS, (EXHAUSTIVE_TB, 5, DOMAIN_5), (EXHAUSTIVE_TB, 4, DOMAIN_4)],
-              str(fx.legs_of("equivalent")))
+              str(legs_of(reqs, "equivalent")))
     for label, extra in (
         ("a WIDTH without an exhaustive testbench", ["--exhaustive-widths", "6"]),
         ("the same exhaustive leg twice", ["--exhaustive-widths", "4", "4"]),
@@ -701,7 +709,8 @@ def test_exhaustive_legs() -> None:
         with fixture() as fx:
             rc, out = fx.run([*ARGS, *extra], (KILL_BOTH,))
             check(f"{label}: a usage error", rc == 2 and "usage:" in out, out[-400:])
-            check(f"{label}: nothing simulated", fx.requests() == [], str(fx.requests()))
+            reqs = fx.requests()
+            check(f"{label}: nothing simulated", reqs == [], str(reqs))
             check(f"{label}: no work dir created", fx.work_roots() == [], str(fx.work_roots()))
 
 
@@ -720,8 +729,9 @@ def test_stale_table_fails_before_simulating() -> None:
             check(f"stale table ({label}): exit 1", rc == 1, out[-400:])
             check(f"stale table ({label}): names the mutant and the problem",
                   mutant.name in out and needle in out, out[-400:])
-            check(f"stale table ({label}): nothing simulated", fx.requests() == [],
-                  str(fx.requests()))
+            reqs = fx.requests()
+            check(f"stale table ({label}): nothing simulated", reqs == [],
+                  str(reqs))
     with fixture() as fx:
         rc, out = fx.run(ARGS, (KILL_BOTH, KILL_BOTH))
         check("stale table (duplicate name): exit 1", rc == 1 and "duplicate" in out, out[-400:])
@@ -735,11 +745,12 @@ def test_dirty_baseline_runs_no_mutant() -> None:
         check("dirty baseline: says the unmodified copy is not clean",
               "baseline (unmodified copy): NOT CLEAN" in out, out[-600:])
         check("dirty baseline: no mutant reported killed", "KILLED" not in out, out[-600:])
+        reqs = fx.requests()
         check("dirty baseline: only the baseline simulated",
-              all("/baseline/" in r["source"] for r in fx.requests()), str(fx.requests()))
+              all("/baseline/" in r["source"] for r in reqs), str(reqs))
         check("dirty baseline: the unmodified copy still ran every leg, "
               "the exhaustive one after the kill",
-              fx.legs_of("baseline") == DEFAULT_LEGS, str(fx.legs_of("baseline")))
+              legs_of(reqs, "baseline") == DEFAULT_LEGS, str(legs_of(reqs, "baseline")))
         roots = fx.work_roots()
         check("dirty baseline: its artifacts are kept",
               len(roots) == 1 and (roots[0] / "baseline").is_dir(), str(roots))
@@ -750,8 +761,9 @@ def test_only_list_and_work_dir() -> None:
         rc, out = fx.run([*ARGS, "--only", "kill-six"], (KILL_BOTH, SURVIVOR, KILL_SIX))
         check("--only: runs the named subset (the survivor is skipped) -> exit 0",
               rc == 0 and "kill-six: KILLED" in out and "survivor" not in out, out[-600:])
+        reqs = fx.requests()
         check("--only: baseline (3 legs) + 1 mutant, 3 legs each",
-              len(fx.requests()) == 6, str(len(fx.requests())))
+              len(reqs) == 6, str(len(reqs)))
         rc, out = fx.run([*ARGS, "--only", "nope"], (KILL_BOTH,))
         check("--only: an unknown name is refused", rc != 0 and "nope" in out, out[-300:])
         check("--only: an unknown name simulates nothing", fx.requests() == [])
@@ -789,7 +801,8 @@ def test_write_locations_inside_the_design_are_refused() -> None:
     def refused(label: str, fx: Fixture, rc: int, out: str, named: str) -> None:
         check(f"{label}: exit 1, FATAL names {named}",
               rc == 1 and "FATAL" in out and named in out, out[-400:])
-        check(f"{label}: nothing simulated", fx.requests() == [], str(fx.requests()))
+        reqs = fx.requests()
+        check(f"{label}: nothing simulated", reqs == [], str(reqs))
         listing = sorted(p.name for p in fx.rtl_dir.iterdir())
         check(f"{label}: the design's directory gained no file",
               listing == ["modexp.v"], str(listing))
@@ -885,8 +898,9 @@ def test_nonpositive_case_count_is_refused() -> None:
             rc, out = fx.run(["--widths", "4", "6", "--cases", count], (EQUIVALENT,))
             check(f"--cases {count}: a usage error naming --cases",
                   rc == 2 and "--cases" in out and "at least 1" in out, out[-400:])
-            check(f"--cases {count}: nothing simulated", fx.requests() == [],
-                  str(fx.requests()))
+            reqs = fx.requests()
+            check(f"--cases {count}: nothing simulated", reqs == [],
+                  str(reqs))
             check(f"--cases {count}: no verdict printed",
                   "RESULT" not in out and "EQUIVALENT" not in out and "CLEAN" not in out,
                   out[-400:])
