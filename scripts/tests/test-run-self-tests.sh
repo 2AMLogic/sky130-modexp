@@ -92,10 +92,8 @@ run_runner() { # sets $out and $rc
     rc=$?
 }
 
-SANDBOX_SEQ=0
-new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1" (default repo-<n>); its index is the runner's view
-    SANDBOX="$TMPROOT/${1:-repo-$((SANDBOX_SEQ + 1))}"
-    SANDBOX_SEQ=$((SANDBOX_SEQ + 1))
+new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1"; its index is the runner's view
+    SANDBOX="$TMPROOT/$1"
     mkdir -p "$SANDBOX"
     git -C "$SANDBOX" init -q
 }
@@ -166,7 +164,7 @@ RAN zeta" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(C) a failing self-test is fatal"
-new_sandbox
+new_sandbox failure
 guarded verification/test_aaa_first.py first
 guarded verification/test_bbb_broken.py broken 3
 guarded verification/test_ccc_after.py after
@@ -204,7 +202,7 @@ assert_eq "(al) ...reported as the child's own failure" \
 
 # ---------------------------------------------------------------------------
 echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
-new_sandbox
+new_sandbox unclassified
 guarded verification/test_fine.py fine
 write_py verification/test_bare.py 'print("RAN bare")'
 write_py verification/test_doc_guard.py \
@@ -247,7 +245,7 @@ mkdir -p "$SANDBOX/verification"
 run_runner
 assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
 
-new_sandbox
+new_sandbox hidden
 guarded verification/test_hidden.py hidden
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
