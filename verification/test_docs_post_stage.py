@@ -327,9 +327,9 @@ def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
           calls == [["--version"], attest] and cwds == {str(fx.repo)},
           repr(calls) + " " + repr(cwds))
     check("3 README.md staged: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
+    envelope = fx.envelope.read_text(encoding="utf-8")
     check("3 README.md staged: the envelope klt wrote is the one the tick stages",
-          json.loads(fx.envelope.read_text(encoding="utf-8")) == {"stub": "klt", "argv": attest},
-          repr(fx.envelope.read_text(encoding="utf-8")))
+          json.loads(envelope) == {"stub": "klt", "argv": attest}, repr(envelope))
 
 
 def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
@@ -342,8 +342,9 @@ def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
           "[FAIL]" in err and "no PR" in err, repr(err))
     check("4 failing attestation: the attestation was attempted exactly once",
           calls == [["--version"], attest], repr(calls))
+    envelope = fx.envelope.read_bytes()
     check("4 failing attestation: the committed envelope is left as it was",
-          fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
+          envelope == ENVELOPE_BYTES, repr(envelope))
 
 
 def case_other_inventoried_path(fx: Fixture, attest: list[str], other: str) -> None:
@@ -377,8 +378,9 @@ def case_unstaged_edit(fx: Fixture) -> None:
           f"rc={rc!r} calls={calls!r}")
     check("7 unstaged edit: names the path", "README.md" in err, repr(err))
     check("7 unstaged edit: no path printed", out == "", repr(out))
+    envelope = fx.envelope.read_bytes()
     check("7 unstaged edit: the committed envelope is left as it was",
-          fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
+          envelope == ENVELOPE_BYTES, repr(envelope))
 
 
 def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
@@ -430,8 +432,9 @@ def case_klt_off_pin(fx: Fixture, klt_ver: str) -> None:
     check("8 off-pin $KLT: names both releases",
           f"klayout-tools=={klt_ver}" in err and "9.9-stub" in err, repr(err))
     check("8 off-pin $KLT: no path printed", out == "", repr(out))
+    envelope = fx.envelope.read_bytes()
     check("8 off-pin $KLT: the committed envelope is left as it was",
-          fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
+          envelope == ENVELOPE_BYTES, repr(envelope))
 
 
 def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> None:
@@ -447,9 +450,9 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
           f"rc={rc!r} uvx={uvx!r} klt={calls!r} err={err!r}")
     check("9 no $KLT: stdout is exactly the envelope path", out == f"{ENVELOPE_REL}\n", repr(out))
     check("9 no $KLT: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
+    envelope = fx.envelope.read_text(encoding="utf-8")
     check("9 no $KLT: the envelope klt wrote is the one the tick stages",
-          json.loads(fx.envelope.read_text(encoding="utf-8")) == {"stub": "klt", "argv": attest},
-          repr(fx.envelope.read_text(encoding="utf-8")))
+          json.loads(envelope) == {"stub": "klt", "argv": attest}, repr(envelope))
     dirs = [row["dirs"] for row in uvx_rows]
     check("9 no $KLT, writable home: the default cache is kept, the tool directory is scratch",
           len(dirs) == 1 and dirs[0]["cache"] == str(fx.home / ".cache/uv")
