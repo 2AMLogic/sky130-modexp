@@ -70,10 +70,11 @@ def _pin(name: str, rel: Path) -> str:
 
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
-FAKE_VER = "0.9.9"
 COCOTB_VER = _pin("COCOTB_VERSION", COCOTB_PIN_REL)
 # Mutation values derive from the active pin so a legitimate re-pin (pin file +
 # docs table) can never make a negative fixture equal the current version.
+KLT_OLDER = f"0.{KLT_VER}"
+KLT_NEWER = f"99.{KLT_VER}"
 COCOTB_OLDER = f"0.{COCOTB_VER}"
 COCOTB_NEWER = f"99.{COCOTB_VER}"
 # The shared CI cocotb install each job invokes; a job that swaps this call
@@ -177,7 +178,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ("baseline: committed files are consistent", lambda r: None, 0, None),
     (
         "KLT_VERSION bumped in klt-pin.sh only",
-        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
+        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", KLT_NEWER)),
         1,
         "KLT_VERSION=",
     ),
@@ -189,9 +190,9 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt install spec stale in the doc table row",
-        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", f"klayout-tools=={KLT_OLDER}"))),
         1,
-        "klayout-tools==0.7.0",
+        f"klayout-tools=={KLT_OLDER}",
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
@@ -251,7 +252,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
-        _mut_file(KLT_PIN_REL, lambda s: _append(_eof_commented(s), f'KLT_VERSION="{FAKE_VER}"\n')),
+        _mut_file(KLT_PIN_REL, lambda s: _append(_eof_commented(s), f'KLT_VERSION="{KLT_NEWER}"\n')),
         2,
         "duplicate",
     ),
@@ -372,8 +373,8 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     (
         "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
         _both(
-            _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
-            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
+            _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", KLT_NEWER)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, KLT_NEWER))),
         ),
         0,
         None,
