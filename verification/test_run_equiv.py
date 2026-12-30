@@ -89,7 +89,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 
 import run_equiv  # noqa: E402
-from _check import capture_main, check, failures  # noqa: E402
+from _check import capture_main, check, failures, read_run_summary, read_stub_calls  # noqa: E402
 from _check import expected_sha256 as _sha  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
@@ -242,13 +242,6 @@ class Fixture:
             os.environ.clear()
             os.environ.update(saved_env)
 
-    def calls(self) -> list[list[str]]:
-        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
-
-    def summary(self) -> dict:
-        return json.loads((self.out / "run-summary.json").read_text(encoding="utf-8"))
-
-
 def equiv_runs(calls: list[list[str]]) -> list[list[str]]:
     """The proof runs among `calls`: every `klt equiv` that is not a `--check`."""
     return [c for c in calls if c[:1] == ["equiv"] and "--check" not in c]
@@ -270,7 +263,7 @@ def case_equivalent(fx: Fixture) -> None:
     staged = fx.req_dir / "pdk-fakelib__tt.lib"
     check("1 equivalent: liberty staged as a regular file with the PDK's bytes",
           staged.is_file() and not staged.is_symlink() and staged.read_bytes() == LIBERTY_BYTES)
-    calls = fx.calls()
+    calls = read_stub_calls(fx.log)
     runs = equiv_runs(calls)
     check("1 equivalent: one `klt equiv <request> --format json` call",
           runs == [["equiv", str(fx.request), "--format", "json"]], repr(runs))
@@ -279,7 +272,7 @@ def case_equivalent(fx: Fixture) -> None:
     check("1 equivalent: envelope re-checked against the request",
           ["equiv", str(fx.request), "--check", str(envelope), "--format", "json"] in calls,
           repr(calls))
-    summary = fx.summary()
+    summary = read_run_summary(fx.out)
     check("13 without --require-pins: passes and records off-pin",
           rc == 0 and summary["on_pins"] is False
           and summary["pins"]["klt"]["observed"] == "9.9-stub", f"rc={rc} {summary.get('pins')}")
@@ -307,7 +300,7 @@ def case_inconclusive(fx: Fixture) -> None:
     check("2 inconclusive request: exit 1", rc == 1, f"rc={rc}")
     check("2 inconclusive request: RESULT: FAIL", "RESULT: FAIL" in out, out)
     check("2 inconclusive request: status recorded",
-          fx.summary()["runs"][0]["status"] == "inconclusive")
+          read_run_summary(fx.out)["runs"][0]["status"] == "inconclusive")
 
 
 def case_check_drifted(fx: Fixture) -> None:
@@ -329,10 +322,10 @@ def case_control_inconclusive(fx: Fixture) -> None:
                         STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
     check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("5 control inconclusive: two equiv runs, the second on a mutant request",
           len(runs) == 2 and "negative-control" in Path(runs[1][1]).parts, repr(runs))
-    control = fx.summary()["runs"][0]["negative_control"]
+    control = read_run_summary(fx.out)["runs"][0]["negative_control"]
     check("5 control inconclusive: status, exit code and diagnostics recorded",
           (control["status"], control["exit_code"], control["diagnostics"])
           == ("inconclusive", 4, ["unproven_by_induction"]), repr(control))
@@ -364,7 +357,7 @@ def case_control_counterexample(fx: Fixture) -> None:
     rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="counterexample")
     check("6 control counterexample: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("6 control counterexample: status recorded",
-          fx.summary()["runs"][0]["negative_control"]["status"] == "counterexample")
+          read_run_summary(fx.out)["runs"][0]["negative_control"]["status"] == "counterexample")
 
 
 def case_control_missed(fx: Fixture) -> None:
@@ -400,7 +393,7 @@ def case_control_nothing_to_mutate(fx: Fixture) -> None:
     check("10 nothing to mutate: exit 1", rc == 1, f"rc={rc}")
     check("10 nothing to mutate: names the missing cell",
           "sky130_fd_sc_hd__nand2_1" in err, err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("10 nothing to mutate: no mutant run", len(runs) == 1, repr(runs))
 
 
@@ -409,7 +402,7 @@ def case_bad_liberty_name(fx: Fixture) -> None:
     check("11 unusable liberty: exit 1", rc == 1, f"rc={rc}")
     check("11 unusable liberty: FATAL names the liberty, no traceback",
           "FATAL" in err and "liberty" in err and "Traceback" not in err, err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("11 unusable liberty: no klt equiv call",
           runs == [], repr(runs))
 
@@ -437,7 +430,7 @@ def case_caller_inputs(fx: Fixture) -> None:
     rc, out, err = fx.run("--negative-control", request=request,
                           STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
-    calls = fx.calls()
+    calls = read_stub_calls(fx.log)
     check("17 caller inputs, no PDK: PDK resolution not called",
           not any(c[:2] == ["pdk", "find"] for c in calls), repr(calls))
     runs = equiv_runs(calls)
@@ -453,7 +446,7 @@ def case_caller_inputs(fx: Fixture) -> None:
               and not (stage_dir / n).is_symlink() for n in named), repr(named))
     check("17 caller inputs: the caller's directory is not written",
           sorted(p.name for p in request.parent.iterdir()) == [request.name])
-    summary = fx.summary()
+    summary = read_run_summary(fx.out)
     run = summary["runs"][0]
     netlists, lib = fx.root / "netlists", fx.root / "lib" / "mine.lib"
     check("17 caller inputs: summary names the caller's request and netlists",
@@ -483,7 +476,7 @@ def case_symlinked_netlist(fx: Fixture) -> None:
     fx.gate.unlink()
     fx.gate.symlink_to(real)
     rc, _, err = fx.run()
-    staged = Path(equiv_runs(fx.calls())[0][1])
+    staged = Path(equiv_runs(read_stub_calls(fx.log))[0][1])
     check("18 symlinked netlist: exit 0, staged as a regular file",
           rc == 0 and fx.req_dir / ".klt" / "staged" in staged.parents
           and (staged.parent / "gate-0.v").is_file()
@@ -502,13 +495,13 @@ def case_unreadable_inputs(fx: Fixture) -> None:
     rc, _, err = fx.run(request=request)
     check("19 missing liberty: exit 1, FATAL names the file",
           rc == 1 and "FATAL" in err and "absent.lib" in err and "Traceback" not in err, err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("19 missing inputs: no klt equiv call", runs == [], repr(runs))
 
 
 def case_pdk_option(fx: Fixture) -> None:
     rc, out, err = fx.run("--pdk", "otherpdk", STUB_PDK="otherpdk")
-    summary = fx.summary()
+    summary = read_run_summary(fx.out)
     check("20 --pdk: exit 0, resolves and reports that PDK",
           rc == 0 and summary["toolchain"]["pdk"] == {"name": "otherpdk",
                                                       "version": "stub-pdk 1"},
@@ -523,7 +516,7 @@ def case_mutate_cells(fx: Fixture) -> None:
     pair = ("sky130_fd_sc_hd__and2_1", "other__or2")
     rc, _, err = fx.run("--negative-control", "--mutate-cells", *pair,
                         STUB_MUTANT_STATUS="inconclusive")
-    control = fx.summary()["runs"][0]["negative_control"]
+    control = read_run_summary(fx.out)["runs"][0]["negative_control"]
     check("21 --mutate-cells: swaps the given pair",
           rc == 0 and (control["mutation"]["from"], control["mutation"]["to"]) == pair,
           f"rc={rc} {err} {control}")
@@ -541,7 +534,7 @@ def case_missing_pdk_liberty(fx: Fixture) -> None:
     check("12 PDK lacks the liberty: exit 1", rc == 1, f"rc={rc}")
     check("12 PDK lacks the liberty: FATAL names the file",
           "FATAL" in err and "fakelib__tt.lib" in err, err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("12 PDK lacks the liberty: no klt equiv call",
           runs == [], repr(runs))
 
@@ -578,7 +571,7 @@ def case_no_pdk(fx: Fixture) -> None:
     check("15 no PDK: one FATAL line carries klt's message and the setup-env hint",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
                  f"({NO_PDK_MESSAGE}) -- run ./scripts/setup-env.sh\n", err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("15 no PDK: no klt equiv call", runs == [], repr(runs))
 
 
@@ -589,7 +582,7 @@ def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
     check("16 pdk find exits non-zero beside a report: FATAL names klt's stderr, no traceback",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
                  "(klt: PDK version expectation mismatch) -- run ./scripts/setup-env.sh\n", err)
-    runs = equiv_runs(fx.calls())
+    runs = equiv_runs(read_stub_calls(fx.log))
     check("16 pdk find exits non-zero beside a report: no liberty staged, no klt equiv call",
           not (fx.req_dir / "pdk-fakelib__tt.lib").exists() and runs == [],
           repr(runs))
@@ -600,7 +593,7 @@ def case_two_requests(fx: Fixture) -> None:
     second.write_bytes(fx.request.read_bytes())
     rc, _, err = fx.run("--request", str(second), "--negative-control",
                         STUB_MUTANT_STATUS="inconclusive")
-    runs = fx.summary()["runs"]
+    runs = read_run_summary(fx.out)["runs"]
     check("22 two requests: exit 0, each with its own control",
           rc == 0 and len(runs) == 2
           and all(r["negative_control"]["status"] == "inconclusive" for r in runs),
@@ -631,10 +624,10 @@ def case_work_dir(fx: Fixture) -> None:
                              if before.get(k) != after.get(k))
             check(f"23 --work-dir, {label} request: the tree is untouched",
                   changed == [], repr(changed))
-            runs = equiv_runs(fx.calls())[-2:]
+            runs = equiv_runs(read_stub_calls(fx.log))[-2:]
             check(f"23 --work-dir, {label} request: request and mutant run under it",
                   all(work / "staged" in Path(r[1]).parents for r in runs), repr(runs))
-            run = fx.summary()["runs"][0]
+            run = read_run_summary(fx.out)["runs"][0]
             named = [run["request"], run["gold"][0]["path"], run["gate"][0]["path"],
                      run["negative_control"]["mutated_source"],
                      *(lib["path"] for lib in run["liberty"])]
@@ -654,7 +647,7 @@ def case_work_dir_shared_stem(fx: Fixture) -> None:
     work = fx.root / "work"
     rc, _, err = fx.run("--work-dir", str(work), "--request", str(other / fx.request.name),
                         "--negative-control", STUB_MUTANT_STATUS="inconclusive")
-    runs = [Path(r[1]) for r in equiv_runs(fx.calls())]
+    runs = [Path(r[1]) for r in equiv_runs(read_stub_calls(fx.log))]
     check("24 shared stem: exit 0, two requests and two mutants in distinct directories",
           rc == 0 and len(runs) == 4 and len({r.parent for r in runs}) == 4,
           f"rc={rc} {err} {runs}")
@@ -666,7 +659,7 @@ def case_liberty_trailing_newline(fx: Fixture) -> None:
     named.write_bytes(b"library (caller) { }\n")
     rc, _, err = fx.run()
     check("25 newline liberty: exit 0", rc == 0, f"rc={rc} {err}")
-    recorded = fx.summary()["runs"][0]["liberty"]
+    recorded = read_run_summary(fx.out)["runs"][0]["liberty"]
     check("25 newline liberty: the file the request names is the one hashed, once",
           recorded == [{"path": str(named), "sha256": _sha(named)}], repr(recorded))
     check("25 newline liberty: no PDK copy staged",
