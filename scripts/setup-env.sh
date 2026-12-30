@@ -248,12 +248,16 @@ PY
 
 case "${WASM_INFO}" in
   OK*)
-    WASM_PATH="$(printf '%s' "${WASM_INFO}" | cut -f2)"
-    WASM_SHA="$(printf '%s' "${WASM_INFO}" | cut -f3)"
+    # The digest follows the last tab; everything between the first and last
+    # tabs is the path, which may itself contain tabs or newlines.
+    WASM_SHA=${WASM_INFO##*$'\t'}
+    WASM_PATH=${WASM_INFO#*$'\t'}
+    WASM_PATH=${WASM_PATH%$'\t'*}
     ;;
   *)
     echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
-    echo "  detail: $(printf '%s' "${WASM_INFO}" | cut -f2-)"
+    WASM_DETAIL=${WASM_INFO#*$'\t'}
+    echo "  detail: ${WASM_DETAIL}"
     echo "  -> remove ${VENV_DIR} and re-run this script."
     exit 1
     ;;
