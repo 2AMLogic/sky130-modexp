@@ -82,34 +82,25 @@ REJECTED = {
     "brokerurl": "contains a storage/broker location",
 }
 
-def expect_error(label: str, manifest: Path, files, klt: str, env: dict) -> None:
-    try:
-        store_files(files, manifest, klt=klt, env=env)
-    except ArtifactStoreError:
-        check(f"{label}: raises", True)
-    else:
-        check(f"{label}: raises", False)
-    check(f"{label}: no manifest written", not manifest.exists())
-
-
 def expect_rejected(
     label: str,
     manifest: Path,
     files,
     klt: str,
     env: dict,
-    finding: str,
+    finding: str | None = None,
     before: bytes | None = None,
 ) -> None:
-    """A store whose manifest the repository's check rejects: it must raise
-    `ArtifactStoreError` carrying the checker's `finding`, leaving a fresh
-    destination absent (`before` is None) or an existing one byte-identical
-    (`before` is its content)."""
+    """A store that must fail: it raises `ArtifactStoreError`, carrying the
+    diagnostic `finding` if one is given, and leaves a fresh destination
+    absent (`before` is None) or an existing one byte-identical (`before` is
+    its content)."""
     try:
         store_files(files, manifest, klt=klt, env=env)
     except ArtifactStoreError as exc:
         check(f"{label}: raises ArtifactStoreError", True)
-        check(f"{label}: names the checker's finding", finding in str(exc), str(exc))
+        if finding is not None:
+            check(f"{label}: names the finding", finding in str(exc), str(exc))
     except Exception as exc:
         check(f"{label}: raises ArtifactStoreError", False, repr(exc))
     else:
@@ -172,10 +163,10 @@ def main() -> int:
         files, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
         m = tmp_p / "m1" / "x.manifest.json"
-        expect_error("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
-        expect_error("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
-        expect_error("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
-        expect_error("klt missing", m, files, str(tmp_p / "nope"), base)
+        expect_rejected("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
+        expect_rejected("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
+        expect_rejected("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
+        expect_rejected("klt missing", m, files, str(tmp_p / "nope"), base)
 
         entries = store_files(files, m, klt=str(klt), env=base)
         check("store returns one entry", len(entries) == 1)
@@ -194,12 +185,10 @@ def main() -> int:
         check("merged manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
-        before = m.read_text()
-        try:
-            store_files([(f1, "x/c.jsonl")], m, klt=str(klt), env={**base, "STUB_MODE": "refuse"})
-        except ArtifactStoreError:
-            pass
-        check("failed store leaves existing manifest untouched", m.read_text() == before)
+        expect_rejected(
+            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
+            {**base, "STUB_MODE": "refuse"}, "broker_refused", before=m.read_bytes(),
+        )
 
         test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
     return 1 if failures else 0
