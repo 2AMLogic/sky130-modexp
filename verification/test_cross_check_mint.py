@@ -378,8 +378,9 @@ def _refused(label: str, root: Path, klt: Path, **mint_kwargs) -> None:
     else:
         check(f"{label}: refused as a record-id collision", False,
               "the mint went ahead")
-    check(f"{label}: zero uploads, no klt call at all", _calls(log) == calls_before,
-          repr(_calls(log)[len(calls_before):]))
+    calls_after = _calls(log)
+    check(f"{label}: zero uploads, no klt call at all", calls_after == calls_before,
+          repr(calls_after[len(calls_before):]))
 
 
 def test_mint_refuses_taken_record_id() -> None:
@@ -403,8 +404,9 @@ def test_mint_refuses_taken_record_id() -> None:
         check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
               first_id == f"20260102-030405-{sha}", first_id)
         manifest = manifests / f"{cross_check.EXPERIMENT_SLUG}-{first_id}.manifest.json"
-        check("first mint: one upload per transcript", len(_uploads(_calls(log))) == 2,
-              repr(_calls(log)))
+        first_calls = _calls(log)
+        check("first mint: one upload per transcript", len(_uploads(first_calls)) == 2,
+              repr(first_calls))
         record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
 
         # Same second, same revision: the id is taken by a record + manifest.
@@ -452,8 +454,9 @@ def test_mint_refuses_taken_record_id() -> None:
                       supersedes=first_id)
         check("later-second retry: mints its own record",
               retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
+        retry_supersedes = _meta(retry)["supersedes"]
         check("later-second retry: supersedes the first",
-              _meta(retry)["supersedes"] == first_id, repr(_meta(retry)["supersedes"]))
+              retry_supersedes == first_id, repr(retry_supersedes))
         check("later-second retry: both records exist, the first byte-identical",
               retry.is_file() and first.read_bytes() == record_bytes)
         check("later-second retry: first manifest is byte-identical",
@@ -1202,8 +1205,9 @@ def test_cli_zero_cases_never_mint() -> None:
               ", ".join(p.name for p in records))
         check("--cases 0 with --mint-record writes no manifest", not manifests,
               ", ".join(p.name for p in manifests))
+        uploads = _uploads(calls)
         check("--cases 0 with --mint-record: zero uploads",
-              not _uploads(calls), repr(_uploads(calls)))
+              not uploads, repr(uploads))
         check("--cases 0 with --mint-record: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
@@ -1255,7 +1259,8 @@ def test_cli_reports_taken_record_id() -> None:
               and "already" in proc.stderr, proc.stderr[-400:])
         check("taken-id CLI run: no traceback", "Traceback" not in proc.stderr,
               proc.stderr[-400:])
-        check("taken-id CLI run: zero uploads", not _uploads(calls), repr(_uploads(calls)))
+        uploads = _uploads(calls)
+        check("taken-id CLI run: zero uploads", not uploads, repr(uploads))
         check("taken-id CLI run: every held record is byte-identical",
               {p.name: p.read_bytes() for p in recs.iterdir()} == before)
         check("taken-id CLI run: no manifest written",
