@@ -44,7 +44,7 @@ RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
     exit 1
 }
 
-[[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
+require_executable_runner "$RUNNER"
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
