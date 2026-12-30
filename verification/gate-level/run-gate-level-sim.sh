@@ -13,12 +13,12 @@
 #      paths. `klt.functional_verification.request/1` has no PDK block and no
 #      include-path field, so a request that names cell models must name them
 #      by path.
-#   2. Regenerates `modexp_post_route.v` from the layout extraction unless
-#      `--no-regen` is given, so a stale committed netlist can never be what
-#      the evidence is produced against.
+#   2. Regenerates `modexp_post_route.v` from the layout extraction on every
+#      run, so a stale committed netlist can never be what the evidence is
+#      produced against.
 #
 # Usage:
-#   ./verification/gate-level/run-gate-level-sim.sh [--no-regen] [--format json|text]
+#   ./verification/gate-level/run-gate-level-sim.sh [--format=json|text]
 #
 # <design> below is $DESIGN, else the stem of the repo's single rtl/*.v file.
 # The repo root is $REPO_ROOT, else `git rev-parse --show-toplevel`, so the
@@ -49,10 +49,8 @@ REPO_ROOT="${REPO_ROOT:-$(git -C "${HERE}" rev-parse --show-toplevel)}"
 design_env_require_design
 
 FORMAT="json"
-REGEN=1
 for arg in "$@"; do
   case "${arg}" in
-    --no-regen) REGEN=0 ;;
     --format=*) FORMAT="${arg#--format=}" ;;
     -h|--help) sed -n '2,/^set -uo/{/^set -uo/d;p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: ${arg}" >&2; exit 1 ;;
@@ -141,21 +139,19 @@ ln -sfn "${HD}/verilog/primitives.v" "${HERE}/pdk-primitives.v"
 ln -sfn "${HD}/verilog/sky130_fd_sc_hd.v" "${HERE}/pdk-sky130_fd_sc_hd.v"
 echo "  linked pdk-primitives.v, pdk-sky130_fd_sc_hd.v"
 
-if [ "${REGEN}" -eq 1 ]; then
-  echo
-  echo "== regenerating ${DESIGN}_post_route.v from the layout extraction =="
-  "${PY}" "${HERE}/spice_to_verilog.py" \
-    "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_abstracted.spice" \
-    "${HD}/lef/sky130_fd_sc_hd.lef" \
-    "${HERE}/${DESIGN}_post_route.v" \
-    --report "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_extract_report.json" \
-    --top "${DESIGN}" \
-    --check || {
-      echo "FATAL: netlist derivation reported a validation problem -- refusing" >&2
-      echo "  to simulate a netlist that does not match the extraction report." >&2
-      exit 1
-    }
-fi
+echo
+echo "== regenerating ${DESIGN}_post_route.v from the layout extraction =="
+"${PY}" "${HERE}/spice_to_verilog.py" \
+  "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_abstracted.spice" \
+  "${HD}/lef/sky130_fd_sc_hd.lef" \
+  "${HERE}/${DESIGN}_post_route.v" \
+  --report "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_extract_report.json" \
+  --top "${DESIGN}" \
+  --check || {
+    echo "FATAL: netlist derivation reported a validation problem -- refusing" >&2
+    echo "  to simulate a netlist that does not match the extraction report." >&2
+    exit 1
+  }
 
 echo
 echo "== klt functional-verification (post-route gate-level) =="

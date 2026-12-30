@@ -33,14 +33,6 @@ from _check import check, expected_sha256, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
 
-# A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
-# prove the CLI's argument validation runs before any store call.
-RECORDING_STUB = """#!/usr/bin/env python3
-import os, sys
-open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
-sys.exit(0)
-"""
-
 # A `klt` that *simulates*: a passing `functional-verification` (writes
 # exactly $CROSS_CHECK_CASES matching vectors to $CROSS_CHECK_TRANSCRIPT and
 # prints a pass envelope) plus a version answer, so the real CLI can run to
@@ -779,93 +771,40 @@ def test_mint_pins_shared_dut_driver() -> None:
             )
 
 
-def _cli(args: list[str], tmp: Path, klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
-    """The real CLI as a subprocess against the real repo, `klt_dir/klt` the
-    recording stub and `log` its call log. The child's `TMPDIR` is `tmp`, the
-    owning test's own directory: the runner keeps a red run's build root
-    there (issue #361), and it must go with the fixture instead of staying
-    in the caller's `TMPDIR` (issue #897)."""
-    # `$KLT` pins the stub: `resolve_klt()` prefers the `klt` beside the
-    # running interpreter (an in-checkout `.venv`) over `$PATH`, which would
-    # silently drive the real klt and leave the call log unwritten (issue #580).
-    env = {
-        **os.environ,
-        "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-        "KLT": str(klt_dir / "klt"),
-        "KLT_CALL_LOG": str(log),
-        "KLT_ARTIFACT_BROKER": "stub-broker",
-        "CROSS_CHECK_NO_REEXEC": "1",
-        "TMPDIR": str(tmp),
-    }
-    return subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / "cross_check.py"), *args],
-        capture_output=True, text=True, env=env,
-    )
-
-
 def test_cli_rejects_bad_record_args() -> None:
     """The real CLI, invoked as a subprocess, rejecting bad record arguments
     *before* it runs anything: an unknown `--supersedes` id, a repeated
-    `--supersedes` id, and a `--mint-record` without `--author` must exit
-    nonzero having invoked no `klt` (a recording stub is first on `$PATH`)
-    and having written no record or manifest. `klt artifact put` stores
-    objects permanently, so this ordering is the whole point -- validation
-    must not happen after a run.
+    `--supersedes` id, a `--supersedes` without `--mint-record`, and a
+    `--mint-record` without `--author` must each exit nonzero naming the rule,
+    having invoked neither `klt` nor `iverilog` and having written no record
+    or manifest. `klt artifact put` stores objects permanently, so this
+    ordering is the whole point -- validation must not happen after a run.
 
-    Against the real repo -- these must bail out before touching it."""
-    repo_root = _repo_utils.REPO_ROOT
-    real_records = repo_root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-    manifests = repo_root / "manifests" / "artifacts"
+    Each case gets its own throwaway repo, so a validation regression runs
+    against that and never against the live evidence directories."""
+    missing = "20991231-235959-0000000"
+    mint = ["--mint-record", "--author", "x"]
+    cases = (
+        ("unknown --supersedes", [*mint, "--supersedes", missing],
+         f"FATAL: --supersedes '{missing}': no such record"),
+        ("--mint-record without --author", ["--mint-record"],
+         "--mint-record requires --author"),
+        ("--supersedes without --mint-record", ["--supersedes", missing],
+         "--author/--supersedes are only meaningful with --mint-record"),
+        ("repeated --supersedes",
+         [*mint, "--supersedes", missing, "--supersedes", missing],
+         "FATAL: --supersedes given the same record id twice"),
+    )
     with tempfile.TemporaryDirectory() as tmp:
-        tmp_p = Path(tmp)
-        klt_dir = tmp_p
-        write_executable(klt_dir / "klt", RECORDING_STUB)
-        log = klt_dir / "calls.log"
-
-        before_records = {p.name for p in real_records.glob("*.md")} if real_records.exists() else set()
-        before_manifests = {p.name for p in manifests.glob("*")} if manifests.exists() else set()
-
-        unknown = _cli(
-            ["--mint-record", "--author", "x", "--supersedes", "20991231-235959-0000000"],
-            tmp_p, klt_dir, log,
-        )
-        check("unknown --supersedes exits nonzero", unknown.returncode != 0,
-              f"rc={unknown.returncode}")
-        check("unknown --supersedes names the id in stderr",
-              "20991231-235959-0000000" in unknown.stderr, unknown.stderr[-300:])
-
-        no_author = _cli(["--mint-record"], tmp_p, klt_dir, log)
-        check("--mint-record without --author exits nonzero", no_author.returncode != 0,
-              f"rc={no_author.returncode}")
-        check("--mint-record without --author names --author",
-              "--author" in (no_author.stderr + no_author.stdout))
-
-        orphan = _cli(["--supersedes", "whatever"], tmp_p, klt_dir, log)
-        check("--supersedes without --mint-record exits nonzero", orphan.returncode != 0,
-              f"rc={orphan.returncode}")
-
-        dup = _cli(
-            [
-                "--mint-record", "--author", "x",
-                "--supersedes", "20991231-235959-0000000",
-                "--supersedes", "20991231-235959-0000000",
-            ],
-            tmp_p, klt_dir, log,
-        )
-        check("repeated --supersedes id exits nonzero", dup.returncode != 0,
-              f"rc={dup.returncode}")
-        check(
-            "repeated --supersedes FATAL names the rule",
-            "FATAL: --supersedes given the same record id twice" in dup.stderr,
-            dup.stderr[-200:],
-        )
-
-        check("no klt invocation", not log.exists(),
-              log.read_text() if log.exists() else "")
-        after_records = {p.name for p in real_records.glob("*.md")} if real_records.exists() else set()
-        after_manifests = {p.name for p in manifests.glob("*")} if manifests.exists() else set()
-        check("no record written", after_records == before_records)
-        check("no manifest written", after_manifests == before_manifests)
+        for i, (label, args, diagnostic) in enumerate(cases):
+            proc, root, log = _fresh_repo_cli(Path(tmp), f"bad-args-{i}", args)
+            check(f"{label} exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"{label} names the rule", diagnostic in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"{label} invokes no tool", not log.exists(),
+                  log.read_text() if log.exists() else "")
+            _check_no_mint(label, root)
 
 
 def test_cli_mints_repeated_supersedes() -> None:

@@ -269,20 +269,20 @@ def tail(text: str, limit: int) -> str:
     return text[-limit:] if len(text) > limit else text
 
 
-def klt_error_message(stderr: str, limit: int = 600) -> str:
+def klt_error_message(stderr: str) -> str:
     """klt's own diagnostic for a run that produced no verdict.
 
     Under `--format json` klt writes `{"schema_version": 1, "error":
     {"command": ..., "message": ...}}` to **stderr**; unwrap it to the bare
     message so the failure reads as one line instead of a nested document.
     Anything else (a traceback, a crash before the envelope) is passed
-    through tail-truncated rather than swallowed.
+    through tail-truncated to its last 600 characters rather than swallowed.
     """
     text = (stderr or "").strip()
     try:
         message = json.loads(text)["error"]["message"]
     except (json.JSONDecodeError, KeyError, TypeError):
-        return tail(text, limit)
+        return tail(text, 600)
     return str(message)
 
 

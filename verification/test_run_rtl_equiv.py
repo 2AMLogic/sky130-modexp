@@ -89,6 +89,7 @@ sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 import run_rtl_equiv  # noqa: E402
 from _check import capture_main, check, failures  # noqa: E402
 from _check import expected_sha256 as _sha  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -298,18 +299,11 @@ class Fixture:
         self.log = root / "stub.log"
         self.log.write_text("", encoding="utf-8")
         self.bin = root / "bin"
-        self.bin.mkdir()
-        self.klt = self._stub("klt", STUB_KLT)
-        self.yosys = self._stub("yosys", STUB_YOSYS)
+        self.klt = write_executable(self.bin / "klt", STUB_KLT)
+        self.yosys = write_executable(self.bin / "yosys", STUB_YOSYS)
         self._saved = run_rtl_equiv.RTL_PATH, run_rtl_equiv.NETLIST_PATHS
         run_rtl_equiv.RTL_PATH = self.rtl
         run_rtl_equiv.NETLIST_PATHS = {"synth": self.synth, "as-built": self.gate}
-
-    def _stub(self, name: str, text: str) -> Path:
-        path = self.bin / name
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
-        return path
 
     def close(self) -> None:
         rtl, netlists = self._saved

@@ -65,6 +65,7 @@ import tempfile
 from pathlib import Path
 
 from _check import check, failures
+from _exec_stub import write_executable
 from _repo_utils import sha256_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -184,11 +185,6 @@ SPEF = """*SPEF "IEEE 1481-1999"
 
 EXPECTED_SUMMARY_KEYS = ["schema", "design", "def", "openroad", "pdk", "lef", "rules_family", "corners"]
 EXPECTED_OPENROAD_KEYS = ["wrapper", "image", "digest", "version"]
-
-
-def write_executable(path: Path, text: str) -> None:
-    path.write_text(text, encoding="utf-8")
-    path.chmod(0o755)
 
 
 def build_scratch(root: Path) -> tuple[Path, Path]:
