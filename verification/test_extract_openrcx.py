@@ -52,7 +52,12 @@ Cases:
  8. both entry points pass `bash -n`;
  9. an <out-dir> that is a symlink in the repository to a directory outside
     it -> exit 2 with `FATAL:` naming the resolved directory, no `docker`
-    call and nothing written there.
+    call and nothing written there;
+11. repeated, reordered `--corner` flags run each corner once, in
+    first-occurrence order, which the `corners:` line, the `docker run`
+    calls and the summary all follow;
+12. a missing rule file for the last selected corner -> exit 1 with `FATAL:`
+    naming it, no corner run, and case 11's artifacts unchanged.
 
 Usage: python3 verification/test_extract_openrcx.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -296,9 +301,6 @@ def main() -> int:
             done = subprocess.run(command, env=environment, cwd=cwd, capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
 
-        def last_line(text: str) -> str:
-            return text.splitlines()[-1] if text.splitlines() else ""
-
         # 3. The query alone, with nothing but tripwires to call.
         fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference"], env({}, [tripwire]))
@@ -429,8 +431,9 @@ def main() -> int:
         fresh()
         rc, out, err = run(["openroad", "-version"], environment)
         transcript = logged(docker_log)
+        lines = out.splitlines()
         check("symlink: the version call reaches Docker with the default reference",
-              rc == 0 and last_line(out) == VERSION
+              rc == 0 and bool(lines) and lines[-1] == VERSION
               and docker_runs(transcript) == [(default_ref, ["-version"])],
               json.dumps(transcript))
 
@@ -468,6 +471,39 @@ def main() -> int:
                   rc == expected_rc and refs == ([] if expected_rc else [default_ref])
                   and ("PDK revision mismatch" in err) == bool(expected_rc),
                   f"rc={rc} refs={refs} stderr={err[-300:]}")
+
+        # 11. A repeated corner keeps its first position. Run before case 6,
+        # which replaces the wrapper.
+        out_dir = repo / "out" / "reordered"
+        reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
+        fresh()
+        rc, _, err = run(reordered, env({}, [stubs]), cwd=str(repo))
+        summary_path = out_dir / "openrcx-extract.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        calls = [args for _, args in docker_runs(logged(docker_log))]
+        check("repeated corners: each runs once, in first-occurrence order",
+              rc == 0
+              and "corners:  max min" in err.splitlines()
+              and calls == [["-version"]] + [["-no_init", "-exit", str(out_dir / f"widget_openrcx_{c}.tcl")]
+                                             for c in ("max", "min")]
+              and list(summary.get("corners", {})) == ["max", "min"],
+              f"rc={rc} calls={calls} stderr={err[-300:]}")
+
+        # 12. Every selected rule file is checked before any corner runs.
+        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        missing = sky130 / "libs.tech" / "librelane" / "rules.openrcx.sky130A.min.calibre"
+        rules_text = missing.read_bytes()
+        missing.unlink()
+        fresh()
+        rc, _, err = run(reordered, env({}, [stubs]), cwd=str(repo))
+        missing.write_bytes(rules_text)
+        calls = [args for _, args in docker_runs(logged(docker_log))]
+        check("missing last rule file: exit 1 with FATAL, no corner run, previous artifacts unchanged",
+              rc == 1
+              and f"FATAL: {missing} not found" in err
+              and calls == [["-version"]]
+              and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+              f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 7. Raw bytes for digest and size, translated text for the fields.
         # Run before case 6, which replaces the wrapper.

@@ -48,7 +48,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import check, summarize_checks  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
     _build_root,
     _cli,
@@ -407,12 +407,7 @@ def main() -> int:
     test_cli_wrong_transcript_length_fails()
     test_cli_usage_errors_run_nothing()
     test_cli_default_run_unchanged()
-    print()
-    if failures:
-        print(f"{len(failures)} check(s) FAILED")
-        return 1
-    print("all checks passed")
-    return 0
+    return summarize_checks()
 
 
 if __name__ == "__main__":

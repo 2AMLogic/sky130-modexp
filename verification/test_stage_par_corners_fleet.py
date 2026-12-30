@@ -471,10 +471,13 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     return {rel: f"stub {rel}\n".encode() for rel in files} | {rel: f"stub {tech}\n".encode() for rel in links}
 
 
-def install_klt(path: Path, *, executable: bool = True) -> Path:
-    """Write the stub `klt` at `path`: mode 755, or 644 without its execute bit."""
+def install_klt(path: Path, *, executable: bool = True, marker: Path | None = None) -> Path:
+    """Write the stub `klt` at `path`: mode 755, or 644 without its execute bit.
+
+    With `marker`, the stub ends by creating that file, recording that it ran."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
+    record = "" if marker is None else f"\nopen({str(marker)!r}, 'w').close()\n"
+    path.write_text(f"#!{sys.executable}\n" + STUB_KLT + record, encoding="utf-8")
     path.chmod(0o755 if executable else 0o644)
     return path
 
@@ -551,9 +554,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("#!/no/such/interpreter\n", encoding="utf-8")
         stale.chmod(0o755)
-        good = install_klt(case_dir / "good" / "klt")
-        marker = case_dir / "second-candidate-ran"
-        good.write_text(good.read_text(encoding="utf-8") + f"\nopen({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+        good = install_klt(case_dir / "good" / "klt", marker=case_dir / "second-candidate-ran")
         if case.klt == "stale-abs":
             override = str(stale)
         else:
@@ -570,11 +571,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         # lexically. Each stub records that it ran; only `selected` may.
         tree = case_dir / "sym"
         for rel, marker in (("versions/selected/klt", "selected-ran"), ("tools/klt", "second-candidate-ran")):
-            stub_path = install_klt(tree / rel)
-            stub_path.write_text(
-                stub_path.read_text(encoding="utf-8") + f"\nopen({str(case_dir / marker)!r}, 'w').close()\n",
-                encoding="utf-8",
-            )
+            install_klt(tree / rel, marker=case_dir / marker)
         (tree / "versions" / "selected" / "bin").mkdir()
         (tree / "tools" / "current").symlink_to("../versions/selected/bin")
         if case.klt == "symlink-abs":
