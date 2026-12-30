@@ -25,16 +25,26 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #1329**: test(docs-post-stage): share attestation output checks
 - **Issue #1299** (closed): Pass the required CI jobs directly to the installer-wiring check
 - **PR #1322**: Pass required CI jobs to wiring_failures as arguments
+- **Issue #955** (closed): Remove the unused limit argument from klt_error_message and keep the 600-character stderr fallback
 - **PR #1312**: refactor: drop the unused limit argument from klt_error_message
+- **Issue #904** (closed): Extend the shared stub installer to seven remaining offline verification fixtures
 - **PR #1305**: test(verification): install seven more suites' stubs through write_executable
+- **Issue #899** (closed): Check all seven invalid supersedes diagnostics in one record-linter run
 - **PR #1306**: test: check all seven invalid supersedes values in one record-linter run
+- **Issue #906** (closed): Remove the uncalled --pdk-root option from setup-env.sh: PDK_ROOT already does it and the documented form exits 1
 - **PR #1301**: fix(setup-env): show the --pdk-root=/path form in the usage header
+- **Issue #905** (closed): Remove the second origin/main fetch from the evidence-records CI job
 - **PR #1307**: ci: use checkout's origin/main snapshot in the records job
+- **Issue #871** (closed): Remove the live-checkout launcher from the bad mint argument test
 - **PR #1303**: test: run bad mint argument cases in throwaway repos
+- **Issue #887** (closed): Remove the uncalled --no-regen switch from the gate-level runner and correct its --format usage line
 - **PR #1302**: Remove the --no-regen switch from the gate-level runner
+- **Issue #950** (closed): Run the exhaustive WIDTH 4 and 5 sweep once in CI instead of twice
+- **Issue #931** (closed): Remove the --json second-report option from the synthesis-order sensitivity driver
+- **Issue #900** (closed): Remove the unset OPENROAD_PIN_FILE override from the OpenROAD Docker wrapper
+- **Issue #851** (closed): Run the pin-check fixture matrix in one Python process
 - **Issue #1274** (closed): Have the Python compatibility probe return a verdict directly
 - **PR #1289**: Have the Python compatibility probe return a verdict directly
-- **PR #1277**: docs: Guide document maintenance update
 - **Issue #1271** (closed): Name Loom suite-runner marker directories by phase and drop the counter
 - **PR #1280**: Name Loom suite-runner marker directories by phase and drop the counter
 - **Issue #1262** (closed): Remove the repeated requested-corners column from negative verdict fixtures
