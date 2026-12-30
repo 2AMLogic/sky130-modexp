@@ -126,15 +126,6 @@ sys.exit(f"stub klt: unexpected argv {argv}")
 '''
 
 
-def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
-    return write_executable(
-        path,
-        STUB_KLT.replace("__LIBS_REF__", repr(str(libs_ref))).replace(
-            "__VERSION__", repr(version)
-        ),
-    )
-
-
 def _drive_main(
     argv: list[str],
     stub: Path,
@@ -389,7 +380,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="klt-resolution-") as td:
         tmp = Path(td)
         libs_stub = tmp / "libs_stub"
-        stub = _write_klt_stub(tmp / "pin-bin" / "klt", libs_stub, VERSION_STUB)
+        stub = write_executable(
+            tmp / "pin-bin" / "klt",
+            STUB_KLT.replace("__LIBS_REF__", repr(str(libs_stub))).replace(
+                "__VERSION__", repr(VERSION_STUB)
+            ),
+        )
 
         saved_env = dict(os.environ)
         try:
