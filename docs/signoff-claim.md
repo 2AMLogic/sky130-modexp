@@ -73,10 +73,18 @@ revision.
 `klt drc layout/modexp.gds --deck sky130 --format json` → **`status:
 "clean"`, `violation_count: 0`** on the committed `layout/modexp.gds`
 (`sha256:cc970173…`, the #232 regeneration). The committed report is
-`layout/drc/modexp-drc-report.json` (deck `content_hash`
-`sha256:776cd39e5f70e2c6c28de92e8351a2bf2c0ecb1f4e34e362310d156a63b6ffc1`);
+`layout/drc/modexp-drc-report.json` (`klt` 0.10.15, deck `content_hash`
+`sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8`);
 the record is
-`verification/records/drc-lvs/records/20261027-013910-98bf55d.md`.
+`verification/records/drc-lvs/records/20261230-194227-db460aa.md`.
+
+**Item 11's deck is not verified by this.** The DRC re-run does not refresh
+item 11's evidence. In `verification/signoff/tier-report.json` item 11
+grades `met`, but its ERC part (`layout/erc/modexp-erc-supply-report.json`,
+klt 0.8.0) and its LVS part (`layout/lvs/modexp_lvs_report.json`, klt
+`0.7.1.dev1127+gd1dc0fc090d4`) both show `deck_drift.state: "unverifiable"`
+with null cited and running deck hashes: the grader cannot say whether
+either run matches the current deck. Neither was re-run.
 
 > **Added (issue #790, 2026-12-24) — the PDK's own decks, same GDS
 > (`sha256:cc970173…`).** The pinned sky130A PDK's `sky130A_mr.drc` with the
@@ -104,13 +112,23 @@ the record is
 
 ### Deck coverage gaps
 
-The run's own `coverage` block in `layout/drc/modexp-drc-report.json` is
-the rule inventory for this verdict — 95 rules checked (including the
-`met1`–`met5` minimum-area and holes-area rules) and 47 skipped as
-`no_applicable_geometry`, across 20 `deck_scope` chapters — and is read
-from the report rather than restated here (`klt deck info --format json`
-reports the installed build's own current coverage). Only the structural
-bounds the JSON does not carry are stated here:
+The run's own `coverage` block in `layout/drc/modexp-drc-report.json` is the
+rule inventory for this verdict: 110 rules checked and 58 skipped (56
+`no_applicable_geometry`, 2 `inapplicable_empty_checked_region`), across 23
+`deck_scope` chapters. The three fields the T1 item 3 text requires, quoted
+from that report:
+
+- `coverage.layers_in_stream_without_rules` (18): `64/5`, `64/16`, `64/59`, `66/15`, `67/5`, `67/16`, `68/5`, `68/16`, `69/5`, `69/16`, `72/5`, `72/16`, `81/4`, `81/23`, `83/44`, `122/16`, `235/4`, `236/0`
+- `coverage.rules_skipped` (58): `areaid_re.ongrid.1`, `capm.enclosing.via3.1`, `capm.separation.via3.1`, `capm.space.1`, `capm.width.1`, `capm2.enclosing.via4.1`, `capm2.separation.via4.1`, `capm2.space.1`, `capm2.width.1`, `diff.angle.2`, `dnwell.angle.1`, `dnwell.ongrid.1`, `hvi.angle.1`, `hvi.ongrid.1`, `hvntm.angle.1`, `hvntm.ongrid.1`, `hvtr.angle.1`, `hvtr.ongrid.1`, `licon.slot.separation.1`, `licon.slot.separation.licon.1`, `licon.slot_edge.space.1`, `lvtn.angle.1`, `lvtn.ongrid.1`, `met3.enclosing.capm.1`, `met4.enclosing.capm2.1`, `mf.angle.1`, `mf.ongrid.1`, `ncm.angle.1`, `ncm.ongrid.1`, `nsm.angle.1`, `nsm.ongrid.1`, `nwell.enclosed.hvi.1`, `pad.angle.1`, `pad.ongrid.1`, `poly_rs.enclosed.npc.1`, `poly_rs.enclosed.psdm.1`, `poly_rs.enclosed.rpm.1`, `pwbm.angle.1`, `pwbm.ongrid.1`, `pwde.angle.1`, `pwde.ongrid.1`, `pwell_rs.angle.1`, `pwell_rs.ongrid.1`, `rpm.angle.1`, `rpm.ongrid.1`, `rpm.separation.poly.1`, `rpm.straddle.poly.1`, `rpm.width.1`, `tap.angle.2`, `tunm.angle.1`, `tunm.ongrid.1`, `uhvi.angle.1`, `uhvi.ongrid.1`, `urpm.width.1`, `vhvi.angle.1`, `vhvi.ongrid.1`, `vpp.angle.1`, `vpp.ongrid.1`
+- `coverage.deck_scope` (23): `cap2m`, `capm`, `ct`, `difftap`, `li`, `licon`, `m1`, `m2`, `m3`, `m4`, `m5`, `npc`, `nsdm`, `nwell`, `poly`, `psdm`, `rpm`, `urpm`, `via`, `via2`, `via3`, `via4`, `x`
+
+The report also lists `approximated_rules` (checks narrower or stricter than
+their source rule, mostly angle checks that test only a corner bound),
+`unmodeled_rules`, and `unmodeled_notes`. The notes matter for reading
+"clean": the curated deck does not check nsdm/psdm implant enclosure of
+diffusion and tap, implant overlap or implant area, any latch-up
+tap-distance rule, guard-ring or ESD criteria, or `hvntm.7`. Only the
+structural bounds are discussed below:
 
 - **A curated subset, not the full sky130 design rule manual.** A `clean`
   verdict means clean against the checked rules above, not "DRC-clean
@@ -142,12 +160,9 @@ bounds the JSON does not carry are stated here:
   committed-layout place-and-route records alone. Record
   `verification/records/antenna/records/20261221-182512-1c952ca.md` (issue #707).
 - **Some transcriptions approximate their source rule** because the
-  single/two-layer check primitives cannot express the official form;
-  every approximation is documented in its rule's own docstring in
-  `klayout-tools`. The one that matters for this design:
-  `li1.enclosing.licon1.1` transcribes `li.5`'s unconditional floor (0.0 µm
-  — "`li1` must actually cover the `licon1` cut it lands on") rather than
-  its 0.08 µm two-adjacent-edges condition.
+  check primitives cannot express the official form. The report's
+  `coverage.approximated_rules` names each one and says what it leaves out;
+  read it there.
 
 Earlier DRC states — the 10-violation run of issue #8, the 234 `nwell`
 violations of issue #79, and their closure by issue #81's PDN regeneration
@@ -180,7 +195,7 @@ match`) against the as-built netlist `layout/modexp.v`, T1 item 4 `met`
 there. What this evidence establishes, precisely bounded:
 
 - **DRC** is clean against a curated subset of the sky130 rules — the
-  committed report's own `coverage` block (95 rules checked, 47 skipped as
+  committed report's own `coverage` block (110 rules checked, 58 skipped as
   inapplicable) is the inventory — not the full design rule manual (see
   "DRC"). It is also clean against the PDK's own `sky130A_mr.drc` and
   `met_min_ca_density.lydrc` (records `20261224-111617-aca46a5` and
