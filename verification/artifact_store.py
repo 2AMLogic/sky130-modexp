@@ -54,7 +54,7 @@ def store_files(
     files: list[tuple[Path, str]],
     manifest_path: Path,
     *,
-    klt: str = "klt",
+    klt: str,
     env: dict | None = None,
 ) -> list[dict]:
     """Store each `(path, name)` and merge its entry into `manifest_path`.
