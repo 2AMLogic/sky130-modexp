@@ -2,9 +2,11 @@
 """Print the trial-route tables of record 20261229-195724-aaee0aa (issue #927).
 
 Reads the `klt sta` envelopes `<stage>/<route>/sta{,-openrcx}-results.json`
-and the P&R envelopes `<stage>/<route>/par-results.json`, and refuses a result
-that does not match the ratified request or the route's own DEF and SPEF, or an
-envelope that does not hold each of its reading/corner pairs exactly once.
+and the P&R envelopes `<stage>/<route>/par-results.json`. Each must be, byte for
+byte, the object the artifact manifest lists for that route: this replays the
+record's results, and a rerun's envelopes are new evidence that it refuses.
+The STA results are also checked against the ratified request, the route's DEF
+and SPEFs, the record's tool versions and its annotation claim.
 Usage, repository root: make-table.py [stage-dir]
 
 To replay from the artifact store:
@@ -25,6 +27,11 @@ REQUEST = json.loads(Path(
 ).read_text())
 CORNERS = REQUEST["pdk"]["corners"]
 (CLOCK,) = REQUEST["constraints"]["clocks"]
+# (klt, OpenROAD) that ran every STA column
+STA_VERSIONS = ("0.10.0", "26Q3-1510-g6cb3f2b704")
+MANIFEST = {e["name"]: e["sha256"] for e in json.loads(Path(
+    "manifests/artifacts/sta-corner-sweep-20261229-195724-aaee0aa.manifest.json"
+).read_text())["entries"]}
 
 
 def sha(path):
@@ -37,13 +44,22 @@ def require(condition, *context):
         sys.exit(f"make-table: rejected {context}")
 
 
+def envelope(route, name):
+    path = STAGE / route / name
+    listed = MANIFEST[f"sta-corner-sweep/20261229-195724-aaee0aa/{route}/{name}"]
+    require(sha(path) == f"sha256:{listed}", route, name, "is not the manifest's object")
+    return json.loads(path.read_text())
+
+
 def load(route):
     out = {}
-    lumped = json.loads((STAGE / route / "sta-results.json").read_text())
-    rcx = json.loads((STAGE / route / "sta-openrcx-results.json").read_text())
+    lumped = envelope(route, "sta-results.json")
+    rcx = envelope(route, "sta-openrcx-results.json")
     for env, readings in ((lumped, READINGS[:1]), (rcx, READINGS[1:])):
         seen = []
         require(env["status"] == "ok", route, env["status"])
+        versions = (env["provenance"]["klt_version"], env["engine_version"])
+        require(versions == STA_VERSIONS, route, versions)
         require(env["clock_mode"] == "propagated", route, env["clock_mode"])
         require(env["clock_targets"]["clocks"] == REQUEST["constraints"]["clocks"], route, "clock targets")
         require(env["def_path"]["path"].endswith(f"/{route}/modexp.def"), route, env["def_path"])
@@ -66,6 +82,11 @@ def load(route):
             missing = set(a["design_nets_missing_sample"])
             require(missing <= ({"VDD", "VSS"} if reading != "lumped-nom" else set()), route, reading, missing)
             require(a["design_nets_total"] - a["design_nets_annotated"] == len(missing), route, reading)
+            # the SPEF reached the timing, and only floating drivers are left without parasitics
+            # (`annotation_complete` is false on OpenRCX rows because of VDD and VSS)
+            require(a["delay_changed"] is True, route, reading, c["corner"], "delay unchanged")
+            require(a["unannotated_driver_count"] == a["floating_driver_count"]
+                    and not a["partially_unannotated_driver_count"], route, reading, c["corner"], "drivers")
             require(c["timing_status"] == "constrained", route, reading, c["corner"])
             seen.append((reading, c["corner"]))
             out[reading, c["corner"]] = c
@@ -75,6 +96,7 @@ def load(route):
 
 
 data = {r: load(r) for r in ROUTES}
+par = {r: envelope(r, "par-results.json") for r in ROUTES}
 period = CLOCK["period_ns"]
 
 for reading in READINGS:
@@ -125,5 +147,4 @@ keys = ("die_area_um2", "utilization_pct", "wirelength_um", "route_drc_violation
 print("| route | " + " | ".join(keys) + " |")
 print("| --- " * (len(keys) + 1) + "|")
 for r in ROUTES:
-    env = json.loads((STAGE / r / "par-results.json").read_text())
-    print(f"| {r} | " + " | ".join(str(env.get(k)) for k in keys) + " |")
+    print(f"| {r} | " + " | ".join(str(par[r][k]) for k in keys) + " |")
