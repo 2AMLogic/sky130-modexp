@@ -65,7 +65,10 @@ Cases:
     still run, against the first netlist;
 29. a caller's netlist or liberty that cannot be read, a bad `--netlist`
     value or control-sites file, or `--control-sites` without
-    `--negative-control` -> refused, naming it, before any proof.
+    `--negative-control` -> refused, naming it, before any proof;
+30. caller labels sharing a prefix before a dot, or spelling one of the
+    runner's output names -> exit 0, four files per pair under the full
+    label, and the map and summary preserved.
 
 Usage: python3 verification/test_run_rtl_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -746,6 +749,28 @@ def case_caller_inputs(fx: Fixture) -> None:
           and summary["pins"]["pdk"]["observed"] is None, repr(summary["pins"]))
 
 
+def case_caller_labels(fx: Fixture) -> None:
+    """Accepted labels that share a prefix before a dot, or spell one of the
+    runner's own output names."""
+    first, second, lib = _caller_files(fx)
+    labels = ("variant.a", "variant.b", "fsm.map", "run-summary.json")
+    flags = [arg for label, path in zip(labels, (first, second, first, second))
+             for arg in ("--netlist", f"{label}={path}")]
+    rc, out, err = fx.run(*flags, "--liberty", str(lib), STUB_PDK_FORBIDDEN="1")
+    check("30 caller labels: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    pairs = fx.summary()["pairs"]
+    check("30 caller labels: every pair recorded", [p["label"] for p in pairs] == list(labels),
+          repr(pairs))
+    for pair in pairs:
+        label = pair["label"]
+        check(f"30 caller labels: {label} keeps four files under its full label",
+              pair["files"] == [f"{label}-proof.ys", f"{label}-proof.log",
+                                f"{label}-reset.ys", f"{label}-reset.log"]
+              and all((fx.out / name).is_file() for name in pair["files"]), repr(pair["files"]))
+    check("30 caller labels: the map is preserved",
+          (fx.out / "fsm.map").read_text(encoding="utf-8") == STUB_MAP)
+
+
 def _sites(fx: Fixture, sites: object) -> str:
     path = fx.root / "sites.json"
     path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
@@ -825,7 +850,7 @@ def main() -> int:
         case_swapped_reset_passes, case_no_undef_not_proven, case_require_pins,
         case_genuine_deep_induction, case_reset_asserts_missing, case_control_no_phrase,
         case_control_reset_crash, case_caller_inputs, case_caller_control_sites,
-        case_unbuildable_controls, case_refused_inputs,
+        case_unbuildable_controls, case_refused_inputs, case_caller_labels,
     ):
         case(body.__name__, body)
     case(case_bad_yosys.__name__, case_bad_yosys)
