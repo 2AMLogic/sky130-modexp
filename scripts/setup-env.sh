@@ -106,10 +106,8 @@ for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
   if [ -z "${found}" ]; then
     continue
   fi
-  ver="$("${found}" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null)"
-  major="${ver%%.*}"
-  minor="${ver##*.}"
-  if [ "${major}" = "3" ] && [ "${minor}" -le 13 ] 2>/dev/null; then
+  # Exit status is the verdict: 0 for Python 3.6 through 3.13 inclusive.
+  if "${found}" -c 'import sys; sys.exit(not (3, 6) <= sys.version_info[:2] <= (3, 13))' 2>/dev/null; then
     PYTHON_BIN="${found}"
     break
   fi
@@ -127,7 +125,7 @@ if [ -z "${PYTHON_BIN}" ]; then
   echo "     3.10 > plain python3 automatically once one exists on \$PATH."
   exit 1
 fi
-echo "python3: $(${PYTHON_BIN} --version 2>&1) (${PYTHON_BIN})"
+echo "python3: $("${PYTHON_BIN}" --version 2>&1) (${PYTHON_BIN})"
 
 if [ ! -d "${VENV_DIR}" ]; then
   if ! "${PYTHON_BIN}" -m venv "${VENV_DIR}"; then
