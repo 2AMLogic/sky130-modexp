@@ -66,19 +66,15 @@ if a[:1] == ["functional-verification"]:
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
 SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 
-# Minimal `iverilog` stub for the offline CLI test: `cross_check.py` checks
-# `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
-# and the `evidence records` CI runner does not install Icarus.
-IVERILOG_STUB = """#!/usr/bin/env python3
-print("Icarus Verilog version 0.0-stub")
-"""
-
 # Call-logging variants of the tool stubs: each appends its argv and the
 # `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
 # else. For the seed-rule test (issue #674) one log answers both "did a
 # rejected run invoke any tool at all?" and "which seed reached the
 # simulator?"; for the record-id collision tests (issue #677) it counts the
 # uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
+# The `iverilog` one is there because `cross_check.py` checks
+# `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
+# and the `evidence records` CI runner does not install Icarus.
 _LOG_CALL = (
     'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
     ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
@@ -863,38 +859,21 @@ def test_cli_mints_repeated_supersedes() -> None:
         for rid in (prior_a, prior_b):
             (recs / f"{rid}.md").write_text(f"<!-- record-meta -->\n# {rid}\n")
 
-        selected_dir = root / "selected-bin"
-        selected_log = selected_dir / "calls.log"
-        selected = write_executable(
-            selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
-        )
         # The decoy: store-capable but with no simulation behind it, first
-        # on `$PATH` beside the `iverilog` the CLI needs. Capable on purpose
-        # -- a mint that reached it would still "succeed", leaving a record
-        # whose provenance names a klt that never stored its bytes.
+        # on `$PATH` ahead of the launcher's `klt` and `iverilog`. Capable on
+        # purpose -- a mint that reached it would still "succeed", leaving a
+        # record whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
         path_log = path_dir / "calls.log"
         write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
-        write_executable(path_dir / "iverilog", IVERILOG_STUB)
-        env = {
-            **os.environ,
-            "PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(selected),
-            "REPO_ROOT": str(root),
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            # The store half is now the shared STUB, which reads $STUB_MODE:
-            # pin its success mode so an ambient value cannot make it refuse.
-            "STUB_MODE": "ok",
-            "CROSS_CHECK_NO_REEXEC": "1",
-        }
-        proc = subprocess.run(
+        search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
+        proc, selected_log = _launch_cli(
+            root,
             [
-                sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-                "--widths", "4", "--cases", "2",
                 "--mint-record", "--author", "cli-test (issue #421)",
                 "--supersedes", prior_a, "--supersedes", prior_b,
             ],
-            capture_output=True, text=True, env=env,
+            {"PATH": os.pathsep.join(search_path)},
         )
         out = proc.stdout + proc.stderr
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
@@ -923,7 +902,9 @@ def test_cli_mints_repeated_supersedes() -> None:
         # Issue #673: every klt call the CLI made went to the selected stub
         # -- the version probe, the WIDTH, the store's capability check and
         # the upload -- and none reached the decoy on `$PATH`.
-        selected_calls = _calls(selected_log)
+        # The launcher's log ends each line with the seed the tool was
+        # handed; drop it so the probes can be matched exactly.
+        selected_calls = [c.rsplit(" seed=", 1)[0] for c in _calls(selected_log)]
         path_calls = _calls(path_log)
         check("selected klt answers --version", "--version" in selected_calls,
               repr(selected_calls))
