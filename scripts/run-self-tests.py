@@ -72,8 +72,7 @@ def classify(path):
     a cocotb import, or the file does not parse), "cocotb" (an import statement
     of cocotb or a cocotb submodule), or "none"."""
     try:
-        with open(path, "rb") as fh:
-            tree = ast.parse(fh.read(), path)
+        tree = ast.parse(Path(path).read_bytes(), path)
     except (SyntaxError, ValueError):
         return "run"
     if any(is_main_guard(n) for n in tree.body):
