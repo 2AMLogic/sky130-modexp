@@ -662,6 +662,19 @@ def case_work_dir_shared_stem(fx: Fixture) -> None:
           f"rc={rc} {err} {runs}")
 
 
+def case_liberty_trailing_newline(fx: Fixture) -> None:
+    """A PDK name followed by a newline is not the bare name: it is a path."""
+    named = fx.req_dir / "pdk-fakelib__tt.lib\n"
+    named.write_bytes(b"library (caller) { }\n")
+    rc, _, err = fx.run()
+    check("25 newline liberty: exit 0", rc == 0, f"rc={rc} {err}")
+    recorded = fx.summary()["runs"][0]["liberty"]
+    check("25 newline liberty: the file the request names is the one hashed, once",
+          recorded == [{"path": str(named), "sha256": _sha(named)}], repr(recorded))
+    check("25 newline liberty: no PDK copy staged",
+          not (fx.req_dir / "pdk-fakelib__tt.lib").exists())
+
+
 def main() -> int:
     case("1 equivalent", case_equivalent)
     case("2 inconclusive request", case_inconclusive)
@@ -689,6 +702,8 @@ def main() -> int:
     case("22 two requests", case_two_requests)
     case("23 --work-dir", case_work_dir)
     case("24 --work-dir shared stem", case_work_dir_shared_stem)
+    case("25 liberty name with a trailing newline", case_liberty_trailing_newline,
+         liberty="pdk-fakelib__tt.lib\n")
 
     print()
     if failures:
