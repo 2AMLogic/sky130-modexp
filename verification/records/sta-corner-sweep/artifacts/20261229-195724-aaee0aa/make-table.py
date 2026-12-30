@@ -45,10 +45,11 @@ def require(condition, *context):
 
 
 def envelope(route, name):
-    path = STAGE / route / name
+    # one read: the bytes that are digested are the bytes that are parsed
+    data = (STAGE / route / name).read_bytes()
     listed = MANIFEST[f"sta-corner-sweep/20261229-195724-aaee0aa/{route}/{name}"]
-    require(sha(path) == f"sha256:{listed}", route, name, "is not the manifest's object")
-    return json.loads(path.read_text())
+    require(hashlib.sha256(data).hexdigest() == listed, route, name, "is not the manifest's object")
+    return json.loads(data)
 
 
 def load(route):
@@ -77,7 +78,12 @@ def load(route):
             require(source["spef_path"]["path"].endswith(f"/{route}/{spef}"), route, reading, source["spef_path"])
             require(source["spef_content_hash"] == sha(STAGE / route / spef), route, reading, "SPEF")
             a = c["spef_annotation"]
-            require(a["nets_annotated"] == a["nets_total"] and not a["reader_warning_count"], route, reading)
+            # klt reports null for a count it could not read; null == null must not pass
+            for key in ("nets_annotated", "nets_total", "design_nets_annotated", "design_nets_total",
+                        "reader_warning_count", "unannotated_driver_count", "floating_driver_count",
+                        "partially_unannotated_driver_count"):
+                require(type(a[key]) is int and a[key] >= 0, route, reading, c["corner"], key, a[key])
+            require(a["nets_annotated"] == a["nets_total"] and a["reader_warning_count"] == 0, route, reading)
             # OpenRCX writes no special nets, so VDD and VSS are the only allowed gap
             missing = set(a["design_nets_missing_sample"])
             require(missing <= ({"VDD", "VSS"} if reading != "lumped-nom" else set()), route, reading, missing)
@@ -86,7 +92,7 @@ def load(route):
             # (`annotation_complete` is false on OpenRCX rows because of VDD and VSS)
             require(a["delay_changed"] is True, route, reading, c["corner"], "delay unchanged")
             require(a["unannotated_driver_count"] == a["floating_driver_count"]
-                    and not a["partially_unannotated_driver_count"], route, reading, c["corner"], "drivers")
+                    and a["partially_unannotated_driver_count"] == 0, route, reading, c["corner"], "drivers")
             require(c["timing_status"] == "constrained", route, reading, c["corner"])
             seen.append((reading, c["corner"]))
             out[reading, c["corner"]] = c
