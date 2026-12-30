@@ -20,7 +20,10 @@
 #   A. the happy path: every suite runs, `::group::` framing, exit 0
 #   B. THE #107 INVARIANT: a suite failing in the middle must not stop the
 #      ones after it -- that is the `set +e` override's entire purpose, and the
-#      blind spot (a false "did not run" pass) the two jobs exist to close
+#      blind spot (a false "did not run" pass) the two jobs exist to close.
+#      The same failing suite checks that its stdout and stderr stream while
+#      it is running, and that an unterminated last line does not swallow
+#      `::endgroup::`
 #   C. skip classification by the upstream manifest, with and without
 #      --manifest-prefix, including that a prefix confines matching
 #   D. skip classification by the repo-owned consumer supplement (#185)
@@ -29,8 +32,6 @@
 #   F. the four fail-closed exits a green build can never exercise: either
 #      manifest missing, the glob matching nothing, and every suite skipped
 #   G. argument validation
-#   I. suite output (stdout and stderr) streams while the suite is running, and
-#      an unterminated last line does not swallow `::endgroup::`
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -68,7 +69,8 @@ EOF
 
 # Glob order is lexical, so these names fix the execution order:
 #   test-a (pass) -> test-b -> test-c (pass) -> test-d (pass)
-# test-b passes for phase A and is rewritten to FAIL right after it.
+# test-b passes for phase A, is the live-output probe for phase B, and is an
+# ordinary FAILING suite from phase C on.
 make_suite test-a.sh 0 ran-a
 make_suite test-b.sh 0 ran-b
 make_suite test-c.sh 0 ran-c
@@ -149,17 +151,31 @@ assert_not_contains "(g) no ::error:: line" "::error::" "$out"
 for m in ran-a ran-b ran-c ran-d; do
     if [[ -f "$MARKER_DIR/$m" ]]; then ok "(h) $m executed"; else bad "(h) $m executed" "marker absent"; fi
 done
-make_suite test-b.sh 1 ran-b   # from here on the mid-list suite fails
+# For phase B the mid-list suite inspects the runner's log WHILE it is still
+# running, so no sleeps are needed: a runner that buffers the transcript has
+# written neither line yet.
+cat >"$SANDBOX/suites/test-b.sh" <<'EOF'
+echo "live stdout"
+echo "live stderr" >&2
+grep -qx "live stdout" "$LIVE_LOG" && grep -qx "live stderr" "$LIVE_LOG" || exit 3
+printf 'unterminated tail'
+exit 7
+EOF
 
 # ---------------------------------------------------------------------------
 echo "(B) the #107 invariant: a mid-list failure must not stop later suites"
 # ---------------------------------------------------------------------------
 fresh_markers
-out=$(run_runner --excluded-manifest empty-excluded.txt --consumer-skips empty-consumer.txt)
+LIVE_LOG="$TMPROOT/live.log"
+# shellcheck disable=SC2094  # reading the log while it is written is the test
+LIVE_LOG="$LIVE_LOG" run_runner --excluded-manifest empty-excluded.txt \
+    --consumer-skips empty-consumer.txt >"$LIVE_LOG"
 rc=$?
+out=$(cat "$LIVE_LOG")
 assert_eq "(a) exit 1 when a suite fails" "1" "$rc"
-assert_contains "(b) the failing suite is named with its rc" \
-    "FAILED: suites/test-b.sh (exit 1)" "$out"
+# The mid-list suite exits 7 only if it saw both lines in the log, else 3.
+assert_contains "(b) the failing suite is named with its rc; both streams were live" \
+    "FAILED: suites/test-b.sh (exit 7)" "$out"
 if [[ -f "$MARKER_DIR/ran-c" && -f "$MARKER_DIR/ran-d" ]]; then
     ok "(c) suites AFTER the failing one still ran (set +e override holds)"
 else
@@ -170,6 +186,9 @@ assert_contains "(d) they are still counted as ran, not silently dropped" \
     "Summary: ran 4 suite(s), skipped 0 suite(s)" "$out"
 assert_not_contains "(e) a passing suite is not reported FAILED" \
     "FAILED: suites/test-c.sh" "$out"
+assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
+    $'unterminated tail\n::endgroup::\n' "$out"
+make_suite test-b.sh 1 ran-b   # from here on an ordinary mid-list failure
 
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
@@ -320,31 +339,6 @@ out=$("$RUNNER" --help 2>&1)
 rc=$?
 assert_eq "(k) --help exits 0" "0" "$rc"
 assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
-
-# ---------------------------------------------------------------------------
-echo "(I) suite output streams live and the group closes on its own line"
-# ---------------------------------------------------------------------------
-# The suite inspects the runner's log WHILE it is still running, so this needs
-# no sleeps: a runner that buffers the transcript has written neither line yet.
-mkdir -p "$SANDBOX/live"
-cat >"$SANDBOX/live/test-live.sh" <<'EOF'
-echo "live stdout"
-echo "live stderr" >&2
-grep -qx "live stdout" "$LIVE_LOG" && grep -qx "live stderr" "$LIVE_LOG" || exit 3
-printf 'unterminated tail'
-exit 7
-EOF
-fresh_markers
-LIVE_LOG="$TMPROOT/live.log"
-# shellcheck disable=SC2094  # reading the log while it is written is the test
-LIVE_LOG="$LIVE_LOG" run_runner --glob 'live/test-*.sh' >"$LIVE_LOG"
-rc=$?
-out=$(cat "$LIVE_LOG")
-assert_eq "(a) exit 1 for the failing suite" "1" "$rc"
-assert_contains "(b) both streams were visible before the suite exited" \
-    "FAILED: live/test-live.sh (exit 7)" "$out"
-assert_contains "(c) ::endgroup:: starts its own line after unterminated output" \
-    $'unterminated tail\n::endgroup::\n' "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks
