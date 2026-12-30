@@ -188,8 +188,6 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
     try:
         cross_check.REPO_ROOT = root
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
-        cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
-        cross_check.DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
         cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
