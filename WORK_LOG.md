@@ -13,6 +13,52 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **Issue #1259** (closed): Remove unused RTL proof directories and keep dotted netlist labels in artifact filenames
+- **PR #1269**: fix: remove unused RTL proof directories and keep dotted netlist labels (#1259)
+- **Issue #1244** (closed): Let the SPICE converter test helper own its scratch directory
+- **PR #1254**: Let the SPICE converter test helper own its scratch directory
+- **Issue #1258** (closed): Consolidate three repeated package version checks in the pinned versions table
+- **PR #1264**: Consolidate the three package version checks in check_pins
+- **Issue #1261** (closed): Remove the cut pipelines from the YoWASP setup identity check
+- **PR #1265**: Remove the cut pipelines from the YoWASP setup identity check
+- **Issue #1239** (closed): Replace the docs post-stage fixture’s KLT path argument with a stub toggle
+- **PR #1256**: Replace the docs post-stage fixture's KLT path argument with a stub toggle
+- **Issue #1233** (closed): Group stub Yosys scripts by header in one transcript scan
+- **PR #1247**: Group stub Yosys scripts by header in one transcript scan
+- **Issue #1260** (closed): Install one Git shim for the self-test runner’s two fault cases
+- **PR #1266**: test: install one git shim for the self-test runner's two fault cases
+- **Issue #1240** (closed): Filter duplicate shared pins once in check_pins.check
+- **PR #1252**: Filter duplicate shared pins once in check_pins.check
+- **Issue #1242** (closed): Use one YoWASP wheel requirement for setup and retry
+- **PR #1249**: Use one YoWASP wheel requirement for setup and retry
+- **Issue #1241** (closed): Resolve the merge-queue SHA once in test_check_records.py
+- **PR #1251**: Resolve the merge-queue SHA once in test_check_records.py
+- **Issue #1238** (closed): Pass the artifact-manifest fixture identity directly to Git commits
+- **PR #1257**: Pass the artifact-manifest fixture identity directly to Git commits
+- **Issue #1245** (closed): Reuse the committed request bytes in the fleet shard self-test
+- **PR #1255**: Reuse the committed request bytes in the fleet shard self-test
+- **Issue #1243** (closed): Skip default root discovery when the pin and manifest checkers receive --repo-root
+- **PR #1253**: Skip default root discovery when the checkers receive --repo-root
+- **Issue #1234** (closed): Share the docs hook test's assertions for worktree and index mismatches
+- **PR #1250**: Share the docs hook test's assertions for worktree and index mismatches
+- **Issue #1231** (closed): Reuse _minted for record and manifest discovery in cross-check mint self-tests
+- **PR #1246**: Reuse _minted for output discovery in cross-check mint self-tests
+- **Issue #1237** (closed): Drop three redundant rev-parse calls from the taken-ID regression
+- **PR #1248**: test: drop three redundant rev-parse calls from the taken-ID regression
+- **Issue #1219** (closed): Reuse the two fixture manifest paths in the Loom suite-runner self-test
+- **PR #1228**: test: reuse the two fixture manifest paths in the suite-runner self-test
+- **Issue #1217** (closed): Stage the RTL liberty directly without a synthetic equivalence request
+- **PR #1225**: Stage the RTL liberty directly without a synthetic equivalence request
+- **Issue #1215** (closed): Read the pip transcript once per setup retry case
+- **PR #1226**: test: read the pip transcript once per setup retry case
+- **Issue #1224** (closed): Share the no-record and no-manifest assertions across seven offline mint cases
+- **PR #1235**: test: share the no-record and no-manifest assertions across offline mint cases
+- **PR #1230**: docs: Guide document maintenance update
+- **Issue #1218** (closed): Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages
+- **PR #1229**: Share decoded stub logs with OpenRCX self-test failure messages
+- **Issue #1221** (closed): Return the validated fleet shard slices directly
+- **PR #1227**: refactor: return the validated fleet shard slices directly
+- **PR #1223**: docs: Guide document maintenance update
 - **PR #1222**: Stage each synthetic PDK tree once in the gate-level shell self-test
 - **Issue #1199** (closed): Stage each synthetic PDK tree once in the gate-level shell self-test
 - **PR #1216**: refactor: keep signoff report status handling local to the klt command
