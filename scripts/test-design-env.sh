@@ -654,9 +654,9 @@ run_installer() { # $1 = a shared CI installer, run against the stubs under conf
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
-run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo (default: the pin sandbox), $2... = words `env` gets ahead of the script, e.g. `bash -O <option>` to run it with a shell option set (default: none, the script's own shebang)
-  local sb="${1:-${PIN_SB}}"
-  [ "$#" -gt 0 ] && shift
+run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo, $2... = words `env` gets ahead of the script, e.g. `bash -O <option>` to run it with a shell option set (default: none, the script's own shebang)
+  local sb="$1"
+  shift
   ( cd "${sb}" && env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
@@ -758,7 +758,7 @@ pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip pa
     [ "${other}" = "${PIN_SB}/scripts/${pin}-pin.sh" ] || cmp -s "${other}" "${REPO_ROOT}/scripts/${other##*/}" || stale="${stale} scripts/${other##*/}"
   done
   install_out="$(run_installer "${installer}")"; install_rc=$?
-  setup_out="$(run_setup_env)"; setup_rc=$?
+  setup_out="$(run_setup_env "${PIN_SB}")"; setup_rc=$?
   if [ "${pin}" = klt ]; then
     signoff_out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"; signoff_rc=$?
   fi
@@ -824,7 +824,7 @@ done
 run_entry_point() { # $1 = a pin consumer, run through its own stubs under conflicting ambient pin variables
   case "$1" in
     "${SIGNOFF_ENTRY_POINT}") run_signoff_check "${CHECK_VER}" KLT_VERSION="0.0.0-ambient" ;;
-    scripts/setup-env.sh)    run_setup_env ;;
+    scripts/setup-env.sh)    run_setup_env "${PIN_SB}" ;;
     *)                       run_installer "$1" ;;
   esac
 }
