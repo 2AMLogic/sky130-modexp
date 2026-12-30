@@ -268,11 +268,11 @@ class Fixture:
             return []
         return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
-    def klt_calls(self) -> list[list[str]]:
-        return [call["argv"] for call in self._log(self.klt_log)]
+    def klt_rows(self) -> list[dict]:
+        return self._log(self.klt_log)
 
-    def klt_cwds(self) -> set[str]:
-        return {call["cwd"] for call in self._log(self.klt_log)}
+    def klt_calls(self) -> list[list[str]]:
+        return [row["argv"] for row in self.klt_rows()]
 
     def uvx_calls(self) -> list[list[str]]:
         return self._log(self.uvx_log)
@@ -283,28 +283,32 @@ class Fixture:
 
 def case_nothing_staged(fx: Fixture) -> None:
     rc, out, _ = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check("1 nothing staged: exit 0", rc == 0, f"rc={rc!r}")
     check("1 nothing staged: prints nothing", out == "", repr(out))
-    check("1 nothing staged: no klt launched", fx.klt_calls() == [], repr(fx.klt_calls()))
+    check("1 nothing staged: no klt launched", calls == [], repr(calls))
 
 
 def case_work_log_staged(fx: Fixture) -> None:
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
     rc, out, _ = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check("2 WORK_LOG.md staged: exit 0", rc == 0, f"rc={rc!r}")
     check("2 WORK_LOG.md staged: prints nothing", out == "", repr(out))
-    check("2 WORK_LOG.md staged: no klt launched", fx.klt_calls() == [], repr(fx.klt_calls()))
+    check("2 WORK_LOG.md staged: no klt launched", calls == [], repr(calls))
 
 
 def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt)
+    rows = fx.klt_rows()
+    calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
     check("3 README.md staged: exit 0", rc == 0, f"rc={rc!r} err={err!r}")
     check("3 README.md staged: stdout is exactly the envelope path",
           out == f"{ENVELOPE_REL}\n", repr(out))
     check("3 README.md staged: --version, then the one re-attestation argv, from the checkout root",
-          fx.klt_calls() == [["--version"], attest] and fx.klt_cwds() == {str(fx.repo)},
-          repr(fx.klt_calls()) + " " + repr(fx.klt_cwds()))
+          calls == [["--version"], attest] and cwds == {str(fx.repo)},
+          repr(calls) + " " + repr(cwds))
     check("3 README.md staged: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
     check("3 README.md staged: the envelope klt wrote is the one the tick stages",
           json.loads(fx.envelope.read_text(encoding="utf-8")) == {"stub": "klt", "argv": attest},
@@ -314,12 +318,13 @@ def case_readme_staged(fx: Fixture, attest: list[str]) -> None:
 def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, attest_rc="3")
+    calls = fx.klt_calls()
     check("4 failing attestation: klt's exit status is the hook's", rc == 3, f"rc={rc!r}")
     check("4 failing attestation: no path printed", out == "", repr(out))
     check("4 failing attestation: klt's failing report is on stderr",
           "[FAIL]" in err and "no PR" in err, repr(err))
     check("4 failing attestation: the attestation was attempted exactly once",
-          fx.klt_calls() == [["--version"], attest], repr(fx.klt_calls()))
+          calls == [["--version"], attest], repr(calls))
     check("4 failing attestation: the committed envelope is left as it was",
           fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(fx.envelope.read_bytes()))
 
@@ -327,18 +332,20 @@ def case_attest_fails(fx: Fixture, attest: list[str]) -> None:
 def case_other_inventoried_path(fx: Fixture, attest: list[str], other: str) -> None:
     fx.stage(other, f"stand-in {other}, edited\n")
     rc, out, _ = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check(f"5 {other} staged: re-attested -- the trigger is the inventory's",
-          rc == 0 and out == f"{ENVELOPE_REL}\n" and fx.klt_calls() == [["--version"], attest],
-          f"rc={rc!r} out={out!r} calls={fx.klt_calls()!r}")
+          rc == 0 and out == f"{ENVELOPE_REL}\n" and calls == [["--version"], attest],
+          f"rc={rc!r} out={out!r} calls={calls!r}")
 
 
 def case_readme_beside_work_log(fx: Fixture, attest: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     fx.stage("WORK_LOG.md", "# Work Log\n\n- a newer entry\n")
     rc, out, _ = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check("6 README.md beside WORK_LOG.md: one attestation",
-          rc == 0 and fx.klt_calls() == [["--version"], attest],
-          f"rc={rc!r} calls={fx.klt_calls()!r}")
+          rc == 0 and calls == [["--version"], attest],
+          f"rc={rc!r} calls={calls!r}")
     check("6 README.md beside WORK_LOG.md: the envelope path, once",
           out == f"{ENVELOPE_REL}\n", repr(out))
 
@@ -348,8 +355,9 @@ def case_unstaged_edit(fx: Fixture) -> None:
     (fx.repo / "README.md").write_text("stand-in README.md, edited again, unstaged\n",
                                        encoding="utf-8")
     rc, out, err = fx.run(klt=fx.stub_klt)
-    check("7 unstaged edit: exit 1 before any klt", rc == 1 and fx.klt_calls() == [],
-          f"rc={rc!r} calls={fx.klt_calls()!r}")
+    calls = fx.klt_calls()
+    check("7 unstaged edit: exit 1 before any klt", rc == 1 and calls == [],
+          f"rc={rc!r} calls={calls!r}")
     check("7 unstaged edit: names the path", "README.md" in err, repr(err))
     check("7 unstaged edit: no path printed", out == "", repr(out))
     check("7 unstaged edit: the committed envelope is left as it was",
@@ -365,8 +373,9 @@ def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
     else:
         fx.git("rm", "-q", "--cached", "--", other)
     rc, out, err = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check(f"15 README.md staged, {other} {how}: exit 1 before any klt",
-          rc == 1 and fx.klt_calls() == [], f"rc={rc!r} calls={fx.klt_calls()!r}")
+          rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
     check(f"15 README.md staged, {other} {how}: names the path", other in err, repr(err))
     check(f"15 README.md staged, {other} {how}: no path printed, envelope untouched",
           out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
@@ -386,8 +395,9 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
         text = "{\n"
     inventory.write_text(text, encoding="utf-8")
     rc, out, err = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check(f"16 inventory {how}, unstaged: exit 1 before any klt",
-          rc == 1 and fx.klt_calls() == [], f"rc={rc!r} calls={fx.klt_calls()!r}")
+          rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
     check(f"16 inventory {how}, unstaged: names the inventory",
           str(INVENTORY_REL) in err, repr(err))
     check(f"16 inventory {how}, unstaged: no path printed, envelope untouched",
@@ -397,8 +407,9 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
 def case_klt_off_pin(fx: Fixture, klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt, version="klt 9.9-stub")
+    calls = fx.klt_calls()
     check("8 off-pin $KLT: exit 1, no attestation",
-          rc == 1 and fx.klt_calls() == [["--version"]], f"rc={rc!r} calls={fx.klt_calls()!r}")
+          rc == 1 and calls == [["--version"]], f"rc={rc!r} calls={calls!r}")
     check("8 off-pin $KLT: names both releases",
           f"klayout-tools=={klt_ver}" in err and "9.9-stub" in err, repr(err))
     check("8 off-pin $KLT: no path printed", out == "", repr(out))
@@ -409,10 +420,13 @@ def case_klt_off_pin(fx: Fixture, klt_ver: str) -> None:
 def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(ambient={"KLT_VERSION": "9.9.9"})
+    rows = fx.klt_rows()
+    calls, cwds = [row["argv"] for row in rows], {row["cwd"] for row in rows}
+    uvx = fx.uvx_calls()
     check("9 no $KLT: the pinned release runs through uvx, despite an ambient KLT_VERSION",
-          rc == 0 and fx.uvx_calls() == [uvx_argv] and fx.klt_calls() == [attest]
-          and fx.klt_cwds() == {str(fx.repo)},
-          f"rc={rc!r} uvx={fx.uvx_calls()!r} klt={fx.klt_calls()!r} err={err!r}")
+          rc == 0 and uvx == [uvx_argv] and calls == [attest]
+          and cwds == {str(fx.repo)},
+          f"rc={rc!r} uvx={uvx!r} klt={calls!r} err={err!r}")
     check("9 no $KLT: stdout is exactly the envelope path", out == f"{ENVELOPE_REL}\n", repr(out))
     check("9 no $KLT: klt's report is on stderr", "attest: T1 item 10" in err, repr(err))
     check("9 no $KLT: the envelope klt wrote is the one the tick stages",
@@ -423,9 +437,10 @@ def case_uvx_default(fx: Fixture, attest: list[str], uvx_argv: list[str]) -> Non
 def case_no_uvx(fx: Fixture, klt_ver: str) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(uvx=False)
+    calls, uvx = fx.klt_calls(), fx.uvx_calls()
     check("10 no $KLT, no uvx: exit 1, nothing launched",
-          rc == 1 and fx.klt_calls() == [] and fx.uvx_calls() == [],
-          f"rc={rc!r} klt={fx.klt_calls()!r} uvx={fx.uvx_calls()!r}")
+          rc == 1 and calls == [] and uvx == [],
+          f"rc={rc!r} klt={calls!r} uvx={uvx!r}")
     check("10 no $KLT, no uvx: names uvx and the release",
           "uvx" in err and klt_ver in err, repr(err))
     check("10 no $KLT, no uvx: no path printed", out == "", repr(out))
@@ -435,8 +450,9 @@ def case_inventory_unreadable(fx: Fixture) -> None:
     fx.stage(str(INVENTORY_REL), "{\n")
     fx.stage("README.md", "stand-in README.md, edited\n")
     rc, out, err = fx.run(klt=fx.stub_klt)
+    calls = fx.klt_calls()
     check("11 unreadable inventory: exit 1, no klt launched",
-          rc == 1 and fx.klt_calls() == [], f"rc={rc!r} calls={fx.klt_calls()!r}")
+          rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
     check("11 unreadable inventory: names the inventory", str(INVENTORY_REL) in err, repr(err))
     check("11 unreadable inventory: no path printed", out == "", repr(out))
 
@@ -472,9 +488,10 @@ def case_uvx_overrides(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, edited\n")
     given = {"tool": str(fx.repo.parent / "my-tools"), "cache": str(fx.repo.parent / "my-cache")}
     rc, _, err = fx.run(ambient={"UV_TOOL_DIR": given["tool"], "UV_CACHE_DIR": given["cache"]})
+    dirs = fx.uvx_dirs()
     check("14 explicit UV_TOOL_DIR and UV_CACHE_DIR are preserved",
-          rc == 0 and fx.uvx_dirs() == [given] and all(Path(p).is_dir() for p in given.values()),
-          f"rc={rc!r} dirs={fx.uvx_dirs()!r} err={err!r}")
+          rc == 0 and dirs == [given] and all(Path(p).is_dir() for p in given.values()),
+          f"rc={rc!r} dirs={dirs!r} err={err!r}")
 
 
 def main() -> int:
