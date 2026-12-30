@@ -552,6 +552,13 @@ def case_read_transcript_counts_and_completeness() -> None:
         record("short is incomplete", transcript_completeness_error(got, 4) is not None)
         record("overlong is incomplete", transcript_completeness_error(got, 2) is not None)
 
+        many = [{"case": i, "got": "b", "want": "a"} for i in range(6)]
+        t.write_text("".join(json.dumps(r) + "\n" for r in many))
+        got = read_transcript(t)
+        record("counts every mismatch, retains the first five",
+               got is not None and got["mismatches"] == 6
+               and got["examples"] == many[:5], repr(got))
+
         # A run that drew no vectors compared nothing, so `0 == 0` must not
         # read as complete (issue #693): the finding names the cause rather
         # than counting a short transcript.
