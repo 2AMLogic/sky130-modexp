@@ -107,9 +107,6 @@ def klt() -> str:
     private candidate loop this replaced did. The two automatic legs are
     executable-checked by the resolver itself."""
     venv_klt = REPO_ROOT / ".venv" / "bin" / "klt"
-    resolved = resolve_klt(preferred=venv_klt)
-    if resolved is None:
-        die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     override = os.environ.get("KLT", "")
     if override:
         # Launch the exact file that was checked: a bare name handed to
@@ -122,6 +119,9 @@ def klt() -> str:
                 f"or unset it to stage with {venv_klt} or the klt on $PATH"
             )
         return launch
+    resolved = resolve_klt(preferred=venv_klt)
+    if resolved is None:
+        die("no klt: activate the repo .venv or set $KLT to a pinned klt")
     return resolved
 
 
