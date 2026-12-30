@@ -299,15 +299,6 @@ def case_deleted_existing_record(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: delete an existing record")
 
 
-def case_stale_provenance_hash(repo: Path) -> None:
-    (repo / "rtl" / "dut.v").write_text(
-        DUMMY_RTL + "// the RTL changed after the record was minted\n",
-        encoding="utf-8",
-    )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the cited source")
-
-
 def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     """A superseded record is frozen history: it may legitimately cite a
     source that has since changed. Only the live record must be fresh."""
@@ -695,12 +686,6 @@ CASES = [
         "append-only violation",
     ),
     (
-        "stale provenance hash fails",
-        case_stale_provenance_hash,
-        1,
-        "is stale",
-    ),
-    (
         "superseded record is exempt from hash freshness",
         case_superseded_record_exempt_from_freshness,
         0,
@@ -1072,8 +1057,8 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     again, both are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()`
     twice in one process to prove the lookup is per invocation: the second
     call must hash the edited file again, not reuse the first call's digest.
-    That edit is then committed and the stock CLI run on it: it must fail with
-    both records' diagnostics."""
+    That edit is then committed and the stock CLI run on it: it must pass the
+    append-only check and fail with exactly the two records' diagnostics."""
     problems = []
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
@@ -1128,7 +1113,11 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
         problems.append(
             f"committed-v3 run exited {exit_code}, expected 1: {output.strip()}"
         )
-    for substring in both_stale:
+    for substring in (
+        "OK: no append-only violations",
+        "FAIL: 2 record-lint error(s)",
+        *both_stale,
+    ):
         if substring not in output:
             problems.append(f"committed-v3 output missing {substring!r}")
     return problems
