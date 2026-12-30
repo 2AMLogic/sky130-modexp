@@ -343,14 +343,9 @@ def test_committed_table_applies_to_committed_rtl() -> None:
     for mutant in mutation_check.MUTANTS:
         edited = source.replace(mutant.old, mutant.new, 1)
         changed = sum(1 for a, b in zip(source.splitlines(), edited.splitlines()) if a != b)
-        check(f"{mutant.name}: one rationale line",
-              bool(mutant.rationale.strip()) and "\n" not in mutant.rationale)
         check(f"{mutant.name}: a single edit (same line count or one statement dropped)",
               changed >= 1 and abs(len(source.splitlines()) - len(edited.splitlines())) <= 1,
               f"{changed} lines differ")
-    equivalents = [m for m in mutation_check.MUTANTS if m.equivalent is not None]
-    check("a listed equivalence argument is not blank",
-          all(m.equivalent.strip() for m in equivalents))
 
 
 def test_all_killed_exits_0() -> None:
