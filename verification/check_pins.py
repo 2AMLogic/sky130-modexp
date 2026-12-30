@@ -124,7 +124,7 @@ ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
 PIN_ASSIGNMENT = r'({name})="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$'
 SHARED_NAME_ANY = re.compile(
     r"^(?:(?:export|readonly|declare(?:\s+-\w+)*|typeset)\s+)?"
-    r"(" + "|".join(name for name in SHARED_PINS.values()) + r")\+?="
+    r"(" + "|".join(SHARED_PINS.values()) + r")\+?="
 )
 KLT_RELEASE = re.compile(r"^[0-9]+(?:\.[0-9]+)+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$")
 TABLE_HEADING = re.compile(r"^##\s+Pinned versions\s*$")
