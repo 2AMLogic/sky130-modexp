@@ -323,7 +323,7 @@ def test_mint_with_supersedes() -> None:
         check("plain mint: hardcoded author line is gone",
               "loom-builder (issue #5)" not in text)
         check("plain mint: manifest written",
-              len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1)
+              len(_minted(root)[1]) == 1)
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
@@ -380,18 +380,18 @@ def test_mint_with_supersedes() -> None:
 
 
 def _refused(
-    label: str, root: Path, klt: Path, summaries: list[dict], **mint_kwargs
+    label: str, root: Path, klt: Path, summaries: list[dict], *,
+    expected_id: str, **mint_kwargs
 ) -> None:
     """A mint on a taken id must raise `RecordIdCollisionError` naming the
     id, having asked `klt` for nothing -- no upload, not even the probe."""
     log = klt.parent / "calls.log"
     calls_before = _calls(log)
-    rid = f"{mint_kwargs['now']:%Y%m%d-%H%M%S}-{_short_sha(root)}"
     try:
         _mint(root, klt, summaries, **mint_kwargs)
     except cross_check.RecordIdCollisionError as exc:
         check(f"{label}: refused as a record-id collision", True)
-        check(f"{label}: the error names the id", rid in str(exc), str(exc))
+        check(f"{label}: the error names the id", expected_id in str(exc), str(exc))
     else:
         check(f"{label}: refused as a record-id collision", False,
               "the mint went ahead")
@@ -422,8 +422,9 @@ def test_mint_refuses_taken_record_id() -> None:
             root, klt, summaries, now=_tick(0), author="first (issue #677)"
         )
         first_id = first.stem
+        expected_first_id = f"20260102-030405-{sha}"
         check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
-              first_id == f"20260102-030405-{sha}", first_id)
+              first_id == expected_first_id, first_id)
         manifest = manifests / f"{cross_check.EXPERIMENT_SLUG}-{first_id}.manifest.json"
         first_calls = _calls(log)
         check("first mint: one upload per transcript", len(_uploads(first_calls)) == 2,
@@ -431,15 +432,16 @@ def test_mint_refuses_taken_record_id() -> None:
         record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
 
         # Same second, same revision: the id is taken by a record + manifest.
-        _refused("same-second mint", root, klt, summaries, now=_tick(0),
+        _refused("same-second mint", root, klt, summaries,
+                 expected_id=expected_first_id, now=_tick(0),
                  author="second (issue #677)", supersedes=first_id)
         check("same-second mint: first record is byte-identical",
               first.read_bytes() == record_bytes)
         check("same-second mint: first manifest is byte-identical",
               manifest.read_bytes() == manifest_bytes)
+        minted, stored = _minted(root)
         check("same-second mint: still one record and one manifest",
-              len(list(records.glob("*.md"))) == 1
-              and len(list(manifests.glob("*.manifest.json"))) == 1)
+              len(minted) == 1 and len(stored) == 1)
         check("same-second mint: no staging left behind",
               not (staging / first_id).exists())
 
@@ -448,7 +450,8 @@ def test_mint_refuses_taken_record_id() -> None:
         lone_id = f"{_tick(5):%Y%m%d-%H%M%S}-{sha}"
         lone = manifests / f"{cross_check.EXPERIMENT_SLUG}-{lone_id}.manifest.json"
         lone.write_text('{"schema_version": 1, "entries": []}\n')
-        _refused("manifest-only id", root, klt, summaries, now=_tick(5),
+        _refused("manifest-only id", root, klt, summaries,
+                 expected_id=lone_id, now=_tick(5),
                  author="x (issue #677)")
         check("manifest-only id: manifest is byte-identical",
               lone.read_text() == '{"schema_version": 1, "entries": []}\n')
@@ -462,7 +465,7 @@ def test_mint_refuses_taken_record_id() -> None:
         held.mkdir(parents=True)
         (held / "width-4.jsonl").write_text("the holder's staged transcript\n")
         _refused("id held by another writer", root, klt, summaries,
-                 now=_tick(6), author="x (issue #677)")
+                 expected_id=held_id, now=_tick(6), author="x (issue #677)")
         check("id held by another writer: its staged bytes survive",
               (held / "width-4.jsonl").is_file()
               and (held / "width-4.jsonl").read_text() == "the holder's staged transcript\n")
@@ -499,8 +502,6 @@ def test_overlapping_mints_claim_one_id() -> None:
         _init_repo(root)
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
-        records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-        manifests = root / "manifests" / "artifacts"
         summaries = _summaries(root)
 
         start = threading.Barrier(writers)
@@ -555,8 +556,7 @@ def test_overlapping_mints_claim_one_id() -> None:
         calls = _calls(bin_dir / "calls.log")
         check("overlapping mints: only the winner uploads (one per transcript)",
               len(_uploads(calls)) == len(summaries), repr(calls))
-        minted = list(records.glob("*.md"))
-        stored = list(manifests.glob("*.manifest.json"))
+        minted, stored = _minted(root)
         check("overlapping mints: one record and one manifest",
               len(minted) == 1 and len(stored) == 1,
               f"{len(minted)} record(s), {len(stored)} manifest(s)")
@@ -908,7 +908,8 @@ def test_cli_mints_repeated_supersedes() -> None:
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
         check("repeated --supersedes CLI mints a record", "Minted record:" in out, out[-200:])
 
-        minted = [p for p in recs.glob("*.md") if p.stem not in (prior_a, prior_b)]
+        records, manifests = _minted(root)
+        minted = [p for p in records if p.stem not in (prior_a, prior_b)]
         check("exactly one new record file", len(minted) == 1,
               ", ".join(p.name for p in minted))
         if len(minted) == 1:
@@ -925,7 +926,7 @@ def test_cli_mints_repeated_supersedes() -> None:
             )
         check(
             "manifest written for the minted record",
-            len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1,
+            len(manifests) == 1,
         )
 
         # Issue #673: every klt call the CLI made went to the selected stub

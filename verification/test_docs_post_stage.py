@@ -360,19 +360,24 @@ def case_readme_beside_work_log(fx: Fixture, attest: list[str]) -> None:
           out == f"{ENVELOPE_REL}\n", repr(out))
 
 
+def check_mismatch_refused(fx: Fixture, label: str, path: str) -> None:
+    """Run the hook on a worktree/index mismatch at `path`: refused before any `klt`."""
+    rc, out, err = fx.run(use_stub_klt=True)
+    calls = fx.klt_calls()
+    check(f"{label}: exit 1 before any klt", rc == 1 and calls == [],
+          f"rc={rc!r} calls={calls!r}")
+    check(f"{label}: names the path", path in err, repr(err))
+    check(f"{label}: no path printed", out == "", repr(out))
+    envelope = fx.envelope.read_bytes()
+    check(f"{label}: the committed envelope is left as it was",
+          envelope == ENVELOPE_BYTES, repr(envelope))
+
+
 def case_unstaged_edit(fx: Fixture) -> None:
     fx.stage("README.md", "stand-in README.md, staged\n")
     (fx.repo / "README.md").write_text("stand-in README.md, edited again, unstaged\n",
                                        encoding="utf-8")
-    rc, out, err = fx.run(use_stub_klt=True)
-    calls = fx.klt_calls()
-    check("7 unstaged edit: exit 1 before any klt", rc == 1 and calls == [],
-          f"rc={rc!r} calls={calls!r}")
-    check("7 unstaged edit: names the path", "README.md" in err, repr(err))
-    check("7 unstaged edit: no path printed", out == "", repr(out))
-    envelope = fx.envelope.read_bytes()
-    check("7 unstaged edit: the committed envelope is left as it was",
-          envelope == ENVELOPE_BYTES, repr(envelope))
+    check_mismatch_refused(fx, "7 unstaged edit", "README.md")
 
 
 def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
@@ -383,13 +388,7 @@ def case_other_path_dirty(fx: Fixture, other: str, how: str) -> None:
         (fx.repo / other).unlink()
     else:
         fx.git("rm", "-q", "--cached", "--", other)
-    rc, out, err = fx.run(use_stub_klt=True)
-    calls = fx.klt_calls()
-    check(f"14 README.md staged, {other} {how}: exit 1 before any klt",
-          rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
-    check(f"14 README.md staged, {other} {how}: names the path", other in err, repr(err))
-    check(f"14 README.md staged, {other} {how}: no path printed, envelope untouched",
-          out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
+    check_mismatch_refused(fx, f"14 README.md staged, {other} {how}", other)
 
 
 def case_inventory_dirty(fx: Fixture, how: str) -> None:
@@ -405,14 +404,7 @@ def case_inventory_dirty(fx: Fixture, how: str) -> None:
     else:
         text = "{\n"
     inventory.write_text(text, encoding="utf-8")
-    rc, out, err = fx.run(use_stub_klt=True)
-    calls = fx.klt_calls()
-    check(f"15 inventory {how}, unstaged: exit 1 before any klt",
-          rc == 1 and calls == [], f"rc={rc!r} calls={calls!r}")
-    check(f"15 inventory {how}, unstaged: names the inventory",
-          str(INVENTORY_REL) in err, repr(err))
-    check(f"15 inventory {how}, unstaged: no path printed, envelope untouched",
-          out == "" and fx.envelope.read_bytes() == ENVELOPE_BYTES, repr(out))
+    check_mismatch_refused(fx, f"15 inventory {how}, unstaged", str(INVENTORY_REL))
 
 
 def case_klt_off_pin(fx: Fixture) -> None:
