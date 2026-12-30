@@ -82,6 +82,7 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
@@ -275,8 +276,8 @@ GATE_REPLACE = "sky130_fd_sc_hd__or2_1 _0596_ ("
 class Fixture:
     """One throwaway design tree, fake PDK and stub `klt` / `yosys`.
 
-    The runner's committed-input paths are pointed at the fixture's copies
-    for the lifetime of the `with` block; the real `rtl/`, `layout/` and
+    `case()` points the runner's committed-input paths at the fixture's copies
+    while the case body runs; the real `rtl/`, `layout/` and
     `verification/records/` files are never touched.
     """
 
@@ -302,34 +303,20 @@ class Fixture:
         self.bin = root / "bin"
         self.klt = write_executable(self.bin / "klt", STUB_KLT)
         self.yosys = write_executable(self.bin / "yosys", STUB_YOSYS)
-        self._saved = run_rtl_equiv.RTL_PATH, run_rtl_equiv.NETLIST_PATHS
-        run_rtl_equiv.RTL_PATH = self.rtl
-        run_rtl_equiv.NETLIST_PATHS = {"synth": self.synth, "as-built": self.gate}
-
-    def close(self) -> None:
-        rtl, netlists = self._saved
-        run_rtl_equiv.RTL_PATH = rtl
-        run_rtl_equiv.NETLIST_PATHS = netlists
 
     def run(self, *flags: str, yosys: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_rtl_equiv.main()` in-process; return (exit code, stdout, stderr)."""
-        saved_env = dict(os.environ)
-        os.environ.update(
-            {
-                "KLT": str(self.klt),
-                "YOSYS": yosys or str(self.yosys),
-                "STUB_LOG": str(self.log),
-                "STUB_LIBS_REF": str(self.root / "pdk" / "libs.ref"),
-                "STUB_MAP": STUB_MAP,
-                **stub_env,
-            }
-        )
+        stub_overrides = {
+            "KLT": str(self.klt),
+            "YOSYS": yosys or str(self.yosys),
+            "STUB_LOG": str(self.log),
+            "STUB_LIBS_REF": str(self.root / "pdk" / "libs.ref"),
+            "STUB_MAP": STUB_MAP,
+            **stub_env,
+        }
         argv = ["--out", str(self.out), *flags]
-        try:
+        with mock.patch.dict(os.environ, stub_overrides):
             return capture_main(run_rtl_equiv.main, argv)
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_env)
 
     def scripts(self) -> dict[str, list[Path]]:
         """The generated scripts the stub was asked to run, grouped by kind, in order."""
@@ -349,11 +336,14 @@ def case(name: str, body, **fixture_kwargs) -> None:
         # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
         fx = Fixture(Path(tmp).resolve(), **fixture_kwargs)
         try:
-            body(fx)
+            with mock.patch.multiple(
+                run_rtl_equiv,
+                RTL_PATH=fx.rtl,
+                NETLIST_PATHS={"synth": fx.synth, "as-built": fx.gate},
+            ):
+                body(fx)
         except Exception:
             check(f"{name}: no exception", False, traceback.format_exc(limit=3))
-        finally:
-            fx.close()
 
 
 def committed_unchanged(fx: Fixture) -> bool:

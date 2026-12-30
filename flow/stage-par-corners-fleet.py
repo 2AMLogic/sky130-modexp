@@ -138,7 +138,7 @@ def pinned(name: str, pin_file: Path = SCRIPT_REL) -> str:
     except (OSError, UnicodeDecodeError) as exc:
         die(f"cannot read the pin file {pin_file}: {exc}")
     try:
-        if any(rel == pin_file for rel, _, _ in SHARED_PINS):
+        if pin_file in SHARED_PINS:
             value = parse_pin_file(text, pin_file, name)
         else:
             value = parse_pin_block(text).get(name)

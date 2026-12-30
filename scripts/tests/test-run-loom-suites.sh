@@ -55,7 +55,11 @@ create_tmproot
 # Sandbox: a fake consumer repo with a fake suite directory and both manifests.
 # ---------------------------------------------------------------------------
 SANDBOX="$TMPROOT/repo"
-mkdir -p "$SANDBOX/suites"
+mkdir -p "$SANDBOX/suites" "$SANDBOX/.loom/scripts/tests"
+
+# The upstream manifest sits at the runner's DEFAULT path, and ordinary runs do
+# not override it: the guard-hooks job relies on that default.
+UPSTREAM_MANIFEST=.loom/scripts/tests/ci-excluded.txt
 
 make_suite() { # <suffix> <exit-code>
     local suffix=$1 rc=$2 name="test-$1.sh"
@@ -77,7 +81,7 @@ make_suite d 0
 
 # Phases A and B need both manifests present with no entries. Phase C fills in
 # the same two files.
-printf '# empty\n' >"$SANDBOX/excluded.txt"
+printf '# empty\n' >"$SANDBOX/$UPSTREAM_MANIFEST"
 printf '# empty\n' >"$SANDBOX/consumer.txt"
 
 # Shared invocation. Runs from inside the sandbox so the glob is relative, the
@@ -91,7 +95,6 @@ run_runner() { # [extra args...]
             --missing-manifest-note 'cannot tell which suites are daemon-backed' \
             --skip-note 'daemon-backed or consumer carve-out, see #185' \
             --empty-note 'every one is in a skip list' \
-            --excluded-manifest excluded.txt \
             --consumer-skips consumer.txt \
             "$@" 2>&1
     )
@@ -168,7 +171,7 @@ assert_contains "(f) ::endgroup:: starts its own line after unterminated output"
 make_suite b 1   # from here on an ordinary mid-list failure
 
 # From here on both manifests carry entries.
-cat >"$SANDBOX/excluded.txt" <<'EOF'
+cat >"$SANDBOX/$UPSTREAM_MANIFEST" <<'EOF'
 # Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
 
 test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
@@ -193,7 +196,7 @@ unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
-    "SKIPPED (listed in excluded.txt): test-c.sh --" "$unprefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh --" "$unprefixed_out"
 assert_eq "(c) a skipped suite is NOT executed, by either manifest" \
     "ran-a ran-b " "$(marker_list)"
 assert_contains "(d) summary counts 2 ran / 2 skipped" \
@@ -208,11 +211,11 @@ echo "(C2) --manifest-prefix confines which manifest entries can match"
 fresh_markers prefixed
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 assert_contains "(a) a prefixed entry skips by basename" \
-    "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-a.sh --" "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
-    "SKIPPED (listed in excluded.txt): test-c.sh" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
-    "SKIPPED (listed in excluded.txt): test-d.sh" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-d.sh" "$prefixed_out"
 assert_eq "(d) the unprefixed suite therefore runs" "ran-c " "$(marker_list)"
 
 # ---------------------------------------------------------------------------
@@ -233,7 +236,16 @@ assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping
 
 echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
-    "SKIPPED (listed in excluded.txt): test-b.sh -- <no reason given>" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-b.sh -- <no reason given>" "$prefixed_out"
+
+echo "(E3) a consumer basename is looked up literally"
+# Its own directory, so the other phases' suite counts are unaffected.
+mkdir "$SANDBOX/literal" || exit 1
+: >"$SANDBOX/literal/test-\\057.sh"
+printf '%s\n' 'test-\057.sh  Literal basename reason (#1470).' >"$SANDBOX/literal.txt"
+out=$(run_runner --glob 'literal/test-*.sh' --consumer-skips literal.txt --dry-run)
+assert_contains "(a) the exact reason is printed for a backslash basename" \
+    'SKIPPED (listed in literal.txt): test-\057.sh -- Literal basename reason (#1470).' "$out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"

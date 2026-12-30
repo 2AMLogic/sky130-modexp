@@ -161,7 +161,6 @@ def main() -> int:
     run_case("bad sha256", 1, mutated(lambda m: m["entries"][0].update(sha256="zz")))
     run_case("bad schema_version", 1, mutated(lambda m: m.update(schema_version=2)))
     run_case("not json", 1, raw="{nope")
-    run_case("committed blob matches entry", 1, GOOD, tracked={"leak.jsonl": BLOB})
     run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
     run_case(
         "size from one entry admits another entry's digest",

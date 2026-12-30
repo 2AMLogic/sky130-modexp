@@ -48,12 +48,13 @@
 #      not module-level; the negative shapes sit in D's sandbox, where one
 #      run names them all, and a file that does not parse is run, so the
 #      interpreter's own SyntaxError fails the step
-#   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
-#      that is not a git work tree, a repo with no tracked test_*.py, and a
-#      `git ls-files` that fails -- reported as that failure, never read as
-#      an empty index, and nothing it listed before failing is run
+#   G. the fail-closed exits a green build can never exercise: a repo with
+#      no tracked test_*.py, and a `git ls-files` that fails -- reported as
+#      that failure, never read as an empty index, and nothing it listed
+#      before failing is run
 #   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
-#      inherited one, exported empty included, still does (issue #842)
+#      inherited one, exported empty included, still does (issue #842), and a
+#      failed lookup exits 1 as not a git work tree with nothing run
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -236,11 +237,6 @@ FAIL: verification/test_nested_guard.py $why" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
-SANDBOX="$TMPROOT/not-a-repo"
-mkdir -p "$SANDBOX/verification"
-run_runner
-assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
-
 new_sandbox hidden
 guarded verification/test_hidden.py hidden
 run_runner

@@ -84,6 +84,7 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
@@ -223,24 +224,18 @@ class Fixture:
     def run(self, *flags: str, request: Path | None = None,
             klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr)."""
-        saved_env = dict(os.environ)
-        os.environ.update(
-            {
-                "KLT": klt or str(self.stub),
-                "STUB_LOG": str(self.log),
-                "STUB_LIBS_REF": str(self.libs_ref),
-                **stub_env,
-            }
-        )
+        stub_overrides = {
+            "KLT": klt or str(self.stub),
+            "STUB_LOG": str(self.log),
+            "STUB_LIBS_REF": str(self.libs_ref),
+            **stub_env,
+        }
         argv = ["--request", str(request or self.request), "--out", str(self.out), *flags]
-        saved = run_equiv.HERE, run_equiv.INPUT_ROOT
-        run_equiv.HERE, run_equiv.INPUT_ROOT = self.req_dir, self.root
-        try:
+        with mock.patch.dict(os.environ, stub_overrides), mock.patch.multiple(
+            run_equiv, HERE=self.req_dir, INPUT_ROOT=self.root
+        ):
             return capture_main(run_equiv.main, argv)
-        finally:
-            run_equiv.HERE, run_equiv.INPUT_ROOT = saved
-            os.environ.clear()
-            os.environ.update(saved_env)
+
 
 def equiv_runs(calls: list[list[str]]) -> list[list[str]]:
     """The proof runs among `calls`: every `klt equiv` that is not a `--check`."""
