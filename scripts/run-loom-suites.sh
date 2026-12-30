@@ -162,6 +162,19 @@ excluded_names=$(manifest_names "$excluded_manifest" "$manifest_prefix")
 # Consumer skips are always bare suite names, whatever --manifest-prefix says.
 consumer_names=$(manifest_names "$consumer_skips" "")
 
+# Literal, case-sensitive, whole-line membership in a newline-separated list,
+# without a process per lookup. `[` ignores an inherited `nocasematch`.
+name_listed() {
+  # $1 = name, $2 = list
+  # grep reads a newline-bearing name as several patterns; keep that behaviour.
+  if [[ "$1" == *$'\n'* ]]; then
+    grep -qxF -- "$1" <<<"$2"
+    return
+  fi
+  local list=$'\n'$2$'\n' line=$'\n'$1$'\n'
+  [ "${list#*"$line"}" != "$list" ]
+}
+
 # Expand the glob ourselves, with nullglob so an unmatched pattern becomes an
 # explicit error below instead of being handed to `bash` as a literal filename.
 shopt -s nullglob
@@ -177,7 +190,7 @@ overall_fail=0
 skipped=()
 for f in "${suites[@]}"; do
   name=${f##*/}
-  if grep -qxF -- "$name" <<<"$excluded_names"; then
+  if name_listed "$name" "$excluded_names"; then
     # Print the reason verbatim from the manifest, with the suite name
     # removed (reasons may contain `#NNNN`, so take the raw line, not the
     # comment-stripped one).
@@ -185,7 +198,7 @@ for f in "${suites[@]}"; do
     echo "SKIPPED (listed in $excluded_manifest): $name -- ${reason:-<no reason given>}"
     skipped+=("$name")
     continue
-  elif grep -qxF -- "$name" <<<"$consumer_names"; then
+  elif name_listed "$name" "$consumer_names"; then
     reason=$(awk -v n="$name" '$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }' "$consumer_skips")
     echo "SKIPPED (listed in $consumer_skips): $name -- ${reason:-<no reason given>}"
     skipped+=("$name")
