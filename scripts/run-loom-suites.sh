@@ -68,7 +68,7 @@
 # `run:` block, whose default shell is `bash -eo pipefail`, and every selected
 # suite must run and receive a verdict even after an earlier one fails --
 # otherwise the suites AFTER the first failure become a false "did not run"
-# pass, which is exactly the blind spot the jobs calling this script exist to
+# pass, which is exactly the blind spot the job calling this script exists to
 # close. `set +e` states that here, and each suite's status is captured with
 # `|| rc=$?` while its output streams straight into the log group (not buffered,
 # so a stalled or timed-out suite still shows how far it got).

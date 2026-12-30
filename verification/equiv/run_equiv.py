@@ -24,8 +24,9 @@ engine to use) and nothing about timing. `verification/README.md`,
 
 What this wrapper adds to a bare `klt equiv`
 --------------------------------------------
-1. **The liberty.** `klt equiv` takes a liberty by path only: its request
-   has no PDK block, so it cannot resolve one the way `klt sta` resolves
+1. **The liberty.** In klt 0.8.0, which this was written against,
+   `klt equiv` takes a liberty by path only: its request has no PDK block,
+   so it cannot resolve one the way `klt sta` resolves
    `pdk.cell_library` (klayout-tools#10194). A committed request must not
    carry a host path, so each request names its liberty as a bare
    `pdk-<name>.lib` and this script stages that file beside the request from
@@ -47,8 +48,8 @@ What this wrapper adds to a bare `klt equiv`
    mutant. It is reported as `inconclusive`: the mutant did not earn an
    equivalence verdict, which is not a refutation.
 4. **The record's inputs.** `run-summary.json` carries the sha256 of both
-   netlists and of the liberty bytes Yosys read (the pinned klt's envelope
-   hashes the netlists only), the `$equiv` proof tally from the Yosys log,
+   netlists and of the liberty bytes Yosys read (klt 0.8.0's envelope
+   hashes the netlists only; 0.10.15's also hashes the liberty), the `$equiv` proof tally from the Yosys log,
    and whether the toolchain is the pinned one (`--require-pins` makes an
    off-pin toolchain a failure, for a run that will be minted as a record).
    Each run's Yosys logs are copied beside its envelope, since klt keeps
@@ -227,7 +228,7 @@ def from_pdk(liberty: str | None) -> bool:
     return liberty is not None and LIBERTY_NAME.fullmatch(liberty) is not None
 
 
-def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> Path:
+def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str) -> Path:
     """Copy the PDK's `<name>.lib` to `dest_dir` as `pdk-<name>.lib`.
 
     `<name>.lib` is looked up in the cell library its name starts with. The
@@ -245,7 +246,7 @@ def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> 
 
 
 def stage_liberties(
-    request: dict, request_path: Path, libs_ref: Path, pdk: str = PDK
+    request: dict, request_path: Path, libs_ref: Path, pdk: str
 ) -> list[Path]:
     """Copy each PDK liberty the request names to beside the request.
 

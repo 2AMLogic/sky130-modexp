@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -174,39 +175,20 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
     """Point the module's repo-root globals at `root`, log `klt`'s calls to
     `calls.log` beside it and freeze the mint clock at `now`; restore the
     real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
-    saved_globals = (
-        cross_check.REPO_ROOT,
-        cross_check.RTL_SOURCE,
-        cross_check.TESTBENCH_SOURCE,
-        cross_check.DUT_DRIVER_SOURCE,
-        cross_check._utc_now,
-        _repo_utils.REPO_ROOT,
-    )
-    saved_env = {
-        k: os.environ.get(k) for k in ("KLT_ARTIFACT_BROKER", "KLT_CALL_LOG")
-    }
-    try:
-        cross_check.REPO_ROOT = root
-        cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
-        cross_check._utc_now = lambda: now
-        _repo_utils.REPO_ROOT = root
-        os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
-        os.environ["KLT_CALL_LOG"] = str(klt.parent / "calls.log")
+    with (
+        mock.patch.multiple(
+            cross_check,
+            REPO_ROOT=root,
+            RTL_SOURCE=root / "rtl" / "modexp.v",
+            _utc_now=lambda: now,
+        ),
+        mock.patch.object(_repo_utils, "REPO_ROOT", root),
+        mock.patch.dict(os.environ, {
+            "KLT_ARTIFACT_BROKER": "stub-broker",
+            "KLT_CALL_LOG": str(klt.parent / "calls.log"),
+        }),
+    ):
         yield
-    finally:
-        (
-            cross_check.REPO_ROOT,
-            cross_check.RTL_SOURCE,
-            cross_check.TESTBENCH_SOURCE,
-            cross_check.DUT_DRIVER_SOURCE,
-            cross_check._utc_now,
-            _repo_utils.REPO_ROOT,
-        ) = saved_globals
-        for k, v in saved_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
 
 
 def _mint(
@@ -355,10 +337,7 @@ def test_mint_with_supersedes() -> None:
               single["supersedes"] == prior_id, repr(single["supersedes"]))
 
         # resolve_supersedes is what main() calls; exercise both answers.
-        saved = (cross_check.REPO_ROOT, _repo_utils.REPO_ROOT)
-        try:
-            cross_check.REPO_ROOT = root
-            _repo_utils.REPO_ROOT = root
+        with mock.patch.object(cross_check, "REPO_ROOT", root):
             ok = cross_check.resolve_supersedes(prior_id) == record
             check("resolve_supersedes returns the record path", ok)
             try:
@@ -367,8 +346,6 @@ def test_mint_with_supersedes() -> None:
                 check("resolve_supersedes rejects an unknown id", True)
             else:
                 check("resolve_supersedes rejects an unknown id", False)
-        finally:
-            cross_check.REPO_ROOT, _repo_utils.REPO_ROOT = saved
 
 
 def _refused(
@@ -682,10 +659,12 @@ def test_mint_pins_shared_dut_driver() -> None:
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
-        with _offline_checkout(root, klt, _tick(0)):
-            # This checkout's own testbench and driver, not the real ones.
-            cross_check.TESTBENCH_SOURCE = root / TESTBENCH_REL
-            cross_check.DUT_DRIVER_SOURCE = helper
+        # This checkout's own testbench and driver, not the real ones.
+        with _offline_checkout(root, klt, _tick(0)), mock.patch.multiple(
+            cross_check,
+            TESTBENCH_SOURCE=root / TESTBENCH_REL,
+            DUT_DRIVER_SOURCE=helper,
+        ):
             record = cross_check.mint_record(
                 summaries, TOOL_VERSIONS, klt=str(klt),
                 author="driver (issue #696)",

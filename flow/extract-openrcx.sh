@@ -132,12 +132,17 @@ PDK_DIR="${PDK_ROOT}/${PDK}"
 SOURCES_FILE="${PDK_DIR}/SOURCES"
 [ -f "${SOURCES_FILE}" ] || { echo "FATAL: ${SOURCES_FILE} not found under PDK_ROOT=${PDK_ROOT}" >&2; exit 1; }
 
-OUT_DIR="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${OUT_DIR}")"
-if ! python3 -c 'import os, sys; sys.exit(0 if os.path.commonpath([sys.argv[1], sys.argv[2]]) == sys.argv[1] else 1)' \
-    "${REPO_ROOT}" "${OUT_DIR}"; then
-  echo "FATAL: <out-dir> must be under the repository root ${REPO_ROOT}: ${OUT_DIR}" >&2
-  exit 2
-fi
+# Resolve and check in one process. The trailing newlines `$(...)` would drop
+# are stripped first, so the path checked is the path used.
+OUT_DIR="$(python3 -c '
+import os, sys
+root, out = sys.argv[1], os.path.realpath(sys.argv[2]).rstrip("\n")
+if not os.path.isabs(root) or os.path.commonpath([root, out]) != root:
+    message = f"FATAL: <out-dir> must be under the repository root {root}: {out}\n"
+    sys.stderr.buffer.write(os.fsencode(message))
+    sys.exit(2)
+print(out)
+' "${REPO_ROOT}" "${OUT_DIR}")"
 mkdir -p "${OUT_DIR}"
 
 if ! OPENROAD_VERSION="$(cd "${REPO_ROOT}" && "${WRAPPER}" -version 2>&1)"; then
@@ -165,6 +170,9 @@ fi
 
 RULES_DIR="${PDK_DIR}/libs.tech/librelane"
 UNIQUE_CORNERS=()
+# <corner> <rule file> pairs, flat: the path checked here is the one the
+# generated script reads and the one the summary names and hashes.
+CORNER_RULES=()
 for corner in "${CORNERS[@]}"; do
   case " ${UNIQUE_CORNERS[*]:-} " in
     *" ${corner} "*) continue ;;
@@ -172,6 +180,7 @@ for corner in "${CORNERS[@]}"; do
   UNIQUE_CORNERS+=("${corner}")
   rules="${RULES_DIR}/rules.openrcx.${PDK}.${corner}.${FAMILY}"
   [ -f "${rules}" ] || { echo "FATAL: ${rules} not found (family ${FAMILY}, corner ${corner})." >&2; exit 1; }
+  CORNER_RULES+=("${corner}" "${rules}")
 done
 
 echo "openroad: ${OPENROAD_VERSION} (${WRAPPER})" >&2
@@ -180,8 +189,9 @@ echo "pdk:      ${PDK_DIR}" >&2
 echo "family:   ${FAMILY}" >&2
 echo "corners:  ${UNIQUE_CORNERS[*]}" >&2
 
-for corner in "${UNIQUE_CORNERS[@]}"; do
-  rules="${RULES_DIR}/rules.openrcx.${PDK}.${corner}.${FAMILY}"
+for ((i = 0; i < ${#CORNER_RULES[@]}; i += 2)); do
+  corner="${CORNER_RULES[i]}"
+  rules="${CORNER_RULES[i + 1]}"
   stem="${OUT_DIR}/${DESIGN}_openrcx_${corner}"
   spef="${stem}.spef"
   tcl="${stem}.tcl"
@@ -214,7 +224,7 @@ PYEOF
 done
 
 python3 - "${OUT_DIR}" "${DESIGN}" "${REPO_ROOT}" "${PDK}" "${PDK_DIR}" "${FAMILY}" \
-    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${UNIQUE_CORNERS[@]}" <<'PYEOF'
+    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${CORNER_RULES[@]}" <<'PYEOF'
 import hashlib
 import json
 import re
@@ -225,7 +235,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[3]) / "verification"))
 from _repo_utils import sha256_of  # noqa: E402
 
-out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, *corners = sys.argv[1:]
+out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, *corner_rules = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
@@ -268,8 +278,8 @@ summary = {
     "rules_family": family,
     "corners": {},
 }
-for corner in corners:
-    rules = pdk_dir / "libs.tech" / "librelane" / f"rules.openrcx.{pdk}.{corner}.{family}"
+for corner, rules_path in zip(corner_rules[::2], corner_rules[1::2]):
+    rules = Path(rules_path)
     spef = out_dir / f"{design}_openrcx_{corner}.spef"
     log = out_dir / f"{design}_openrcx_{corner}.log"
     # One read, so every SPEF field describes the same bytes. The newline

@@ -376,7 +376,7 @@ def case_default(fx: Fixture) -> None:
     summary = fx.summary()
     check("17 without --require-pins: passes and records off-pin",
           rc == 0 and summary["on_pins"] is False
-          and summary["pins"]["klt"] == {"pinned": "0.8.0", "observed": "9.9-stub", "match": False},
+          and summary["pins"]["klt"] == {"pinned": "0.10.15", "observed": "9.9-stub", "match": False},
           repr(summary["pins"]))
     check("1 default: two genuine pairs, both recorded",
           [p["label"] for p in summary["pairs"]] == ["synth", "as-built"],

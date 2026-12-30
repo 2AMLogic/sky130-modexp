@@ -111,10 +111,6 @@ def run_verdict(envelope: dict) -> tuple[bool, list[str]]:
     return not problems, problems
 
 
-def test_names(envelope: dict) -> list[str]:
-    return sorted(str(t.get("name")) for t in envelope.get("tests") or [])
-
-
 def run_widths(klt: str, widths: list[int], root: Path) -> bool:
     """Run the default request and each width; print one line per run."""
     runs: list[tuple[str, int | None]] = [("default WIDTH", None)]
@@ -139,7 +135,7 @@ def run_widths(klt: str, widths: list[int], root: Path) -> bool:
             ok = False
             continue
         passed, problems = run_verdict(envelope)
-        names = test_names(envelope)
+        names = sorted(str(t.get("name")) for t in envelope.get("tests") or [])
         if passed and reference is not None and names != reference[1]:
             passed = False
             problems.append(f"ran a different set of tests than {reference[0]}")

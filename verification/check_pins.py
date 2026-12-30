@@ -166,18 +166,13 @@ def parse_pin_file(text: str, rel: Path, name: str) -> str | None:
 
 
 def parse_pin_block(text: str) -> dict[str, str]:
-    lines = text.splitlines()
-    start = next((i for i, ln in enumerate(lines) if PIN_BLOCK_START.match(ln)), None)
-    if start is None:
+    lines = iter(text.splitlines())
+    if not any(PIN_BLOCK_START.match(ln) for ln in lines):
         raise ParseError(f"{SCRIPT_REL}: no '# --- pinned versions' marker")
-    end = next(
-        (i for i in range(start + 1, len(lines)) if PIN_BLOCK_END.match(lines[i])),
-        None,
-    )
-    if end is None:
-        raise ParseError(f"{SCRIPT_REL}: pinned-versions block has no closing '# ----' rule")
     pins: dict[str, str] = {}
-    for ln in lines[start + 1 : end]:
+    for ln in lines:
+        if PIN_BLOCK_END.match(ln):
+            return pins
         s = ln.strip()
         m = SHARED_NAME_ANY.match(s)
         if m:
@@ -187,7 +182,7 @@ def parse_pin_block(text: str) -> dict[str, str]:
         m = ASSIGNMENT.match(s)
         if m:
             pins[m.group(1)] = m.group(2)
-    return pins
+    raise ParseError(f"{SCRIPT_REL}: pinned-versions block has no closing '# ----' rule")
 
 
 def parse_pinned_table(text: str) -> list[str]:

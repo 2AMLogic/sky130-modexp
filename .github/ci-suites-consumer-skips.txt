@@ -4,7 +4,7 @@
 #   - .loom/scripts/tests/ci-excluded.txt -- needs a built loom-daemon, etc.
 # A resync refreshes both, so both are self-maintaining -- but neither can
 # express "cannot pass in THIS consumer repo's CI", which is what this file
-# is for. The two Loom jobs in .github/workflows/ci.yml consult it with the
+# is for. The guard-hooks job in .github/workflows/ci.yml consults it with the
 # same parsing idiom as check-ci-suite-manifest.sh (strip `#` comments, first
 # token = suite basename, rest = reason) and print every skip with its
 # reason, so the gap shows up in the log.

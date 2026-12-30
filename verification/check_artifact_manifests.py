@@ -135,30 +135,21 @@ def candidate_paths(root: Path, base_ref: str) -> list[str]:
     merge_base = _git(root, "merge-base", base_ref, "HEAD")
     if merge_base.returncode != 0:
         detail = merge_base.stderr.decode("utf-8", "replace").strip() or "no detail"
-        print(
-            f"NOTICE: could not resolve base ref `{base_ref}` ({detail}) -- "
-            "checking every tracked file for collisions"
+        failure = f"could not resolve base ref `{base_ref}` ({detail})"
+    else:
+        base = merge_base.stdout.decode("utf-8", "replace").strip()
+        diff = _git(
+            root, "diff", "--name-only", "--no-renames", "-z", "--diff-filter=AM", base
         )
-        return _tracked_paths(root)
-
-    base = merge_base.stdout.decode("utf-8", "replace").strip()
-    diff = _git(
-        root, "diff", "--name-only", "--no-renames", "-z", "--diff-filter=AM", base
-    )
-    if diff.returncode != 0:
+        if diff.returncode == 0:
+            return _split_z(diff.stdout)
         detail = diff.stderr.decode("utf-8", "replace").strip() or "no detail"
-        print(
-            f"NOTICE: `git diff` against {base[:12]} failed ({detail}) -- "
-            "checking every tracked file for collisions"
-        )
-        return _tracked_paths(root)
-    return _split_z(diff.stdout)
+        failure = f"`git diff` against {base[:12]} failed ({detail})"
 
-
-def _tracked_paths(root: Path) -> list[str]:
-    out = _git(root, "ls-files", "-z")
-    out.check_returncode()
-    return _split_z(out.stdout)
+    print(f"NOTICE: {failure} -- checking every tracked file for collisions")
+    tracked = _git(root, "ls-files", "-z")
+    tracked.check_returncode()
+    return _split_z(tracked.stdout)
 
 
 def _split_z(raw: bytes) -> list[str]:
