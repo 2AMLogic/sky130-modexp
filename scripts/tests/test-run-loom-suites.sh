@@ -82,7 +82,7 @@ cat >"$SANDBOX/excluded.txt" <<'EOF'
 test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
 v/s/test-d.sh  A prefixed entry under a DIFFERENT prefix.
 v\057s/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
-v\057s/test-noreason.sh
+v\057s/test-b.sh
 EOF
 
 cat >"$SANDBOX/consumer.txt" <<'EOF'
@@ -210,13 +210,11 @@ assert_contains "(e) skip-note is rendered in the trailing list" \
     "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
 echo "(C2) --manifest-prefix confines which manifest entries can match"
-# One prefixed run serves C2, E(c) and E2. The no-reason suite E2 needs has to
-# exist for it, and is removed right after so later phases see the usual four.
+# One prefixed run serves C2, E(c) and E2. Its no-reason entry for E2 skips
+# test-b, which the unprefixed run ignores.
 # The prefix is literal: decoding its backslash escape would read `v/s/`.
-make_suite noreason 0
 fresh_markers
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
-rm -f "$SANDBOX/suites/test-noreason.sh"
 assert_contains "(a) a prefixed entry skips by basename" \
     "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
@@ -246,7 +244,7 @@ assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping
 
 echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
-    "SKIPPED (listed in excluded.txt): test-noreason.sh -- <no reason given>" "$prefixed_out"
+    "SKIPPED (listed in excluded.txt): test-b.sh -- <no reason given>" "$prefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
