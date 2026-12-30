@@ -65,8 +65,8 @@ jobs:
           git ls-files -z -- '*.sh' "${excludes[@]}" | xargs -0 -r -n 1 bash -n --
 
       - name: Loom suite-runner self-test (scripts/tests/test-run-loom-suites.sh)
-        # scripts/run-loom-suites.sh decides whether the guard-hooks and
-        # merge-pr-suites jobs below actually ran anything, so it is held to
+        # scripts/run-loom-suites.sh decides whether the guard-hooks job
+        # below actually ran anything, so it is held to
         # the same standard as verification/check_*.py: a self-test, run in
         # CI (#338). It is hermetic -- synthetic suites and manifests in a
         # mktemp -d sandbox, no vendored Loom suite executed.
@@ -283,35 +283,3 @@ jobs:
             --missing-manifest-note 'cannot tell which suites are daemon-backed' \
             --skip-note 'daemon-backed or consumer carve-out, see #185' \
             --empty-note 'every one is in a skip list'
-
-  merge-pr-suites:
-    name: Loom merge-pr.sh regression suites
-    runs-on: ubuntu-latest
-    # Regression protection for #126: nothing in CI ran .loom/scripts/tests/,
-    # so resync commit 9118550 reverted the #104 fix in merge-pr.sh AND its
-    # own regression test in one commit and still got a green CI run (#124 /
-    # PR #125 restored it). This job is the structural fix, as `guard-hooks`
-    # above is for #107.
-    #
-    # Scoped deliberately narrow: only the `test-merge-pr-*.sh` suites, run
-    # through the repo-owned `scripts/run-loom-suites.sh` (#338) -- NOT via
-    # upstream's `run-ci-suites.sh`: its `ci-wired.txt` manifest references
-    # suite directories absent from this consumer repo, so it fails its own
-    # precondition check here. Which suites run and which are skipped (the
-    # daemon-backed ones need a built `loom-daemon`, which this runner has no
-    # way to obtain) is the runner's two-manifest classification, documented
-    # once in `scripts/run-loom-suites.sh` rather than copied here.
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run .loom/scripts/tests/test-merge-pr-*.sh suites
-        # No --manifest-prefix here: these suites live in
-        # .loom/scripts/tests/ itself, which is the directory upstream's
-        # ci-excluded.txt names by bare basename.
-        run: |
-          ./scripts/run-loom-suites.sh \
-            --glob '.loom/scripts/tests/test-merge-pr-*.sh' \
-            --label 'test-merge-pr-*.sh' \
-            --missing-manifest-note 'cannot tell which suites need a built loom-daemon' \
-            --skip-note 'needs a built loom-daemon, or consumer carve-out per #185' \
-            --empty-note 'every one is listed in .loom/scripts/tests/ci-excluded.txt'

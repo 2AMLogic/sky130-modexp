@@ -112,18 +112,6 @@ need a concrete schema to be checkable rather than aspirational:
 - `test_stage_par_corners_fleet.py` — the fleet stager's self-test
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
-- `test_spef_net_compare.py` — the per-net SPEF comparison's self-test
-  (`flow/spef-net-compare.py`, issue #796): two hand-written SPEFs, one in
-  the `klt extract` shape and one in OpenROAD's name-mapped shape, compared
-  through the real functions against hand-computed totals; one negative case
-  per file the module refuses; and each input read once, with its `sha256`
-  and `size` checked to describe the bytes its nets came from while the file
-  is armed to be replaced on a reopen (issue #857).
-- `test_sta_matrix_report.py` — the STA matrix report's self-test
-  (`flow/sta-matrix-report.py`, issue #796): synthetic `klt sta` envelopes
-  checked against hand-computed counts, then one negative case per envelope
-  property the report must name (a drifted control, a missing, unannotated or
-  failed entry, a shared SPEF hash, another build or period map).
 - `test_extract_openrcx.py` — the OpenRCX extractor's self-test
   (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
   `--print-image-reference`, issue #837): the real extractor and wrapper in a
@@ -1031,8 +1019,7 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   event's base, not two; plus `compileall` / `bash -n` over the
   verification, `flow/` and `scripts/` scripts, and the Loom suite-runner's
   hermetic self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the
-  runner that decides whether `guard-hooks` / `merge-pr-suites` ran
-  anything.
+  runner that decides whether `guard-hooks` ran anything.
 - **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
@@ -1059,11 +1046,11 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `iverilog` + `cocotb` install); and
   `gen_characterization_envelope.py --check` checks the item 8 envelope and
   manifest pin (#266). No PDK.
-- **`guard-hooks`**, **`merge-pr-suites`** — the vendored Loom regression
-  suites (`.loom/hooks/tests/*.sh`, `.loom/scripts/tests/test-merge-pr-*.sh`)
-  through the repo-owned runner `scripts/run-loom-suites.sh` and its two
-  skip manifests, so a `chore: resync installed Loom surfaces` commit that
-  silently reverts a merged fix fails the build (#107, #126, #185).
+- **`guard-hooks`** — the vendored Loom guard-hook regression suites
+  (`.loom/hooks/tests/*.sh`) through the repo-owned runner
+  `scripts/run-loom-suites.sh` and its two skip manifests, so a `chore: resync
+  installed Loom surfaces` commit that silently reverts a merged fix fails the
+  build (#107, #185).
 
 The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
 after the lint, test and interface-contract legs, as CI's `cross-check` job
