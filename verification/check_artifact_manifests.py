@@ -193,8 +193,7 @@ def committed_blob_collisions(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    default_root = find_repo_root(strict=False)
-    ap.add_argument("--repo-root", type=Path, default=default_root, required=default_root is None,
+    ap.add_argument("--repo-root", type=Path,
                     help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`")
     ap.add_argument(
         "--base-ref",
@@ -206,7 +205,12 @@ def main() -> int:
         ),
     )
     args = ap.parse_args()
-    root = args.repo_root.resolve()
+    root = args.repo_root
+    if root is None:
+        root = find_repo_root(strict=False)
+    if root is None:
+        ap.error("the following arguments are required: --repo-root")
+    root = root.resolve()
 
     failures = 0
     shas: set[str] = set()

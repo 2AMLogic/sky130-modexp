@@ -325,17 +325,19 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    default_root = find_repo_root(strict=False)
     ap.add_argument(
         "--repo-root",
         type=Path,
-        default=default_root,
-        required=default_root is None,
         help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
     )
     args = ap.parse_args(argv)
+    root = args.repo_root
+    if root is None:
+        root = find_repo_root(strict=False)
+    if root is None:
+        ap.error("the following arguments are required: --repo-root")
     try:
-        errors, notes = check(args.repo_root.resolve())
+        errors, notes = check(root.resolve())
     except ParseError as exc:
         print(f"check_pins: ERROR: {exc}", file=sys.stderr)
         return 2
