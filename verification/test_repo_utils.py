@@ -437,81 +437,6 @@ def case_sha256_streams_large_files() -> None:
                f"peak {peak} bytes traced of {len(STREAMED_PAYLOAD)}, tracing live: {live}")
 
 
-def case_stager_takes_sha256_of_from_here() -> None:
-    """The fleet stager hashes through `sha256_of()` (issue #587), not a
-    private copy.
-
-    Read statically, the way the cross-check drivers' imports are read in
-    `case_pinned_constants_and_width_seed`, so a re-added helper fails here
-    without a staging run: a second implementation is a second place for the
-    netlist pin check and the tarball log to drift from the hash every
-    checker computes. `flow/run-par-corners-fleet.py` keeps its own loop on
-    purpose and is not read here -- it is archived into the fleet payload as
-    a single file, beside no `_repo_utils.py` to import."""
-    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
-    tree = ast.parse(stager.read_text(encoding="utf-8"))
-    imported = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports sha256_of from _repo_utils",
-           "sha256_of" in imported, f"imported {sorted(imported)}")
-    defined = {
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    record("stage-par-corners-fleet.py defines no sha256_of of its own",
-           "sha256_of" not in defined, f"defines {sorted(defined & {'sha256_of'})}")
-    imported_modules = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports no hashlib (no hash loop of its own)",
-           "hashlib" not in imported_modules, f"imports {sorted(imported_modules & {'hashlib'})}")
-
-
-def case_stager_resolves_klt_through_here() -> None:
-    """The fleet stager resolves `klt` through `resolve_klt()` (issue #574),
-    not a private candidate loop.
-
-    Read statically like the hash above. The stager's own loop tried `$KLT`,
-    the checkout `.venv` and `$PATH` and passed over a missing `$KLT`, so a
-    mistyped pin staged with whatever else was installed -- the silent
-    fallback issues #376/#382 took out of the cross-check drivers. The legs
-    themselves run through the real CLI in
-    `verification/test_stage_par_corners_fleet.py`."""
-    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
-    tree = ast.parse(stager.read_text(encoding="utf-8"))
-    imported = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports resolve_klt from _repo_utils",
-           "resolve_klt" in imported, f"imported {sorted(imported)}")
-    called = {
-        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
-    }
-    record("stage-par-corners-fleet.py calls resolve_klt",
-           "resolve_klt" in called, f"calls {sorted(name for name in called if 'klt' in name)}")
-    defined = {
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    record("stage-par-corners-fleet.py defines no resolve_klt of its own",
-           not defined & {"resolve_klt", "_resolve_klt"},
-           f"defines {sorted(defined & {'resolve_klt', '_resolve_klt'})}")
-
-
 def case_resolve_klt_precedence() -> None:
     """`resolve_klt()` precedence: `$KLT` verbatim (even nonexistent) ->
     beside-interpreter -> `$PATH` -> `None`, and with `preferred=` given,
@@ -1320,12 +1245,21 @@ def case_pdk_find_callers_query_through_here() -> None:
     """The three Python scripts that ask klt where the PDK is take the query
     from `run_klt_pdk_find()` (issue #764), not a copy of their own.
 
-    Read statically like the stager's hash and `klt` resolution above, so a
-    re-added private query fails here without a PDK or a simulator: each
+    Read statically, the way the cross-check drivers' imports are read in
+    `case_pinned_constants_and_width_seed`, so a re-added private query fails here without a PDK or a simulator: each
     script imports and calls the helper, and carries no list or tuple that
     spells `"pdk", "find"` itself. `flow/run-par-corners-fleet.py` keeps its
     own probe on purpose and is not read here -- it is archived into the
-    fleet payload as a single file, beside no `_repo_utils.py` to import."""
+    fleet payload as a single file, beside no `_repo_utils.py` to import.
+
+    The stager is also held to `sha256_of()` (issue #587): a second
+    implementation is a second place for the netlist pin check and the tarball
+    log to drift from the hash every checker computes. And to `resolve_klt()`
+    (issue #574): its own candidate loop passed over a missing `$KLT`, so a
+    mistyped pin staged with whatever else was installed -- the silent
+    fallback issues #376/#382 took out of the cross-check drivers. Those legs
+    run through the real CLI in
+    `verification/test_stage_par_corners_fleet.py`."""
     root = MODULE.parent.parent
     for rel in ("verification/gate-level/gate_level_cross_check.py",
                 "verification/equiv/run_equiv.py",
@@ -1356,6 +1290,33 @@ def case_pdk_find_callers_query_through_here() -> None:
                 private.append(node.lineno)
         record(f"{name} spells no `pdk find` argv of its own", not private,
                f"at line(s) {private}")
+        if rel != "flow/stage-par-corners-fleet.py":
+            continue
+        defined = {
+            node.name
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        record(f"{name} imports sha256_of from _repo_utils",
+               "sha256_of" in imported, f"imported {sorted(imported)}")
+        record(f"{name} defines no sha256_of of its own",
+               "sha256_of" not in defined, f"defines {sorted(defined & {'sha256_of'})}")
+        imported_modules = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        record(f"{name} imports no hashlib (no hash loop of its own)",
+               "hashlib" not in imported_modules,
+               f"imports {sorted(imported_modules & {'hashlib'})}")
+        record(f"{name} imports resolve_klt from _repo_utils",
+               "resolve_klt" in imported, f"imported {sorted(imported)}")
+        record(f"{name} calls resolve_klt",
+               "resolve_klt" in called, f"calls {sorted(n for n in called if 'klt' in n)}")
+        record(f"{name} defines no resolve_klt of its own",
+               not defined & {"resolve_klt", "_resolve_klt"},
+               f"defines {sorted(defined & {'resolve_klt', '_resolve_klt'})}")
 
 
 def main() -> int:
@@ -1368,8 +1329,6 @@ def main() -> int:
     case_patching_repo_root_redirects_run_git()
     case_sha256_prefix_contract()
     case_sha256_streams_large_files()
-    case_stager_takes_sha256_of_from_here()
-    case_stager_resolves_klt_through_here()
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
