@@ -84,7 +84,12 @@ while [ "$#" -gt 0 ]; do
         min|nom|max) ;;
         *) echo "FATAL: --corner must be min, nom or max, not '$2'" >&2; exit 2 ;;
       esac
-      CORNERS+=("$2"); shift 2 ;;
+      # A repeated corner keeps its first position.
+      case " ${CORNERS[*]:-} " in
+        *" $2 "*) ;;
+        *) CORNERS+=("$2") ;;
+      esac
+      shift 2 ;;
     --family)
       [ "$#" -ge 2 ] || { echo "FATAL: --family needs a value" >&2; exit 2; }
       case "$2" in
@@ -169,15 +174,10 @@ if ! [[ "${IMAGE_REF}" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
 fi
 
 RULES_DIR="${PDK_DIR}/libs.tech/librelane"
-UNIQUE_CORNERS=()
 # <corner> <rule file> pairs, flat: the path checked here is the one the
 # generated script reads and the one the summary names and hashes.
 CORNER_RULES=()
 for corner in "${CORNERS[@]}"; do
-  case " ${UNIQUE_CORNERS[*]:-} " in
-    *" ${corner} "*) continue ;;
-  esac
-  UNIQUE_CORNERS+=("${corner}")
   rules="${RULES_DIR}/rules.openrcx.${PDK}.${corner}.${FAMILY}"
   [ -f "${rules}" ] || { echo "FATAL: ${rules} not found (family ${FAMILY}, corner ${corner})." >&2; exit 1; }
   CORNER_RULES+=("${corner}" "${rules}")
@@ -187,7 +187,7 @@ echo "openroad: ${OPENROAD_VERSION} (${WRAPPER})" >&2
 echo "def:      ${DEF}" >&2
 echo "pdk:      ${PDK_DIR}" >&2
 echo "family:   ${FAMILY}" >&2
-echo "corners:  ${UNIQUE_CORNERS[*]}" >&2
+echo "corners:  ${CORNERS[*]}" >&2
 
 for ((i = 0; i < ${#CORNER_RULES[@]}; i += 2)); do
   corner="${CORNER_RULES[i]}"
