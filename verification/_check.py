@@ -35,8 +35,8 @@ a re-attestation.
 
 `capture_main()` is what two of the thirteen, `test_run_equiv.py` and
 `test_run_rtl_equiv.py`, each used to carry a byte-identical copy of (issue
-#910). Both drive their runner's `main(argv)` in process and need the same
-answer to "what would this invocation have printed, and what would it have
+#910), and what `test_gate_level_klt_resolution.py` uses too (issue #1190).
+All three drive a script's `main(argv)` in process and need the same answer to "what would this invocation have printed, and what would it have
 exited with?", so one helper redirects `sys.stdout` and `sys.stderr` into
 two separate strings, calls `main(argv)` and returns `(status, stdout,
 stderr)`:
@@ -49,7 +49,7 @@ stderr)`:
 - any other `Exception` -> 1, with the traceback on stderr.
 
 That traceback names this module's `capture_main` frame, between the
-fixture's `run()` and the runner.
+fixture's function and the script under test.
 
 `expected_sha256()` is what the same two suites each used to define as a
 private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
@@ -59,9 +59,9 @@ the values under test, so a regression in it would also move the
 expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
 same reason when comparing the file digests in a minted record.
 
-Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the runner's
-module-level path overrides and their restoration in a `finally` stay in
-each fixture, since those differ per runner, and the `finally` runs whether
+Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
+script's module-level path overrides and their restoration in a `finally` stay
+in each fixture, since those differ per script, and the `finally` runs whether
 or not `main()` raised. The helper reads neither `check()` nor `failures`:
 a suite decides for itself what a captured status or stream means.
 

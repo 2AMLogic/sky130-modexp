@@ -68,13 +68,10 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import sys
 import tempfile
-import traceback
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -82,7 +79,7 @@ GATE_LEVEL_DIR = SCRIPT_DIR / "gate-level"
 sys.path.insert(0, str(GATE_LEVEL_DIR))
 
 import gate_level_cross_check as gl  # noqa: E402
-from _check import check, failures  # noqa: E402
+from _check import capture_main, check, failures  # noqa: E402
 
 VERSION_STUB = "9.9-pin-stub"
 
@@ -157,13 +154,10 @@ def _drive_main(
     `iverilog` is put first on `$PATH` (the driver only checks that it
     resolves) and `$STUB_TRANSCRIPT_SOURCE` names what the stub writes as
     this run's gate-level transcript; `extra_env` overlays further stub
-    controls for one drive. An exception escaping `main()` is
-    what the real CLI would print as a traceback before exiting 1, so it is
-    rendered into the returned stderr with that exit code rather than
-    aborting the test -- the legs assert on it."""
-    saved_argv, saved_env = sys.argv, dict(os.environ)
-    out, err = io.StringIO(), io.StringIO()
-    sys.argv = ["gate_level_cross_check.py", *argv]
+    controls for one drive. `capture_main()` renders an exception escaping
+    `main()` into the returned stderr with exit code 1, as the real CLI
+    would, rather than aborting the test -- the legs assert on it."""
+    saved_env = dict(os.environ)
     os.environ.update(
         {
             "KLT": str(stub),
@@ -173,16 +167,10 @@ def _drive_main(
         }
     )
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = gl.main()
-    except Exception:
-        rc = 1
-        traceback.print_exc(file=err)
+        return capture_main(gl.main, argv)
     finally:
-        sys.argv = saved_argv
         os.environ.clear()
         os.environ.update(saved_env)
-    return rc, out.getvalue(), err.getvalue()
 
 
 def _row(base: int, exp: int, mod: int) -> str:
