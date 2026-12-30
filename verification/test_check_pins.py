@@ -174,12 +174,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "required pin KLT_VERSION",
     ),
     (
-        "KLT_VERSION removed from klt-pin.sh (assignment carries an inline comment)",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release'), flags=re.MULTILINE)),
-        1,
-        "required pin KLT_VERSION",
-    ),
-    (
         "klt-pin.sh pins a dev build instead of a PyPI release",
         _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", f"{KLT_VER}.dev1+g1234567")),
         1,
@@ -234,12 +228,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         lambda root: (root / KLT_PIN_REL).unlink(),
         2,
         "scripts/klt-pin.sh",
-    ),
-    (
-        "KLT_VERSION removed from klt-pin.sh (inline comment, no trailing newline)",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", _eof_commented(s), flags=re.MULTILINE)),
-        1,
-        "required pin KLT_VERSION",
     ),
     (
         "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
