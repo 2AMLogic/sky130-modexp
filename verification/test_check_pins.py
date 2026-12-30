@@ -32,17 +32,19 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Iterator
 
-from check_pins import parse_pin_block
+from check_pins import (
+    CI_REL,
+    COCOTB_PIN_REL,
+    DOC_REL,
+    KLT_PIN_REL,
+    SCRIPT_REL,
+    parse_pin_block,
+)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 CHECKER = SCRIPT_DIR / "check_pins.py"
 REPO_UTILS = SCRIPT_DIR / "_repo_utils.py"
-KLT_PIN_REL = Path("scripts/klt-pin.sh")
-COCOTB_PIN_REL = Path("scripts/cocotb-pin.sh")
-SCRIPT_REL = Path("scripts/setup-env.sh")
-DOC_REL = Path("docs/environment.md")
-CI_REL = Path(".github/workflows/ci.yml")
 FIXTURE_FILES = (KLT_PIN_REL, COCOTB_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL)
 
 
