@@ -647,9 +647,9 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
 
 
 CASES = [
-    # (name, mutation, expected_exit, expected_substring(s), [base selector])
-    # A tuple of substrings must all appear; the optional 5th element is a
-    # callable returning the `--base-ref` value the case runs with.
+    # (name, mutation, expected_exit, expected_substring(s), [base ref])
+    # A tuple of substrings must all appear; the optional 5th element is the
+    # `--base-ref` value the case runs with (default: `BASE_REF`).
     # Control: an untouched fixture must pass, or every negative case below
     # would pass for the wrong reason.
     ("valid record passes", None, 0, "PASS: all records valid"),
@@ -883,38 +883,44 @@ CASES = [
         0,
         "no append-only violations",
     ),
-    # Merge-queue cases (issue #390): the optional 5th element selects the
-    # `--base-ref` value the case runs with, standing in for the
-    # base-selection `if` in ci.yml's records job.
-    (
-        "explicit-sha base (merge_group shape) passes a clean repo",
-        None,
-        0,
-        "no append-only violations",
-        base_commit_sha,
-    ),
-    (
-        "explicit-sha base (merge_group shape) still catches an edit",
-        case_edited_existing_record,
-        1,
-        "append-only violation",
-        base_commit_sha,
-    ),
-    (
-        "empty merge-group base fails closed",
-        None,
-        1,
-        "could not resolve base ref",
-        lambda repo: "",
-    ),
-    (
-        "unresolvable merge-group base sha fails closed",
-        None,
-        1,
-        "could not resolve base ref",
-        lambda repo: "0" * 40,
-    ),
 ]
+
+
+def merge_queue_cases(seed_sha: str) -> list[tuple]:
+    """Merge-queue cases (issue #390), in the shape of `CASES` rows: the 5th
+    element is the `--base-ref` value the case runs with, standing in for the
+    base-selection `if` in ci.yml's records job. `seed_sha` is the fixture
+    base as an explicit full sha."""
+    return [
+        (
+            "explicit-sha base (merge_group shape) passes a clean repo",
+            None,
+            0,
+            "no append-only violations",
+            seed_sha,
+        ),
+        (
+            "explicit-sha base (merge_group shape) still catches an edit",
+            case_edited_existing_record,
+            1,
+            "append-only violation",
+            seed_sha,
+        ),
+        (
+            "empty merge-group base fails closed",
+            None,
+            1,
+            "could not resolve base ref",
+            "",
+        ),
+        (
+            "unresolvable merge-group base sha fails closed",
+            None,
+            1,
+            "could not resolve base ref",
+            "0" * 40,
+        ),
+    ]
 
 
 def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
@@ -1176,16 +1182,17 @@ def main() -> int:
         print(f"FATAL: {REPO_UTILS} not found", file=sys.stderr)
         return 1
 
-    print(f"== check_records.py self-test ({len(CASES)} cases) ==")
     failures = 0
     with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as basedir:
         base_repo = build_fixture_repo(Path(basedir))
-        for name, mutate, expected_exit, expected_substring, *base_selector in CASES:
+        cases = CASES + merge_queue_cases(base_commit_sha(base_repo))
+        print(f"== check_records.py self-test ({len(cases)} cases) ==")
+        for name, mutate, expected_exit, expected_substring, *override in cases:
             with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
                 repo = copy_fixture_repo(base_repo, Path(tmpdir))
                 if mutate is not None:
                     mutate(repo)
-                base_ref = base_selector[0](repo) if base_selector else BASE_REF
+                base_ref = override[0] if override else BASE_REF
                 exit_code, output = run_linter(repo, base_ref)
 
                 problems = []
@@ -1221,7 +1228,7 @@ def main() -> int:
                 print(f"OK:   {name}")
 
     print()
-    total = len(CASES) + len(EXTRA_CHECKS)
+    total = len(cases) + len(EXTRA_CHECKS)
     if failures:
         print(f"FAIL: {failures}/{total} self-test case(s) did not behave as specified")
         return 1
