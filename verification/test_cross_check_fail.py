@@ -48,12 +48,12 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -178,31 +178,6 @@ def _cli(
 
 def _build_root(scratch: Path) -> Path | None:
     return min(scratch.glob("modexp-cross-check-*"), default=None)
-
-
-STUB_ENV = ("STUB_VERDICT", "STUB_FAIL_MESSAGE", "STUB_STDERR", "STUB_MISMATCH_AT",
-            "STUB_TRANSCRIPT")
-
-
-@contextlib.contextmanager
-def _stub_env(**values: str):
-    """Export the stub `klt`'s variables for an in-process `run_width()`
-    call -- the runner hands the child a copy of this process's environment
-    -- with the same defaults `_cli` gives a CLI run, and put the ambient
-    ones back after."""
-    saved = {name: os.environ.get(name) for name in STUB_ENV}
-    for name in STUB_ENV:
-        os.environ.pop(name, None)
-    os.environ.update({"STUB_VERDICT": "pass", "STUB_FAIL_MESSAGE": "unreached",
-                       "STUB_TRANSCRIPT": "full", **values})
-    try:
-        yield
-    finally:
-        for name, value in saved.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
 
 
 def test_failing_width_keeps_evidence_and_prints_detail() -> None:
@@ -408,9 +383,14 @@ def test_first_mismatch_is_opt_in() -> None:
         stub_bin = Path(tmp) / "stub-bin"
         klt = str(write_executable(stub_bin / "klt", STUB_KLT))
         build_root = Path(tmp) / "build"
+        # The defaults `_cli` gives a CLI run, plus a value for every other
+        # stub input, so the ambient shell cannot steer this in-process call.
+        stub_defaults = {"STUB_VERDICT": "pass", "STUB_FAIL_MESSAGE": "unreached",
+                         "STUB_STDERR": "", "STUB_MISMATCH_AT": "",
+                         "STUB_TRANSCRIPT": "full"}
 
         def run(options: dict | None = None, **env: str) -> dict:
-            with _stub_env(**env):
+            with patch.dict(os.environ, stub_defaults, **env):
                 return cross_check.run_width(8, 10, 11, build_root, klt, **(options or {}))
 
         opt_in = {"include_first_mismatch": True}
