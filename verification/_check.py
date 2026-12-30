@@ -23,11 +23,15 @@ never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
 `test_artifact_store.py`. A fixture that did call `check()` would be
 recorded in the importing suite's tally, not the defining suite's.
 
-Two suites keep a private copy, and this module does not serve them:
-`test_stage_par_corners_fleet.py`, whose `check()` also counts the checks
-run, and `test_interface_check.py`, whose content hash is attested in the T1
-item 9 signoff evidence (`signoff/inventory-item9.json`), so editing it
-would force a re-attestation.
+`test_stage_par_corners_fleet.py` also reports the number of checks run, so
+its own `check()` is a counting wrapper: it increments that suite's
+`checks_run` and hands the line and the failure record to this module's
+`check()`. No counter lives here.
+
+One suite keeps a private copy, and this module does not serve it:
+`test_interface_check.py`, whose content hash is attested in the T1 item 9
+signoff evidence (`signoff/inventory-item9.json`), so editing it would force
+a re-attestation.
 
 `capture_main()` is what two of the thirteen, `test_run_equiv.py` and
 `test_run_rtl_equiv.py`, each used to carry a byte-identical copy of (issue
