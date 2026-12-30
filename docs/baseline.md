@@ -19,8 +19,8 @@ travels with them.
 | `gcd.v` — minimal iterative-subtractor GCD (a separate, much smaller design) | 16 | 384 |
 
 > **Reproducibility note (2026-10-15, issue #195).** The 682 figure above was
-> measured with klt 0.2.0 and is reproduced by that klt version. The pinned
-> toolchain (`scripts/setup-env.sh`, `klayout-tools==0.8.0`) gives **717**
+> measured with klt 0.2.0 and is reproduced by that klt version. The then-pinned
+> toolchain (`scripts/setup-env.sh`, klt `0.6.0+gdac2b5daceb6` for the record cited below) gave **717**
 > instances / 7144.352 µm² for the same `rtl/modexp.v`, request and
 > `sky130_fd_sc_hd` liberty. The cause is the Yosys script klt generates, not
 > the PDK revision and not the Yosys build: klt 0.6.0 adds `abc -constr`
@@ -29,14 +29,15 @@ travels with them.
 > yields 686 = 682 + 4 `conb_1` tie cells. Evidence:
 > [`verification/records/synthesis-baseline/records/20261015-210722-a4653a5.md`](../verification/records/synthesis-baseline/records/20261015-210722-a4653a5.md)
 > (with `20261015-205100-4d8d397`). The 682/718 figures elsewhere on this page
-> are historical and left as measured; the 718 post-CTS figure was built on the
+> are historical and left as measured; 717 is too, and klt 0.10.15, the current
+> pin, does not reproduce it from the same request. The 718 post-CTS figure was built on the
 > 682-cell netlist. Neither number is comparable to any other lab's.
 
 > **Noise floor (2026-12-21, issue #698).** 717 is one run of a flow whose
 > result depends on the order of the declarations in its source. Permuting
 > only the ten module-body `reg` declarations of `rtl/modexp.v` -- the same
 > multiset of lines, every variant elaborating in Icarus -- moves `klt
-> synthesize` on the pinned toolchain between **702 and 743 cells** (median
+> synthesize` under klt 0.8.0 (the pin when this was measured) between **702 and 743 cells** (median
 > 719; a band of 41 cells, 5.7% of 717) and between 6976.6912 and
 > 7171.8784 µm², over the as-written file plus 32 seeded shuffles. The
 > as-written file is the control: 717 / 7144.352, with the committed
@@ -64,7 +65,8 @@ functional-verification` request per `WIDTH`
 ## Reproducing it
 
 ```bash
-# 682 cells for modexp under klt 0.2.0 (717 under the pinned klt). The
+# 682 cells for modexp under klt 0.2.0, 717 under klt 0.6.0 and 0.8.0; the
+# current pin gives neither (see the reproducibility note above). The
 # 384-cell gcd control row in the table above was measured in
 # 2AMLogic/klayout-tools PR #488 and was not migrated to rtl/, so it has
 # no reproduction command here.

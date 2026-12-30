@@ -75,19 +75,62 @@
         "exit_status": 0,
         "passed": true
       }
-    ]
+    ],
+    "description": "Design sources and the gate-level netlists derived from them; see evidence/design-sources.md for the regeneration steps."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.15",
+    "klt_git_commit": "1b91a1d15f443eec46f0f42506c2b3ff4dcd9fcf",
+    "klt_reinstall_spec": "klayout-tools==0.10.15",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
-      "path": {
-        "path": "verification/signoff/inventory-item1.json",
-        "scope": "repo"
-      },
-      "content_hash": "sha256:aa0dd407335506c678957aa3d239bd5c6b63a52e982aaa16ead0cc48682dc53a"
+      "paths": [
+        {
+          "path": {
+            "path": "flow/synthesize-modexp.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:6b86cf02f7aa159a07099f1b74b4cda1f494a568cda373958731bc279df44e30"
+        },
+        {
+          "path": {
+            "path": "flow/tie_constants.py",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:ed02a26d6ffc357bd36bc76461004797bf34d1b69bbb0fca5a3a873f92eb5b17"
+        },
+        {
+          "path": {
+            "path": "rtl/modexp.v",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:109db84055efe603af2e71506aa7630483696d84653b1de4c0c1d05171b8ed93"
+        },
+        {
+          "path": {
+            "path": "verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:57ea1b45627b90139f4c29bfb99b13a469de73683821d2e696780e96526a6228"
+        },
+        {
+          "path": {
+            "path": "verification/records/synthesis-baseline/artifacts/20260808-032045-5488082/modexp_synth.v",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:68337f3a7d9a529a6605018bf68ba68a013239ff181fbd78021bbe8de0747a3d"
+        },
+        {
+          "path": {
+            "path": "verification/signoff/inventory-item1.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:aa0dd407335506c678957aa3d239bd5c6b63a52e982aaa16ead0cc48682dc53a"
+        }
+      ],
+      "content_hash": "sha256:25b0e5e03feb4b0f737bfeb8bfae8ea9ec1fdcc8a5ed51b2591908bdff1b4118"
     }
   }
 }

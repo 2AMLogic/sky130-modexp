@@ -5,7 +5,7 @@ one derivation behind the numbers cited for it. Record
 `verification/records/antenna/records/20261221-182512-1c952ca.md` (issue
 #707) is the evidence; this directory is how its `klt` half is reproduced.
 
-**Verdict, with its bound.** `klt erc --pdk sky130` at the pinned klt passes
+**Verdict, with its bound.** `klt erc --pdk sky130` at klt 0.8.0, the pin when the record was made, passes
 every one of the 1842 gates on `li1`, `met1` and `met2` (worst cumulative
 ratio 18.35 / 75, 62.52 / 400, 81.79 / 400). `met3`, `met4` and `met5` are
 `unchecked` there (`missing_antenna_limit`), so they rest on OpenROAD's
@@ -44,18 +44,21 @@ moved past 0.8.0), or a new summary method.
 
 ## Reproduce
 
-With the pinned klt (`scripts/klt-pin.sh`) as `$KLT`, from the repository
-root. The spec is the T1 item 11 one, unmodified; `--pdk sky130` is klt's
+With klt 0.8.0, the release that produced the record, not the current pin
+(`scripts/klt-pin.sh`): 0.10.15 writes different report bytes, so the digest
+does not match and a replay of the stored report reads `drifted`. `uvx` runs
+0.8.0 from a throwaway environment. From the repository root. The spec is the T1 item 11 one, unmodified; `--pdk sky130` is klt's
 built-in limit table, so no PDK install is consulted.
 
 A fresh run (3 s). The report carries no path or timestamp, and every run at
-the pin has produced the same bytes, so the fresh report is checked against
+0.8.0 has produced the same bytes, so the fresh report is checked against
 the record by digest: it must hash to the `source_report.sha256` the
 committed summary records.
 
 ```bash
+klt08() { uvx --from "klayout-tools==0.8.0" klt "$@"; }
 mkdir -p .artifact-staging/20261221-182512-1c952ca        # gitignored
-$KLT erc layout/modexp.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
+klt08 erc layout/modexp.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
   > .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json       # exit 0
 sha256sum .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json # be4fe1f0... == source_report.sha256
 ```
@@ -64,9 +67,9 @@ The stored report, re-graded from itself (`--force` lets it replace the copy
 above):
 
 ```bash
-klt artifact get manifests/artifacts/antenna-20261221-182512-1c952ca.manifest.json --force \
+klt08 artifact get manifests/artifacts/antenna-20261221-182512-1c952ca.manifest.json --force \
   -o .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json
-klt erc --check .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json --rerun   # status: match
+klt08 erc --check .artifact-staging/20261221-182512-1c952ca/erc-antenna-report.json --rerun   # status: match
 ```
 
 **Retrieve it inside the checkout.** `klt erc --check` resolves the report's
@@ -95,7 +98,7 @@ ly.write("/tmp/modexp-antenna-control.gds")
 Then:
 
 ```bash
-$KLT erc /tmp/modexp-antenna-control.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
+klt08 erc /tmp/modexp-antenna-control.gds layout/erc/erc-supply-spec.json --pdk sky130 --format json \
   > /tmp/erc-control.json                              # exit 3
 jq '{status,
     antenna_verdicts: ([.gates[].antenna_verdict] | group_by(.) | map({(.[0]): length}) | add),
