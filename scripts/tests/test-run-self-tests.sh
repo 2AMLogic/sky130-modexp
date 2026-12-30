@@ -136,25 +136,24 @@ git -C "$SANDBOX" add -f -- verification/test_zeta.py verification/test_alpha.py
 run_runner
 
 assert_eq "(a) exit 0" 0 "$rc"
-assert_eq "(b) every guarded self-test ran, in sorted order, nested ones included" \
-    "RAN mid
+assert_eq "(b) the whole transcript: each launch just before its child's output, the cocotb skips, in sorted order, nothing else" \
+    "== python3 verification/gate-level/test_mid.py
+RAN mid
+== python3 verification/test_alpha.py
 RAN alpha
+== python3 verification/test_both.py
 RAN both
+-- skip verification/test_cocotb_module.py (cocotb testbench module)
+-- skip verification/test_from_sub.py (cocotb testbench module)
+-- skip verification/test_multi_import.py (cocotb testbench module)
+== python3 verification/test_reversed.py
 RAN reversed
+== python3 verification/test_single_quote.py
 RAN single
+== python3 verification/test_with space.py
 RAN with-space
-RAN zeta" "$(ran_lines)"
-assert_contains "(c) each file is printed before it runs, nested" "== python3 verification/gate-level/test_mid.py" "$out"
-assert_contains "(d) ...and top-level" "== python3 verification/test_zeta.py" "$out"
-assert_contains "(aq) ...and a file whose own name contains a space is launched as one path" "== python3 verification/test_with space.py" "$out"
-assert_contains "(e) a cocotb testbench module is reported as skipped" "skip verification/test_cocotb_module.py" "$out"
-assert_not_contains "(f) ...and it did not run" "must not run here" "$out"
-assert_contains "(ac) \`from cocotb.triggers import Timer\` alone is skipped too" "skip verification/test_from_sub.py" "$out"
-assert_contains "(ad) ...and so is \`import cocotb, sys\` alone" "skip verification/test_multi_import.py" "$out"
-assert_not_contains "(g) a non-test_*.py with a guard is not matched" "not-a-test" "$out"
-assert_not_contains "(h) an untracked test_*.py does not run" "untracked" "$out"
-assert_not_contains "(i) a tracked test_*.py under verification/records/ does not run" "RAN frozen" "$out"
-assert_not_contains "(j) ...and records/ is not held to the guard-or-cocotb rule" "test_frozen_bare" "$out"
+== python3 verification/test_zeta.py
+RAN zeta" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(C) a failing self-test is fatal"
