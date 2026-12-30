@@ -286,7 +286,7 @@ def klt_error_message(stderr: str, limit: int = 600) -> str:
     return str(message)
 
 
-def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
+def read_transcript(path: Path) -> dict | None:
     """Count the per-vector JSONL transcript a cross-check run wrote.
 
     The one reader both cross-check drivers (`cross_check.py`,
@@ -295,7 +295,7 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
     when `path` is not a file -- the caller must treat that as an incomplete
     run, never as zero mismatches. Otherwise returns `{"total": rows,
     "mismatches": rows whose got != want, "examples": the first
-    `example_limit` mismatching rows, "widths": the rows grouped by the
+    five mismatching rows, "widths": the rows grouped by the
     `width` each reports}`.
 
     `widths` is what the transcript says about the elaborated DUT (issue
@@ -319,7 +319,7 @@ def read_transcript(path: Path, *, example_limit: int = 5) -> dict | None:
             vec = json.loads(line)
             if vec["got"] != vec["want"]:
                 mismatches += 1
-                if len(examples) < example_limit:
+                if len(examples) < 5:
                     examples.append(vec)
             # Grouped on the value's JSON spelling, so 4, "4", 4.0 and true
             # stay apart; "" is no value's spelling and marks a missing key.
