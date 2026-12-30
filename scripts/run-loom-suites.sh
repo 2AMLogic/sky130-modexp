@@ -106,20 +106,20 @@ die() {
 }
 
 need_value() {
-  # $1 = flag name, $2 = number of remaining args after the flag
-  [[ "$2" -ge 1 ]] || die "$1 requires a value"
+  # Takes the remaining argument list: $1 = flag name, $2 = its value
+  [[ $# -ge 2 ]] || die "$1 requires a value"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --glob) need_value "$1" "$(($# - 1))"; glob=$2; shift 2 ;;
-    --label) need_value "$1" "$(($# - 1))"; label=$2; shift 2 ;;
-    --missing-manifest-note) need_value "$1" "$(($# - 1))"; missing_manifest_note=$2; shift 2 ;;
-    --skip-note) need_value "$1" "$(($# - 1))"; skip_note=$2; shift 2 ;;
-    --empty-note) need_value "$1" "$(($# - 1))"; empty_note=$2; shift 2 ;;
-    --manifest-prefix) need_value "$1" "$(($# - 1))"; manifest_prefix=$2; shift 2 ;;
-    --excluded-manifest) need_value "$1" "$(($# - 1))"; excluded_manifest=$2; shift 2 ;;
-    --consumer-skips) need_value "$1" "$(($# - 1))"; consumer_skips=$2; shift 2 ;;
+    --glob) need_value "$@"; glob=$2; shift 2 ;;
+    --label) need_value "$@"; label=$2; shift 2 ;;
+    --missing-manifest-note) need_value "$@"; missing_manifest_note=$2; shift 2 ;;
+    --skip-note) need_value "$@"; skip_note=$2; shift 2 ;;
+    --empty-note) need_value "$@"; empty_note=$2; shift 2 ;;
+    --manifest-prefix) need_value "$@"; manifest_prefix=$2; shift 2 ;;
+    --excluded-manifest) need_value "$@"; excluded_manifest=$2; shift 2 ;;
+    --consumer-skips) need_value "$@"; consumer_skips=$2; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
