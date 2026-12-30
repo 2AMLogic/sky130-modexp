@@ -654,8 +654,9 @@ def run(args: argparse.Namespace) -> int:
                     print(f"NOTE: klt {identity['klt_version']} is not the release pinned in "
                           f"{KLT_PIN_FILE} ({pin}); a record is minted on the pin", file=sys.stderr)
             else:
+                current = flow_identity(envelope)
                 for key, was in identity.items():
-                    now = flow_identity(envelope)[key]
+                    now = current[key]
                     if now != was:
                         raise SensitivityError(
                             f"variant {number}: `{key}` changed mid-run ({was} -> {now}); "
