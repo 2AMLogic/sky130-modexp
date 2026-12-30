@@ -27,7 +27,9 @@ Cases:
     hand-written reference for that environment and is the reference in
     every `docker run` argv (the version call and one per corner); the
     query alone prints the same and calls no Docker; the schema, summary
-    keys, version, hashes and per-corner results are otherwise as before;
+    keys, version, hashes and per-corner results are otherwise as before,
+    and each summary rule path is the one that corner's generated script
+    reads;
  2. the version call's `docker run` argv, taken from the first extraction
     and pinned whole (platform, both mounts, working directory, forwarded
     env allowlist, reference, script, arguments), one `docker info` before
@@ -58,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -360,6 +363,15 @@ def main() -> int:
                       and corners[c]["rcx"] == RCX
                       for c in CORNERS),
                   json.dumps(summary)[:600])
+
+            named = [corners.get(c, {}).get("rules", {}).get("path") for c in CORNERS]
+            read = []
+            for c in CORNERS:
+                tcl = out_dir / f"widget_openrcx_{c}.tcl"
+                text = tcl.read_text(encoding="utf-8") if tcl.exists() else ""
+                read += re.findall(r'^set rules "(.*)"$', text, re.M)
+            check(f"{label}: each summary rules path is the one its generated Tcl reads",
+                  named == read, f"summary={named} tcl={read}")
 
             # The query with neither override set is case 3, above.
             if overrides:
