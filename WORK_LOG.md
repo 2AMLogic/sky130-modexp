@@ -11,6 +11,165 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-30
+
+- **PR #1123**: Check relative REPO_ROOT in the discovery runner happy-path fixture
+- **PR #1131**: test: share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
+- **PR #1128**: test: use the outside-directory verdict for the vendored record checker
+- **PR #1118**: test: reuse the successful extraction as the OpenRCX malformed-reply preservation fixture
+- **PR #1122**: test: reuse one committed checkout seed in the offline mint self-test
+- **PR #1116**: test: exercise escaped exclusion prefix in the shared C2 run
+- **PR #1119**: test: reuse the offline mint launcher for repeated --supersedes, keeping the PATH decoy
+- **PR #1120**: test: generate offline mint transcripts once per supersedes and record-ID test
+- **PR #1117**: Run the fleet snapshot write-failure self-test directly
+- **PR #1121**: test: drop two missing-assignment cases that leave identical pin files
+- **PR #1114**: test: reuse the staged failure fixture for the discovery syntax-error check
+- **PR #1112**: test: restore only the two patched globals in the RTL-equivalence self-test
+- **PR #1089**: test: share one design-env runner list between missing-design and missing-helper checks
+- **PR #1100**: test(design-env): run the signoff pin-bump check in the shared KLT fixture
+- **PR #1099**: test(loom-suites): write runner fixtures as plain Bash input
+- **PR #1101**: Create the gate-level Icarus and PDK stand-ins alongside the pinned klt binary
+- **PR #1103**: test(cross-check-mint): use the runner's testbench and DUT driver defaults in the offline fixture
+- **PR #1098**: test(docs-post-stage): install the klt and uvx stubs once
+- **PR #1088**: Parse Loom suite manifests in one awk pass per file
+- **PR #1090**: test: check writable-home uvx paths in the pinned-release self-test
+- **PR #1091**: test(docs-post-stage): build the host-tool allowlist directory once
+- **PR #1086**: Stage the missing pin helper once for all four shell consumers
+- **PR #1087**: Stage the discovery fixture before creating its untracked test
+- **PR #1085**: Remove unset STUB_SLEEP setting from RTL-equivalence self-test stub
+- **PR #1074**: test: reuse the default equivalence runs for permissive off-pin checks
+- **PR #1073**: test: set up each broken pin once for all its shell consumers
+- **PR #1067**: Require the klt executable in store_files()
+- **PR #1075**: test: restore the resolver probe's environment through _env
+- **PR #1070**: test: reuse the independent file digest helper in the mint self-test
+- **PR #1044**: Share the artifact-store self-test assertion for failed writes
+- **PR #1069**: test: reuse one committed checkout seed in the docs post-stage self-test
+- **PR #1068**: test: drop the unused widget DEF and venv restore from design-env fixture
+- **PR #1057**: Remove the redundant chmod on the openroad wrapper link in setup-env.sh
+- **PR #1061**: ci: stream Loom regression suite logs instead of buffering them
+- **PR #1059**: test: check mutant rationale and equivalence once, via table_problems
+- **PR #1060**: test: reuse observed values in five mint self-test assertions
+- **PR #1058**: test: check all file-digest formats in one self-test fixture
+- **PR #1056**: test: reuse the first-run transcript snapshot in the exhaustive self-test
+- **PR #1053**: Remove the redundant bullet match from record continuation scanning
+- **PR #1050**: test: remove unused initial marker directory from suite-runner self-test
+- **PR #1045**: test: use the exact retry fixture as the setup-env pin baseline
+- **PR #1043**: Reuse the populated discovery fixture for the self-test root lookup checks
+- **PR #1042**: test: assert the unclassified discovery transcript once
+- **PR #1041**: test: exercise the real run_width default in the first-mismatch self-test
+- **PR #1035**: test: reuse the default wrapper probes in the OpenRCX self-test
+- **PR #1037**: Check each successful fleet shard verdict once in the offline self-test
+- **PR #1034**: test: share the executable preflight across both runner self-tests
+- **PR #1033**: Read each stub log once per docs post-stage self-test case
+- **PR #1030**: test: reuse record-linter fixture helpers for the seed and claim edit
+- **PR #1028**: test: assert each discovery launch line precedes its child output
+- **PR #1008**: Share the offline mint CLI launcher with the taken-record-ID test
+- **PR #1021**: test: rewrite the staged middle script for the SIGTERM check
+- **PR #1023**: Reuse the PDK fetch arguments in the Ciel retry command
+- **PR #1020**: test: parse the fleet stager once for checksum, resolver and PDK wiring assertions
+- **PR #1014**: refactor: derive the Loom suite count from matched and skipped suites
+- **PR #1006**: Drop the duplicate artifact-manifest seed write
+- **PR #1009**: Remove the unused sudo stub and copy only python3 into the pip retry fixture
+- **PR #1016**: Remove the uncalled --quiet flag from spice_to_verilog.py
+- **PR #1012**: test: reuse the stubbed signoff launcher in the version-pin tests
+- **PR #1010**: Read the run_equiv stub log once per group of checks
+- **PR #1011**: test: capture the unprefixed classification run once for phases C-G
+- **PR #1013**: test: set run_equiv.HERE directly to self.req_dir
+- **PR #1007**: Check the records directory once per lint run
+- **PR #989**: Use one fixture runner in the docs post-stage self-test
+- **PR #990**: flow: read each SPEF once when building the OpenRCX summary
+- **PR #978**: test: drop the unused tol argument from the SPEF self-test's approx helper
+- **PR #1002**: test: replace _mut_script and _mut_doc with _mut_file (#981)
+- **PR #991**: test: reuse the seeded repo in the record linter's auxiliary checks
+- **PR #997**: test: assert child cwd and PWD on the relative REPO_ROOT launch
+- **PR #983**: test: batch the installer wiring controls in one workflow fixture
+- **PR #977**: test: check newly tracked self-tests in the empty-index fixture
+- **PR #984**: Simplify the self-test classifier's binary read with Path.read_bytes()
+- **PR #979**: test: let write_executable create the stub directories in the cross-check self-tests
+- **PR #963**: Record trial place-and-route settings against the slow-corner periods (#927)
+- **PR #980**: test: drop unused liberty override from the caller-request fixture
+- **PR #975**: test: run the prefixed Loom fixture once for matching and reason checks
+- **PR #976**: test: make run_base_case always write the valid artifact manifest
+- **PR #974**: test: use one Python stub for CI installer success and pip failure
+- **Issue #1110** (closed): Check relative REPO_ROOT in the discovery runner happy-path fixture
+- **Issue #1126** (closed): Share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
+- **Issue #1124** (closed): Use the outside-directory verdict for the vendored record checker
+- **Issue #1107** (closed): Reuse the successful extraction as the artifact-preservation fixture for malformed OpenRCX replies
+- **Issue #1082** (closed): Reuse one committed checkout seed in the offline mint self-test
+- **Issue #1106** (closed): Test escaped exclusion prefixes with the C2 transcript
+- **Issue #1108** (closed): Reuse the offline mint launcher for repeated --supersedes while keeping the PATH decoy
+- **Issue #1113** (closed): Generate the offline mint transcripts once per supersedes and record-ID test
+- **Issue #1109** (closed): Run the fleet snapshot write-failure self-test directly
+- **Issue #1102** (closed): Drop two missing-assignment cases that leave identical pin files
+- **Issue #1104** (closed): Reuse the staged failure fixture for the Python discovery syntax-error check
+- **Issue #1079** (closed): Restore only the two patched globals in the RTL-equivalence self-test
+- **Issue #1076** (closed): Use one design-env runner list for the missing-design and missing-helper checks
+- **Issue #1093** (closed): Run the signoff pin-bump check in the shared KLT fixture
+- **Issue #1095** (closed): Write Loom suite-runner fixtures as plain Bash input
+- **Issue #1097** (closed): Create the gate-level Icarus and PDK stand-ins alongside the pinned klt binary
+- **Issue #1094** (closed): Use the runner’s testbench and DUT driver defaults in the offline mint fixture
+- **Issue #1096** (closed): Install the docs post-stage self-test stubs once
+- **Issue #1083** (closed): Parse Loom suite manifests in one awk pass per file
+- **Issue #1081** (closed): Check the writable-home uvx paths in the existing pinned-release self-test
+- **Issue #1078** (closed): Build the docs post-stage self-test tool allowlist once
+- **Issue #1084** (closed): Stage the missing pin helper once for all four shell consumers
+- **Issue #1080** (closed): Stage the discovery fixture before creating its untracked test
+- **Issue #1077** (closed): Remove the unset STUB_SLEEP setting from the RTL-equivalence self-test's stub Yosys
+- **Issue #1071** (closed): Reuse the default equivalence self-test runs for permissive off-pin checks
+- **Issue #1063** (closed): Set up each broken pin once for all its shell consumers
+- **Issue #1066** (closed): Require the resolved klt executable in store_files() and drop its unused PATH default
+- **Issue #1072** (closed): Use _env to restore PATH and KLT after each resolver probe
+- **Issue #1064** (closed): Reuse the independent file digest helper in the mint self-test
+- **Issue #1031** (closed): Share the artifact-store self-test assertion for failed writes
+- **Issue #1065** (closed): Reuse one committed checkout seed in the docs post-stage self-test
+- **Issue #1062** (closed): Drop the unused widget DEF and venv restore from the design-env fixture
+- **Issue #1052** (closed): Remove the redundant chmod on the openroad wrapper link in setup-env.sh
+- **Issue #1046** (closed): Stream Loom regression suite logs and drop the per-suite transcript buffer
+- **Issue #1049** (closed): Use table_problems once for rationale and equivalence checks in the mutation self-test
+- **Issue #1054** (closed): Reuse the observed values in five mint self-test assertions
+- **Issue #1051** (closed): Check all file-digest formats in one self-test fixture
+- **Issue #1055** (closed): Keep the fake-DUT output snapshot for JSON row and byte comparisons
+- **Issue #1047** (closed): Remove the redundant bullet match from record continuation scanning
+- **Issue #1048** (closed): Remove the unused initial marker directory from the Loom suite-runner self-test
+- **Issue #1038** (closed): Use the exact retry fixture as the setup-env pin baseline
+- **Issue #1039** (closed): Reuse the populated discovery fixture for the self-test root lookup checks
+- **Issue #1032** (closed): Assert the unclassified discovery transcript once
+- **Issue #1029** (closed): Exercise the real run_width default in the first-mismatch self-test
+- **Issue #1025** (closed): Reuse the default wrapper probes in the OpenRCX self-test
+- **Issue #1024** (closed): Check each successful fleet shard verdict once in the offline self-test
+- **Issue #1019** (closed): Share the executable preflight across both runner self-tests
+- **Issue #1027** (closed): Read each stub log once per docs post-stage self-test case
+- **Issue #1022** (closed): Reuse the record-linter fixture helpers for the seed and committed claim edit
+- **Issue #1026** (closed): Assert each discovery launch line precedes its child output
+- **Issue #996** (closed): Share the offline mint CLI launcher with the taken-record-ID test
+- **Issue #999** (closed): Rewrite the staged middle script for the SIGTERM check
+- **Issue #1017** (closed): Reuse the PDK fetch arguments in the Ciel retry command
+- **Issue #998** (closed): Parse the fleet stager once for checksum, resolver and PDK wiring assertions
+- **Issue #1003** (closed): Derive the Loom suite count from matched and skipped suites
+- **Issue #992** (closed): Drop the duplicate artifact-manifest seed write
+- **Issue #1004** (closed): Remove the unused sudo stub and copy only python3 into the pip retry fixture
+- **Issue #993** (closed): Remove the uncalled --quiet flag from spice_to_verilog.py
+- **Issue #994** (closed): Reuse the stubbed signoff launcher in the version-pin tests
+- **Issue #1005** (closed): Read the run_equiv stub log once per group of checks
+- **Issue #995** (closed): Capture the unprefixed classification transcript once for phases C through G
+- **Issue #1001** (closed): Set run_equiv.HERE directly to self.req_dir in test_run_equiv.py
+- **Issue #1000** (closed): Check the records directory once per lint run
+- **Issue #982** (closed): Use one fixture runner in the docs post-stage self-test
+- **Issue #987** (closed): Read each SPEF once when building the OpenRCX summary
+- **Issue #973** (closed): Drop the unused tol argument from the SPEF self-test’s approx helper
+- **Issue #981** (closed): Replace _mut_script and _mut_doc with _mut_file in test_check_pins.py
+- **Issue #986** (closed): Reuse the seeded Git repository in test_check_records.py’s three auxiliary checks
+- **Issue #988** (closed): Use the relative REPO_ROOT launch to verify child cwd and PWD
+- **Issue #962** (closed): Batch the installer wiring controls in one workflow fixture
+- **Issue #970** (closed): Use the empty-index fixture to test newly tracked self-tests
+- **Issue #966** (closed): Simplify the self-test classifier’s binary read with Path.read_bytes()
+- **Issue #960** (closed): Let write_executable create the stub directories in the cross-check self-tests
+- **Issue #927** (closed): Try new place-and-route settings against the slow-corner periods and record what closes
+- **Issue #967** (closed): Drop the unused liberty override from the caller-request self-test fixture
+- **Issue #968** (closed): Run the prefixed Loom fixture once for matching and reason checks
+- **Issue #972** (closed): Make run_base_case always write the valid artifact manifest
+- **Issue #965** (closed): Use one Python stub for CI installer success and pip failure
+
 ### 2026-12-29
 
 - **PR #964**: test: remove the empty case_valid callback from the record-linter self-test
@@ -615,4 +774,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 ### 2026-11-01
 
 - **PR #286**: Bump Repo Skills 0.24.7 -> 0.25.1
-

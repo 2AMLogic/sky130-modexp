@@ -7,7 +7,7 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-30T10:15:28Z (snapshot; compare against live labels)_
+_Generated: 2026-12-30T10:45:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -33,8 +33,11 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#1125**: Reuse successful fleet stager runs for the five quoted paths
-- **#1126**: Share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
+- **#1132**: Reuse the bare SHA-256 helper in the OpenRCX self-test
+- **#1134**: Generate the gate-level PDK reply fixtures in one Python invocation
+- **#1135**: Reuse write_executable for the mutation self-test’s two tool stubs
+- **#1137**: Delegate fleet stager self-test reporting to shared check while keeping its counter
+- **#1139**: Write one JSONL row per stub uvx invocation
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -47,32 +50,24 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1082**: Reuse one committed checkout seed in the offline mint self-test
-- **#1105**: Reuse the all-pass cross-check run as the complete-transcript control
-- **#1106**: Test escaped exclusion prefixes with the C2 transcript
-- **#1107**: Reuse the successful extraction as the artifact-preservation fixture for malformed OpenRCX replies
-- **#1108**: Reuse the offline mint launcher for repeated --supersedes while keeping the PATH decoy
-- **#1110**: Check relative REPO_ROOT in the discovery runner happy-path fixture
-- **#1113**: Generate the offline mint transcripts once per supersedes and record-ID test
-- **#1124**: Use the outside-directory verdict for the vendored record checker
+- **#1125**: Reuse successful fleet stager runs for the five quoted paths
+- **#1127**: Count transcript reads in the existing all-killed mutation self-test
+- **#1136**: Inline broken-pin fixture setup and expected diagnostics in the design-env self-test
+- **#1138**: Check live Loom suite logs with the existing mid-list failure fixture
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
-- **#1115**: test: reuse the all-pass cross-check run as the complete-transcript control
-- **#1122**: test: reuse one committed checkout seed in the offline mint self-test
+- **#1141**: Check live Loom suite logs with the existing mid-list failure fixture
+- **#1142**: test: count transcript reads in the existing all-killed mutation self-test
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1116**: test: exercise escaped exclusion prefix in the shared C2 run — closes #1106
-- **#1118**: test: reuse the successful extraction as the OpenRCX malformed-reply preservation fixture — closes #1107
-- **#1119**: test: reuse the offline mint launcher for repeated --supersedes, keeping the PATH decoy — closes #1108
-- **#1120**: test: generate offline mint transcripts once per supersedes and record-ID test — closes #1113
-- **#1123**: Check relative REPO_ROOT in the discovery runner happy-path fixture — closes #1110
+- **#1130**: test: reuse successful fleet stager runs for the five quoted paths — closes #1125
 
 ## Proposed
 
@@ -108,6 +103,8 @@ Issues carrying `loom:curated`.
 - **#1018**: Fix the shared run_modexp timeout at 20,000 cycles and remove its unused override *(hermit)* *(held)*
 - **#1092**: Use the suite glob in the all-skipped error and drop the separate label *(hermit)* *(held)*
 - **#1111**: Test both base-ref outcomes against the same legacy blob history *(hermit)* *(held)*
+- **#1133**: Stage WORK_LOG and README in sequence in the docs hook self-test *(hermit)* *(held)*
+- **#1140**: Snapshot OpenRCX fixture input digests before the five override runs *(hermit)*
 
 ## Epics
 
@@ -120,12 +117,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
-| In Progress (`loom:building`) | 9 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 5 |
+| In Progress (`loom:building`) | 5 |
 | Held, no other bucket | 4 |
 | PRs awaiting review | 3 |
-| Approved PRs awaiting merge | 5 |
+| Approved PRs awaiting merge | 1 |
 | Curated | 2 |
-| Architect / Hermit proposals | 25 |
+| Architect / Hermit proposals | 27 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

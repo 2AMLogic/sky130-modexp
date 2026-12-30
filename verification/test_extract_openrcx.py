@@ -65,6 +65,7 @@ import tempfile
 from pathlib import Path
 
 from _check import check, failures
+from _repo_utils import sha256_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
@@ -184,10 +185,6 @@ EXPECTED_SUMMARY_KEYS = ["schema", "design", "def", "openroad", "pdk", "lef", "r
 EXPECTED_OPENROAD_KEYS = ["wrapper", "image", "digest", "version"]
 
 
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def write_executable(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     path.chmod(0o755)
@@ -269,10 +266,10 @@ def main() -> int:
         # The fixture's inputs are the same in every environment; their digests
         # are taken here, before any extraction could change one.
         sky130 = pdk / "sky130A"
-        def_sha256 = sha256_of(repo / "layout" / "widget.def")
-        lef_sha256 = [sha256_of(sky130 / "libs.ref" / "sky130_fd_sc_hd" / part)
+        def_sha256 = sha256_of(repo / "layout" / "widget.def", prefix=False)
+        lef_sha256 = [sha256_of(sky130 / "libs.ref" / "sky130_fd_sc_hd" / part, prefix=False)
                       for part in ("techlef/sky130_fd_sc_hd__nom.tlef", "lef/sky130_fd_sc_hd.lef")]
-        rules_sha256 = {c: sha256_of(sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre")
+        rules_sha256 = {c: sha256_of(sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre", prefix=False)
                         for c in CORNERS}
 
         def env(overrides: dict[str, str], path: list[Path], **more: str) -> dict[str, str]:
@@ -356,7 +353,7 @@ def main() -> int:
                   and list(corners) == list(CORNERS)
                   and all(
                       corners[c]["rules"]["sha256"] == rules_sha256[c]
-                      and corners[c]["spef"]["sha256"] == sha256_of(out_dir / f"widget_openrcx_{c}.spef")
+                      and corners[c]["spef"]["sha256"] == sha256_of(out_dir / f"widget_openrcx_{c}.spef", prefix=False)
                       and corners[c]["spef"]["size"] == (out_dir / f"widget_openrcx_{c}.spef").stat().st_size
                       and corners[c]["spef"]["d_nets"] == 2
                       and corners[c]["spef"]["version"] == VERSION

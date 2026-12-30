@@ -8,6 +8,8 @@ owner execute bit. A change to how the fixtures handle executable
 permissions took five edits across four files and could drift between them;
 `test_cross_check_exhaustive.py` borrowed the failure suite's copy to avoid
 a sixth (issue #885).
+`test_mutation_check.py` installs its stub `klt` / `iverilog` through it too
+(issue #1135).
 
 The execute bit is OR-ed into the mode the written file already has, never
 assigned over it, so the other permission bits stay as the process's umask
