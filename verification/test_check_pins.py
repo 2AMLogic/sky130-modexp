@@ -335,22 +335,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "COCOTB_VERSION must be declared only",
     ),
     (
-        "positive: consistent re-pin of cocotb updates only cocotb-pin.sh and docs/environment.md",
-        _both(
-            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_NEWER)),
-            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
-        ),
-        0,
-        None,
-    ),
-    (
-        "positive: pre-release-shaped cocotb pin passes (cocotb is not release-gated)",
+        "positive: consistent re-pin of cocotb to a development release updates only cocotb-pin.sh and docs/environment.md",
         _both(
             _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, "2.2.0.dev4"))),
         ),
         0,
-        None,
+        "ok: COCOTB_VERSION = 2.2.0.dev4",
     ),
     (
         "positive: ci.yml prose naming an old cocotb without '==' is not matched",
