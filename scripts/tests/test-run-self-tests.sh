@@ -108,11 +108,9 @@ write_py verification/test_both.py \
     '    import cocotb' \
     'if __name__ == "__main__":' \
     '    print("RAN both")'
-write_py verification/test_cocotb_module.py \
+write_py verification/test_multi_import.py \
     'raise SystemExit("the cocotb testbench module must not run here")' \
-    'import cocotb' \
-    'from cocotb.clock import Clock'
-write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
+    'import sys, cocotb'
 write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
 write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
 write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
@@ -146,7 +144,6 @@ RAN mid
 RAN alpha
 == python3 verification/test_both.py
 RAN both
--- skip verification/test_cocotb_module.py (cocotb testbench module)
 -- skip verification/test_from_sub.py (cocotb testbench module)
 -- skip verification/test_multi_import.py (cocotb testbench module)
 == python3 verification/test_reversed.py
