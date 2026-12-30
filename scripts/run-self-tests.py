@@ -148,7 +148,7 @@ def main():
             unclassified.append(path)
 
     if unclassified:
-        sys.exit("\n".join(f"FAIL: {path} {UNCLASSIFIED}" for path in unclassified))
+        fail("\nFAIL: ".join(f"{path} {UNCLASSIFIED}" for path in unclassified))
 
 
 if __name__ == "__main__":
