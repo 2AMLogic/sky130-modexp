@@ -652,9 +652,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         helper.write_text("# stand-in DUT driver\n")
         subprocess.run(git + ["add", "verification"], check=True)
         subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
-        base = subprocess.run(
-            git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True
-        ).stdout.strip()
+        base = _head_revision(root)
 
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", STUB)
@@ -896,8 +894,7 @@ def _launch_cli(
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
-    run_tmp = root.parent / f"{root.name}-tmp"
-    run_tmp.mkdir()
+    extra_env = extra_env or {}
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
@@ -907,9 +904,13 @@ def _launch_cli(
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
-        "TMPDIR": str(run_tmp),
-        **(extra_env or {}),
+        **extra_env,
     }
+    # Keyed on `extra_env`, not `env`: an ambient `TMPDIR` must be replaced.
+    if "TMPDIR" not in extra_env:
+        run_tmp = root.parent / f"{root.name}-tmp"
+        run_tmp.mkdir()
+        env["TMPDIR"] = str(run_tmp)
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT_DIR / "cross_check.py"),

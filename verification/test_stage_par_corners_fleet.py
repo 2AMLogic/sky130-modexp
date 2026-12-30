@@ -436,8 +436,6 @@ class Staged:
     second_ran: bool = False
     out_created: bool = False
     selected_ran: bool = False
-    # Whether the sentinel `klt` on the parent `$PATH` was launched.
-    sentinel_ran: bool = False
 
 
 def decode(data: bytes) -> str:
@@ -841,10 +839,9 @@ def main() -> int:
             if case.label in quoted:
                 stage_dir /= quoted[case.label][1]
             staged = stage(Path(tmp) / f"case-{number}", case, pdk, stage_dir)
-            staged.sentinel_ran = bool(launches(sentinel_log))
             results[case.label] = staged
             problems = []
-            if staged.sentinel_ran:
+            if launches(sentinel_log):
                 problems.append("the sentinel klt on the parent $PATH was launched")
             if (staged.rc == 0) != case.stages:
                 problems.append(f"exit {staged.rc}, wanted {'0' if case.stages else 'nonzero'}")

@@ -850,7 +850,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:1bdf5fbb0396de238aa9346d4d7f45c0383f130c33fb17d16f08a51f81a43f66",
+        "content_hash": "sha256:7c4cba990878031a506eb50134f994b48be365e52656a77d262d62f1ec56631d",
         "input_verified": true,
         "exit_status": 0,
         "attestation": {

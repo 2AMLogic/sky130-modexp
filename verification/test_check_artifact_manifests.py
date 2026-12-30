@@ -60,7 +60,8 @@ def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | 
             (d / "t.manifest.json").write_text(raw if raw is not None else json.dumps(manifest))
         for rel, data in (tracked or {}).items():
             (root / rel).write_bytes(data)
-        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        if tracked:  # the checker reads manifests from disk, not the index
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         rc = run_checker(root).returncode
     check(f"{label} (rc={rc}, want {want_rc})", rc == want_rc)
 
