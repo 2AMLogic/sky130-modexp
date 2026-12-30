@@ -149,7 +149,9 @@ fi
 # job's glob, so match those by basename.
 manifest_names() {
   # $1 = manifest file, $2 = literal prefix ("" = every entry, verbatim)
-  awk -v p="$2" '
+  # The prefix goes through ENVIRON: `awk -v` would decode backslash escapes.
+  p="$2" awk '
+    BEGIN { p = ENVIRON["p"] }
     { sub(/#.*/, "") }
     !NF { next }
     p == "" { print $1; next }
@@ -179,7 +181,7 @@ for f in "${suites[@]}"; do
     # Print the reason verbatim from the manifest, with the suite name
     # removed (reasons may contain `#NNNN`, so take the raw line, not the
     # comment-stripped one).
-    reason=$(awk -v n="${manifest_prefix}${name}" '$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }' "$excluded_manifest")
+    reason=$(n="${manifest_prefix}${name}" awk 'BEGIN { n = ENVIRON["n"] } $1 == n { $1 = ""; sub(/^ +/, ""); print; exit }' "$excluded_manifest")
     echo "SKIPPED (listed in $excluded_manifest): $name -- ${reason:-<no reason given>}"
     skipped+=("$name")
     continue

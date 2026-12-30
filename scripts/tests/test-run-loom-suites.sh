@@ -208,6 +208,19 @@ assert_not_contains "(c) an entry under a different prefix does NOT match" \
 if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
     bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
 
+echo "(C3) --manifest-prefix is literal: backslash escapes are not decoded"
+# Decoded, `v\\057s/` would read `v/s/` and select the other entry.
+cat >"$SANDBOX/literal-excluded.txt" <<'EOF'
+v\\057s/test-a.sh  inside the literal prefix
+v/s/test-c.sh  outside the literal prefix
+EOF
+literal_out=$(run_runner --dry-run --excluded-manifest literal-excluded.txt \
+    --manifest-prefix 'v\\057s/')
+assert_contains "(a) the literal-prefix entry skips and keeps its reason" \
+    "SKIPPED (listed in literal-excluded.txt): test-a.sh -- inside the literal prefix" "$literal_out"
+assert_not_contains "(b) the escape-decoded prefix does NOT match" \
+    "SKIPPED (listed in literal-excluded.txt): test-c.sh" "$literal_out"
+
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
