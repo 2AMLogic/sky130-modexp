@@ -502,10 +502,15 @@ chmod +x "${STUB_KLT}"
 
 CHECK_VER="${PINNED_KLT_VER:-0.8.0}"
 
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
-  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+run_signoff_check() { # run-signoff.sh --check on the pin sandbox; $1 = the version the klt stub reports, $2... = words `env` gets ahead of the script, e.g. `-u KLT_VERSION`
+  local stub_ver="$1"
+  shift
+  env "$@" PATH="/usr/bin:/bin" KLT="${STUB_KLT}" \
+    STUB_KLT_VER="${stub_ver}" STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+    "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1
+}
+
+out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"
 rc=$?
 if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'OK: committed tier-report.json matches'; then
   ok "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator"
@@ -513,10 +518,7 @@ else
   no "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator" "exit ${rc}: ${out}"
 fi
 
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}.dev1+gdeadbeef" \
-  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
-  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+out="$(run_signoff_check "${CHECK_VER}.dev1+gdeadbeef" -u KLT_VERSION)"
 rc=$?
 if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${CHECK_VER}"; then
   ok "run-signoff.sh --check rejects a dev build"
@@ -527,10 +529,7 @@ fi
 # Synthetic release guaranteed to differ from the active pin (never a real bump target).
 BUMP_VER="99.${CHECK_VER}"
 printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
-  "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"
 rc=$?
 # Put the repo's pin back as soon as the run returns, pass or fail, so no
 # later case starts from a leftover bump.
@@ -669,11 +668,6 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
   ( cd "${sb}" && env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
-}
-run_signoff_check() { # run-signoff.sh --check on the pin sandbox, under a conflicting ambient KLT_VERSION
-  env PATH="/usr/bin:/bin" KLT_VERSION="0.0.0-ambient" KLT="${STUB_KLT}" \
-    STUB_KLT_VER="${CHECK_VER}" STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
-    "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
   printf '%s\n' "$2" | grep -E '^(python3|venv-python3) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
@@ -866,7 +860,7 @@ pin_fatal() {
 }
 run_entry_point() { # $1 = a pin consumer, run through its own stubs under conflicting ambient pin variables
   case "$1" in
-    "${SIGNOFF_ENTRY_POINT}") run_signoff_check ;;
+    "${SIGNOFF_ENTRY_POINT}") run_signoff_check "${CHECK_VER}" KLT_VERSION="0.0.0-ambient" ;;
     scripts/setup-env.sh)    run_setup_env ;;
     *)                       run_installer "$1" ;;
   esac
