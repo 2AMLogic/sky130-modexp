@@ -68,13 +68,10 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import sys
 import tempfile
-import traceback
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -82,17 +79,10 @@ GATE_LEVEL_DIR = SCRIPT_DIR / "gate-level"
 sys.path.insert(0, str(GATE_LEVEL_DIR))
 
 import gate_level_cross_check as gl  # noqa: E402
+from _check import capture_main, check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 VERSION_STUB = "9.9-pin-stub"
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 # A `klt` that answers exactly two invocations, each pinned by argv shape,
 # and hard-errors on anything else:
@@ -136,15 +126,8 @@ sys.exit(f"stub klt: unexpected argv {argv}")
 '''
 
 
-def _write_exec(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o755)
-    return path
-
-
 def _write_klt_stub(path: Path, libs_ref: Path, version: str) -> Path:
-    return _write_exec(
+    return write_executable(
         path,
         STUB_KLT.replace("__LIBS_REF__", repr(str(libs_ref))).replace(
             "__VERSION__", repr(version)
@@ -165,13 +148,10 @@ def _drive_main(
     `iverilog` is put first on `$PATH` (the driver only checks that it
     resolves) and `$STUB_TRANSCRIPT_SOURCE` names what the stub writes as
     this run's gate-level transcript; `extra_env` overlays further stub
-    controls for one drive. An exception escaping `main()` is
-    what the real CLI would print as a traceback before exiting 1, so it is
-    rendered into the returned stderr with that exit code rather than
-    aborting the test -- the legs assert on it."""
-    saved_argv, saved_env = sys.argv, dict(os.environ)
-    out, err = io.StringIO(), io.StringIO()
-    sys.argv = ["gate_level_cross_check.py", *argv]
+    controls for one drive. `capture_main()` renders an exception escaping
+    `main()` into the returned stderr with exit code 1, as the real CLI
+    would, rather than aborting the test -- the legs assert on it."""
+    saved_env = dict(os.environ)
     os.environ.update(
         {
             "KLT": str(stub),
@@ -181,16 +161,10 @@ def _drive_main(
         }
     )
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = gl.main()
-    except Exception:
-        rc = 1
-        traceback.print_exc(file=err)
+        return capture_main(gl.main, argv)
     finally:
-        sys.argv = saved_argv
         os.environ.clear()
         os.environ.update(saved_env)
-    return rc, out.getvalue(), err.getvalue()
 
 
 def _row(base: int, exp: int, mod: int) -> str:
@@ -221,15 +195,7 @@ def _comparison_line(text: str, marker: str) -> str:
     return ""
 
 
-def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
-    # `main()` refuses to run unless both cell-model files exist under the
-    # stub's `libs_ref`; their contents are never read.
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
-
+def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> None:
     gl_dir = tmp / "gl"
     rtl_dir = tmp / "rtl"
     rtl_dir.mkdir()
@@ -342,14 +308,9 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, prim: Path, cells: Pat
     )
 
 
-def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """`--cases 0` (issue #693): klt passes vacuously and the transcript is
     "complete" at 0 of 0, yet the driver must not report a pass."""
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     empty = tmp / "zero" / "empty.jsonl"
     empty.parent.mkdir(exist_ok=True)
     empty.write_text("", encoding="utf-8")
@@ -371,16 +332,11 @@ def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, prim: Path, cells: Pat
     check("zero cases: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, prim: Path, cells: Path) -> None:
+def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """klt exits 3 with `[]` / `null` on stdout (issue #753): no verdict, so
     the driver must print its FATAL from the shared runner's
     `KltInvocationError`, naming what klt printed, and exit 1 -- not crash
     on `envelope.get`."""
-    for model in (prim, cells):
-        model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text("// stub\n", encoding="utf-8")
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     gl_dir = tmp / "gl-non-object"
 
     for text, printed in (("[]", "list"), ("null", "NoneType")):
@@ -397,13 +353,11 @@ def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, prim: Pa
         check(f"{printed} stdout: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path) -> None:
+def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
     """`klt pdk find` exits 1 with its error document on stderr (issue
     #764): no PDK, so the driver must print one FATAL carrying klt's
     message and the provisioning hint, and exit 1 -- not die in a
     `CalledProcessError` traceback that drops the reason."""
-    stub_bin = tmp / "stub-bin"
-    _write_exec(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
     message = (
         "no supported-layout PDK install providing variant 'sky130A' was found. "
         "Searched, in order: PDK_ROOT environment variable (/nowhere)."
@@ -464,10 +418,19 @@ def main() -> int:
             f"got {prim}, {cells}",
         )
 
-        _test_compare_rtl_display_path(tmp, stub, prim, cells)
-        _test_zero_cases_is_not_a_pass(tmp, stub, prim, cells)
-        _test_non_object_stdout_is_a_handled_failure(tmp, stub, prim, cells)
-        _test_unresolved_pdk_is_a_handled_failure(tmp, stub)
+        # `main()` refuses to run unless `iverilog` resolves on `$PATH` and
+        # both cell-model files exist under the stub's `libs_ref`; the models'
+        # contents are never read.
+        for model in (prim, cells):
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.write_text("// stub\n", encoding="utf-8")
+        stub_bin = tmp / "stub-bin"
+        write_executable(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
+
+        _test_compare_rtl_display_path(tmp, stub, stub_bin)
+        _test_zero_cases_is_not_a_pass(tmp, stub, stub_bin)
+        _test_non_object_stdout_is_a_handled_failure(tmp, stub, stub_bin)
+        _test_unresolved_pdk_is_a_handled_failure(tmp, stub, stub_bin)
 
     print()
     if failures:

@@ -13,12 +13,12 @@
 #      paths. `klt.functional_verification.request/1` has no PDK block and no
 #      include-path field, so a request that names cell models must name them
 #      by path.
-#   2. Regenerates `modexp_post_route.v` from the layout extraction unless
-#      `--no-regen` is given, so a stale committed netlist can never be what
-#      the evidence is produced against.
+#   2. Regenerates `modexp_post_route.v` from the layout extraction on every
+#      run, so a stale committed netlist can never be what the evidence is
+#      produced against.
 #
 # Usage:
-#   ./verification/gate-level/run-gate-level-sim.sh [--no-regen] [--format json|text]
+#   ./verification/gate-level/run-gate-level-sim.sh [--format=json|text]
 #
 # <design> below is $DESIGN, else the stem of the repo's single rtl/*.v file.
 # The repo root is $REPO_ROOT, else `git rev-parse --show-toplevel`, so the
@@ -49,10 +49,8 @@ REPO_ROOT="${REPO_ROOT:-$(git -C "${HERE}" rev-parse --show-toplevel)}"
 design_env_require_design
 
 FORMAT="json"
-REGEN=1
 for arg in "$@"; do
   case "${arg}" in
-    --no-regen) REGEN=0 ;;
     --format=*) FORMAT="${arg#--format=}" ;;
     -h|--help) sed -n '2,/^set -uo/{/^set -uo/d;p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: ${arg}" >&2; exit 1 ;;
@@ -69,8 +67,60 @@ PDK_JSON="$("${KLT}" pdk find --pdk sky130A --format json)" || {
   echo "FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh." >&2
   exit 1
 }
-LIBS_REF="$(printf '%s' "${PDK_JSON}" | "${PY}" -c 'import json,sys; print(json.load(sys.stdin)["assets"]["libs_ref"])')"
-PDK_VERSION="$(printf '%s' "${PDK_JSON}" | "${PY}" -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+# One interpreter run decodes BOTH fields of that reply and hands them over
+# as one NUL-delimited record: a path may hold any byte but NUL, so a space
+# or a newline in `libs.ref` cannot end its field early, as it could in any
+# line-based handoff (and `$(...)` drops NUL, hence the file). The record is
+# written only once both fields are known usable; otherwise the decoder
+# prints the one diagnostic itself -- the rule and wording of
+# `_repo_utils.run_klt_pdk_find()` (issue #764), plus a refusal of a field
+# that cannot cross into Bash intact (an embedded NUL would split the record;
+# some lone surrogates have no byte encoding) -- and the runner stops
+# here, before the file checks, the links and the regeneration. Before
+# issue #870 these were two decodes whose failures were never checked: a
+# reply with no `version` printed a KeyError, and the run went on to link
+# and simulate against it.
+PDK_REPLY="$(mktemp)"
+trap 'rm -f "${PDK_REPLY}"' EXIT
+printf '%s' "${PDK_JSON}" | "${PY}" -c '
+import json, os, sys
+
+
+def fatal(detail):
+    sys.stderr.write(
+        "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: "
+        + detail + " -- run ./scripts/setup-env.sh.\n"
+    )
+    sys.exit(1)
+
+
+try:
+    report = json.load(sys.stdin)
+except ValueError:
+    fatal("klt exited 0 without a JSON report on stdout")
+if not isinstance(report, dict):
+    fatal("klt printed " + type(report).__name__ + ", not a report")
+if "version" not in report:
+    fatal("the report has no `version` key")
+assets = report.get("assets")
+libs_ref = assets.get("libs_ref") if isinstance(assets, dict) else None
+if not isinstance(libs_ref, str) or not libs_ref:
+    fatal("the report names no `assets.libs_ref`")
+record = b""
+for name, value in (("assets.libs_ref", libs_ref), ("version", str(report["version"]))):
+    try:
+        field = os.fsencode(value)
+    except UnicodeEncodeError:
+        field = None
+    if field is None or b"\0" in field:
+        fatal("the report has a `" + name + "` the shell cannot be handed intact")
+    record += field + b"\0"
+sys.stdout.buffer.write(record)
+' > "${PDK_REPLY}" || exit 1
+{
+  IFS= read -r -d '' LIBS_REF
+  IFS= read -r -d '' PDK_VERSION
+} < "${PDK_REPLY}"
 HD="${LIBS_REF}/sky130_fd_sc_hd"
 echo "  libs.ref: ${LIBS_REF}"
 echo "  version:  ${PDK_VERSION}"
@@ -89,21 +139,19 @@ ln -sfn "${HD}/verilog/primitives.v" "${HERE}/pdk-primitives.v"
 ln -sfn "${HD}/verilog/sky130_fd_sc_hd.v" "${HERE}/pdk-sky130_fd_sc_hd.v"
 echo "  linked pdk-primitives.v, pdk-sky130_fd_sc_hd.v"
 
-if [ "${REGEN}" -eq 1 ]; then
-  echo
-  echo "== regenerating ${DESIGN}_post_route.v from the layout extraction =="
-  "${PY}" "${HERE}/spice_to_verilog.py" \
-    "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_abstracted.spice" \
-    "${HD}/lef/sky130_fd_sc_hd.lef" \
-    "${HERE}/${DESIGN}_post_route.v" \
-    --report "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_extract_report.json" \
-    --top "${DESIGN}" \
-    --check || {
-      echo "FATAL: netlist derivation reported a validation problem -- refusing" >&2
-      echo "  to simulate a netlist that does not match the extraction report." >&2
-      exit 1
-    }
-fi
+echo
+echo "== regenerating ${DESIGN}_post_route.v from the layout extraction =="
+"${PY}" "${HERE}/spice_to_verilog.py" \
+  "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_abstracted.spice" \
+  "${HD}/lef/sky130_fd_sc_hd.lef" \
+  "${HERE}/${DESIGN}_post_route.v" \
+  --report "${REPO_ROOT}/layout/lvs/${DESIGN}_layout_extract_report.json" \
+  --top "${DESIGN}" \
+  --check || {
+    echo "FATAL: netlist derivation reported a validation problem -- refusing" >&2
+    echo "  to simulate a netlist that does not match the extraction report." >&2
+    exit 1
+  }
 
 echo
 echo "== klt functional-verification (post-route gate-level) =="

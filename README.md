@@ -93,8 +93,8 @@ corners still meet their periods; what the block is held to at the eight is
 the operator's choice
 ([DR-0024](spec/decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md),
 `proposed`). The delay-annotated gate-level regression passes
-with partial SDF annotation. Icarus back-annotates net delays and drops the
-`TIMINGCHECK` sections. See the [signoff claim](docs/signoff-claim.md)
+with partial SDF annotation. Cell delays are annotated, the SDF's net delays
+are all zero, and the `TIMINGCHECK` sections are dropped. See the [signoff claim](docs/signoff-claim.md)
 and [gate-level verification guide](verification/gate-level/README.md).
 
 What the evidence has to do next is laid out in the T1→T4 ladder at

@@ -236,6 +236,17 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     notes: list[str] = []
 
+    def check_table_pin(source: Path, name: str, value: str) -> None:
+        if not value:
+            errors.append(f"{source}: pin {name} is empty")
+        elif not _contains_token(table, value):
+            errors.append(
+                f"{name}={value!r} (from {source}) does not appear in "
+                f"{DOC_REL}'s '## Pinned versions' table"
+            )
+        else:
+            notes.append(f"ok: {name} = {value}")
+
     shared: dict[str, str | None] = {}
     for rel, name, exact_release in SHARED_PINS:
         value = parse_pin_file((repo_root / rel).read_bytes().decode("utf-8"), rel, name)
@@ -244,20 +255,14 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             errors.append(f"{rel}: required pin {name} is not defined")
         elif exact_release and not KLT_RELEASE.match(value):
             errors.append(f"{rel}: {name}={value!r} is not an exact PyPI release version")
-        elif not value:
-            errors.append(f"{rel}: pin {name} is empty")
-        elif not _contains_token(table, value):
-            errors.append(
-                f"{name}={value!r} (from {rel}) does not appear in "
-                f"{DOC_REL}'s '## Pinned versions' table"
-            )
         else:
-            notes.append(f"ok: {name} = {value}")
+            check_table_pin(rel, name, value)
         if name in setup_pins:
             errors.append(
                 f"{SCRIPT_REL}: {name} must be declared only in {rel}, "
                 f"not duplicated in {SCRIPT_REL}"
             )
+            del setup_pins[name]
 
     klt_version = shared["KLT_VERSION"]
     cocotb_version = shared["COCOTB_VERSION"]
@@ -269,17 +274,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             )
 
     for name, value in setup_pins.items():
-        if name in shared:
-            continue
-        if not value:
-            errors.append(f"{SCRIPT_REL}: pin {name} is empty")
-        elif not _contains_token(table, value):
-            errors.append(
-                f"{name}={value!r} (from {SCRIPT_REL}) does not appear in "
-                f"{DOC_REL}'s '## Pinned versions' table"
-            )
-        else:
-            notes.append(f"ok: {name} = {value}")
+        check_table_pin(SCRIPT_REL, name, value)
 
     ci_text = ci_path.read_text(encoding="utf-8")
     if CI_KLT_GIT_INSTALL.search(ci_text):
@@ -292,9 +287,21 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             f"cocotb==${{COCOTB_VERSION:?}} from {COCOTB_PIN_REL}"
         )
 
-    pin_values = {v for k, v in setup_pins.items() if k not in shared}
+    pin_values = set(setup_pins.values())
     if klt_version:
         pin_values.add(klt_version)
+    # (spec regex, package, pin source, constant, pinned value), in report order.
+    package_specs = (
+        (KLT_SPEC, "klayout-tools", KLT_PIN_REL, "KLT_VERSION", klt_version),
+        (
+            YOWASP_SPEC,
+            "yowasp-yosys",
+            SCRIPT_REL,
+            "YOWASP_YOSYS_VERSION",
+            setup_pins.get("YOWASP_YOSYS_VERSION"),
+        ),
+        (COCOTB_SPEC, "cocotb", COCOTB_PIN_REL, "COCOTB_VERSION", cocotb_version),
+    )
     for row in rows:
         component = _first_cell(row)
         if component.startswith(EXTERNALLY_PINNED_ROWS):
@@ -305,41 +312,31 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
                     f"{DOC_REL}: row '{component}' names {tok}, which matches no "
                     f"pin constant in {SCRIPT_REL} (stale or unsynced pin)"
                 )
-        for ver in sorted(set(KLT_SPEC.findall(row))):
-            if ver != klt_version:
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names klayout-tools=={ver}, but "
-                    f"{KLT_PIN_REL} pins KLT_VERSION={klt_version!r}"
-                )
-        for ver in sorted(set(YOWASP_SPEC.findall(row))):
-            if ver != setup_pins.get("YOWASP_YOSYS_VERSION"):
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names yowasp-yosys=={ver}, but "
-                    f"{SCRIPT_REL} pins YOWASP_YOSYS_VERSION="
-                    f"{setup_pins.get('YOWASP_YOSYS_VERSION')!r}"
-                )
-        for ver in sorted(set(COCOTB_SPEC.findall(row))):
-            if ver != cocotb_version:
-                errors.append(
-                    f"{DOC_REL}: row '{component}' names cocotb=={ver}, but "
-                    f"{COCOTB_PIN_REL} pins COCOTB_VERSION={cocotb_version!r}"
-                )
+        for spec, package, source, name, pinned in package_specs:
+            for ver in sorted(set(spec.findall(row))):
+                if ver != pinned:
+                    errors.append(
+                        f"{DOC_REL}: row '{component}' names {package}=={ver}, but "
+                        f"{source} pins {name}={pinned!r}"
+                    )
     return errors, notes
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    default_root = find_repo_root(strict=False)
     ap.add_argument(
         "--repo-root",
         type=Path,
-        default=default_root,
-        required=default_root is None,
         help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
     )
     args = ap.parse_args(argv)
+    root = args.repo_root
+    if root is None:
+        root = find_repo_root(strict=False)
+    if root is None:
+        ap.error("the following arguments are required: --repo-root")
     try:
-        errors, notes = check(args.repo_root.resolve())
+        errors, notes = check(root.resolve())
     except ParseError as exc:
         print(f"check_pins: ERROR: {exc}", file=sys.stderr)
         return 2

@@ -39,21 +39,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Full history: the append-only check diffs against the merge-base
-          # with origin/main, which a shallow clone cannot resolve.
+          # with origin/main, which a shallow clone cannot resolve. It also
+          # fetches origin/main itself, and that checkout-time snapshot is the
+          # lint base (issue #905): check_artifact_manifests.py's default, and
+          # lint:records on every event except merge_group.
           fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-
-      - name: Ensure origin/main is available for the lint base refs
-        # Under merge_group the append-only step below diffs against the
-        # event's own base sha instead, but origin/main stays load-bearing:
-        # check_artifact_manifests.py (via `npm run lint:checks`) keeps its
-        # origin/main default, and if that base were ever unresolvable its
-        # fallback is strict (it checks every tracked file), so it fails
-        # safe rather than silently pass.
-        run: git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
 
       - name: Syntax-check the repo's Python and shell scripts
         # Tracked-file glob rather than a hand-kept list, so a new script is

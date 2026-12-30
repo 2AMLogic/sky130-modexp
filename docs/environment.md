@@ -324,25 +324,18 @@ Tcl scripts — an earlier revision mounted at a fixed container `/workspace`,
 which broke those. It also forwards a small allowlist of ORFS-relevant env
 vars (`PLATFORM_DIR`, `PDK_ROOT`) if set on the host.
 
-### Smoke test
-
-`scripts/openroad-smoke-test.sh` proves the toolchain actually executes,
-not merely that it answers `-version`: it drives OpenROAD's Tcl engine
-through a real LEF read, `link_design`, `initialize_floorplan`, and
-`write_def` sequence against a trivial hand-written one-cell netlist
-(`scripts/openroad-smoke/smoke_top.v`) and the sky130hd platform LEF the
-image ships. This is toolchain verification only — it is not a P&R
-measurement of `rtl/modexp.v` (that is issue #7's job) and writes nothing
-under `verification/` or `layout/`. Run it with:
-
-```bash
-./scripts/openroad-smoke-test.sh
-```
+The image and digest it runs are the pin above unless `OPENROAD_DOCKER_IMAGE`
+or `OPENROAD_DOCKER_DIGEST` is set. The wrapper resolves the two once into the
+one `<image>@<digest>` reference it passes to Docker, and
+`./scripts/openroad-docker.sh --print-image-reference` — alone; no Docker
+needed — prints that reference. `flow/extract-openrcx.sh` records it in
+`openrcx-extract.json`, so a summary names the image that ran even when an
+override was set.
 
 ### Reusing the scripts from another depth (`common/` copies)
 
 The flow and verification scripts (`flow/run-par.sh`, `flow/run-corner-sweep.sh`,
-`flow/run-sta-corner-sweep.sh`, `verification/gate-level/run-gate-level-sim.sh`,
+`verification/gate-level/run-gate-level-sim.sh`,
 `verification/gate-level/spice_to_verilog.py`,
 `verification/_repo_utils.py`,
 `verification/check_pins.py`, `verification/check_records.py`,
@@ -351,7 +344,7 @@ The flow and verification scripts (`flow/run-par.sh`, `flow/run-corner-sweep.sh`
 `verification/gate-level/gate_level_cross_check.py`,
 `verification/signoff/check_netlist_freshness.py`,
 `verification/signoff/gen_characterization_envelope.py`,
-`scripts/design-env.sh`, `scripts/openroad-*.sh`) are written so a
+`scripts/design-env.sh`, `scripts/openroad-docker.sh`) are written so a
 byte-identical copy works from any directory depth. The Python entry points
 among them take that depth-independence from `verification/_repo_utils.py`,
 so a vendored copy of any of them must carry `_repo_utils.py` beside it, or
@@ -367,7 +360,6 @@ cleanly. It takes these inputs, all optional here:
 | `DESIGN` | Design name used for file names and the top cell/module | The stem of the repo's single `rtl/*.v`; with zero or several RTL files there is no default and the script fails |
 | `KLT` | The `klt` executable the shell runners invoke, and the fleet stager (`flow/stage-par-corners-fleet.py`, through `_repo_utils.resolve_klt()`). Set it to run a leg against a specific `klayout-tools` pin (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`, then `KLT=/tmp/v/bin/klt`). A `KLT` that cannot be executed stops the fleet stager before it probes the deck or writes the tarball (issue #574) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
 | `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script; if that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
-| `OPENROAD_SMOKE_DIR` | Directory holding `smoke.tcl` and `smoke_top.v` | `openroad-smoke/` next to `openroad-smoke-test.sh` |
 
 `DESIGN` and `KLT` have exactly one implementation between them:
 `scripts/design-env.sh`, which the shell runners source after the
@@ -377,7 +369,7 @@ counterpart of `verification/_repo_utils.py` and carries the same constraint
 -- the pair travels together, so a vendored `common/` copy of any of those
 runners needs `scripts/design-env.sh` alongside it (issue #337).
 
-In this repo the single RTL source is `rtl/modexp.v`, so all four runners
+In this repo the single RTL source is `rtl/modexp.v`, so all three runners
 default to `DESIGN=modexp`.
 
 ### Alternative: build from source

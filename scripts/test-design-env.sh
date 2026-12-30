@@ -40,10 +40,10 @@ expect_helper() {
   local out rc
   out="$(env -u DESIGN -u KLT "$@" bash -c '
     set -uo pipefail
-    . "${HELPER}"
-    '"${fn}"'
+    . "$1"
+    "$2"
     printf "DESIGN=%s KLT=%s" "${DESIGN:-}" "${KLT:-}"
-  ' 2>/dev/null)"
+  ' bash "${HELPER}" "${fn}" 2>/dev/null)"
   rc=$?
   if [ "${rc}" -ne "${want_rc}" ]; then
     no "${name}" "exit ${rc}, wanted ${want_rc}"
@@ -54,31 +54,27 @@ expect_helper() {
   fi
 }
 
-# A sandbox repo: one rtl/<design>.v, a .venv klt and a PATH klt, each stub
-# announcing which one it is.
-make_sandbox() {
-  local dir="$1" design="${2:-widget}"
-  mkdir -p "${dir}/scripts" "${dir}/rtl" "${dir}/layout" "${dir}/flow" \
-           "${dir}/.venv/bin" "${dir}/bin"
-  cp "${HELPER}" "${dir}/scripts/design-env.sh"
-  : > "${dir}/rtl/${design}.v"
-  : > "${dir}/layout/${design}.def"
-  : > "${dir}/flow/sta-${design}.json"
-  local tag
-  for tag in pinned venv path; do
-    printf '#!/bin/sh\necho "STUB-%s"\nexit 0\n' "${tag}" > "${dir}/bin/klt-${tag}"
-    chmod +x "${dir}/bin/klt-${tag}"
-  done
-  cp "${dir}/bin/klt-venv" "${dir}/.venv/bin/klt"
-  cp "${dir}/bin/klt-path" "${dir}/bin/klt"
-}
-
-SANDBOX="$(mktemp -d)"
+# Physical path: the runners report `pwd -P` paths, and $TMPDIR may be a symlink.
+# No errexit here, and `cd ""` succeeds where it stands: an unchecked failure
+# would hand the caller's directory to the EXIT trap's `rm -rf`.
+SANDBOX="$(mktemp -d)" || exit 1
+SANDBOX="$(cd "${SANDBOX}" && pwd -P)" || exit 1
 trap 'rm -rf "${SANDBOX}"' EXIT
-make_sandbox "${SANDBOX}/repo"
 R="${SANDBOX}/repo"
 
-export HELPER
+# A sandbox repo: one rtl/widget.v, a .venv klt and a PATH klt that each
+# announce which one they are, and an explicit klt that returns its request.
+mkdir -p "${R}/scripts" "${R}/rtl" "${R}/.venv/bin" "${R}/bin"
+cp "${HELPER}" "${R}/scripts/design-env.sh"
+: > "${R}/rtl/widget.v"
+printf '#!/bin/sh\necho "STUB-venv"\nexit 0\n' > "${R}/.venv/bin/klt"
+printf '#!/bin/sh\necho "STUB-path"\nexit 0\n' > "${R}/bin/klt"
+cat > "${R}/bin/klt-pinned" <<'STUB'
+#!/bin/sh
+[ "$1" = place-and-route ] && [ "$3" = --format ] && [ "$4" = json ] || exit 1
+cat "$2"
+STUB
+chmod +x "${R}/.venv/bin/klt" "${R}/bin/klt" "${R}/bin/klt-pinned"
 
 echo "-- design_env_require_design --"
 
@@ -123,16 +119,20 @@ expect_helper "PATH klt is the last resort" \
 expect_helper "no klt anywhere is fatal with exit 1" \
   1 "" design_env_require_klt \
   REPO_ROOT="${R}" PATH="/usr/bin:/bin"
-mv "${R}/.venv/bin/klt.disabled" "${R}/.venv/bin/klt"
 
 echo "-- the runners agree (the drift issue #337 found) --"
 
 # All runners answer an unresolvable design with the SAME exit code. Before the
 # consolidation, run-gate-level-sim.sh said 1 while the other two said 2.
+# The missing-design and missing-helper checks below both walk this list.
+runners=(
+  flow/run-par.sh
+  flow/run-corner-sweep.sh
+  verification/gate-level/run-gate-level-sim.sh
+)
 mkdir -p "${SANDBOX}/nodesign/rtl" "${SANDBOX}/nodesign/scripts"
 cp "${HELPER}" "${SANDBOX}/nodesign/scripts/design-env.sh"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
-              verification/gate-level/run-gate-level-sim.sh; do
+for runner in "${runners[@]}"; do
   env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch >/dev/null 2>&1
   rc=$?
@@ -147,8 +147,7 @@ done
 # than failing with a bare bash "No such file or directory".
 mkdir -p "${SANDBOX}/nohelper/rtl"
 : > "${SANDBOX}/nohelper/rtl/widget.v"
-for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep.sh \
-              verification/gate-level/run-gate-level-sim.sh; do
+for runner in "${runners[@]}"; do
   out="$(env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nohelper" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch 2>&1)"
   rc=$?
@@ -159,17 +158,12 @@ for runner in flow/run-par.sh flow/run-corner-sweep.sh flow/run-sta-corner-sweep
   fi
 done
 
-# Run a byte-identical vendored copy from outside its repository. Have the
-# klt stub return the request it actually received in the results envelope.
+# Run a byte-identical vendored copy from outside its repository. The explicit
+# klt stub returns the request it actually received in the results envelope.
 git -C "${R}" init -q
 mkdir -p "${R}/flow/common" "${R}/flow/.klt/synthesize"
 cp "${REPO_ROOT}/flow/run-corner-sweep.sh" "${R}/flow/common/"
 : > "${R}/flow/.klt/synthesize/widget_synth_tied.v"
-cat > "${R}/bin/klt-pinned" <<'STUB'
-#!/bin/sh
-[ "$1" = place-and-route ] && [ "$3" = --format ] && [ "$4" = json ] || exit 1
-cat "$2"
-STUB
 corner=tt_025C_1v80
 if (cd "${SANDBOX}" && env -u REPO_ROOT -u DESIGN KLT="${R}/bin/klt-pinned" \
     "${R}/flow/common/run-corner-sweep.sh" "${corner}") &&
@@ -193,119 +187,6 @@ else
   no "vendored P&R sweep" "wrong request, output path or tool"
 fi
 
-# The sweep's own defaults -- DESIGN unset, so the stem of the repo's one
-# rtl/*.v -- must issue, corner by corner, the request the fleet sweep
-# flow/par-modexp-corners.json commits (issue #211): the same eighteen corner
-# ids in the same order, the same frozen post-tie netlist and the same
-# physical inputs, differing only in how each names its corner.
-D="${SANDBOX}/defaultrepo"
-mkdir -p "${D}/scripts" "${D}/rtl" "${D}/flow/.klt/synthesize"
-git -C "${D}" init -q
-cp "${HELPER}" "${D}/scripts/design-env.sh"
-cp "${REPO_ROOT}/rtl/modexp.v" "${D}/rtl/modexp.v"
-cp "${REPO_ROOT}/flow/run-corner-sweep.sh" "${D}/flow/"
-frozen_netlist="$(python3 - "${REPO_ROOT}/flow/par-modexp-corners.json" <<'PY'
-import json
-import os
-import sys
-
-request = json.load(open(sys.argv[1]))
-print(os.path.normpath(os.path.join(os.path.dirname(sys.argv[1]), request["netlist"])))
-PY
-)"
-cp "${frozen_netlist}" "${D}/flow/.klt/synthesize/"
-if (cd "${SANDBOX}" && env -u REPO_ROOT -u DESIGN KLT="${R}/bin/klt-pinned" PATH="/usr/bin:/bin" \
-    "${D}/flow/run-corner-sweep.sh") &&
-  python3 - "${D}/flow" "${REPO_ROOT}/flow/par-modexp-corners.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-flow, fleet_path = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-fleet = json.loads(fleet_path.read_text())
-corners = fleet["pdk"]["rebuild_corners"]
-physical = {key: value for key, value in fleet.items() if key not in ("netlist", "pdk")}
-entries = json.loads((flow / "corner-sweep-results.json").read_text())
-assert [entry["corner"] for entry in entries] == corners == [
-    entry["response"]["pdk"]["corner"] for entry in entries]
-for entry in entries:
-    request = entry["response"]
-    assert entry["run_status"] == "ok"
-    assert {key: value for key, value in request.items() if key not in ("netlist", "pdk")} == physical
-    assert request["pdk"] == {"cell_library": fleet["pdk"]["cell_library"], "corner": entry["corner"]}
-    assert request["netlist"] == "../../.klt/synthesize/modexp_synth_tied.v"
-    tied = flow / ".klt" / "synthesize" / "modexp_synth_tied.v"
-    assert (flow / "corners" / entry["corner"] / request["netlist"]).resolve() == tied
-    assert tied.read_bytes() == (fleet_path.parent / fleet["netlist"]).resolve().read_bytes()
-PY
-then
-  ok "default P&R sweep requests equal the fleet corner request"
-else
-  no "default P&R sweep requests" "corner ids, netlist or physical inputs differ from flow/par-modexp-corners.json"
-fi
-
-# ...and those requests are byte-for-byte what the archived script issued --
-# the frozen copy under the superseded record's artifact directory is this
-# repo's own "before", so the parametrization changed no default request.
-# The archived script runs a bare `klt` from $PATH, so the stub is put there.
-F="${SANDBOX}/frozenrepo"
-mkdir -p "${F}/flow/.klt/synthesize" "${SANDBOX}/frozenbin"
-cp "${REPO_ROOT}/verification/records/place-and-route/artifacts/20260816-072918-d8eafca/run-corner-sweep.sh" "${F}/flow/"
-cp "${frozen_netlist}" "${F}/flow/.klt/synthesize/"
-cp "${R}/bin/klt-pinned" "${SANDBOX}/frozenbin/klt"
-fleet_corners="$(python3 - "${REPO_ROOT}/flow/par-modexp-corners.json" <<'PY'
-import json
-import sys
-
-print(" ".join(json.load(open(sys.argv[1]))["pdk"]["rebuild_corners"]))
-PY
-)"
-read -r -a fleet_corners <<< "${fleet_corners}"
-same=1
-if (cd "${SANDBOX}" && PATH="${SANDBOX}/frozenbin:/usr/bin:/bin" "${F}/flow/run-corner-sweep.sh"); then
-  for corner in "${fleet_corners[@]}"; do
-    cmp -s "${D}/flow/corners/${corner}/par-modexp.json" "${F}/flow/corners/${corner}/par-modexp.json" || same=0
-  done
-else
-  same=0
-fi
-if [ "${same}" -eq 1 ]; then
-  ok "default P&R sweep requests are byte-identical to the archived script's"
-else
-  no "default P&R sweep requests are byte-identical to the archived script's" \
-    "a request differs from the one the frozen run-corner-sweep.sh issues"
-fi
-
-# `--help` must not require a resolvable klt: the STA sweep's own documented
-# smoke check is `./flow/run-sta-corner-sweep.sh --help`, and it has to work on
-# a host with no klt installed. This is why the helper exposes functions rather
-# than resolving at source time.
-out="$(env -u KLT PATH="/usr/bin:/bin" "${REPO_ROOT}/flow/run-sta-corner-sweep.sh" --help 2>&1)"
-rc=$?
-if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'run-sta-corner-sweep.sh'; then
-  ok "run-sta-corner-sweep.sh --help works with no klt present"
-else
-  no "run-sta-corner-sweep.sh --help works with no klt present" "exit ${rc}"
-fi
-
-# The STA sweep's --help slices its header by the same sentinel (up to
-# `set -euo pipefail`) as the gate-level wrapper below, so the slice stops
-# BEFORE the shell setup line instead of printing it (issue #522). As below,
-# assert the slice reaches the END of the header: the flow/README.md pointer
-# ("Multi-corner STA of the committed layout") is its final block. The
-# section title is the anchor because `flow/README.md` is also named earlier,
-# in the -o option's text.
-out="$(env -u KLT PATH="/usr/bin:/bin" \
-  "${REPO_ROOT}/flow/run-sta-corner-sweep.sh" --help 2>&1)"
-rc=$?
-if [ "${rc}" -eq 0 ] \
-  && printf '%s' "${out}" | grep -q 'Multi-corner STA of the committed layout' \
-  && ! printf '%s' "${out}" | grep -q '^set -euo pipefail'; then
-  ok "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line"
-else
-  no "run-sta-corner-sweep.sh --help prints its full header, without the set -euo line" "exit ${rc}"
-fi
-
 # The gate-level Leg 1 wrapper's --help slices its header by sentinel (up to
 # `set -uo pipefail`), not by a hardcoded line range, so header edits cannot
 # silently truncate it again (issue #407). Assert the slice reaches the END of
@@ -321,7 +202,7 @@ else
 fi
 
 # The environment bootstrap's --help slices its header by the same sentinel
-# (up to `set -uo pipefail`) as the two runners above, not by a hardcoded line
+# (up to `set -uo pipefail`) as the runner above, not by a hardcoded line
 # range, so header edits cannot silently truncate it again (issue #526). As
 # above, assert the slice reaches the END of the header: the docs/environment.md
 # pointer is its final sentence.
@@ -335,40 +216,272 @@ else
   no "setup-env.sh --help prints its full header, without the set -uo line" "exit ${rc}"
 fi
 
-echo "-- shared klt pin (scripts/klt-pin.sh) --"
+echo "-- gate-level Leg 1 runner: one checked decode of the klt pdk find reply (issue #870) --"
 
-KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
-if [ -r "${KLT_PIN_FILE}" ]; then
+# The actual entry point end to end, with no PDK, simulator or real klt. A
+# `klt` stub answers `pdk find` from a file and records the arguments of the
+# `functional-verification` call it would otherwise run; a regenerator stub
+# records its arguments and writes the netlist; the venv's python3 is a
+# wrapper that logs its first argument before exec'ing the real interpreter,
+# so how many interpreter runs the reply costs is counted, not assumed; the
+# PDK is a tree of empty files. Before issue #870 the runner decoded the
+# reply twice, in two interpreter runs, and checked neither: a reply with a
+# usable path and no `version` printed a traceback, then linked and simulated.
+GL="${SANDBOX}/gatelevel"
+GLV="${GL}/verification/gate-level"
+mkdir -p "${GL}/scripts" "${GL}/rtl" "${GL}/.venv/bin" "${GL}/bin" "${GLV}"
+git -C "${GL}" init -q
+cp "${HELPER}" "${GL}/scripts/design-env.sh"
+cp "${REPO_ROOT}/verification/gate-level/run-gate-level-sim.sh" "${GLV}/"
+: > "${GL}/rtl/gadget.v"
+cat > "${GL}/.venv/bin/python3" <<STUB
+#!/bin/sh
+printf '%s\n' "\$1" >> "\${STUB_LOG}/python3.first-arg"
+exec "$(command -v python3)" "\$@"
+STUB
+cat > "${GL}/bin/klt" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$1" >> "${STUB_LOG}/klt.first-arg"
+if [ "$1" = pdk ] && [ "$2" = find ] && [ "$3" = --pdk ] && [ "$4" = sky130A ] \
+  && [ "$5" = --format ] && [ "$6" = json ]; then
+  cat "${STUB_REPLY}"
+  [ "${STUB_PDK_RC}" -eq 0 ] || echo "stub klt: no install provides sky130A" >&2
+  exit "${STUB_PDK_RC}"
+fi
+if [ "$1" = functional-verification ] && [ "$3" = --format ]; then
+  printf '%s\n' "$2" "$4" >> "${STUB_LOG}/sim.args"
+  exit 7
+fi
+exit 98
+STUB
+cat > "${GLV}/spice_to_verilog.py" <<'STUB'
+import os
+import sys
+from pathlib import Path
+
+with open(os.path.join(os.environ["STUB_LOG"], "regen.args"), "a") as log:
+    log.write("\n".join(sys.argv[1:]) + "\n")
+Path(sys.argv[3]).write_text("// stub netlist\n")
+STUB
+chmod +x "${GL}/.venv/bin/python3" "${GL}/bin/klt" "${GLV}/run-gate-level-sim.sh"
+
+# make_pdk <libs.ref>: the three PDK files the runner checks, as empty files
+make_pdk() {
+  local hd="$1/sky130_fd_sc_hd"
+  mkdir -p "${hd}/verilog" "${hd}/lef"
+  : > "${hd}/verilog/primitives.v"
+  : > "${hd}/verilog/sky130_fd_sc_hd.v"
+  : > "${hd}/lef/sky130_fd_sc_hd.lef"
+}
+# The two installed PDK trees the replies name: a path with a space, and one with a space and a
+# newline. Built once; the runner only reads them.
+GL_LIBS_SPACE="${GL}/pdk libs"
+GL_LIBS_NEWLINE="${GL}/pdk libs"$'\n'"ref"
+make_pdk "${GL_LIBS_SPACE}"
+make_pdk "${GL_LIBS_NEWLINE}"
+# run_gate_level <reply file> <klt pdk find exit> [runner options...]: the
+# sandbox's run-gate-level-sim.sh against the stubs, on a fresh scratch directory holding its
+# stdout and stderr and the stubs' logs. TMPDIR is a subdirectory of it, so a record file the
+# runner forgot to remove would show up there.
+run_gate_level() {
+  local reply="$1" pdk_rc="$2"; shift 2
+  rm -rf "${GL}/scratch"
+  mkdir -p "${GL}/scratch/tmp"
+  rm -f "${GLV}/pdk-primitives.v" "${GLV}/pdk-sky130_fd_sc_hd.v" "${GLV}/gadget_post_route.v"
+  env -u REPO_ROOT -u DESIGN -u KLT PATH="/usr/bin:/bin" KLT="${GL}/bin/klt" TMPDIR="${GL}/scratch/tmp" \
+    STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" \
+    "${GLV}/run-gate-level-sim.sh" "$@" > "${GL}/scratch/stdout" 2> "${GL}/scratch/stderr"
+}
+# gl_diff <what> <got> <wanted>: adds "what is <got>, wanted <wanted>" to the caller's why
+# unless the two are equal
+gl_diff() {
+  [ "$2" = "$3" ] || why="${why:+${why}; }$1 is $(printf '%q' "$2"), wanted $(printf '%q' "$3")"
+}
+# expect_gate_level_runs <label> <reply file> <libs.ref> <format> [runner options...]: a usable
+# reply carries the runner through to the simulator -- exit 7, the simulator stub's own status
+# -- with the path intact, after exactly one decode, with the netlist regenerated
+expect_gate_level_runs() {
+  local label="$1" reply="$2" libs_ref="$3" format="$4" rc why
+  shift 4
+  run_gate_level "${reply}" 0 "$@"; rc=$?
+  why=""
+  [ "${rc}" -eq 7 ] || why="exit ${rc}, wanted 7"
+  gl_diff "stdout" "$(cat "${GL}/scratch/stdout")" "== resolving sky130A PDK ==
+  libs.ref: ${libs_ref}
+  version:  stub v1
+  linked pdk-primitives.v, pdk-sky130_fd_sc_hd.v
+
+== regenerating gadget_post_route.v from the layout extraction ==
+
+== klt functional-verification (post-route gate-level) =="
+  gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" ""
+  gl_diff "klt calls" "$(cat "${GL}/scratch/klt.first-arg")" "pdk
+functional-verification"
+  gl_diff "simulator arguments" "$(cat "${GL}/scratch/sim.args" 2>/dev/null)" "${GLV}/request-gadget-gate-level.json
+${format}"
+  gl_diff "pdk-primitives.v" "$(readlink "${GLV}/pdk-primitives.v" 2>/dev/null)" \
+    "${libs_ref}/sky130_fd_sc_hd/verilog/primitives.v"
+  gl_diff "pdk-sky130_fd_sc_hd.v" "$(readlink "${GLV}/pdk-sky130_fd_sc_hd.v" 2>/dev/null)" \
+    "${libs_ref}/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v"
+  gl_diff "regenerator arguments" "$(cat "${GL}/scratch/regen.args" 2>/dev/null)" \
+    "${GL}/layout/lvs/gadget_layout_abstracted.spice
+${libs_ref}/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef
+${GLV}/gadget_post_route.v
+--report
+${GL}/layout/lvs/gadget_layout_extract_report.json
+--top
+gadget
+--check"
+  gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg")" "-c
+${GLV}/spice_to_verilog.py"
+  [ -z "$(ls -A "${GL}/scratch/tmp")" ] || why="${why:+${why}; }left a file in TMPDIR"
+  if [ -z "${why}" ]; then
+    ok "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)"
+  else
+    no "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)" "${why}"
+  fi
+}
+# expect_gate_level_stops <label> <reply file> <klt pdk find exit> <stderr>: the runner stops
+# after the lookup with exit 1 and exactly that stderr -- one diagnostic, klt's own line ahead of
+# the FATAL for a failed query -- before the PDK file checks, the links, the regeneration and
+# the simulator
+expect_gate_level_stops() {
+  local label="$1" reply="$2" pdk_rc="$3" want_err="$4" want_py="-c" rc why
+  [ "${pdk_rc}" -eq 0 ] || want_py=""
+  run_gate_level "${reply}" "${pdk_rc}"; rc=$?
+  why=""
+  [ "${rc}" -eq 1 ] || why="exit ${rc}, wanted 1"
+  gl_diff "stderr" "$(cat "${GL}/scratch/stderr")" "${want_err}"
+  gl_diff "stdout" "$(cat "${GL}/scratch/stdout")" "== resolving sky130A PDK =="
+  gl_diff "klt calls" "$(cat "${GL}/scratch/klt.first-arg")" "pdk"
+  gl_diff "interpreter runs" "$(cat "${GL}/scratch/python3.first-arg" 2>/dev/null)" "${want_py}"
+  [ ! -e "${GLV}/pdk-primitives.v" ] && [ ! -e "${GLV}/pdk-sky130_fd_sc_hd.v" ] \
+    || why="${why:+${why}; }linked the cell models"
+  [ ! -e "${GL}/scratch/regen.args" ] && [ ! -e "${GLV}/gadget_post_route.v" ] \
+    || why="${why:+${why}; }regenerated the netlist"
+  [ ! -e "${GL}/scratch/sim.args" ] || why="${why:+${why}; }reached the simulator"
+  [ -z "$(ls -A "${GL}/scratch/tmp")" ] || why="${why:+${why}; }left a file in TMPDIR"
+  if [ -z "${why}" ]; then
+    ok "${label}: exit 1 with one diagnostic, before the links, the regeneration and the simulator"
+  else
+    no "${label}: exit 1 with one diagnostic, before the links, the regeneration and the simulator" "${why}"
+  fi
+}
+
+# The generated `klt pdk find` reports, written in one interpreter run: the two
+# usable ones (reply-space.json, reply-newline.json), the one with no version,
+# and one per field and character Bash cannot be handed intact. The text ahead
+# of each bad character names the installed PDK tree, so a truncated path would
+# be linked.
+python3 - "${GL}" "${GL_LIBS_SPACE}" "${GL_LIBS_NEWLINE}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+out, space, newline = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+
+
+def write(name, libs_ref, version="stub v1"):
+    report = {"assets": {"libs_ref": libs_ref}}
+    if version is not None:
+        report["version"] = version
+    (out / name).write_text(json.dumps(report))
+
+
+write("reply-space.json", space)
+write("reply-newline.json", newline)
+write("reply-no-version.json", space, version=None)
+for kind, char in (("NUL", "\0"), ("surrogate", "\ud800")):
+    write(f"reply-libs_ref-{kind}.json", space + char + "suffix")
+    write(f"reply-version-{kind}.json", space, "stub v1" + char + "suffix")
+PY
+
+# The reply the issue found: a usable library path and no version. The PDK
+# tree exists, so only the reply can be what stops the runner.
+expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
+  "${GL}/reply-no-version.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
+printf '{not json' > "${GL}/reply-not-json.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a reply that is not JSON" \
+  "${GL}/reply-not-json.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: klt exited 0 without a JSON report on stdout -- run ./scripts/setup-env.sh.'
+printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-ref-not-a-path.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
+  "${GL}/reply-libs-ref-not-a-path.json" 0 \
+  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report names no `assets.libs_ref` -- run ./scripts/setup-env.sh.'
+# A field Bash cannot be handed intact.
+for bad in 'libs_ref NUL' 'version NUL' 'libs_ref surrogate' 'version surrogate'; do
+  read -r field kind <<< "${bad}"
+  name="${field}"
+  [ "${field}" = version ] || name="assets.${field}"
+  expect_gate_level_stops "run-gate-level-sim.sh: a reply with a ${kind} in ${name}" \
+    "${GL}/reply-${field}-${kind}.json" 0 \
+    'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
+done
+# A failed lookup keeps its own message, with klt's diagnosis passing through.
+: > "${GL}/reply-failed.json"
+expect_gate_level_stops "run-gate-level-sim.sh: a failed klt pdk find" \
+  "${GL}/reply-failed.json" 1 "stub klt: no install provides sky130A
+FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
+
+# A usable reply: the decoded path, spaces and newlines included, is what the
+# file checks, the links and the regeneration use, and the run ends with the
+# simulator's own exit status.
+expect_gate_level_runs "run-gate-level-sim.sh: a reply whose libs.ref has a space" \
+  "${GL}/reply-space.json" "${GL_LIBS_SPACE}" json
+expect_gate_level_runs "run-gate-level-sim.sh --format=text: a reply whose libs.ref has a space and a newline" \
+  "${GL}/reply-newline.json" "${GL_LIBS_NEWLINE}" text --format=text
+
+# Assert a pin file, sourced by itself in a clean shell (empty environment and
+# PATH), succeeds and sets its variable. The value lands in <result var> for the
+# fixtures further down, or the empty string on failure.
+# usage: expect_pin <pin file> <pin variable> <result var>
+expect_pin() {
+  local file="$1" var="$2" result="$3" out rc
+  local name="scripts/${file##*/} is side-effect-free and sets ${var}"
+  printf -v "${result}" '%s' ""
+  if [ ! -r "${file}" ]; then
+    no "${name}" "missing ${file}"
+    return
+  fi
   out="$(env -i PATH="" /bin/bash -c '
     set -euo pipefail
     . "$1"
-    printf "%s" "${KLT_VERSION:-}"
-  ' _ "${KLT_PIN_FILE}" 2>&1)"
+    printf "%s" "${!2:-}"
+  ' _ "${file}" "${var}" 2>&1)"
   rc=$?
   if [ "${rc}" -eq 0 ] && [ -n "${out}" ]; then
-    PINNED_KLT_VER="${out}"
-    ok "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION=${PINNED_KLT_VER}"
+    printf -v "${result}" '%s' "${out}"
+    ok "${name}=${out}"
   else
-    PINNED_KLT_VER=""
-    no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "exit ${rc}: ${out}"
+    no "${name}" "exit ${rc}: ${out}"
   fi
-else
-  PINNED_KLT_VER=""
-  no "scripts/klt-pin.sh is side-effect-free and sets KLT_VERSION" "missing ${KLT_PIN_FILE}"
-fi
+}
+
+echo "-- shared klt pin (scripts/klt-pin.sh) --"
+
+KLT_PIN_FILE="${REPO_ROOT}/scripts/klt-pin.sh"
+expect_pin "${KLT_PIN_FILE}" KLT_VERSION PINNED_KLT_VER
+
+# One sandbox copy of the repo for every consumer of the shared pins -- the
+# signoff driver here, the CI installers and setup-env.sh further down -- so
+# the pin files and their helper are set up once, and a case that leaves a pin
+# changed is seen by the cases after it. Each consumer keeps its own stubs.
+PIN_SB="${SANDBOX}/pin-repo"
+mkdir -p "${PIN_SB}/scripts"
+for shared in klt-pin.sh cocotb-pin.sh pin-env.sh; do
+  [ -r "${REPO_ROOT}/scripts/${shared}" ] && cp "${REPO_ROOT}/scripts/${shared}" "${PIN_SB}/scripts/"
+done
 
 # Sandbox signoff check: no PDK, no simulator; klt stub returns the committed
 # report with exit 3 so the version gate and byte comparison run end to end.
-SIGNOFF_SB="${SANDBOX}/signoff-repo"
-mkdir -p "${SIGNOFF_SB}/scripts" "${SIGNOFF_SB}/spec" "${SIGNOFF_SB}/verification/signoff/evidence"
-[ -r "${KLT_PIN_FILE}" ] && cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
-cp "${REPO_ROOT}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh"
-cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
-chmod +x "${SIGNOFF_SB}/verification/signoff/run-signoff.sh"
-cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${SIGNOFF_SB}/verification/signoff/tier-report.json"
-cp "${REPO_ROOT}/spec/modexp.md" "${SIGNOFF_SB}/spec/modexp.md"
+mkdir -p "${PIN_SB}/spec" "${PIN_SB}/verification/signoff/evidence"
+cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${PIN_SB}/verification/signoff/run-signoff.sh"
+chmod +x "${PIN_SB}/verification/signoff/run-signoff.sh"
+cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${PIN_SB}/verification/signoff/tier-report.json"
+cp "${REPO_ROOT}/spec/modexp.md" "${PIN_SB}/spec/modexp.md"
 for ev in modexp-spec-rows.json item-6-na-statement.json item-6-no-statistical-rows.md; do
-  cp "${REPO_ROOT}/verification/signoff/evidence/${ev}" "${SIGNOFF_SB}/verification/signoff/evidence/${ev}"
+  cp "${REPO_ROOT}/verification/signoff/evidence/${ev}" "${PIN_SB}/verification/signoff/evidence/${ev}"
 done
 
 STUB_KLT="${SANDBOX}/signoff-klt"
@@ -385,10 +498,15 @@ chmod +x "${STUB_KLT}"
 
 CHECK_VER="${PINNED_KLT_VER:-0.8.0}"
 
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+run_signoff_check() { # run-signoff.sh --check on the pin sandbox; $1 = the version the klt stub reports, $2... = words `env` gets ahead of the script, e.g. `-u KLT_VERSION`
+  local stub_ver="$1"
+  shift
+  env "$@" PATH="/usr/bin:/bin" KLT="${STUB_KLT}" \
+    STUB_KLT_VER="${stub_ver}" STUB_REPORT="${PIN_SB}/verification/signoff/tier-report.json" \
+    "${PIN_SB}/verification/signoff/run-signoff.sh" --check 2>&1
+}
+
+out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"
 rc=$?
 if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'OK: committed tier-report.json matches'; then
   ok "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator"
@@ -396,10 +514,7 @@ else
   no "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator" "exit ${rc}: ${out}"
 fi
 
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}.dev1+gdeadbeef" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
+out="$(run_signoff_check "${CHECK_VER}.dev1+gdeadbeef" -u KLT_VERSION)"
 rc=$?
 if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${CHECK_VER}"; then
   ok "run-signoff.sh --check rejects a dev build"
@@ -407,146 +522,62 @@ else
   no "run-signoff.sh --check rejects a dev build" "exit ${rc}: ${out}"
 fi
 
-# Synthetic release guaranteed to differ from the active pin (never a real bump target).
-BUMP_VER="99.${CHECK_VER}"
-printf 'KLT_VERSION="%s"\n' "${BUMP_VER}" > "${SIGNOFF_SB}/scripts/klt-pin.sh"
-out="$(env -u KLT_VERSION PATH="/usr/bin:/bin" \
-  KLT="${STUB_KLT}" STUB_KLT_VER="${CHECK_VER}" \
-  STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-  "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1)"
-rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${BUMP_VER}"; then
-  ok "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})"
-else
-  no "run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${BUMP_VER})" "exit ${rc}: ${out}"
-fi
-
-# Every entry point that reads a shared pin goes through one sourced helper,
-# scripts/pin-env.sh (issue #636), so a broken pin file stops each of them the
-# same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
-# runs -- even under a conflicting inherited version, which must be cleared
-# rather than stand in for the pin.
-# break_pin <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: break
-# the sandbox copy of that pin file that way, and print how to describe it
-break_pin() {
-  local file="$1/$2-pin.sh"
-  case "$4" in
-    missing)
-      rm -f "${file}"
-      printf 'is missing' ;;
-    unset)
-      grep -v "^$3=" "${REPO_ROOT}/scripts/$2-pin.sh" > "${file}"
-      printf 'declares no %s' "$3" ;;
-    empty)
-      printf '%s=""\n' "$3" > "${file}"
-      printf 'declares an empty %s' "$3" ;;
-  esac
-}
-# pin_fatal <scripts dir> <klt|cocotb> <variable> <missing|unset|empty>: the one
-# line an entry point prints, and nothing else, for that broken pin
-pin_fatal() {
-  case "$4" in
-    missing) printf 'FATAL: missing shared %s pin file %s' "$2" "$1/$2-pin.sh" ;;
-    *)       printf 'FATAL: %s did not define %s' "$1/$2-pin.sh" "$3" ;;
-  esac
-}
-run_signoff_check() { # run-signoff.sh --check on the sandbox, under a conflicting ambient KLT_VERSION
-  env PATH="/usr/bin:/bin" KLT_VERSION="0.0.0-ambient" KLT="${STUB_KLT}" \
-    STUB_KLT_VER="${CHECK_VER}" STUB_REPORT="${SIGNOFF_SB}/verification/signoff/tier-report.json" \
-    "${SIGNOFF_SB}/verification/signoff/run-signoff.sh" --check 2>&1
-}
-for fault in missing unset empty; do
-  what="$(break_pin "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")"
-  out="$(run_signoff_check)"; rc=$?
-  if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${SIGNOFF_SB}/scripts" klt KLT_VERSION "${fault}")" ]; then
-    ok "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line (ambient KLT_VERSION ignored)"
-  else
-    no "run-signoff.sh --check: scripts/klt-pin.sh ${what} -> exit 1 before klt with only its FATAL line" "exit ${rc}: ${out}"
-  fi
-  cp "${KLT_PIN_FILE}" "${SIGNOFF_SB}/scripts/klt-pin.sh"
-done
-
-mv "${SIGNOFF_SB}/scripts/pin-env.sh" "${SIGNOFF_SB}/scripts/pin-env.sh.away"
-out="$(run_signoff_check)"; rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
-  ok "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why"
-else
-  no "run-signoff.sh --check: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: ${out}"
-fi
-mv "${SIGNOFF_SB}/scripts/pin-env.sh.away" "${SIGNOFF_SB}/scripts/pin-env.sh"
-
 echo "-- shared cocotb pin (scripts/cocotb-pin.sh) --"
 
 COCOTB_PIN_FILE="${REPO_ROOT}/scripts/cocotb-pin.sh"
-if [ -r "${COCOTB_PIN_FILE}" ]; then
-  out="$(env -i PATH="" /bin/bash -c '
-    set -euo pipefail
-    . "$1"
-    printf "%s" "${COCOTB_VERSION:-}"
-  ' _ "${COCOTB_PIN_FILE}" 2>&1)"
-  rc=$?
-  if [ "${rc}" -eq 0 ] && [ -n "${out}" ]; then
-    PINNED_COCOTB_VER="${out}"
-    ok "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION=${PINNED_COCOTB_VER}"
-  else
-    PINNED_COCOTB_VER=""
-    no "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION" "exit ${rc}: ${out}"
-  fi
-else
-  PINNED_COCOTB_VER=""
-  no "scripts/cocotb-pin.sh is side-effect-free and sets COCOTB_VERSION" "missing ${COCOTB_PIN_FILE}"
-fi
+expect_pin "${COCOTB_PIN_FILE}" COCOTB_VERSION PINNED_COCOTB_VER
 
 # Pin-bump proof for every executable cocotb and klt install (issues #558,
 # #582, #596): setup-env.sh and the two shared CI installers,
 # scripts/install-cocotb.sh and scripts/install-klt.sh, run against a sandbox
 # copy of the pin files and of the one pin helper they source,
-# scripts/pin-env.sh, with stubbed python3/pip/sudo/klt that install
-# nothing and only echo their arguments. Bumping the sandbox's copy of one
-# pin file alone must move every recorded spec that names that package.
-# setup-env.sh reuses the sandbox's fake .venv, whose pip refuses the
-# klayout-tools install so the script stops right after both specs were
-# passed.
+# scripts/pin-env.sh, with stubbed python3/klt that install nothing and
+# only echo their arguments. Bumping the sandbox's copy of one pin file alone
+# must move every recorded spec that names that package. The sandbox's fake
+# .venv, which setup-env.sh reuses, holds nothing but its interpreter: pip is
+# reached through that (`-m pip`), never through a launcher, and it refuses the
+# klayout-tools install so the script stops right after both specs were passed.
 #
 # The workflow is read as text only -- never rebuilt into shell or executed:
 # each required CI job must invoke each shared installer exactly once (the
 # wiring), and it is the installers themselves the stubs exercise (the pin).
-PIN_SB="${SANDBOX}/pin-repo"
 COCOTB_INSTALLER="scripts/install-cocotb.sh"
 KLT_INSTALLER="scripts/install-klt.sh"
 CI_INSTALLERS=("${COCOTB_INSTALLER}" "${KLT_INSTALLER}")
 CI_JOBS=(cross-check signoff)
-PIN_ENTRY_POINTS=("${CI_INSTALLERS[@]}" "scripts/setup-env.sh")
-mkdir -p "${PIN_SB}/scripts" "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
-cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/klt-pin.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${PIN_SB}/scripts/"
-[ -r "${COCOTB_PIN_FILE}" ] && cp "${COCOTB_PIN_FILE}" "${PIN_SB}/scripts/"
+SIGNOFF_ENTRY_POINT="verification/signoff/run-signoff.sh"
+PIN_ENTRY_POINTS=("${SIGNOFF_ENTRY_POINT}" "${CI_INSTALLERS[@]}" "scripts/setup-env.sh")
+mkdir -p "${PIN_SB}/.venv/bin" "${PIN_SB}/stub-bin"
+cp "${REPO_ROOT}/scripts/setup-env.sh" "${PIN_SB}/scripts/"
 for installer in "${CI_INSTALLERS[@]}"; do
   [ -r "${REPO_ROOT}/${installer}" ] && cp "${REPO_ROOT}/${installer}" "${PIN_SB}/scripts/"
 done
 cat > "${PIN_SB}/stub-bin/python3" <<'EOF'
 #!/bin/sh
-# Echoes the pip arguments; answers the two probes setup-env.sh makes while
-# picking an interpreter, so no real interpreter is needed.
+# Echoes the pip arguments, then exits STUB_PIP_STATUS (default 0: the install
+# succeeds); answers the two probes setup-env.sh makes while picking an
+# interpreter, so no real interpreter is needed.
 case "${1:-}" in
   --version) echo "Python 3.13.0"; exit 0 ;;
-  -c) echo "3.13"; exit 0 ;;
+  -c) exit 0 ;;
 esac
 printf 'python3'
 printf ' %s' "$@"
 printf '\n'
+exit "${STUB_PIP_STATUS:-0}"
 EOF
-cat > "${PIN_SB}/.venv/bin/pip" <<'EOF'
+cat > "${PIN_SB}/.venv/bin/python3" <<'EOF'
 #!/bin/sh
-printf 'venv-pip'
+# The sandbox venv's interpreter, and the only executable in its bin/: there
+# is no pip launcher for setup-env.sh to reach for instead of `-m pip`.
+printf 'venv-python3'
 printf ' %s' "$@"
 printf '\n'
 case " $* " in *" klayout-tools=="*) exit 1 ;; esac
 exit 0
 EOF
-printf '#!/bin/sh\nexit 0\n' > "${PIN_SB}/stub-bin/sudo"
 printf '#!/bin/sh\necho "klt 0.0.0-stub"\n' > "${PIN_SB}/stub-bin/klt"
-chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/pip"
-cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
+chmod +x "${PIN_SB}/stub-bin/"* "${PIN_SB}/.venv/bin/python3"
 # Wiring: every required CI job invokes each shared installer exactly once,
 # as a command of its own inside a step's `run` value (inline or block scalar).
 # Only `run` values are scanned: block scalars under any other key (an `env`
@@ -556,9 +587,13 @@ cp "${PIN_SB}/.venv/bin/pip" "${PIN_SB}/.venv/bin/python3"
 # installer path and nothing else; any other line naming it (`echo <path>`,
 # `<path> && <path>`, ...) is reported as unsupported, so it can neither hide a
 # missing call nor pass as one. Quoting, `run:` spacing and block reindentation
-# do not matter.
-installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for each `run` command line naming that installer
-  awk -v inst="$2" '
+# do not matter. The required jobs (the arguments, in that order) are tallied in the
+# same pass and reported from the END block. awk exits non-zero without running
+# END when it cannot open the workflow, so that is reported too rather than
+# read as "no failures".
+wiring_failures() { # $1 = workflow file, $2 = installer, $3... = required jobs; prints each required job whose installer call is not exactly one plain command
+  local out rc
+  out="$(awk -v inst="$2" -v jobs="${*:3}" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function emit(line) {
       sub(/[[:space:]]#.*$/, "", line)
@@ -566,7 +601,7 @@ installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for e
       gsub(/["\x27]/, "", line)
       sub(/^[[:space:]]+/, "", line)
       sub(/[[:space:]]+$/, "", line)
-      print job, ((line == inst || line == "./" inst) ? "ok" : "bad")
+      if (line == inst || line == "./" inst) plain[job]++; else bad[job]++
     }
     /^[^ #]/ { injobs = ($0 ~ /^jobs:/); job = ""; blk = 0; next }
     !injobs { next }
@@ -588,46 +623,43 @@ installer_callers() { # $1 = workflow file, $2 = installer; "<job> ok|bad" for e
       if (rest ~ /:[[:space:]]*[|>][-+0-9]*$/) { blk = 1; blkcol = kc; blkrun = isrun; next }
       if (isrun) { v = rest; sub(/^run:[[:space:]]*/, "", v); emit(v) }
     }
-  ' "$1"
+    END {
+      n = split(jobs, required, " ")
+      for (i = 1; i <= n; i++) {
+        j = required[i]
+        if (bad[j]) printf "%s has %d line(s) naming %s that are not a plain invocation\n", j, bad[j], inst
+        else if (plain[j] != 1) printf "%s invokes %s %d times (want exactly 1)\n", j, inst, plain[j]
+      }
+    }
+  ' "$1")"; rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    printf 'cannot read workflow %s (awk exit %s)\n' "$1" "${rc}"
+  elif [ -n "${out}" ]; then
+    printf '%s\n' "${out}"
+  fi
 }
-wiring_failures() { # $1 = workflow file, $2 = installer; prints each required job whose installer call is not exactly one plain command
-  local job callers n bad
-  callers="$(installer_callers "$1" "$2")"
-  for job in "${CI_JOBS[@]}"; do
-    n="$(printf '%s\n' "${callers}" | grep -cx -- "${job} ok")"
-    bad="$(printf '%s\n' "${callers}" | grep -cx -- "${job} bad")"
-    if [ "${bad}" -ne 0 ]; then
-      printf '%s has %s line(s) naming %s that are not a plain invocation\n' "${job}" "${bad}" "$2"
-    elif [ "${n}" -ne 1 ]; then
-      printf '%s invokes %s %s times (want exactly 1)\n' "${job}" "$2" "${n}"
-    fi
-  done
-}
-run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables
-  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" \
+run_installer() { # $1 = a shared CI installer, run against the stubs under conflicting ambient pin variables; $2 = the status the stub python3 exits with after recording a pip command (default: 0)
+  ( cd "${PIN_SB}" && env -i PATH="${PIN_SB}/stub-bin:/usr/bin:/bin" STUB_PIP_STATUS="${2:-0}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "${PIN_SB}/$1" 2>&1 )
 }
-run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo (default: the pin sandbox), $2... = words `env` gets ahead of the script, e.g. `bash -O <option>` to run it with a shell option set (default: none, the script's own shebang)
-  local sb="${1:-${PIN_SB}}"
-  [ "$#" -gt 0 ] && shift
+run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo, $2... = words `env` gets ahead of the script, e.g. `bash -O <option>` to run it with a shell option set (default: none, the script's own shebang)
+  local sb="$1"
+  shift
   ( cd "${sb}" && env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
 }
-run_entry_point() { # $1 = a pin consumer under scripts/, run through the stubs under conflicting ambient pin variables
-  if [ "$1" = "scripts/setup-env.sh" ]; then run_setup_env; else run_installer "$1"; fi
+pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
+  printf '%s\n' "$2" | grep -E '^(python3|venv-python3) ' | grep -o -- "[^ ]*$1[^ ]*" | sort
 }
-cocotb_args() { # the cocotb pip argument(s) the stubs recorded in $1, one per line
-  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*cocotb[^ ]*' | sort
-}
-klt_args() { # the klayout-tools pip argument(s) the stubs recorded in $1, one per line
-  printf '%s\n' "$1" | grep -E '^(python3|venv-pip) ' | grep -o -- '[^ ]*klayout-tools[^ ]*' | sort
+ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
+  printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
 }
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
 for installer in "${CI_INSTALLERS[@]}"; do
-  bad="$(wiring_failures "${CI_YML}" "${installer}")"
+  bad="$(wiring_failures "${CI_YML}" "${installer}" "${CI_JOBS[@]}")"
   if [ -z "${bad}" ]; then
     ok "each of ci.yml jobs ${CI_JOBS[*]} invokes ${installer} exactly once"
   else
@@ -635,10 +667,15 @@ for installer in "${CI_INSTALLERS[@]}"; do
   fi
 done
 
-# Regression: fixed workflow fixtures (never edits of the real workflow, so a
-# formatting change to ci.yml cannot make a control a no-op). The target job
-# gets the variant's step; the other required jobs get the plain call.
-fixture_step() { # $1 = installer, $2 = variant; the target job's step lines
+# Regression: one fixed workflow fixture (never an edit of the real workflow,
+# so a formatting change to ci.yml cannot make a control a no-op), with one job
+# per command variant and, in each job, that variant's step for each installer.
+# Read once per installer, the rejected jobs must be exactly the rejected
+# variants: an accepted form that is flagged and a rejected form that passes
+# both change the list. The KLT installer's steps in the `plain` and `none`
+# jobs are swapped, so the two installers expect different lists and a parser
+# that reads the wrong installer's lines fails.
+fixture_step() { # $1 = installer, $2 = variant; that variant's step lines
   local inst="$1"
   case "$2" in
     plain)    printf '      - run: ./%s\n' "${inst}" ;;
@@ -655,108 +692,168 @@ fixture_step() { # $1 = installer, $2 = variant; the target job's step lines
     none)     printf '      - run: echo hi\n' ;;
   esac
 }
-wiring_fixture() { # $1 = installer, $2 = target job, $3 = variant; prints wiring_failures for the fixture
-  local f="${SANDBOX}/ci-fixture.yml" j
-  { printf 'name: ci\non: [push]\njobs:\n'
-    for j in "${CI_JOBS[@]}"; do
-      printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${j}"
-      if [ "${j}" = "$2" ]; then fixture_step "$1" "$3"; else fixture_step "$1" plain; fi
-    done
-  } > "${f}"
-  wiring_failures "${f}" "$1"
-}
-for installer in "${CI_INSTALLERS[@]}"; do
-  for job in "${CI_JOBS[@]}"; do
-    for v in plain spaced quoted bare block; do
-      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
-      if [ -z "${w}" ]; then ok "wiring check accepts ${job} with ${installer} as a '${v}' run step"
-      else no "wiring check accepts ${job} with ${installer} as a '${v}' run step" "got: ${w}"; fi
-    done
-    for v in echo twice twosteps envblock envinline comment none; do
-      w="$(wiring_fixture "${installer}" "${job}" "${v}")"
-      case "${w}" in
-        *"${job}"*) ok "wiring check rejects ${job} with a '${v}' ${installer} step" ;;
-        *) no "wiring check rejects ${job} with a '${v}' ${installer} step" "got: ${w:-<pass>}" ;;
-      esac
+WIRING_ACCEPTED=(plain spaced quoted bare block)
+WIRING_REJECTED=(echo twice twosteps envblock envinline comment none)
+WIRING_FIXTURE="${SANDBOX}/ci-fixture.yml"
+{ printf 'name: ci\non: [push]\njobs:\n'
+  for v in "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}"; do
+    printf '  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' "${v}"
+    for installer in "${CI_INSTALLERS[@]}"; do
+      form="${v}"
+      if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+        case "${v}" in plain) form=none ;; none) form=plain ;; esac
+      fi
+      fixture_step "${installer}" "${form}"
     done
   done
+} > "${WIRING_FIXTURE}"
+for installer in "${CI_INSTALLERS[@]}"; do
+  expected=("${WIRING_REJECTED[@]}")
+  # The swapped KLT steps: job `plain` is rejected and job `none` is accepted.
+  if [ "${installer}" = "${KLT_INSTALLER}" ]; then
+    expected=(plain "${WIRING_REJECTED[@]:0:${#WIRING_REJECTED[@]}-1}")
+  fi
+  w="$(wiring_failures "${WIRING_FIXTURE}" "${installer}" "${WIRING_ACCEPTED[@]}" "${WIRING_REJECTED[@]}")"
+  if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
+    ok "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms"
+  else
+    no "wiring check accepts the ${WIRING_ACCEPTED[*]} forms of ${installer} and rejects the ${WIRING_REJECTED[*]} forms" "got: ${w:-<pass>}"
+  fi
 done
 
 out="$(run_installer "${COCOTB_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
-  ok "${COCOTB_INSTALLER} (both CI jobs' install) records exactly cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
+if [ "${rc}" -eq 0 ] && [ "${out}" = "$(ci_pip_cmd "cocotb==${PINNED_COCOTB_VER}")" ]; then
+  ok "${COCOTB_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER} (COCOTB_VERSION from scripts/cocotb-pin.sh, ambient COCOTB_VERSION ignored)"
 else
-  no "${COCOTB_INSTALLER} records exactly cocotb==COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  no "${COCOTB_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check cocotb==${PINNED_COCOTB_VER}" \
+    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
 fi
 
-out="$(run_setup_env)"; rc=$?
-if [ "${rc}" -eq 1 ] && [ "$(cocotb_args "${out}")" = "cocotb==${PINNED_COCOTB_VER}" ]; then
-  ok "setup-env.sh installs cocotb at COCOTB_VERSION=${PINNED_COCOTB_VER} from scripts/cocotb-pin.sh"
-else
-  no "setup-env.sh installs cocotb at COCOTB_VERSION from scripts/cocotb-pin.sh" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
+# One bump case (issue #849). With every other sandbox pin file still the
+# repo's copy after the bump -- checked, not assumed -- it is the one
+# rewritten pin that the installer and setup-env.sh see moved, so the "only
+# scripts/<pin>-pin.sh edited" the case reports is a verified finding. The
+# klt case also runs the signoff check against the same bumped file, with its
+# stub still reporting $CHECK_VER, and requires that release to be rejected.
+# The pin file is put back as soon as the runs return, pass or fail, so no
+# later case starts from a leftover bump and neither bump case depends on
+# the other having run first.
+pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip package, $4 = variable, $5 = pinned release, $6 = bumped release
+  local installer="$1" pin="$2" package="$3" var="$4" pinned="$5" bumped="$6"
+  local other stale="" install_out install_rc setup_out setup_rc signoff_out signoff_rc signoff_name
+  printf '%s="%s"\n' "${var}" "${bumped}" > "${PIN_SB}/scripts/${pin}-pin.sh"
+  for other in "${PIN_SB}/scripts/"*-pin.sh; do
+    [ "${other}" = "${PIN_SB}/scripts/${pin}-pin.sh" ] || cmp -s "${other}" "${REPO_ROOT}/scripts/${other##*/}" || stale="${stale} scripts/${other##*/}"
+  done
+  install_out="$(run_installer "${installer}")"; install_rc=$?
+  setup_out="$(run_setup_env "${PIN_SB}")"; setup_rc=$?
+  if [ "${pin}" = klt ]; then
+    signoff_out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"; signoff_rc=$?
+  fi
+  cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+  if [ -z "${stale}" ] && [ "${install_rc}" -eq 0 ] && [ "$(pip_args "${package}" "${install_out}")" = "${package}==${bumped}" ] \
+    && [ "${setup_rc}" -eq 1 ] && [ "$(pip_args "${package}" "${setup_out}")" = "${package}==${bumped}" ]; then
+    ok "setup-env.sh and ${installer} track a ${var} bump (${pinned} -> ${bumped}, only scripts/${pin}-pin.sh edited)"
+  else
+    no "setup-env.sh and ${installer} track a ${var} bump" \
+      "installer exit ${install_rc}, setup exit ${setup_rc}, other pin files not at baseline:${stale:- none}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
+  fi
+  [ "${pin}" = klt ] || return 0
+  signoff_name="run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${bumped})"
+  if [ "${signoff_rc}" -eq 1 ] && printf '%s' "${signoff_out}" | grep -q "pinned to klayout-tools==${bumped}"; then
+    ok "${signoff_name}"
+  else
+    no "${signoff_name}" "exit ${signoff_rc}: ${signoff_out}"
+  fi
+}
 
 BUMPED_COCOTB_VER="99.${PINNED_COCOTB_VER}"
-printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${PIN_SB}/scripts/cocotb-pin.sh"
-install_out="$(run_installer "${COCOTB_INSTALLER}")"; install_rc=$?
-setup_out="$(run_setup_env)"; setup_rc=$?
-if [ "${install_rc}" -eq 0 ] && [ "$(cocotb_args "${install_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ] \
-  && [ "${setup_rc}" -eq 1 ] && [ "$(cocotb_args "${setup_out}")" = "cocotb==${BUMPED_COCOTB_VER}" ]; then
-  ok "setup-env.sh and ${COCOTB_INSTALLER} track a COCOTB_VERSION bump (${PINNED_COCOTB_VER} -> ${BUMPED_COCOTB_VER}, only scripts/cocotb-pin.sh edited)"
-else
-  no "setup-env.sh and the shared CI installer track a COCOTB_VERSION bump" \
-    "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
-fi
+pin_bump_case "${COCOTB_INSTALLER}" cocotb cocotb COCOTB_VERSION "${PINNED_COCOTB_VER}" "${BUMPED_COCOTB_VER}"
 
 echo "-- shared klt CI installer (scripts/install-klt.sh) --"
 
 out="$(run_installer "${KLT_INSTALLER}")"; rc=$?
-if [ "${rc}" -eq 0 ] && [ "$(klt_args "${out}")" = "klayout-tools==${PINNED_KLT_VER}" ] \
-  && [ "$(printf '%s\n' "${out}" | grep -E '^klt ')" = "klt 0.0.0-stub" ]; then
-  ok "${KLT_INSTALLER} (both CI jobs' install) records exactly klayout-tools==${PINNED_KLT_VER} (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored), then prints klt --version"
+if [ "${rc}" -eq 0 ] && [ "${out}" = "$(printf '%s\nklt 0.0.0-stub' "$(ci_pip_cmd "klayout-tools==${PINNED_KLT_VER}")")" ]; then
+  ok "${KLT_INSTALLER} (both CI jobs' install) exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub (KLT_VERSION from scripts/klt-pin.sh, ambient KLT_VERSION ignored)"
 else
-  no "${KLT_INSTALLER} records exactly klayout-tools==KLT_VERSION from scripts/klt-pin.sh, then prints klt --version" \
-    "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-fi
-
-if [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${PINNED_KLT_VER}" ]; then
-  ok "setup-env.sh installs klt at KLT_VERSION=${PINNED_KLT_VER} from scripts/klt-pin.sh"
-else
-  no "setup-env.sh installs klt at KLT_VERSION from scripts/klt-pin.sh" "exit ${setup_rc}: $(printf '%s' "${setup_out}" | tail -3 | tr '\n' '|')"
+  no "${KLT_INSTALLER} exits 0 and its whole stub transcript is python3 -m pip install --disable-pip-version-check klayout-tools==${PINNED_KLT_VER}, then klt 0.0.0-stub" \
+    "exit ${rc}: $(printf '%s' "${out}" | tr '\n' '|')"
 fi
 
 BUMPED_KLT_VER="99.${PINNED_KLT_VER}"
-printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${PIN_SB}/scripts/klt-pin.sh"
-install_out="$(run_installer "${KLT_INSTALLER}")"; install_rc=$?
-setup_out="$(run_setup_env)"; setup_rc=$?
-if [ "${install_rc}" -eq 0 ] && [ "$(klt_args "${install_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ] \
-  && [ "${setup_rc}" -eq 1 ] && [ "$(klt_args "${setup_out}")" = "klayout-tools==${BUMPED_KLT_VER}" ]; then
-  ok "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump (${PINNED_KLT_VER} -> ${BUMPED_KLT_VER}, only scripts/klt-pin.sh edited)"
-else
-  no "setup-env.sh and ${KLT_INSTALLER} track a KLT_VERSION bump" \
-    "installer exit ${install_rc}, setup exit ${setup_rc}: $(printf '%s\n%s' "${install_out}" "${setup_out}" | tail -3 | tr '\n' '|')"
-fi
+pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER}" "${BUMPED_KLT_VER}"
 
-# The same proof for the installers and setup-env.sh as for the signoff driver
-# above: each stops at a broken pin before any stubbed tool runs. Each entry
-# names "<entry point> <pin> <variable>" for every pin that entry point reads.
-for entry in "scripts/install-klt.sh klt KLT_VERSION" \
-             "scripts/install-cocotb.sh cocotb COCOTB_VERSION" \
-             "scripts/setup-env.sh klt KLT_VERSION" \
-             "scripts/setup-env.sh cocotb COCOTB_VERSION"; do
-  read -r entry_point pin var <<< "${entry}"
-  for fault in missing unset empty; do
-    what="$(break_pin "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")"
-    out="$(run_entry_point "${entry_point}")"; rc=$?
-    if [ "${rc}" -eq 1 ] && [ "${out}" = "$(pin_fatal "${PIN_SB}/scripts" "${pin}" "${var}" "${fault}")" ]; then
-      ok "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line (ambient ${var} ignored)"
-    else
-      no "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
-    fi
-    cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
-  done
+# Both installers install through pin_env_ci_install, the one CI pip step in
+# scripts/pin-env.sh (issue #856), so pip's failure is the installer's: when
+# pip refuses the install, each exits with pip's status -- 3 here, not the
+# FATAL 1 of a broken pin -- after that one command and before anything else,
+# klt's version probe included, runs.
+for entry in "scripts/install-cocotb.sh cocotb==${PINNED_COCOTB_VER}" \
+             "scripts/install-klt.sh klayout-tools==${PINNED_KLT_VER}"; do
+  read -r installer requirement <<< "${entry}"
+  # 3 is a status no FATAL path uses
+  out="$(run_installer "${installer}" 3)"; rc=$?
+  if [ "${rc}" -eq 3 ] && [ "${out}" = "$(ci_pip_cmd "${requirement}")" ]; then
+    ok "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it"
+  else
+    no "${installer}: pip refuses the install -> exit 3 with only that one command recorded, nothing run after it" \
+      "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  fi
 done
 
+# Every entry point that reads a shared pin goes through one sourced helper,
+# scripts/pin-env.sh (issue #636), so a broken pin file stops each of them the
+# same way: exit 1, that one FATAL line and nothing else -- no stubbed tool
+# runs -- even under a conflicting inherited version, which must be cleared
+# rather than stand in for the pin. The signoff driver, the installers and
+# setup-env.sh share the pin sandbox and keep their own stubs. Each broken state
+# of a pin is prepared once and every entry point that reads that pin is run
+# against it; the pin is restored after its last fault.
+run_entry_point() { # $1 = a pin consumer, run through its own stubs under conflicting ambient pin variables
+  case "$1" in
+    "${SIGNOFF_ENTRY_POINT}") run_signoff_check "${CHECK_VER}" KLT_VERSION="0.0.0-ambient" ;;
+    scripts/setup-env.sh)    run_setup_env "${PIN_SB}" ;;
+    *)                       run_installer "$1" ;;
+  esac
+}
+broken_pin_cases() { # $1 = pin (klt|cocotb), $2 = variable, $3... = every entry point that reads that pin
+  local pin="$1" var="$2" fault file what want entry_point out rc
+  shift 2
+  file="${PIN_SB}/scripts/${pin}-pin.sh"
+  for fault in missing unset empty; do
+    # break the sandbox copy that way; want is the one line an entry point
+    # prints, and nothing else, for that broken pin
+    want="FATAL: ${file} did not define ${var}"
+    case "${fault}" in
+      missing)
+        rm -f "${file}"
+        what="is missing"
+        want="FATAL: missing shared ${pin} pin file ${file}" ;;
+      unset)
+        grep -v "^${var}=" "${REPO_ROOT}/scripts/${pin}-pin.sh" > "${file}"
+        what="declares no ${var}" ;;
+      empty)
+        printf '%s=""\n' "${var}" > "${file}"
+        what="declares an empty ${var}" ;;
+    esac
+    for entry_point in "$@"; do
+      out="$(run_entry_point "${entry_point}")"; rc=$?
+      if [ "${rc}" -eq 1 ] && [ "${out}" = "${want}" ]; then
+        ok "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line (ambient ${var} ignored)"
+      else
+        no "${entry_point}: scripts/${pin}-pin.sh ${what} -> exit 1 before any tool with only its FATAL line" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+      fi
+    done
+  done
+  cp "${REPO_ROOT}/scripts/${pin}-pin.sh" "${PIN_SB}/scripts/"
+}
+KLT_PIN_CONSUMERS=("${SIGNOFF_ENTRY_POINT}" "${KLT_INSTALLER}" scripts/setup-env.sh)
+COCOTB_PIN_CONSUMERS=("${COCOTB_INSTALLER}" scripts/setup-env.sh)
+broken_pin_cases klt KLT_VERSION "${KLT_PIN_CONSUMERS[@]}"
+broken_pin_cases cocotb COCOTB_VERSION "${COCOTB_PIN_CONSUMERS[@]}"
+
+# The helper itself must travel with each of them: with scripts/pin-env.sh
+# gone from the sandbox, each stops with exit 1 and says why.
 mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
 for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
   out="$(run_entry_point "${entry_point}")"; rc=$?
@@ -768,68 +865,298 @@ for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
 done
 mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 
+echo "-- setup-env.sh launcher selection --"
+
+# The probe's exit status picks the interpreter: Python 3.6 through 3.13
+# (issue #1274). PATH holds only the case's launcher stubs and `dirname`, so no
+# host interpreter can be picked up. Each stub runs the probe it is handed on
+# the real python3 with sys.version_info replaced by the stub's own version, so
+# the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
+# the first provisioning step (pip follows it): the stub records it and fails,
+# which stops the script there. The sandbox path contains a space, so an
+# unquoted expansion of the selected interpreter cannot pass, and a backslash,
+# so neither can a stub that records the venv call with an `echo` that expands
+# it. REAL_PY is the interpreter itself, not `command -v python3`: that can be a
+# shim whose shebang needs tools the stripped PATH does not have.
+LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
+LAUNCH_VENV_LOG="${LAUNCH_SB}/venv-log"
+REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
+mkdir -p "${LAUNCH_SB}/scripts"
+cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
+  "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${LAUNCH_SB}/scripts/"
+launcher_stub() { # $1 = path, $2 = version it reports (major.minor), or `broken` for a probe that always fails
+  local probe
+  if [ "$2" = broken ]; then
+    probe='exit 1'
+  else
+    probe="exec \"${REAL_PY}\" -c 'import sys; sys.version_info = (${2%.*}, ${2#*.}, 0); exec(sys.argv[1])' \"\$2\""
+  fi
+  cat > "$1" <<EOF
+#!/bin/sh
+case "\${1:-}" in
+  --version) echo "Python $2.0"; exit 0 ;;
+  -c) ${probe} ;;
+esac
+printf '%s\\n' "\$0 \$*" >> "${LAUNCH_VENV_LOG}"
+exit 1
+EOF
+  chmod +x "$1"
+}
+check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: none), $3... = name=version stubs, the only interpreters on PATH
+  local label="$1" want="$2" bin spec out rc venv_log picked_version="" good=0
+  shift 2
+  bin="$(mktemp -d "${LAUNCH_SB}/bin.XXXXXX")" || exit 1
+  : > "${LAUNCH_VENV_LOG}"
+  ln -s "$(command -v dirname)" "${bin}/dirname"
+  for spec in "$@"; do
+    launcher_stub "${bin}/${spec%%=*}" "${spec#*=}"
+    [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
+  done
+  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}" HOME="${LAUNCH_SB}" \
+    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1)"; rc=$?
+  venv_log="$(cat "${LAUNCH_VENV_LOG}")"
+  if [ -z "${want}" ]; then
+    [ -z "${venv_log}" ] &&
+      printf '%s' "${out}" | grep -q 'FATAL: no Python <= 3.13 interpreter found' && good=1
+  else
+    [ "${venv_log}" = "${bin}/${want} -m venv ${LAUNCH_SB}/.venv" ] &&
+      printf '%s' "${out}" | grep -qF "python3: Python ${picked_version}.0 (${bin}/${want})" && good=1
+  fi
+  if [ "${rc}" -eq 1 ] && [ "${good}" -eq 1 ]; then
+    ok "setup-env.sh ${label}"
+  else
+    no "setup-env.sh ${label}" "exit ${rc}, venv: ${venv_log:-<none>} | $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+  fi
+}
+for version in 2.7 3.0 3.5 3.14 4.0; do
+  check_launcher "rejects a lone Python ${version} before provisioning" "" "python3=${version}"
+done
+for version in 3.6 3.13; do
+  check_launcher "selects a lone Python ${version}" python3 "python3=${version}"
+done
+check_launcher "selects the first compatible launcher after failed probes" python3.11 \
+  python3.13=broken python3.12=3.14 python3.11=3.11 python3.10=3.10 python3=3.12
+
 echo "-- setup-env.sh pip retry hint --"
 
-# When setup-env.sh's package install fails it prints a command to re-run for
-# pip's own diagnostics (issue #692). That command has to reproduce the failed
-# install: the same venv pip, the same exact requirements, only `--quiet`
-# dropped. The hint is executed here rather than pattern-matched, so what is
-# compared is what an operator pasting it would actually run. The sandbox path
-# contains a space, so an unescaped pip path cannot pass, and a backslash, so
-# neither can an escaped one that is printed through something that expands
-# backslashes again (the xpg_echo case below). This sandbox's stub pip reports
-# its own path, so some other pip cannot stand in for the venv's, and its
-# argument count, so the requirements cannot arrive joined into one argument:
-# the space-joined line it prints would read the same either way.
+# When one of setup-env.sh's package installs fails it prints a command to
+# re-run for pip's own diagnostics (issue #692). That command has to reproduce
+# the failed install: the venv's own interpreter (`VENV_PY -m pip`), the same
+# exact requirements, only `--quiet` dropped (issue #884). The hint is executed
+# here rather than pattern-matched, so what is compared is what an operator
+# pasting it would actually run. The sandbox path contains a space, so an
+# unescaped interpreter path cannot pass, and a backslash, so neither can an
+# escaped one that is printed through something that expands backslashes again
+# (the xpg_echo case below). The sandbox venv's interpreter is the only
+# executable in its bin: a setup-env.sh that reached for a pip launcher would
+# stop on a missing file instead. The stub reports its own path, so some other
+# interpreter cannot stand in for the venv's, and its argument count, so the
+# requirements cannot arrive joined into one argument: the space-joined line it
+# prints would read the same either way.
 RETRY_SB="${SANDBOX}/retry\\path repo"
-RETRY_PIP="${RETRY_SB}/.venv/bin/pip"
+RETRY_PY="${RETRY_SB}/.venv/bin/python3"
 PINNED_CIEL_VER="$(sed -n 's/^CIEL_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
-mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin"
+PINNED_YOWASP_VER="$(sed -n 's/^YOWASP_YOSYS_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
-cp -R "${PIN_SB}/stub-bin" "${RETRY_SB}/"
-cat > "${RETRY_PIP}" <<'EOF'
+cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
+# The venv's interpreter: every invocation is transcribed and succeeds, except
+# a pip install naming the package in STUB_PIP_REFUSE, which exits 1. Each
+# setup run and each replay of its printed retry selects that package itself.
+cat > "${RETRY_PY}" <<'EOF'
 #!/bin/sh
-printf 'pip[%s] %d args:' "$0" "$#"
+printf 'python3[%s] %d args:' "$0" "$#"
 printf ' %s' "$@"
 printf '\n'
-case " $* " in *" klayout-tools=="*) exit 1 ;; esac
+case " $* " in *" ${STUB_PIP_REFUSE}=="*) exit 1 ;; esac
 exit 0
 EOF
-chmod +x "${RETRY_PIP}"
-cp "${RETRY_PIP}" "${RETRY_SB}/.venv/bin/python3"
-check_retry_hint() { # $1 = case label, $2 = klt release, $3 = cocotb release the sandbox's pin files declare, $4... = run_setup_env's extra `env` words
-  local label="$1" reqs out rc install_line retry_cmd retry_out retry_rc
-  reqs="klayout-tools==$2 cocotb==$3 ciel==${PINNED_CIEL_VER}"
-  shift 3
-  out="$(run_setup_env "${RETRY_SB}" "$@")"; rc=$?
-  install_line="$(printf '%s\n' "${out}" | grep -F -- "pip[${RETRY_PIP}] " | grep -F -- 'klayout-tools==')"
-  if [ "${rc}" -eq 1 ] && [ "${install_line}" = "pip[${RETRY_PIP}] 5 args: install --quiet ${reqs}" ]; then
-    ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails"
+chmod +x "${RETRY_PY}"
+venv_python_call() { # $... = one invocation of the venv's interpreter; the line the stub prints for it
+  printf 'python3[%s] %d args:' "${RETRY_PY}" "$#"
+  printf ' %s' "$@"
+  printf '\n'
+}
+venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of the venv's interpreter it shows, in order -- the lines that are the stub's transcript, not a message quoting one
+  local line
+  while IFS= read -r line; do
+    case "${line}" in "python3[${RETRY_PY}] "*) printf '%s\n' "${line}" ;; esac
+  done <<< "$1"
+}
+capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the retry sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
+  RETRY_OUT="$(run_setup_env "${RETRY_SB}" "$@")"; RETRY_RC=$?
+}
+capture_pip_run() { # $1 = the package whose install the sandbox stub refuses (the install under test), $2... = as for capture_retry_run; also leaves that package in RETRY_REFUSED and the run's venv interpreter lines in RETRY_CALLS
+  RETRY_REFUSED="$1"; shift
+  capture_retry_run "STUB_PIP_REFUSE=${RETRY_REFUSED}" "$@"
+  RETRY_CALLS="$(venv_python_calls "${RETRY_OUT}")"
+}
+check_venv_python_calls() { # $1 = case label, $2... = the invocations of the venv's interpreter the captured run must show, in order and no others, each as the stub transcribes it
+  local label="$1" want; shift
+  want="$(printf '%s\n' "$@")"
+  if [ "${RETRY_CALLS}" = "${want}" ]; then
+    ok "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher"
   else
-    no "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv pip and exits 1 when that fails" \
-      "exit ${rc}, install: ${install_line:-<none>}"
+    no "setup-env.sh (${label}) reaches pip only as the venv's Python -m pip, launcher or no launcher" \
+      "got: $(printf '%s' "${RETRY_CALLS}" | tr '\n' '|') | want: $(printf '%s' "${want}" | tr '\n' '|')"
+  fi
+}
+check_retry_hint() { # $1 = case label, $2... = the refused install's exact requirements, one per argument; checks the captured run and replays its printed retry with the same refusal
+  local label="$1" reqs quiet_line retry_line install_line retry_cmd retry_out retry_rc
+  shift
+  reqs="$*"
+  # What the stub transcribes when setup-env.sh runs the install (--quiet, so
+  # pip's diagnostics are hidden) and when the printed retry re-runs it.
+  quiet_line="$(venv_python_call -m pip install --quiet "$@")"
+  retry_line="$(venv_python_call -m pip install "$@")"
+  install_line="$(printf '%s\n' "${RETRY_CALLS}" | grep -F -- "${RETRY_REFUSED}==")"
+  if [ "${RETRY_RC}" -eq 1 ] && [ "${install_line}" = "${quiet_line}" ]; then
+    ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails"
+  else
+    no "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails" \
+      "exit ${RETRY_RC}, install: ${install_line:-<none>}"
   fi
   # The command is the line the script prints right after its "re-run" pointer.
-  retry_cmd="$(printf '%s\n' "${out}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
-  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
-  if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "pip[${RETRY_PIP}] 4 args: install ${reqs}" ]; then
-    ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet"
+  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
+  retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${RETRY_REFUSED}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
+  if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
+    ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
   else
-    no "setup-env.sh (${label}) prints a retry command that re-runs that install with the same pip and requirements, minus --quiet" \
+    no "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet" \
       "printed: ${retry_cmd:-<none>} | ran as (exit ${retry_rc}): ${retry_out:-<no output>}"
   fi
 }
 cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
-check_retry_hint "pinned releases" "${PINNED_KLT_VER}" "${PINNED_COCOTB_VER}"
+klt_reqs=("klayout-tools==${PINNED_KLT_VER}" "cocotb==${PINNED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}")
+capture_pip_run klayout-tools
+check_venv_python_calls "pinned releases" \
+  "$(venv_python_call -m pip install --quiet --upgrade pip)" \
+  "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")"
+check_retry_hint "pinned releases" "${klt_reqs[@]}"
 # The same install with the script's `echo` expanding backslash escapes
 # (bash's `xpg_echo`: on by an exported BASHOPTS, or in a bash built with it as
 # the default). %q's escaping has to reach the terminal as %q produced it; an
-# `echo` that halves the path's doubled backslash prints a command naming a
-# pip that does not exist.
-check_retry_hint "pinned releases, xpg_echo on" "${PINNED_KLT_VER}" "${PINNED_COCOTB_VER}" bash -O xpg_echo
+# `echo` that halves the path's doubled backslash prints a command naming an
+# interpreter that does not exist.
+capture_pip_run klayout-tools bash -O xpg_echo
+check_retry_hint "pinned releases, xpg_echo on" "${klt_reqs[@]}"
+# The second install, the pinned Yosys wheel, prints its retry the same way.
+yowasp_reqs=("yowasp-yosys==${PINNED_YOWASP_VER}")
+capture_pip_run yowasp-yosys
+check_venv_python_calls "pinned Yosys wheel" \
+  "$(venv_python_call -m pip install --quiet --upgrade pip)" \
+  "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
+  "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
+check_retry_hint "pinned Yosys wheel" "${yowasp_reqs[@]}"
+capture_pip_run yowasp-yosys bash -O xpg_echo
+check_retry_hint "pinned Yosys wheel, xpg_echo on" "${yowasp_reqs[@]}"
 printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
 printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
-check_retry_hint "both pin files bumped" "${BUMPED_KLT_VER}" "${BUMPED_COCOTB_VER}"
+capture_pip_run klayout-tools
+check_retry_hint "both pin files bumped" \
+  "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
+
+echo "-- setup-env.sh PDK fetch and its retry hint --"
+
+# The PDK stage's manual retry has to be the fetch that failed: the same
+# executable and the same arguments, word for word (issue #1017). The retry
+# sandbox is reused, so the venv and the default PDK root (under HOME) both
+# carry its space and backslash. Every install now succeeds, and the stub
+# answers the Yosys identity probe with the pinned digest, so setup-env.sh
+# reaches the fetch. The ciel stub records its argv, one word per line.
+PINNED_WASM_SHA="$(sed -n 's/^YOWASP_YOSYS_WASM_SHA256="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+PINNED_PDK_REV="$(sed -n 's/^CIEL_SKY130_VERSION="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+PINNED_PDK_FAMILY="$(sed -n 's/^CIEL_PDK_FAMILY="\(.*\)"$/\1/p' "${REPO_ROOT}/scripts/setup-env.sh")"
+CIEL_LOG="${SANDBOX}/ciel-argv"
+cat > "${RETRY_PY}" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = "-" ]; then
+  cat >/dev/null
+  printf 'OK\tstub.wasm\t%s\n' '${PINNED_WASM_SHA}'
+fi
+exit 0
+EOF
+printf '#!/bin/sh\necho "Yosys stub"\n' > "${RETRY_SB}/.venv/bin/yowasp-yosys"
+chmod +x "${RETRY_PY}" "${RETRY_SB}/.venv/bin/yowasp-yosys"
+ciel_stub() { # $1 = exit status, $2... = shell commands run before exiting
+  local rc="$1"; shift
+  {
+    printf '#!/bin/sh\n'
+    printf '{ printf "%%s\\n" "$0" "$@"; } > "%s"\n' "${CIEL_LOG}"
+    printf '%s\n' "$@"
+    printf 'exit %s\n' "${rc}"
+  } > "${RETRY_SB}/.venv/bin/ciel"
+  chmod +x "${RETRY_SB}/.venv/bin/ciel"
+}
+want_ciel_argv="$(printf '%s\n' "${RETRY_SB}/.venv/bin/ciel" enable \
+  --pdk-root "${RETRY_SB}/.ciel" --pdk-family "${PINNED_PDK_FAMILY}" \
+  -l sky130_fd_pr -l sky130_fd_sc_hd "${PINNED_PDK_REV}")"
+
+ciel_stub 23
+for xpg in off on; do
+  : > "${CIEL_LOG}"
+  if [ "${xpg}" = on ]; then capture_retry_run bash -O xpg_echo; else capture_retry_run; fi
+  first_argv="$(cat "${CIEL_LOG}")"
+  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /or run manually:/ { hint = 1 }')"
+  : > "${CIEL_LOG}"
+  ( cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" ) >/dev/null 2>&1; retry_rc=$?
+  retry_argv="$(cat "${CIEL_LOG}")"
+  if [ "${RETRY_RC}" -eq 1 ] && [ "${first_argv}" = "${want_ciel_argv}" ] &&
+     [ "${retry_rc}" -eq 23 ] && [ "${retry_argv}" = "${first_argv}" ]; then
+    ok "setup-env.sh (xpg_echo ${xpg}) exits 1 on a failed PDK fetch and prints a retry that re-runs it word for word"
+  else
+    no "setup-env.sh (xpg_echo ${xpg}) exits 1 on a failed PDK fetch and prints a retry that re-runs it word for word" \
+      "exit ${RETRY_RC}, retry exit ${retry_rc}, printed: ${retry_cmd:-<none>} | fetched with: $(printf '%s' "${first_argv}" | tr '\n' '|') | retried with: $(printf '%s' "${retry_argv}" | tr '\n' '|')"
+  fi
+done
+
+# A fetch that succeeds is still checked against the pin. Each case gets its own
+# PDK root, and its stub builds the tree under the --pdk-root it was handed ($3).
+check_pdk_tree() { # $1 = case label, $2 = PDK root name, $3 = text the output must contain, $4... = shell commands the succeeding ciel stub runs
+  local label="$1" root="${SANDBOX}/$2" want_text="$3"; shift 3
+  ciel_stub 0 "$@"
+  capture_retry_run "PDK_ROOT=${root}"
+  # The exit status also reflects the later tool probes, so a good tree is
+  # judged by its message alone.
+  if printf '%s' "${RETRY_OUT}" | grep -qF -- "${want_text}" &&
+     { [ "${want_text#sky130A ready}" != "${want_text}" ] || [ "${RETRY_RC}" -eq 1 ]; }; then
+    ok "setup-env.sh (${label}) is reported after a successful fetch"
+  else
+    no "setup-env.sh (${label}) is reported after a successful fetch" \
+      "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -8 | tr '\n' '|')"
+  fi
+}
+make_cells='mkdir -p "$3/sky130A/libs.ref/sky130_fd_sc_hd"'
+write_pin="echo 'open_pdks ${PINNED_PDK_REV}' > \"\$3/sky130A/SOURCES\""
+check_pdk_tree "no SOURCES" pdk-no-sources 'SOURCES not found' "${make_cells}"
+check_pdk_tree "wrong PDK revision" pdk-wrong-rev 'PDK revision mismatch' "${make_cells}" \
+  'echo "open_pdks 0000000" > "$3/sky130A/SOURCES"'
+check_pdk_tree "no standard cells" pdk-no-cells 'standard-cell library is required' \
+  'mkdir -p "$3/sky130A"' "${write_pin}"
+check_pdk_tree "pinned tree" pdk-good 'sky130A ready under' "${make_cells}" "${write_pin}"
+
+echo "-- this suite's own sandbox --"
+
+# Re-run this suite with a failing mktemp, from a disposable directory: it must
+# stop with that directory intact. The child skips this check, so a lost guard
+# cannot recurse.
+if [ -z "${DESIGN_ENV_SUITE_CHILD:-}" ]; then
+  mkdir -p "${SANDBOX}/no-mktemp/bin" "${SANDBOX}/no-mktemp/cwd"
+  printf '#!/bin/sh\nexit 1\n' > "${SANDBOX}/no-mktemp/bin/mktemp"
+  chmod +x "${SANDBOX}/no-mktemp/bin/mktemp"
+  : > "${SANDBOX}/no-mktemp/cwd/sentinel"
+  child="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
+  ( cd "${SANDBOX}/no-mktemp/cwd" &&
+      DESIGN_ENV_SUITE_CHILD=1 REPO_ROOT="${REPO_ROOT}" \
+      PATH="${SANDBOX}/no-mktemp/bin:${PATH}" bash "${child}" ) >/dev/null 2>&1
+  rc=$?
+  if [ "${rc}" -ne 0 ] && [ -f "${SANDBOX}/no-mktemp/cwd/sentinel" ]; then
+    ok "a failed mktemp exits nonzero and leaves the caller's directory alone"
+  else
+    no "a failed mktemp exits nonzero and leaves the caller's directory alone" \
+      "exit ${rc}; sentinel $([ -f "${SANDBOX}/no-mktemp/cwd/sentinel" ] && echo kept || echo DELETED)"
+  fi
+fi
 
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"

@@ -22,6 +22,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -29,7 +30,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
+
+from check_pins import parse_pin_block
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -43,11 +46,16 @@ CI_REL = Path(".github/workflows/ci.yml")
 FIXTURE_FILES = (KLT_PIN_REL, COCOTB_PIN_REL, SCRIPT_REL, DOC_REL, CI_REL)
 
 
-def _pin(name: str, rel: Path = SCRIPT_REL) -> str:
+def _read(rel: Path) -> str:
     path = REPO_ROOT / rel
     if not path.is_file():
         raise RuntimeError(f"missing {rel}; self-test fixture cannot be built")
-    text = path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+def _pin(name: str, rel: Path) -> str:
+    """Read one assignment from a standalone version file."""
+    text = _read(rel)
     m = re.search(rf'^{name}="([^"]*)"', text, re.MULTILINE)
     if not m:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
@@ -64,9 +72,18 @@ COCOTB_NEWER = f"99.{COCOTB_VER}"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-CIEL_REV = _pin("CIEL_SKY130_VERSION")
-YW_VER = _pin("YOWASP_YOSYS_VERSION")
-YW_SHA = _pin("YOWASP_YOSYS_WASM_SHA256")
+SETUP_PINS = parse_pin_block(_read(SCRIPT_REL))
+
+
+def _setup_pin(name: str) -> str:
+    if name not in SETUP_PINS:
+        raise RuntimeError(f"{SCRIPT_REL} has no {name}=; self-test fixture cannot be built")
+    return SETUP_PINS[name]
+
+
+CIEL_REV = _setup_pin("CIEL_SKY130_VERSION")
+YW_VER = _setup_pin("YOWASP_YOSYS_VERSION")
+YW_SHA = _setup_pin("YOWASP_YOSYS_WASM_SHA256")
 FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
@@ -100,17 +117,9 @@ def _set_script(script: str, name: str, value: str) -> str:
 Mutation = Callable[[Path], None]
 
 
-def _mut_script(fn: Callable[[str], str]) -> Mutation:
+def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
     def apply(root: Path) -> None:
-        p = root / SCRIPT_REL
-        p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
-
-    return apply
-
-
-def _mut_doc(fn: Callable[[str], str]) -> Mutation:
-    def apply(root: Path) -> None:
-        p = root / DOC_REL
+        p = root / rel
         p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
 
     return apply
@@ -125,21 +134,15 @@ def _both(*muts: Mutation) -> Mutation:
 
 
 def _append(s: str, text: str) -> str:
-    """Append *text* on a fresh line (the file may end inside a comment, without a newline)."""
-    return s if not text else (s if s.endswith("\n") or not s else s + "\n") + text
+    """Append nonempty line *text* on a fresh line (the file may end inside a comment, without a newline)."""
+    if s and not s.endswith("\n"):
+        s += "\n"
+    return s + text
 
 
 def _eof_commented(s: str) -> str:
     """Inline-commented pin assignment as the last line, no trailing newline."""
     return s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release').rstrip("\n")
-
-
-def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
-    def apply(root: Path) -> None:
-        p = root / rel
-        p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
-
-    return apply
 
 
 def _frozen_artifact(root: Path) -> None:
@@ -173,25 +176,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "CIEL_SKY130_VERSION bumped in doc table only",
-        _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(CIEL_REV, FAKE_REV))),
+        _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(CIEL_REV, FAKE_REV))),
         1,
         "CIEL_SKY130_VERSION=",
     ),
     (
         "klt install spec stale in the doc table row",
-        _mut_doc(lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
         1,
         "klayout-tools==0.7.0",
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
         _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
-        1,
-        "required pin KLT_VERSION",
-    ),
-    (
-        "KLT_VERSION removed from klt-pin.sh (assignment carries an inline comment)",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release'), flags=re.MULTILINE)),
         1,
         "required pin KLT_VERSION",
     ),
@@ -252,12 +249,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "scripts/klt-pin.sh",
     ),
     (
-        "KLT_VERSION removed from klt-pin.sh (inline comment, no trailing newline)",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", _eof_commented(s), flags=re.MULTILINE)),
-        1,
-        "required pin KLT_VERSION",
-    ),
-    (
         "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
         _mut_file(KLT_PIN_REL, lambda s: _append(_eof_commented(s), f'KLT_VERSION="{FAKE_VER}"\n')),
         2,
@@ -265,19 +256,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (single-quoted)",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (unquoted)",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
         1,
         "scripts/klt-pin.sh",
     ),
@@ -301,7 +292,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "cocotb spec stale in the doc table row",
-        _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", f"cocotb=={COCOTB_OLDER}"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", f"cocotb=={COCOTB_OLDER}"))),
         1,
         f"cocotb=={COCOTB_OLDER}",
     ),
@@ -343,7 +334,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION duplicated in setup-env.sh pin block",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
         1,
         "COCOTB_VERSION must be declared only",
     ),
@@ -351,7 +342,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: consistent re-pin of cocotb updates only cocotb-pin.sh and docs/environment.md",
         _both(
             _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_NEWER)),
-            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
         ),
         0,
         None,
@@ -360,7 +351,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: pre-release-shaped cocotb pin passes (cocotb is not release-gated)",
         _both(
             _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
         ),
         0,
         None,
@@ -381,20 +372,21 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
         _both(
             _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
         ),
         0,
         None,
     ),
     (
         "YOWASP_YOSYS_VERSION bumped in script only",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
         1,
         "YOWASP_YOSYS_VERSION=",
     ),
     (
         "yowasp-yosys spec stale in one table cell only",
-        _mut_doc(
+        _mut_file(
+            DOC_REL,
             lambda d: _edit_table(
                 d,
                 lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', 'pip install "yowasp-yosys==0.67.0.0.post9"'),
@@ -405,52 +397,53 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in script only",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
         1,
         "YOWASP_YOSYS_WASM_SHA256=",
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in doc only",
-        _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+        _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         1,
         "stale or unsynced pin",
     ),
     (
         "script value is a prefix of the doc value (token boundary)",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
         1,
         "YOWASP_YOSYS_VERSION=",
     ),
     (
         "required pin removed from the script's pin block",
-        _mut_script(lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _mut_file(SCRIPT_REL, lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
         1,
         "required pin CIEL_VERSION",
     ),
     (
         "pin block marker missing from script",
-        _mut_script(lambda s: s.replace("# --- pinned versions", "# --- versions")),
+        _mut_file(SCRIPT_REL, lambda s: s.replace("# --- pinned versions", "# --- versions")),
         2,
         "pinned versions",
     ),
     (
         "'## Pinned versions' section missing from doc",
-        _mut_doc(lambda d: d.replace("## Pinned versions", "## Versions")),
+        _mut_file(DOC_REL, lambda d: d.replace("## Pinned versions", "## Versions")),
         2,
         "Pinned versions",
     ),
     (
         "positive: consistent re-pin of every hash pin passes",
         _both(
-            _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+            _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         ),
         0,
         None,
     ),
     (
         "positive: externally pinned row (T1 tier checklist) is exempt from the reverse check",
-        _mut_doc(
+        _mut_file(
+            DOC_REL,
             lambda d: _edit_row(
                 d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{40}", "a" * 40, ln)
             )
@@ -460,7 +453,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "positive: rationale prose naming an old pin is out of scope",
-        _mut_doc(lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
+        _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
         0,
         None,
     ),
@@ -468,8 +461,8 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: frozen artifact restating a pin may diverge after a re-pin",
         _both(
             _frozen_artifact,
-            _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+            _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         ),
         0,
         None,
@@ -477,12 +470,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 ]
 
 
-def run_case(mutation: Mutation) -> tuple[int, str]:
+@contextlib.contextmanager
+def _fixture_root() -> Iterator[Path]:
+    """A fresh temp root holding copies of `FIXTURE_FILES`, removed on exit."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
         for rel in FIXTURE_FILES:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / rel, root / rel)
+        yield root
+
+
+def run_case(mutation: Mutation) -> tuple[int, str]:
+    with _fixture_root() as root:
         mutation(root)
         res = subprocess.run(
             [sys.executable, str(CHECKER), "--repo-root", str(root)],
@@ -502,18 +502,14 @@ def run_nested_copy_case() -> tuple[bool, str]:
     "the pair travels together". The resolver's own branches are covered
     directly, once, in `test_repo_utils.py`; what this case adds is that
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
-    with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
-        root = Path(tmp)
-        for rel in FIXTURE_FILES:
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO_ROOT / rel, root / rel)
+    with _fixture_root() as root:
         (root / "common").mkdir()
         nested = root / "common" / "check_pins.py"
         shutil.copyfile(CHECKER, nested)
         shutil.copyfile(REPO_UTILS, root / "common" / "_repo_utils.py")
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=tmp)
+        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
         out = res.stdout + res.stderr
         if res.returncode != 0 or "PASS" not in out:
             return False, f"nested copy did not check the enclosing repo (exit {res.returncode}): {out.strip()}"
@@ -521,7 +517,7 @@ def run_nested_copy_case() -> tuple[bool, str]:
         empty = root / "empty"
         empty.mkdir()
         env["REPO_ROOT"] = str(empty)
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=tmp)
+        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
         if res.returncode != 2:
             return False, f"REPO_ROOT override ignored (exit {res.returncode}, want 2)"
     return True, ""

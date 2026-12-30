@@ -188,7 +188,7 @@ def shard_slices(corners: list[str], count: int) -> list[list[str]]:
         size = base + (1 if index < extra else 0)
         slices.append(corners[start : start + size])
         start += size
-    return [slice_ for slice_ in slices if slice_]
+    return slices
 
 
 def submit_command(tarball: Path, out: Path, klt_version: str, slices: list[list[str]], issue: int) -> str:

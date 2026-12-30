@@ -15,7 +15,9 @@ location is refused like any other store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
-A manifest the check accepts is stored and merged as before.
+A manifest the check accepts is stored and merged as before, and the
+entries it returns with that verdict are the stored manifest's own; a
+manifest it rejects yields none.
 
 Usage: python3 verification/test_artifact_store.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -26,12 +28,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import stat
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _check import check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from artifact_store import ArtifactStoreError, store_files  # noqa: E402
 from check_artifact_manifests import check_manifest  # noqa: E402
 
@@ -79,51 +82,25 @@ REJECTED = {
     "brokerurl": "contains a storage/broker location",
 }
 
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
-
-def _stub_klt(tmp_p: Path) -> Path:
-    """The stubbed `klt` executable, written into `tmp_p`."""
-    klt = tmp_p / "klt"
-    klt.write_text(STUB)
-    klt.chmod(klt.stat().st_mode | stat.S_IXUSR)
-    return klt
-
-
-def expect_error(label: str, manifest: Path, files, klt: str, env: dict) -> None:
-    try:
-        store_files(files, manifest, klt=klt, env=env)
-    except ArtifactStoreError:
-        check(f"{label}: raises", True)
-    else:
-        check(f"{label}: raises", False)
-    check(f"{label}: no manifest written", not manifest.exists())
-
-
 def expect_rejected(
     label: str,
     manifest: Path,
     files,
     klt: str,
     env: dict,
-    finding: str,
+    finding: str | None = None,
     before: bytes | None = None,
 ) -> None:
-    """A store whose manifest the repository's check rejects: it must raise
-    `ArtifactStoreError` carrying the checker's `finding`, leaving a fresh
-    destination absent (`before` is None) or an existing one byte-identical
-    (`before` is its content)."""
+    """A store that must fail: it raises `ArtifactStoreError`, carrying the
+    diagnostic `finding` if one is given, and leaves a fresh destination
+    absent (`before` is None) or an existing one byte-identical (`before` is
+    its content)."""
     try:
         store_files(files, manifest, klt=klt, env=env)
     except ArtifactStoreError as exc:
         check(f"{label}: raises ArtifactStoreError", True)
-        check(f"{label}: names the checker's finding", finding in str(exc), str(exc))
+        if finding is not None:
+            check(f"{label}: names the finding", finding in str(exc), str(exc))
     except Exception as exc:
         check(f"{label}: raises ArtifactStoreError", False, repr(exc))
     else:
@@ -137,73 +114,84 @@ def expect_rejected(
         )
 
 
-def test_rejected_manifest() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_p = Path(tmp)
-        klt = _stub_klt(tmp_p)
-        f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
-        f1.write_bytes(b"one\n")
-        f2.write_bytes(b"two\n")
-        base = {"PATH": os.environ["PATH"], "KLT_ARTIFACT_BROKER": "stub-broker"}
-        first, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
+def test_rejected_manifest(
+    tmp_p: Path, klt: str, base: dict, first: list, second: list, valid: bytes
+) -> None:
+    """The rejected-manifest cases, merging into copies of `valid`, a stored
+    manifest holding `first`'s entry."""
+    for mode, finding in REJECTED.items():
+        refused = {**base, "STUB_MODE": mode}
+        fresh = tmp_p / mode / "fresh" / "x.manifest.json"
+        expect_rejected(f"{mode}: fresh destination", fresh, first, klt, refused, finding)
 
-        for mode, finding in REJECTED.items():
-            refused = {**base, "STUB_MODE": mode}
-            fresh = tmp_p / mode / "fresh" / "x.manifest.json"
-            expect_rejected(f"{mode}: fresh destination", fresh, first, str(klt), refused, finding)
-
-            merged = tmp_p / mode / "merged" / "x.manifest.json"
-            store_files(first, merged, klt=str(klt), env=base)
-            expect_rejected(
-                f"{mode}: merge into a valid manifest", merged, second, str(klt),
-                refused, finding, before=merged.read_bytes(),
-            )
-
-        stale = tmp_p / "stale" / "x.manifest.json"
-        stale.parent.mkdir()
-        stale.write_text('{"schema_version": 2, "entries": []}\n')
+        merged = tmp_p / mode / "merged" / "x.manifest.json"
+        merged.parent.mkdir(parents=True)
+        merged.write_bytes(valid)
         expect_rejected(
-            "valid store into an invalid manifest", stale, first, str(klt), base,
-            "schema_version must be 1", before=stale.read_bytes(),
+            f"{mode}: merge into a valid manifest", merged, second, klt,
+            refused, finding, before=valid,
+        )
+
+    stale = tmp_p / "stale" / "x.manifest.json"
+    stale.parent.mkdir()
+    stale.write_text('{"schema_version": 2, "entries": []}\n')
+    expect_rejected(
+        "valid store into an invalid manifest", stale, first, klt, base,
+        "schema_version must be 1", before=stale.read_bytes(),
+    )
+
+    for label, text in (
+        ("document", '{"schema_version": 2, "entries": []}'),
+        ("entry", '{"schema_version": 1, "entries": [5]}'),
+    ):
+        errors, accepted = check_manifest(text)
+        check(
+            f"checker rejects a bad {label} and yields no entries",
+            bool(errors) and not accepted,
+            repr((errors, accepted)),
         )
 
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
-        klt = _stub_klt(tmp_p)
+        klt = write_executable(tmp_p / "klt", STUB)
         f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")
         base = {"PATH": os.environ["PATH"], "KLT_ARTIFACT_BROKER": "stub-broker"}
-        files = [(f1, "x/a.jsonl")]
+        files, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
         m = tmp_p / "m1" / "x.manifest.json"
-        expect_error("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
-        expect_error("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
-        expect_error("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
-        expect_error("klt missing", m, files, str(tmp_p / "nope"), base)
+        expect_rejected("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
+        expect_rejected("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
+        expect_rejected("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
+        expect_rejected("klt missing", m, files, str(tmp_p / "nope"), base)
 
         entries = store_files(files, m, klt=str(klt), env=base)
         check("store returns one entry", len(entries) == 1)
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
-        check("stored manifest passes the checker", not check_manifest(m.read_text()))
+        valid = m.read_bytes()
+        errors, accepted = check_manifest(valid.decode())
+        check("stored manifest passes the checker", not errors, "; ".join(errors))
+        check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        merged = store_files([(f2, "x/b.jsonl")], m, klt=str(klt), env=base)
-        doc = json.loads(m.read_text())
+        merged = store_files(second, m, klt=str(klt), env=base)
+        merged_bytes = m.read_bytes()
+        doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
-        check("merged manifest passes the checker", not check_manifest(m.read_text()))
+        errors, accepted = check_manifest(merged_bytes.decode())
+        check("merged manifest passes the checker", not errors, "; ".join(errors))
+        check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
-        before = m.read_text()
-        try:
-            store_files([(f1, "x/c.jsonl")], m, klt=str(klt), env={**base, "STUB_MODE": "refuse"})
-        except ArtifactStoreError:
-            pass
-        check("failed store leaves existing manifest untouched", m.read_text() == before)
+        expect_rejected(
+            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
+            {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
+        )
 
-    test_rejected_manifest()
+        test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
     return 1 if failures else 0
 
 

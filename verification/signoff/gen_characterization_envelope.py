@@ -36,16 +36,12 @@ ENVELOPE = Path("verification/signoff/evidence/item-8-characterization.json")
 MANIFEST = Path("verification/signoff/block-manifest.json")
 
 SUMMARY = (
-    "aggregated characterization report: every row of the ratified spec table "
-    "with a verdict (or 'no ratified bound') and its record id; Fmax and "
-    "setup/hold slack at all 18 corners; synthesized and routed area; one "
-    "power estimate at tt_025C_1v80 with its method, activity assumption and "
-    "limits stated. Figures are not compared with any external design."
+    "The report gives a verdict or 'no ratified bound' and a record ID for "
+    "each ratified spec row. It covers Fmax and setup/hold slack at all 18 "
+    "corners, synthesized and routed area, and workload and global-activity "
+    "power estimates with and without SPEF at tt_025C_1v80. It states the "
+    "limits of the estimates and makes no comparison with external designs."
 )
-
-
-def report_hash() -> str:
-    return sha256_of(REPO_ROOT / REPORT)
 
 
 def build_envelope(content_hash: str) -> dict:
@@ -75,7 +71,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="verify, write nothing")
     args = ap.parse_args()
 
-    h = report_hash()
+    h = sha256_of(REPO_ROOT / REPORT)
     want_env = dump(build_envelope(h))
     manifest = json.loads((REPO_ROOT / MANIFEST).read_text())
     pin = {"file": ENVELOPE.as_posix(), "content_hash": h}

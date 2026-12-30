@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -64,21 +65,29 @@ LEAK = re.compile(r"s3://|arn:aws:|https?://", re.IGNORECASE)
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
-def check_manifest(text: str) -> list[str]:
+def check_manifest(text: str) -> tuple[list[str], list[dict]]:
+    """Check one manifest's text: `(diagnostics, entries)`.
+
+    `diagnostics` lists every violation, empty for a valid manifest.
+    `entries` is the manifest's entries as decoded, for callers that need
+    them (the CLI's collision check, the writer's name filter) so that only
+    this check knows where they live in the document. A manifest with any
+    diagnostic yields no entries: none of them is accepted.
+    """
     errors: list[str] = []
     if LEAK.search(text):
         errors.append("contains a storage/broker location (s3://, arn:aws:, http(s)://)")
     try:
         doc = json.loads(text)
     except json.JSONDecodeError as exc:
-        return errors + [f"not valid JSON: {exc}"]
+        return errors + [f"not valid JSON: {exc}"], []
     if not isinstance(doc, dict) or set(doc) != {"schema_version", "entries"}:
-        return errors + ["top level must be exactly {schema_version, entries}"]
+        return errors + ["top level must be exactly {schema_version, entries}"], []
     if doc["schema_version"] != 1:
         errors.append("schema_version must be 1")
     entries = doc["entries"]
     if not isinstance(entries, list) or not entries:
-        return errors + ["entries must be a non-empty list"]
+        return errors + ["entries must be a non-empty list"], []
     for i, e in enumerate(entries):
         where = f"entries[{i}]"
         if not isinstance(e, dict):
@@ -99,7 +108,9 @@ def check_manifest(text: str) -> list[str]:
         prod = e["producer"]
         if not isinstance(prod, dict) or set(prod) != PRODUCER_KEYS:
             errors.append(f"{where}: producer keys must be {sorted(PRODUCER_KEYS)}")
-    return errors
+    if errors:
+        return errors, []
+    return errors, entries
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -155,21 +166,25 @@ def _split_z(raw: bytes) -> list[str]:
 
 
 def committed_blob_collisions(
-    root: Path, entries: list[dict], base_ref: str
+    root: Path, shas: set[str], sizes: set[int], base_ref: str
 ) -> list[str]:
-    """Added/modified tracked files whose sha256 matches a manifest entry."""
-    by_sha = {e["sha256"]: e for e in entries}
-    sizes = {e["size"] for e in entries}
+    """Added/modified tracked files whose sha256 matches a manifest entry.
+
+    `shas` and `sizes` are the accepted entries' digests and sizes, checked
+    independently: a file is hashed when its size is in `sizes` and reported
+    when its digest is in `shas`, whichever entries each came from.
+    """
     hits = []
     for rel in candidate_paths(root, base_ref):
         p = root / rel
         try:
-            if not p.is_file() or p.is_symlink() or p.stat().st_size not in sizes:
+            info = p.lstat()  # not followed: a symlink is never a regular file
+            if not stat.S_ISREG(info.st_mode) or info.st_size not in sizes:
                 continue
             digest = sha256_of(p, prefix=False)
         except OSError:
             continue
-        if digest in by_sha:
+        if digest in shas:
             hits.append(
                 f"{rel} is committed but its bytes belong in the artifact store"
             )
@@ -178,8 +193,7 @@ def committed_blob_collisions(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    default_root = find_repo_root(strict=False)
-    ap.add_argument("--repo-root", type=Path, default=default_root, required=default_root is None,
+    ap.add_argument("--repo-root", type=Path,
                     help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`")
     ap.add_argument(
         "--base-ref",
@@ -191,21 +205,28 @@ def main() -> int:
         ),
     )
     args = ap.parse_args()
-    root = args.repo_root.resolve()
+    root = args.repo_root
+    if root is None:
+        root = find_repo_root(strict=False)
+    if root is None:
+        ap.error("the following arguments are required: --repo-root")
+    root = root.resolve()
 
     failures = 0
-    entries: list[dict] = []
+    shas: set[str] = set()
+    sizes: set[int] = set()
     manifests = sorted(root.glob(MANIFEST_GLOB))
     for m in manifests:
         text = m.read_text(encoding="utf-8")
-        errs = check_manifest(text)
+        errs, accepted = check_manifest(text)
         for err in errs:
             print(f"FAIL {m.relative_to(root)}: {err}")
         failures += len(errs)
-        if not errs:
-            entries += json.loads(text)["entries"]
-    if entries:
-        for hit in committed_blob_collisions(root, entries, args.base_ref):
+        for e in accepted:
+            shas.add(e["sha256"])
+            sizes.add(e["size"])
+    if shas:
+        for hit in committed_blob_collisions(root, shas, sizes, args.base_ref):
             print(f"FAIL {hit}")
             failures += 1
     if failures:

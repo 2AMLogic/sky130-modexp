@@ -47,12 +47,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
+from _check import check, failures  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
-    STUB_IVERILOG,
-    STUB_KLT,
     _build_root,
     _cli,
-    _write_exec,
+    _scratch,
+    _stub_bin,
 )
 
 TB_MODULE = "cross_check_exhaustive_tb"
@@ -67,29 +67,6 @@ import os, sys
 open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(0)
 """
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
-
-def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
-    stub_bin = tmp / "stub-bin"
-    stub_bin.mkdir()
-    _write_exec(stub_bin / "klt", klt)
-    _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
-    return stub_bin
-
-
-def _scratch(tmp: Path, name: str) -> Path:
-    scratch = tmp / name
-    scratch.mkdir()
-    return scratch
-
 
 def _brute_force_domain(width: int) -> list[tuple[int, int, int]]:
     """The DR-0001 domain at `width`, written as a filter over every
@@ -116,18 +93,10 @@ def _load_testbench():
     """
     cocotb = types.ModuleType("cocotb")
     cocotb.test = lambda *args, **kwargs: (lambda fn: fn)
-    cocotb.start_soon = lambda task: task
-    clock = types.ModuleType("cocotb.clock")
-
-    class _Clock:
-        def __init__(self, *args, **kwargs) -> None:
-            pass
-
-        def start(self) -> None:
-            return None
-
-    clock.Clock = _Clock
     dut_helpers = types.ModuleType("_dut")
+
+    async def start_clock(dut) -> None:
+        pass
 
     async def reset(dut) -> None:
         dut.reset_count += 1
@@ -137,8 +106,9 @@ def _load_testbench():
 
     dut_helpers.reset = reset
     dut_helpers.run_modexp = run_modexp
+    dut_helpers.start_clock = start_clock
 
-    stubs = {"cocotb": cocotb, "cocotb.clock": clock, "_dut": dut_helpers}
+    stubs = {"cocotb": cocotb, "_dut": dut_helpers}
     saved = {name: sys.modules.get(name) for name in (*stubs, TB_MODULE)}
     try:
         sys.modules.update(stubs)
@@ -189,7 +159,7 @@ def _run_testbench(tb, dut: _FakeDut, transcript: Path, **env: str):
     return None
 
 
-def test_domain_count_and_order() -> None:
+def test_domain_count_and_order(domains: dict[int, list[tuple[int, int, int]]]) -> None:
     """Closed form == testbench enumeration == brute force, in fixed order."""
     try:
         tb = _load_testbench()
@@ -208,7 +178,7 @@ def test_domain_count_and_order() -> None:
               len(vectors) == expected, str(len(vectors)))
         check(f"WIDTH={width}: enumeration is the whole domain, each vector once, "
               "mod/base/exp ascending",
-              vectors == _brute_force_domain(width),
+              vectors == domains[width],
               f"first={vectors[:2]} last={vectors[-1:]}")
     for width in (3, 6, 8, 16):
         try:
@@ -220,7 +190,9 @@ def test_domain_count_and_order() -> None:
             check(f"WIDTH={width}: enumeration refused", False, "no ValueError")
 
 
-def test_testbench_transcript_and_refusals() -> None:
+def test_testbench_transcript_and_refusals(
+    domains: dict[int, list[tuple[int, int, int]]],
+) -> None:
     """The cocotb test itself, driven against a fake DUT."""
     try:
         tb = _load_testbench()
@@ -236,28 +208,30 @@ def test_testbench_transcript_and_refusals() -> None:
             exc = _run_testbench(tb, dut, transcript,
                                  CROSS_CHECK_CASES="3", CROSS_CHECK_SEED="not-a-seed")
             check(f"WIDTH={width}: correct DUT passes", exc is None, repr(exc))
-            rows = [json.loads(line) for line in transcript.read_text().splitlines()]
+            raw = transcript.read_bytes()
+            lines = raw.decode("utf-8").splitlines()
+            rows = [json.loads(line) for line in lines]
             check(f"WIDTH={width}: transcript holds {expected} lines despite "
                   "CROSS_CHECK_CASES=3", len(rows) == expected, str(len(rows)))
             check(f"WIDTH={width}: `case` counts up from 0",
                   [row["case"] for row in rows] == list(range(expected)))
             check(f"WIDTH={width}: transcript vectors are the enumeration, in order",
-                  [(r["mod"], r["base"], r["exp"]) for r in rows] == _brute_force_domain(width))
+                  [(r["mod"], r["base"], r["exp"]) for r in rows] == domains[width])
             check(f"WIDTH={width}: every line carries width, got == want == pow()",
                   all(r["width"] == width and r["got"] == r["want"]
                       == pow(r["base"], r["exp"], r["mod"]) for r in rows))
             check(f"WIDTH={width}: DUT reset once", dut.reset_count == 1, str(dut.reset_count))
-            first = transcript.read_text().splitlines()[0]
+            first = lines[0]
             check(f"WIDTH={width}: line is the seven sorted keys of cross_check_tb.py",
-                  list(json.loads(first)) == VECTOR_KEYS
-                  and first == json.dumps(json.loads(first), sort_keys=True), first)
+                  list(rows[0]) == VECTOR_KEYS
+                  and first == json.dumps(rows[0], sort_keys=True), first)
             # No CROSS_CHECK_CASES / CROSS_CHECK_SEED at all.
             bare = Path(tmp) / f"bare-{width}.jsonl"
             exc = _run_testbench(tb, _FakeDut(width), bare)
             check(f"WIDTH={width}: runs with neither CROSS_CHECK_CASES nor "
                   "CROSS_CHECK_SEED set", exc is None, repr(exc))
             check(f"WIDTH={width}: two runs write byte-identical transcripts",
-                  exc is None and bare.read_bytes() == transcript.read_bytes())
+                  exc is None and bare.read_bytes() == raw)
 
         # One wrong result anywhere in the domain fails the test, and the
         # transcript still records every vector with that one mismatching.
@@ -428,8 +402,9 @@ def test_cli_default_run_unchanged() -> None:
 
 
 def main() -> int:
-    test_domain_count_and_order()
-    test_testbench_transcript_and_refusals()
+    domains = {width: _brute_force_domain(width) for width in EXPECTED_COUNTS}
+    test_domain_count_and_order(domains)
+    test_testbench_transcript_and_refusals(domains)
     test_cli_exhaustive_runs()
     test_cli_wrong_transcript_length_fails()
     test_cli_usage_errors_run_nothing()

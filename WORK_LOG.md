@@ -11,8 +11,438 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-30
+
+- **Issue #1267** (closed): Pass the fixture checkout explicitly to run_setup_env
+- **PR #1279**: test: pass the fixture checkout explicitly to run_setup_env
+- **Issue #1263** (closed): Replace the cross-check first-mismatch fixture’s manual environment restoration with patch.dict
+- **PR #1284**: test: isolate the first-mismatch fixture with patch.dict
+- **Issue #1268** (closed): Share skip reporting and reason extraction in run-loom-suites.sh
+- **PR #1278**: Share skip reporting and reason extraction in run-loom-suites.sh
+- **Issue #1259** (closed): Remove unused RTL proof directories and keep dotted netlist labels in artifact filenames
+- **PR #1269**: fix: remove unused RTL proof directories and keep dotted netlist labels (#1259)
+- **Issue #1244** (closed): Let the SPICE converter test helper own its scratch directory
+- **PR #1254**: Let the SPICE converter test helper own its scratch directory
+- **Issue #1258** (closed): Consolidate three repeated package version checks in the pinned versions table
+- **PR #1264**: Consolidate the three package version checks in check_pins
+- **Issue #1261** (closed): Remove the cut pipelines from the YoWASP setup identity check
+- **PR #1265**: Remove the cut pipelines from the YoWASP setup identity check
+- **Issue #1239** (closed): Replace the docs post-stage fixture’s KLT path argument with a stub toggle
+- **PR #1256**: Replace the docs post-stage fixture's KLT path argument with a stub toggle
+- **Issue #1233** (closed): Group stub Yosys scripts by header in one transcript scan
+- **PR #1247**: Group stub Yosys scripts by header in one transcript scan
+- **Issue #1260** (closed): Install one Git shim for the self-test runner’s two fault cases
+- **PR #1266**: test: install one git shim for the self-test runner's two fault cases
+- **Issue #1240** (closed): Filter duplicate shared pins once in check_pins.check
+- **PR #1252**: Filter duplicate shared pins once in check_pins.check
+- **Issue #1242** (closed): Use one YoWASP wheel requirement for setup and retry
+- **PR #1249**: Use one YoWASP wheel requirement for setup and retry
+- **Issue #1241** (closed): Resolve the merge-queue SHA once in test_check_records.py
+- **PR #1251**: Resolve the merge-queue SHA once in test_check_records.py
+- **Issue #1238** (closed): Pass the artifact-manifest fixture identity directly to Git commits
+- **PR #1257**: Pass the artifact-manifest fixture identity directly to Git commits
+- **Issue #1245** (closed): Reuse the committed request bytes in the fleet shard self-test
+- **PR #1255**: Reuse the committed request bytes in the fleet shard self-test
+- **Issue #1243** (closed): Skip default root discovery when the pin and manifest checkers receive --repo-root
+- **PR #1253**: Skip default root discovery when the checkers receive --repo-root
+- **Issue #1234** (closed): Share the docs hook test's assertions for worktree and index mismatches
+- **PR #1250**: Share the docs hook test's assertions for worktree and index mismatches
+- **Issue #1231** (closed): Reuse _minted for record and manifest discovery in cross-check mint self-tests
+- **PR #1246**: Reuse _minted for output discovery in cross-check mint self-tests
+- **Issue #1237** (closed): Drop three redundant rev-parse calls from the taken-ID regression
+- **PR #1248**: test: drop three redundant rev-parse calls from the taken-ID regression
+- **Issue #1219** (closed): Reuse the two fixture manifest paths in the Loom suite-runner self-test
+- **PR #1228**: test: reuse the two fixture manifest paths in the suite-runner self-test
+- **Issue #1217** (closed): Stage the RTL liberty directly without a synthetic equivalence request
+- **PR #1225**: Stage the RTL liberty directly without a synthetic equivalence request
+- **Issue #1215** (closed): Read the pip transcript once per setup retry case
+- **PR #1226**: test: read the pip transcript once per setup retry case
+- **Issue #1203** (closed): Pass STUB_STAGE_FILES input into fleet collection assertions
+- **PR #1214**: Reuse the staged-file mapping in fleet collection assertions
+- **Issue #1224** (closed): Share the no-record and no-manifest assertions across seven offline mint cases
+- **PR #1235**: test: share the no-record and no-manifest assertions across offline mint cases
+- **Issue #1218** (closed): Share decoded Docker, KLT, and tripwire logs with OpenRCX failure messages
+- **PR #1229**: Share decoded stub logs with OpenRCX self-test failure messages
+- **Issue #1221** (closed): Return the validated fleet shard slices directly
+- **PR #1227**: refactor: return the validated fleet shard slices directly
+- **PR #1222**: Stage each synthetic PDK tree once in the gate-level shell self-test
+- **Issue #1199** (closed): Stage each synthetic PDK tree once in the gate-level shell self-test
+- **PR #1216**: refactor: keep signoff report status handling local to the klt command
+- **PR #1212**: Reuse the partial-copy shard run for reversed-subset checks
+- **PR #1213**: Set mutation vector counts once per leg and remove _leg_cases
+- **PR #1208**: test: read klt_ver from the fixture in two diagnostic callbacks
+- **PR #1211**: Drop the unused empty-text branch in the pin-check fixture appender
+- **PR #1207**: Resolve host Yosys once before printing its location
+- **PR #1209**: test: reuse test-b.sh for the prefixed manifest's missing-reason assertion
+- **PR #1210**: Pass the design-env test helper and function as Bash arguments
+- **PR #1197**: Drop the basepoint branch from two-commit fixtures
+- **PR #1181**: Use one pip retry stub with a per-run failure selector
+- **PR #1183**: Centralize Bash %q formatting of failed setup commands in setup-env.sh
+- **PR #1164**: test: exercise the docs hook's inventory trigger in the uvx override case
+- **PR #1195**: Read each docs post-stage fixture envelope once per assertion
+- **PR #1193**: Reuse capture_main in the gate-level self-test and drop its sys.argv override
+- **PR #1174**: test: return 7 directly from the self-test simulator stub
+- **PR #1194**: Reuse the saved manifest bytes in the artifact-store self-test
+- **PR #1192**: Use one fresh KLT invocation record in each helper self-test
+- **PR #1191**: test: reuse the baseline command in the fleet stager's submit controls
+- **PR #1163**: Name the four self-test fixture repositories explicitly and drop SANDBOX_SEQ
+- **PR #1170**: Use Bash to match Loom suite names against the loaded manifests
+- **PR #1168**: test: share the _scratch helper across the cross-check suites
+- **PR #1184**: Reuse the shared check reporter in the SPEF and STA matrix self-tests
+- **PR #1172**: fix(docs-post-stage): need scratch only when a uv directory uses it
+- **PR #1169**: Centralize the argument-count check in run-loom-suites.sh
+- **PR #1180**: Resolve the design-env KLT PATH fallback with one lookup
+- **PR #1173**: Use one metadata lookup per artifact collision candidate
+- **PR #1171**: Use streaming file digests for OpenRCX summary inputs
+- **PR #1166**: test: read the retained build root once per assertion
+- **PR #1167**: Derive and quote execution markers in the Loom suite-runner self-test
+- **PR #1165**: test: build each brute-force domain once in the exhaustive self-test
+- **PR #1146**: Generate the gate-level PDK reply fixtures in one Python invocation
+- **PR #1142**: test: count transcript reads in the existing all-killed mutation self-test
+- **PR #1153**: test: snapshot OpenRCX fixture input digests before the override runs
+- **PR #1150**: Delegate fleet stager self-test reporting to shared check(), keeping its counter
+- **PR #1130**: test: reuse successful fleet stager runs for the five quoted paths
+- **PR #1147**: Write one JSONL row per stub uvx invocation
+- **PR #1152**: Reuse the bare SHA-256 helper in the OpenRCX self-test
+- **PR #1151**: Reuse write_executable for the mutation self-test's two tool stubs
+- **PR #1143**: test: inline broken-pin fixture setup and expected diagnostics
+- **PR #1141**: Check live Loom suite logs with the existing mid-list failure fixture
+- **PR #1115**: test: reuse the all-pass cross-check run as the complete-transcript control
+- **Issue #1200** (closed): Keep signoff report status handling local to the klt command
+- **Issue #1206** (closed): Reuse the partial-copy shard run for reversed-subset checks
+- **Issue #1187** (closed): Set mutation vector counts once per leg and remove _leg_cases
+- **Issue #1205** (closed): Remove the duplicate klt_ver argument from two diagnostic callbacks
+- **Issue #1196** (closed): Drop the unused empty-text branch in the pin-check fixture appender
+- **Issue #1204** (closed): Resolve host Yosys once before printing its location
+- **Issue #1201** (closed): Reuse test-b.sh for the prefixed manifest's missing-reason assertion
+- **Issue #1202** (closed): Pass the design-env test helper and function as Bash arguments
+- **Issue #1188** (closed): Drop the basepoint branch from two-commit fixtures
+- **Issue #1175** (closed): Use one pip retry stub with a per-run failure selector
+- **Issue #1177** (closed): Centralize Bash %q formatting of failed setup commands in setup-env.sh
+- **Issue #1154** (closed): Exercise the docs hook’s inventory trigger in the uvx override case
+- **Issue #1189** (closed): Read each docs post-stage fixture envelope once per assertion
+- **Issue #1190** (closed): Reuse capture_main in the gate-level self-test and drop its sys.argv override
+- **Issue #1156** (closed): Return 7 directly from the self-test simulator stub
+- **Issue #1182** (closed): Reuse the saved manifest bytes in the artifact-store self-test
+- **Issue #1185** (closed): Use one fresh KLT invocation record in each helper self-test
+- **Issue #1186** (closed): Reuse the baseline command in the fleet stager’s hand-written submit controls
+- **Issue #1148** (closed): Name the four self-test fixture repositories explicitly and drop SANDBOX_SEQ
+- **Issue #1155** (closed): Use Bash to match Loom suite names against the loaded manifests
+- **Issue #1149** (closed): Consolidate eight TMPDIR mkdir pairs in test_cross_check_fail.py using the exhaustive suite’s _scratch
+- **Issue #1176** (closed): Reuse the shared check reporter in the SPEF and STA matrix self-tests
+- **Issue #1161** (closed): Remove the unused TMPDIR dependency when the uv tool path and default cache are usable
+- **Issue #1162** (closed): Centralize the eight repeated argument counts in the Loom suite runner
+- **Issue #1179** (closed): Resolve the design-env KLT PATH fallback with one lookup
+- **Issue #1159** (closed): Use one metadata lookup per artifact collision candidate
+- **Issue #1160** (closed): Use streaming file digests for OpenRCX summary inputs
+- **Issue #1158** (closed): Read the retained artifact location once for zero cases and malformed klt verdicts
+- **Issue #1157** (closed): Derive and quote execution markers in the Loom suite-runner self-test
+- **Issue #1145** (closed): Build each brute-force domain once for the exhaustive self-test
+- **Issue #1134** (closed): Generate the gate-level PDK reply fixtures in one Python invocation
+- **Issue #1127** (closed): Count transcript reads in the existing all-killed mutation self-test
+- **Issue #1140** (closed): Snapshot OpenRCX fixture input digests before the five override runs
+- **Issue #1137** (closed): Delegate fleet stager self-test reporting to shared check while keeping its counter
+- **Issue #1125** (closed): Reuse successful fleet stager runs for the five quoted paths
+- **Issue #1139** (closed): Write one JSONL row per stub uvx invocation
+- **Issue #1132** (closed): Reuse the bare SHA-256 helper in the OpenRCX self-test
+- **Issue #1135** (closed): Reuse write_executable for the mutation self-test’s two tool stubs
+- **Issue #1136** (closed): Inline broken-pin fixture setup and expected diagnostics in the design-env self-test
+- **Issue #1138** (closed): Check live Loom suite logs with the existing mid-list failure fixture
+- **Issue #1105** (closed): Reuse the all-pass cross-check run as the complete-transcript control
+- **PR #1123**: Check relative REPO_ROOT in the discovery runner happy-path fixture
+- **PR #1131**: test: share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
+- **PR #1128**: test: use the outside-directory verdict for the vendored record checker
+- **PR #1118**: test: reuse the successful extraction as the OpenRCX malformed-reply preservation fixture
+- **PR #1122**: test: reuse one committed checkout seed in the offline mint self-test
+- **PR #1116**: test: exercise escaped exclusion prefix in the shared C2 run
+- **PR #1119**: test: reuse the offline mint launcher for repeated --supersedes, keeping the PATH decoy
+- **PR #1120**: test: generate offline mint transcripts once per supersedes and record-ID test
+- **PR #1117**: Run the fleet snapshot write-failure self-test directly
+- **PR #1121**: test: drop two missing-assignment cases that leave identical pin files
+- **PR #1114**: test: reuse the staged failure fixture for the discovery syntax-error check
+- **PR #1112**: test: restore only the two patched globals in the RTL-equivalence self-test
+- **PR #1089**: test: share one design-env runner list between missing-design and missing-helper checks
+- **PR #1100**: test(design-env): run the signoff pin-bump check in the shared KLT fixture
+- **PR #1099**: test(loom-suites): write runner fixtures as plain Bash input
+- **PR #1101**: Create the gate-level Icarus and PDK stand-ins alongside the pinned klt binary
+- **PR #1103**: test(cross-check-mint): use the runner's testbench and DUT driver defaults in the offline fixture
+- **PR #1098**: test(docs-post-stage): install the klt and uvx stubs once
+- **PR #1088**: Parse Loom suite manifests in one awk pass per file
+- **PR #1090**: test: check writable-home uvx paths in the pinned-release self-test
+- **PR #1091**: test(docs-post-stage): build the host-tool allowlist directory once
+- **PR #1086**: Stage the missing pin helper once for all four shell consumers
+- **PR #1087**: Stage the discovery fixture before creating its untracked test
+- **PR #1085**: Remove unset STUB_SLEEP setting from RTL-equivalence self-test stub
+- **PR #1074**: test: reuse the default equivalence runs for permissive off-pin checks
+- **PR #1073**: test: set up each broken pin once for all its shell consumers
+- **PR #1067**: Require the klt executable in store_files()
+- **PR #1075**: test: restore the resolver probe's environment through _env
+- **PR #1070**: test: reuse the independent file digest helper in the mint self-test
+- **PR #1044**: Share the artifact-store self-test assertion for failed writes
+- **PR #1069**: test: reuse one committed checkout seed in the docs post-stage self-test
+- **PR #1068**: test: drop the unused widget DEF and venv restore from design-env fixture
+- **PR #1057**: Remove the redundant chmod on the openroad wrapper link in setup-env.sh
+- **PR #1061**: ci: stream Loom regression suite logs instead of buffering them
+- **PR #1059**: test: check mutant rationale and equivalence once, via table_problems
+- **PR #1060**: test: reuse observed values in five mint self-test assertions
+- **PR #1058**: test: check all file-digest formats in one self-test fixture
+- **PR #1056**: test: reuse the first-run transcript snapshot in the exhaustive self-test
+- **PR #1053**: Remove the redundant bullet match from record continuation scanning
+- **PR #1050**: test: remove unused initial marker directory from suite-runner self-test
+- **PR #1045**: test: use the exact retry fixture as the setup-env pin baseline
+- **PR #1043**: Reuse the populated discovery fixture for the self-test root lookup checks
+- **PR #1042**: test: assert the unclassified discovery transcript once
+- **PR #1041**: test: exercise the real run_width default in the first-mismatch self-test
+- **PR #1035**: test: reuse the default wrapper probes in the OpenRCX self-test
+- **PR #1037**: Check each successful fleet shard verdict once in the offline self-test
+- **PR #1034**: test: share the executable preflight across both runner self-tests
+- **PR #1033**: Read each stub log once per docs post-stage self-test case
+- **PR #1030**: test: reuse record-linter fixture helpers for the seed and claim edit
+- **PR #1028**: test: assert each discovery launch line precedes its child output
+- **PR #1008**: Share the offline mint CLI launcher with the taken-record-ID test
+- **PR #1021**: test: rewrite the staged middle script for the SIGTERM check
+- **PR #1023**: Reuse the PDK fetch arguments in the Ciel retry command
+- **PR #1020**: test: parse the fleet stager once for checksum, resolver and PDK wiring assertions
+- **PR #1014**: refactor: derive the Loom suite count from matched and skipped suites
+- **PR #1006**: Drop the duplicate artifact-manifest seed write
+- **PR #1009**: Remove the unused sudo stub and copy only python3 into the pip retry fixture
+- **PR #1016**: Remove the uncalled --quiet flag from spice_to_verilog.py
+- **PR #1012**: test: reuse the stubbed signoff launcher in the version-pin tests
+- **PR #1010**: Read the run_equiv stub log once per group of checks
+- **PR #1011**: test: capture the unprefixed classification run once for phases C-G
+- **PR #1013**: test: set run_equiv.HERE directly to self.req_dir
+- **PR #1007**: Check the records directory once per lint run
+- **PR #989**: Use one fixture runner in the docs post-stage self-test
+- **PR #990**: flow: read each SPEF once when building the OpenRCX summary
+- **PR #978**: test: drop the unused tol argument from the SPEF self-test's approx helper
+- **PR #1002**: test: replace _mut_script and _mut_doc with _mut_file (#981)
+- **PR #991**: test: reuse the seeded repo in the record linter's auxiliary checks
+- **PR #997**: test: assert child cwd and PWD on the relative REPO_ROOT launch
+- **PR #983**: test: batch the installer wiring controls in one workflow fixture
+- **PR #977**: test: check newly tracked self-tests in the empty-index fixture
+- **PR #984**: Simplify the self-test classifier's binary read with Path.read_bytes()
+- **PR #979**: test: let write_executable create the stub directories in the cross-check self-tests
+- **PR #963**: Record trial place-and-route settings against the slow-corner periods (#927)
+- **PR #980**: test: drop unused liberty override from the caller-request fixture
+- **PR #975**: test: run the prefixed Loom fixture once for matching and reason checks
+- **PR #976**: test: make run_base_case always write the valid artifact manifest
+- **PR #974**: test: use one Python stub for CI installer success and pip failure
+- **Issue #1110** (closed): Check relative REPO_ROOT in the discovery runner happy-path fixture
+- **Issue #1126** (closed): Share the outside-worktree probe for lazy import, lenient lookup, and missing attributes
+- **Issue #1124** (closed): Use the outside-directory verdict for the vendored record checker
+- **Issue #1107** (closed): Reuse the successful extraction as the artifact-preservation fixture for malformed OpenRCX replies
+- **Issue #1082** (closed): Reuse one committed checkout seed in the offline mint self-test
+- **Issue #1106** (closed): Test escaped exclusion prefixes with the C2 transcript
+- **Issue #1108** (closed): Reuse the offline mint launcher for repeated --supersedes while keeping the PATH decoy
+- **Issue #1113** (closed): Generate the offline mint transcripts once per supersedes and record-ID test
+- **Issue #1109** (closed): Run the fleet snapshot write-failure self-test directly
+- **Issue #1102** (closed): Drop two missing-assignment cases that leave identical pin files
+- **Issue #1104** (closed): Reuse the staged failure fixture for the Python discovery syntax-error check
+- **Issue #1079** (closed): Restore only the two patched globals in the RTL-equivalence self-test
+- **Issue #1076** (closed): Use one design-env runner list for the missing-design and missing-helper checks
+- **Issue #1093** (closed): Run the signoff pin-bump check in the shared KLT fixture
+- **Issue #1095** (closed): Write Loom suite-runner fixtures as plain Bash input
+- **Issue #1097** (closed): Create the gate-level Icarus and PDK stand-ins alongside the pinned klt binary
+- **Issue #1094** (closed): Use the runner’s testbench and DUT driver defaults in the offline mint fixture
+- **Issue #1096** (closed): Install the docs post-stage self-test stubs once
+- **Issue #1083** (closed): Parse Loom suite manifests in one awk pass per file
+- **Issue #1081** (closed): Check the writable-home uvx paths in the existing pinned-release self-test
+- **Issue #1078** (closed): Build the docs post-stage self-test tool allowlist once
+- **Issue #1084** (closed): Stage the missing pin helper once for all four shell consumers
+- **Issue #1080** (closed): Stage the discovery fixture before creating its untracked test
+- **Issue #1077** (closed): Remove the unset STUB_SLEEP setting from the RTL-equivalence self-test's stub Yosys
+- **Issue #1071** (closed): Reuse the default equivalence self-test runs for permissive off-pin checks
+- **Issue #1063** (closed): Set up each broken pin once for all its shell consumers
+- **Issue #1066** (closed): Require the resolved klt executable in store_files() and drop its unused PATH default
+- **Issue #1072** (closed): Use _env to restore PATH and KLT after each resolver probe
+- **Issue #1064** (closed): Reuse the independent file digest helper in the mint self-test
+- **Issue #1031** (closed): Share the artifact-store self-test assertion for failed writes
+- **Issue #1065** (closed): Reuse one committed checkout seed in the docs post-stage self-test
+- **Issue #1062** (closed): Drop the unused widget DEF and venv restore from the design-env fixture
+- **Issue #1052** (closed): Remove the redundant chmod on the openroad wrapper link in setup-env.sh
+- **Issue #1046** (closed): Stream Loom regression suite logs and drop the per-suite transcript buffer
+- **Issue #1049** (closed): Use table_problems once for rationale and equivalence checks in the mutation self-test
+- **Issue #1054** (closed): Reuse the observed values in five mint self-test assertions
+- **Issue #1051** (closed): Check all file-digest formats in one self-test fixture
+- **Issue #1055** (closed): Keep the fake-DUT output snapshot for JSON row and byte comparisons
+- **Issue #1047** (closed): Remove the redundant bullet match from record continuation scanning
+- **Issue #1048** (closed): Remove the unused initial marker directory from the Loom suite-runner self-test
+- **Issue #1038** (closed): Use the exact retry fixture as the setup-env pin baseline
+- **Issue #1039** (closed): Reuse the populated discovery fixture for the self-test root lookup checks
+- **Issue #1032** (closed): Assert the unclassified discovery transcript once
+- **Issue #1029** (closed): Exercise the real run_width default in the first-mismatch self-test
+- **Issue #1025** (closed): Reuse the default wrapper probes in the OpenRCX self-test
+- **Issue #1024** (closed): Check each successful fleet shard verdict once in the offline self-test
+- **Issue #1019** (closed): Share the executable preflight across both runner self-tests
+- **Issue #1027** (closed): Read each stub log once per docs post-stage self-test case
+- **Issue #1022** (closed): Reuse the record-linter fixture helpers for the seed and committed claim edit
+- **Issue #1026** (closed): Assert each discovery launch line precedes its child output
+- **Issue #996** (closed): Share the offline mint CLI launcher with the taken-record-ID test
+- **Issue #999** (closed): Rewrite the staged middle script for the SIGTERM check
+- **Issue #1017** (closed): Reuse the PDK fetch arguments in the Ciel retry command
+- **Issue #998** (closed): Parse the fleet stager once for checksum, resolver and PDK wiring assertions
+- **Issue #1003** (closed): Derive the Loom suite count from matched and skipped suites
+- **Issue #992** (closed): Drop the duplicate artifact-manifest seed write
+- **Issue #1004** (closed): Remove the unused sudo stub and copy only python3 into the pip retry fixture
+- **Issue #993** (closed): Remove the uncalled --quiet flag from spice_to_verilog.py
+- **Issue #994** (closed): Reuse the stubbed signoff launcher in the version-pin tests
+- **Issue #1005** (closed): Read the run_equiv stub log once per group of checks
+- **Issue #995** (closed): Capture the unprefixed classification transcript once for phases C through G
+- **Issue #1001** (closed): Set run_equiv.HERE directly to self.req_dir in test_run_equiv.py
+- **Issue #1000** (closed): Check the records directory once per lint run
+- **Issue #982** (closed): Use one fixture runner in the docs post-stage self-test
+- **Issue #987** (closed): Read each SPEF once when building the OpenRCX summary
+- **Issue #973** (closed): Drop the unused tol argument from the SPEF self-test’s approx helper
+- **Issue #981** (closed): Replace _mut_script and _mut_doc with _mut_file in test_check_pins.py
+- **Issue #986** (closed): Reuse the seeded Git repository in test_check_records.py’s three auxiliary checks
+- **Issue #988** (closed): Use the relative REPO_ROOT launch to verify child cwd and PWD
+- **Issue #962** (closed): Batch the installer wiring controls in one workflow fixture
+- **Issue #970** (closed): Use the empty-index fixture to test newly tracked self-tests
+- **Issue #966** (closed): Simplify the self-test classifier’s binary read with Path.read_bytes()
+- **Issue #960** (closed): Let write_executable create the stub directories in the cross-check self-tests
+- **Issue #927** (closed): Try new place-and-route settings against the slow-corner periods and record what closes
+- **Issue #967** (closed): Drop the unused liberty override from the caller-request self-test fixture
+- **Issue #968** (closed): Run the prefixed Loom fixture once for matching and reason checks
+- **Issue #972** (closed): Make run_base_case always write the valid artifact manifest
+- **Issue #965** (closed): Use one Python stub for CI installer success and pip failure
+
+### 2026-12-29
+
+- **PR #964**: test: remove the empty case_valid callback from the record-linter self-test
+- **PR #961**: test: share the final results and exit check across the two runner self-tests
+- **PR #958**: Forward package and pin path directly in pin_env_ci_install
+- **PR #954**: test: drop unused callback arguments in the docs post-stage self-test
+- **PR #952**: Simplify self-test discovery: merge main and syntax into one run result
+- **PR #951**: test: create the design-env klt stubs at their lookup paths
+- **PR #947**: test: share the independent SHA-256 expectation between the equivalence suites
+- **PR #946**: refactor: inline single-use report_hash wrapper
+- **PR #945**: test: pass self-tests when TMPDIR is a symlink
+- **PR #942**: Remove ten redundant import-path insertions from the repository-utility self-test
+- **PR #940**: test: inline the single widget sandbox setup in test-design-env.sh
+- **PR #936**: test: share the setup run between pip transcript and retry assertions
+- **PR #934**: chore(loom): resync installed Loom to v0.20.203
+- **PR #935**: Share the two-executable cross-check stub fixture across both self-tests
+- **PR #930**: verification: remove the unused path override from load_mutants
+- **PR #929**: docs: Guide document maintenance update
+- **PR #926**: test(scripts): share the clean-shell pin check in the design env suite
+- **PR #923**: test(scripts): stop checking the archived run-corner-sweep.sh defaults
+- **PR #922**: fix(verification): drive bench inputs on the falling edge so SDF replays with cell delays pass
+- **PR #920**: chore(loom): resync installed Loom to v0.20.200
+- **Issue #959** (closed): Remove the empty case_valid callback from the record-linter self-test
+- **Issue #957** (closed): Share the final results and exit check across the two runner self-tests
+- **Issue #956** (closed): Forward package and pin path directly in pin_env_ci_install
+- **Issue #953** (closed): Drop unused callback arguments in the docs post-stage self-test
+- **Issue #949** (closed): Simplify self-test discovery by merging main and syntax into one run result
+- **Issue #948** (closed): Create the design-env klt stubs directly at their lookup paths
+- **Issue #943** (closed): Share the independent SHA-256 expectation in the two equivalence self-tests
+- **Issue #944** (closed): Inline the single-use report_hash wrapper in gen_characterization_envelope.py
+- **Issue #941** (closed): Self-tests test_run_equiv, test_run_rtl_equiv and test_synth_order_sensitivity fail when TMPDIR is a symlink
+- **Issue #938** (closed): Remove ten redundant import-path insertions from the repository-utility self-test
+- **Issue #937** (closed): Inline the single widget sandbox setup in test-design-env.sh
+- **Issue #933** (closed): Share the setup run between pip transcript and retry assertions
+- **Issue #932** (closed): Share the existing two-executable cross-check stub fixture across both self-tests
+- **Issue #928** (closed): Remove the unused path override from the interface mutant loader
+- **Issue #925** (closed): Share the clean-shell pin checks in the design environment suite
+- **Issue #794** (closed): Stop running the archived run-corner-sweep.sh in CI: drop its three end-to-end checks from test-design-env.sh
+- **Issue #921** (closed): Benches drive inputs on the rising clock edge, so gate-level runs with cell delays fail
+
+### 2026-12-28
+
+- **PR #919**: chore(loom): resync installed Loom to v0.20.199
+- **PR #918**: run_equiv: add --work-dir so a run can leave the checkout untouched; tighten the negative control
+- **PR #914**: chore(loom): resync installed Loom to v0.20.196
+- **Issue #917** (closed): run_equiv.py: let the caller choose where staged inputs go, so a run can leave the checkout untouched
+
+### 2026-12-27
+
+- **PR #913**: refactor(scripts): share the Bash assertion helpers across both runner self-tests
+- **PR #908**: chore(loom): resync installed Loom to v0.20.192
+- **PR #911**: test(verification): share the in-process CLI capture in the two equivalence self-tests
+- **Issue #912** (closed): Share the five Bash assertion helpers across both runner self-tests
+- **Issue #910** (closed): Share the in-process CLI capture logic in the two equivalence self-tests
+
+### 2026-12-26
+
+- **PR #903**: test(verification): share one check() helper across the thirteen self-tests that copy it
+- **PR #902**: test(scripts): make the failed git ls-files fixture list a path before failing
+- **PR #901**: test(verification): keep the cross-check CLI launchers' build roots out of the caller's $TMPDIR
+- **PR #896**: verification: remove the uncalled --skip-default and --mutant-width switches from interface_check
+- **PR #893**: refactor(verification): drop the unused CROSS_CHECK_KEEP_BUILD switch from the cross-check runner
+- **PR #892**: fix(scripts): run every setup pip command through the venv's Python
+- **PR #890**: refactor(scripts): tally CI installer calls per job inside the workflow reader's awk
+- **PR #882**: test(scripts): share the broken-pin failure matrix with the signoff check
+- **PR #889**: test(verification): share one executable-stub writer across the offline self-tests
+- **PR #886**: refactor(verification): build the artifact collision sets as each manifest passes validation
+- **PR #883**: test(verification): read the docs hook self-test's pin with the shared pin parser
+- **PR #869**: flow: remove run-sta-corner-sweep.sh for the direct klt sta command
+- **PR #877**: fix(gate-level): decode the klt pdk find reply once and stop on an incomplete one
+- **PR #876**: test(scripts): check each CI installer's exit and exact transcript together
+- **PR #875**: test(scripts): fold the import, guard and path variants into two existing discovery fixtures
+- **PR #867**: flow: record in the OpenRCX summary the image reference the wrapper gave Docker
+- **PR #872**: test(verification): generate the valid manifest once in the artifact-store rejection self-test
+- **PR #862**: test(verification): build the record-linter self-test fixture once and copy it per case
+- **PR #863**: chore(scripts): remove the OpenROAD toolchain smoke test
+- **PR #864**: verification: drop the cross-check runner's duplicate no-verdict legs from its self-test
+- **PR #866**: verification: remove the antenna report summarizer and its self-test
+- **PR #854**: test(scripts): batch the unclassified-file cases into one self-test sandbox
+- **PR #859**: flow: read each SPEF once so its digest and size describe the parsed bytes
+- **PR #858**: refactor(scripts): share the pinned CI pip install step across both installers
+- **PR #855**: chore(loom): resync installed Loom to v0.20.187
+- **Issue #895** (closed): Share one check() helper across the thirteen verification self-tests that copy it
+- **Issue #898** (closed): Reuse the empty-index sandbox to test a failed Git listing that returns paths
+- **Issue #897** (closed): test_cross_check_mint.py leaves a kept-evidence build root in the ambient $TMPDIR on every run
+- **Issue #888** (closed): Remove the uncalled --skip-default and --mutant-width switches from the interface-contract runner
+- **Issue #891** (closed): Remove the unused CROSS_CHECK_KEEP_BUILD environment switch from the cross-check runner
+- **Issue #884** (closed): Use the virtualenv’s Python for every setup pip command
+- **Issue #879** (closed): Tally workflow command matches in awk
+- **Issue #878** (closed): Share the broken-pin fixture matrix with the signoff check
+- **Issue #885** (closed): Share the executable stub writer across the offline verification tests
+- **Issue #881** (closed): Build the artifact collision sets as each manifest passes validation
+- **Issue #880** (closed): Reuse the canonical KLT pin parser in the docs hook self-test
+- **Issue #824** (closed): Remove flow/run-sta-corner-sweep.sh: document the single klt sta command it wraps
+- **Issue #870** (closed): Decode the gate-level PDK reply once and stop on an incomplete response
+- **Issue #874** (closed): Check each CI installer exit and exact transcript together in test-design-env.sh
+- **Issue #873** (closed): Fold classification and path variants into two existing discovery fixtures
+- **Issue #837** (closed): Remove OpenRCX’s parser for the Docker wrapper’s image defaults
+- **Issue #868** (closed): Generate the valid manifest once in the artifact-store rejection self-test
+- **Issue #861** (closed): Initialize the record-linter test matrix base history once
+- **Issue #799** (closed): Remove the OpenROAD toolchain smoke test: nothing runs it and real place-and-route has since covered its purpose
+- **Issue #804** (closed): Trim the four no-verdict legs from the cross-check runner's self-test once #770 lands: the shared klt helper's own case already checks them
+- **Issue #801** (closed): Remove the antenna report summarizer and its self-test: they served one recorded run and refuse a newer klt's report format
+- **Issue #836** (closed): Retire the one-off out-of-domain mismatch harness: decision record 0001 already holds its result
+- **Issue #832** (closed): Use KltInvocationError directly in both interface regression paths and retire NoVerdict
+- **Issue #853** (closed): Batch unclassified-file cases in the self-test discovery suite
+- **Issue #857** (closed): Read each SPEF once so comparison metadata matches the parsed bytes
+- **Issue #856** (closed): Share the pinned pip install step across both CI installers
+- **PR #850**: test(scripts): share the pin-bump case and restore each bumped pin after it
+- **PR #848**: refactor: normalize each evidence record's supersedes once per lint run
+- **PR #846**: flow: remove report-power.tcl, superseded by the klt sta power estimate
+- **PR #844**: verification: reuse run_width's first mismatch instead of rereading each failing mutant transcript
+- **PR #845**: self-tests: skip the unused Git top-level lookup when REPO_ROOT is absent
+- **PR #841**: refactor(verification): reuse the manifest entries the artifact check decoded
+- **PR #838**: chore(loom): resync installed Loom to v0.20.186
+- **PR #827**: feat: estimate routed power from gate-level switching activity
+- **PR #835**: refactor(pins): share the pin-table check for setup and standalone pins
+- **PR #831**: self-tests: run the discovery loop in one Python process (#829)
+- **PR #826**: fix: restore upstream Loom guard for checkout writes and scratch cleanup
+- **Issue #849** (closed): Share the pin-bump test and restore each fixture pin before the next case
+- **Issue #847** (closed): Normalize each evidence record’s supersedes field once
+- **Issue #843** (closed): Remove flow/report-power.tcl: the klt sta power estimate replaced it
+- **Issue #840** (closed): Reuse the first mismatch from run_width instead of rereading each failing mutant transcript
+- **Issue #842** (closed): Skip the unused Git top-level lookup when REPO_ROOT is absent in the self-test runner
+- **Issue #839** (closed): Reuse parsed artifact manifest entries after validation
+- **Issue #798** (closed): Estimate block power from gate-level switching activity with the post-route SPEF annotated
+- **Issue #833** (closed): Share the pin-table check for setup and standalone pins
+- **Issue #829** (closed): Run verification self-test discovery in one Python process
+- **Issue #763** (closed): Retire the guard-destructive-generic.sh fork: it lacks an upstream write-confinement fix and denies the documented scratch cleanup
+
 ### 2026-12-25
 
+- **PR #825**: sta: cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **PR #823**: drc: run the floating-metal group of the native deck and measure the areaid:ce rules
+- **PR #822**: chore(loom): resync installed Loom to v0.20.184
+- **Issue #796** (closed): Cross-check the extracted SPEF with OpenRCX at min, nom and max RC and re-time the 18 corners
+- **Issue #797** (closed): Run the floating-metal group of the PDK's native DRC deck and measure the areaid:ce rules it skipped
 - **PR #819**: Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
 - **Issue #817** (closed): Let the equivalence runners take a netlist and liberty other than the committed sky130 ones
 - **PR #814**: signoff: drop six tooling self-tests from the T1 item 9 inventory
@@ -480,60 +910,3 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 ### 2026-11-01
 
 - **PR #286**: Bump Repo Skills 0.24.7 -> 0.25.1
-
-### 2026-10-30
-
-- **Issue #271** (closed): T1 item 5: build out the carry-save Montgomery datapath (DR-0011's open lead) and measure ss_n40C_1v28 at 100 MHz
-
-### 2026-10-29
-
-- **PR #282**: docs: price pipelined column halves at 2 cycles per Montgomery iteration, propose contingent 0001 latency supersession (DR-0017)
-- **Issue #280** (closed): T1 item 5: price pipelined column halves and propose supersession of 0001 Decision 3 (operator ruling branch c)
-- **PR #281**: docs: record q-loop single-mux2 kernel probe P12 and DR-0016; probe (b) fails
-- **PR #279**: docs: condense layout/README to current state and fix stale no-PDN citation
-- **Issue #278** (closed): Condense layout/README.md: stale 'LVS mismatch / signoff not met' and superseded-layout history contradict the current verdict
-- **Issue #135** (closed): README: embed the fleet burndown chart (one line)
-
-### 2026-10-28
-
-- **PR #277**: docs: record depth-lever kernel probes P10-P11c; quotient recurrence binds, no kernel closes
-- **PR #275**: docs: remove stale LVS-mismatch and no-PDN claims from baseline
-- **PR #274**: docs: record registered-quotient kernel probes and DR-0014 (no re-timing closes 100 MHz)
-- **Issue #268** (closed): docs/baseline.md: stale 'LVS not clean' and 'no PDN' claims contradict the current verdict
-- **PR #272**: docs: record P1 kernel re-measure (best 85.95 MHz, misses 100 MHz); gate complete build
-- **PR #265**: docs: update signoff-claim Signoff-row and missing-stages sections to current verdict
-- **Issue #263** (closed): docs: update remaining stale 'still not met' wording in signoff-claim.md
-- **PR #269**: feat: attest T1 items 1, 9, 10 with klt signoff --attest and refresh tiers doc to v0.8.0
-- **PR #264**: docs: condense stale signoff-claim sections to the current verdict
-- **Issue #266** (closed): T1 grading: re-grade items 1, 9, 10 against the current tiers doc with klt signoff --attest envelopes
-- **Issue #262** (closed): docs/signoff-claim.md: 'Reading the spec's Signoff row' and 'What this GDS has not been through' still say 'still not met'
-- **PR #261**: docs: condense signoff-claim.md to the current DRC/LVS verdict
-- **Issue #242** (closed): Condense docs/signoff-claim.md: superseded verdict and history sections still read 'not met'
-
-### 2026-10-27
-
-- **PR #259**: docs: update signoff-claim Leg 2 bullet to current PASS
-- **Issue #258** (closed): docs: update stale Leg 2 FAIL text in docs/signoff-claim.md (follow-on from PR #257)
-- **PR #257**: docs: replace stale Leg 2 FAIL status in baseline.md with current PASS pointer
-- **PR #254**: docs: condense layout/lvs/README.md into a current-state page
-- **Issue #253** (closed): Condense docs/baseline.md Leg 2 section: stale 'still FAIL' contradicts gate-level README
-- **Issue #228** (closed): Condense layout/lvs/README.md: six stacked 'Update — read this first' sections
-- **Issue #249** (closed): layout/README.md pin table cites removed KLT_REV constant
-- **Issue #248** (closed): Condense verification/gate-level/README.md: superseded Leg 2 history sections
-- **PR #252**: docs: mark layout README klt revision as historical KLT_REV pin
-- **PR #251**: docs: condense superseded Leg 2 history in gate-level README
-- **Issue #246** (closed): Bump klayout-tools pin 7755612adb51, d1dc0fc090d4 → 0.8.0
-- **PR #247**: chore(env): pin klayout-tools==0.8.0 from PyPI for all legs
-- **Issue #243** (closed): Condense layout/drc/README.md: superseded result sections and a stale evidence-record pointer
-- **Issue #236** (closed): Re-run the SDF-annotated gate-level replay (T1 item 7) against the regenerated layout
-- **Issue #235** (closed): T1 item 11 (power delivery): re-cite the power-delivery row once LVS power_connectivity reads match
-- **Issue #234** (closed): T1 item 5 (corner verification): find a microarchitecture that closes ss_n40C_1v28 at the ratified 100 MHz without the bit-serial throughput loss
-- **Issue #233** (closed): T1 item 4 (LVS clean): LVS match against the committed as-built netlist, and root-cause the VPB power_connectivity mismatch
-- **Issue #232** (closed): T1 item 2 (layout): reproducible P&R re-run of layout/modexp.gds with its as-built netlist committed, so the item-2 envelope can pass
-- **PR #244**: docs(drc): condense layout/drc README to current result and record pointer
-- **PR #241**: evidence(gate-level): replay SDF on the committed layout and re-point T1 item 7
-- **PR #240**: evidence(erc): declare a checked n-well tie and re-grade T1 item 11 as met
-- **PR #239**: evidence(lvs): LVS match on the as-built netlist; VPB mismatch was an extraction artifact of the earlier klt build
-- **PR #238**: evidence: candidate study finds no microarchitecture closing ss_n40C_1v28 at 100 MHz
-- **PR #237**: feat(layout): regenerate routed layout with as-built netlist, show P&R reproducible
-

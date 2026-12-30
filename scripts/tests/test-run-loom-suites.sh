@@ -20,7 +20,10 @@
 #   A. the happy path: every suite runs, `::group::` framing, exit 0
 #   B. THE #107 INVARIANT: a suite failing in the middle must not stop the
 #      ones after it -- that is the `set +e` override's entire purpose, and the
-#      blind spot (a false "did not run" pass) the two jobs exist to close
+#      blind spot (a false "did not run" pass) the two jobs exist to close.
+#      The same failing suite checks that its stdout and stderr stream while
+#      it is running, and that an unterminated last line does not swallow
+#      `::endgroup::`
 #   C. skip classification by the upstream manifest, with and without
 #      --manifest-prefix, including that a prefix confines matching
 #   D. skip classification by the repo-owned consumer supplement (#185)
@@ -38,27 +41,13 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
 
-PASS=0
-FAIL=0
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
-ok()  { PASS=$((PASS + 1)); printf "  ${GREEN}✓${NC} %s\n" "$1"; }
-bad() { FAIL=$((FAIL + 1)); printf "  ${RED}✗${NC} %s\n" "$1"; [[ -n "${2:-}" ]] && printf "      %s\n" "$2"; }
-
-assert_eq() { # <label> <expected> <actual>
-    if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "expected [$2], got [$3]"; fi
-}
-assert_contains() { # <label> <needle> <haystack>
-    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1" "expected to contain [$2], got [$3]"; fi
-}
-assert_not_contains() { # <label> <needle> <haystack>
-    if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
+# shellcheck source=runner-assertions.sh
+. "$SCRIPT_DIR/runner-assertions.sh" || {
+    echo "FATAL: cannot source $SCRIPT_DIR/runner-assertions.sh -- it must travel with this script." >&2
+    exit 1
 }
 
-[[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
+require_executable_runner "$RUNNER"
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
@@ -69,38 +58,28 @@ trap 'rm -rf "$TMPROOT"' EXIT
 SANDBOX="$TMPROOT/repo"
 mkdir -p "$SANDBOX/suites"
 
-make_suite() { # <name> <exit-code> [marker]
-    local name=$1 rc=$2 marker=${3:-}
+make_suite() { # <suffix> <exit-code>
+    local suffix=$1 rc=$2 name="test-$1.sh"
     cat >"$SANDBOX/suites/$name" <<EOF
-#!/usr/bin/env bash
 echo "output of $name"
-${marker:+touch "\$MARKER_DIR/$marker"}
+touch "\$MARKER_DIR/ran-$suffix"
 exit $rc
 EOF
-    chmod +x "$SANDBOX/suites/$name"
 }
 
 # Glob order is lexical, so these names fix the execution order:
-#   test-a (pass) -> test-b (FAIL) -> test-c (pass) -> test-d (pass)
-make_suite test-a.sh 0 ran-a
-make_suite test-b.sh 1 ran-b
-make_suite test-c.sh 0 ran-c
-make_suite test-d.sh 0 ran-d
+#   test-a (pass) -> test-b -> test-c (pass) -> test-d (pass)
+# test-b passes for phase A, is the live-output probe for phase B, and is an
+# ordinary FAILING suite from phase C on.
+make_suite a 0
+make_suite b 0
+make_suite c 0
+make_suite d 0
 
-cat >"$SANDBOX/excluded.txt" <<'EOF'
-# Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
-
-test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
-other/path/test-d.sh  A prefixed entry under a DIFFERENT prefix.
-prefix/dir/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
-prefix/dir/test-noreason.sh
-EOF
-
-cat >"$SANDBOX/consumer.txt" <<'EOF'
-# Repo-owned consumer carve-out supplement (synthetic, #185).
-
-test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
-EOF
+# Phases A and B need both manifests present with no entries. Phase C fills in
+# the same two files.
+printf '# empty\n' >"$SANDBOX/excluded.txt"
+printf '# empty\n' >"$SANDBOX/consumer.txt"
 
 # Shared invocation. Runs from inside the sandbox so the glob is relative, the
 # way the CI jobs run it from the repo root.
@@ -122,11 +101,10 @@ run_runner() { # [extra args...]
 # Each phase gets a FRESH marker directory rather than a cleared one, so no
 # phase can be polluted by a previous phase's markers and nothing here has to
 # delete a path held in a variable.
-MARKER_SEQ=0
-fresh_markers() {
-    MARKER_SEQ=$((MARKER_SEQ + 1))
-    MARKER_DIR="$TMPROOT/markers-$MARKER_SEQ"
-    mkdir -p "$MARKER_DIR"
+# Plain mkdir: a repeated phase name stops the run instead of sharing markers.
+fresh_markers() { # <phase>
+    MARKER_DIR="$TMPROOT/markers-$1"
+    mkdir "$MARKER_DIR" || exit 1
 }
 
 # Markers are fixed alphanumeric names created by make_suite, so a glob is both
@@ -143,17 +121,11 @@ assert_no_markers() { # <label>
     if [[ -z "$(marker_list)" ]]; then ok "$1"; else bad "$1" "markers: $(marker_list)"; fi
 }
 
-fresh_markers
-export MARKER_DIR
-
 # ---------------------------------------------------------------------------
 echo "(A) happy path: no skips, every suite runs, exit 0"
 # ---------------------------------------------------------------------------
-fresh_markers
-printf '# empty\n' >"$SANDBOX/empty-excluded.txt"
-printf '# empty\n' >"$SANDBOX/empty-consumer.txt"
-make_suite test-b.sh 0 ran-b   # temporarily make the failing suite pass
-out=$(run_runner --excluded-manifest empty-excluded.txt --consumer-skips empty-consumer.txt)
+fresh_markers happy-path
+out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 0 when every suite passes" "0" "$rc"
 assert_contains "(b) summary reports 4 ran, 0 skipped" \
@@ -166,17 +138,30 @@ assert_not_contains "(g) no ::error:: line" "::error::" "$out"
 for m in ran-a ran-b ran-c ran-d; do
     if [[ -f "$MARKER_DIR/$m" ]]; then ok "(h) $m executed"; else bad "(h) $m executed" "marker absent"; fi
 done
-make_suite test-b.sh 1 ran-b   # restore the failing suite
+# For phase B the mid-list suite inspects the runner's log WHILE it is still
+# running, so no sleeps are needed: a runner that buffers the transcript has
+# written neither line yet.
+cat >"$SANDBOX/suites/test-b.sh" <<'EOF'
+echo "live stdout"
+echo "live stderr" >&2
+grep -qx "live stdout" "$LIVE_LOG" && grep -qx "live stderr" "$LIVE_LOG" || exit 3
+printf 'unterminated tail'
+exit 7
+EOF
 
 # ---------------------------------------------------------------------------
 echo "(B) the #107 invariant: a mid-list failure must not stop later suites"
 # ---------------------------------------------------------------------------
-fresh_markers
-out=$(run_runner --excluded-manifest empty-excluded.txt --consumer-skips empty-consumer.txt)
+fresh_markers mid-list-failure
+LIVE_LOG="$TMPROOT/live.log"
+# shellcheck disable=SC2094  # reading the log while it is written is the test
+LIVE_LOG="$LIVE_LOG" run_runner >"$LIVE_LOG"
 rc=$?
+out=$(cat "$LIVE_LOG")
 assert_eq "(a) exit 1 when a suite fails" "1" "$rc"
-assert_contains "(b) the failing suite is named with its rc" \
-    "FAILED: suites/test-b.sh (exit 1)" "$out"
+# The mid-list suite exits 7 only if it saw both lines in the log, else 3.
+assert_contains "(b) the failing suite is named with its rc; both streams were live" \
+    "FAILED: suites/test-b.sh (exit 7)" "$out"
 if [[ -f "$MARKER_DIR/ran-c" && -f "$MARKER_DIR/ran-d" ]]; then
     ok "(c) suites AFTER the failing one still ran (set +e override holds)"
 else
@@ -187,64 +172,81 @@ assert_contains "(d) they are still counted as ran, not silently dropped" \
     "Summary: ran 4 suite(s), skipped 0 suite(s)" "$out"
 assert_not_contains "(e) a passing suite is not reported FAILED" \
     "FAILED: suites/test-c.sh" "$out"
+assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
+    $'unterminated tail\n::endgroup::\n' "$out"
+make_suite b 1   # from here on an ordinary mid-list failure
+
+# From here on both manifests carry entries.
+cat >"$SANDBOX/excluded.txt" <<'EOF'
+# Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
+
+test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
+v/s/test-d.sh  A prefixed entry under a DIFFERENT prefix.
+v\057s/test-a.sh  Prefixed entry, reason mentions #4455 and #185.
+v\057s/test-b.sh
+EOF
+
+cat >"$SANDBOX/consumer.txt" <<'EOF'
+# Repo-owned consumer carve-out supplement (synthetic, #185).
+
+test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
+EOF
 
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
-fresh_markers
-out=$(run_runner)
+# This one unprefixed run also serves D, E and G's real-run comparison, so its
+# transcript and marker directory are saved under their own names.
+fresh_markers unprefixed
+unprefixed_markers=$MARKER_DIR
+unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
-    "SKIPPED (listed in excluded.txt): test-c.sh --" "$out"
+    "SKIPPED (listed in excluded.txt): test-c.sh --" "$unprefixed_out"
 if [[ ! -f "$MARKER_DIR/ran-c" ]]; then ok "(c) a skipped suite is NOT executed"; else
     bad "(c) a skipped suite is NOT executed" "marker ran-c exists"; fi
 assert_contains "(d) summary counts 2 ran / 2 skipped" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$out"
+    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$unprefixed_out"
 assert_contains "(e) skip-note is rendered in the trailing list" \
-    "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$out"
+    "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
 echo "(C2) --manifest-prefix confines which manifest entries can match"
-fresh_markers
-out=$(run_runner --manifest-prefix 'prefix/dir/')
-rc=$?
+# One prefixed run serves C2, E(c) and E2. Its no-reason entry for E2 skips
+# test-b, which the unprefixed run ignores.
+# The prefix is literal: decoding its backslash escape would read `v/s/`.
+fresh_markers prefixed
+prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 assert_contains "(a) a prefixed entry skips by basename" \
-    "SKIPPED (listed in excluded.txt): test-a.sh --" "$out"
+    "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
-    "SKIPPED (listed in excluded.txt): test-c.sh" "$out"
+    "SKIPPED (listed in excluded.txt): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
-    "SKIPPED (listed in excluded.txt): test-d.sh" "$out"
+    "SKIPPED (listed in excluded.txt): test-d.sh" "$prefixed_out"
 if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
     bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
 
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
-fresh_markers
-out=$(run_runner)
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
-    "SKIPPED (listed in consumer.txt): test-d.sh --" "$out"
-if [[ ! -f "$MARKER_DIR/ran-d" ]]; then ok "(b) it is not executed"; else
+    "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
+if [[ ! -f "$unprefixed_markers/ran-d" ]]; then ok "(b) it is not executed"; else
     bad "(b) it is not executed" "marker ran-d exists"; fi
 
 # ---------------------------------------------------------------------------
 echo "(E) reasons are printed verbatim from the manifest"
 # ---------------------------------------------------------------------------
-out=$(run_runner)
 assert_contains "(a) upstream reason kept verbatim, including its #NNNN" \
-    'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$out"
+    'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$unprefixed_out"
 assert_contains "(b) consumer reason kept verbatim, including its #NNNN" \
-    'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$out"
-out=$(run_runner --manifest-prefix 'prefix/dir/')
+    'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$unprefixed_out"
 assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping" \
-    'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$out"
+    'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$prefixed_out"
 
 echo "(E2) an entry with no reason falls back to <no reason given>"
-make_suite test-noreason.sh 0 ran-noreason
-out=$(run_runner --manifest-prefix 'prefix/dir/')
 assert_contains "(a) <no reason given> placeholder" \
-    "SKIPPED (listed in excluded.txt): test-noreason.sh -- <no reason given>" "$out"
-rm -f "$SANDBOX/suites/test-noreason.sh"
+    "SKIPPED (listed in excluded.txt): test-b.sh -- <no reason given>" "$prefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
@@ -274,7 +276,7 @@ test-b.sh  skipped for this test
 test-c.sh  skipped for this test
 test-d.sh  skipped for this test
 EOF
-fresh_markers
+fresh_markers all-skipped
 out=$(run_runner --excluded-manifest all-skipped.txt)
 rc=$?
 assert_eq "(a) exits 1 with nothing run" "1" "$rc"
@@ -287,7 +289,7 @@ assert_no_markers "(d) no suite was executed"
 # ---------------------------------------------------------------------------
 echo "(G) --dry-run classifies identically without executing anything"
 # ---------------------------------------------------------------------------
-fresh_markers
+fresh_markers dry-run
 dry=$(run_runner --dry-run)
 dry_rc=$?
 assert_eq "(a) exit 0 -- no suite ran, so no suite could fail" "0" "$dry_rc"
@@ -298,9 +300,7 @@ assert_not_contains "(d) no suite output is relayed" "output of test-a.sh" "$dry
 # The classification half must match a real run line-for-line -- that property
 # is what makes --dry-run usable as a before/after comparison against the old
 # inline runners.
-fresh_markers
-real=$(run_runner)
-real_class=$(printf '%s\n' "$real" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
+real_class=$(printf '%s\n' "$unprefixed_out" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
 dry_class=$(printf '%s\n' "$dry" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
 assert_eq "(e) dry-run classification is byte-identical to a real run" "$real_class" "$dry_class"
 
@@ -341,9 +341,4 @@ assert_eq "(k) --help exits 0" "0" "$rc"
 assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
 
 # ---------------------------------------------------------------------------
-echo
-echo "Results: $PASS passed, $FAIL failed"
-if [[ "$FAIL" -gt 0 ]]; then
-    exit 1
-fi
-exit 0
+finish_runner_checks

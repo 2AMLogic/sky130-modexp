@@ -57,12 +57,13 @@ testing anything checker-specific. So the contracts live here, once:
 11. `run_klt_cross_check()` (same issue, the last duplicated block): writes
     the request, removes a stale transcript, forwards `CROSS_CHECK_*` over
     an inherited value, returns klt's decoded envelope / raw stderr /
-    transcript verdict, treats klt's exit 3 (a *failing* verdict, envelope
-    on stdout) as a result rather than an error, and raises
-    `KltInvocationError` -- carrying the exit code and the unwrapped stderr
-    -- when stdout is not the envelope. Its transcript verdict is never
-    clean for a transcript with no rows, even at 0 of 0 (issue #693): a
-    run that observed nothing compared nothing, however klt voted.
+    transcript verdict, and treats klt's exit 3 (a *failing* verdict,
+    envelope on stdout) as a result rather than an error. Its transcript
+    verdict is never clean for a transcript with no rows, even at 0 of 0
+    (issue #693): a run that observed nothing compared nothing, however
+    klt voted. A stdout that is not the envelope raises
+    `KltInvocationError` in the helper it calls (14), whose own case
+    checks that.
     12. The fleet stager also resolves `klt` through `resolve_klt()`
     (issue #574), checked statically like 6, so its private candidate
     loop -- which passed over a missing `$KLT` to the checkout venv --
@@ -128,6 +129,9 @@ from pathlib import Path
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 
+sys.path.insert(0, str(MODULE.parent))
+from _exec_stub import write_executable  # noqa: E402
+
 failures: list[str] = []
 
 
@@ -143,9 +147,10 @@ def record(label: str, ok: bool, detail: str = "") -> None:
 def _env(**overrides: str) -> Iterator[None]:
     """Overlay `overrides` onto `os.environ` for the duration of the block.
 
-    Restores the whole mapping on exit (the same clear + reload the
-    precedence case does by hand), so a `CROSS_CHECK_*` value planted here
-    to prove the runner overrides it cannot leak into a later case.
+    Restores the whole mapping on exit, including anything added or removed
+    inside the block, so a `CROSS_CHECK_*` value planted here to prove the
+    runner overrides it cannot leak into a later case. The precedence case's
+    resolver probe relies on the same cleanup for its `PATH` and `KLT`.
     """
     saved = dict(os.environ)
     os.environ.update(overrides)
@@ -154,13 +159,6 @@ def _env(**overrides: str) -> Iterator[None]:
     finally:
         os.environ.clear()
         os.environ.update(saved)
-
-
-def _write_exec(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) -> tuple[int, str]:
@@ -264,29 +262,6 @@ def case_strict_modes_outside_a_git_tree() -> None:
 
         rc, out = run_probe(
             loose,
-            "from _repo_utils import find_repo_root\n"
-            "print('NONE' if find_repo_root(strict=False) is None else 'SOMETHING')",
-            cwd=Path(tmp), repo_root=None,
-        )
-        record(
-            "find_repo_root(strict=False) returns None instead of exiting",
-            rc == 0 and out.strip() == "NONE",
-            f"exit {rc}: {out}",
-        )
-
-        rc, out = run_probe(
-            loose,
-            "from _repo_utils import find_repo_root\nprint('IMPORTED')",
-            cwd=Path(tmp), repo_root=None,
-        )
-        record(
-            "importing find_repo_root alone never resolves the root (lazy attributes)",
-            rc == 0 and out.strip() == "IMPORTED",
-            f"exit {rc}: {out}",
-        )
-
-        rc, out = run_probe(
-            loose,
             "import _repo_utils; _repo_utils.VENV_PYTHON",
             cwd=Path(tmp), repo_root=None,
         )
@@ -296,18 +271,24 @@ def case_strict_modes_outside_a_git_tree() -> None:
             f"exit {rc}: {out}",
         )
 
+        # The nonfatal checks share one interpreter. The named import comes
+        # first, so its marker shows that importing alone resolved nothing.
         rc, out = run_probe(
             loose,
+            "from _repo_utils import find_repo_root\n"
+            "print('IMPORTED', flush=True)\n"
             "import _repo_utils\n"
             "try:\n"
             "    _repo_utils.NOT_A_THING\n"
-            "except AttributeError as exc:\n"
-            "    print('ATTRIBUTEERROR')\n",
+            "except AttributeError:\n"
+            "    print('ATTRIBUTEERROR')\n"
+            "print('NONE' if find_repo_root(strict=False) is None else 'SOMETHING')",
             cwd=Path(tmp), repo_root=None,
         )
         record(
-            "an unknown module attribute still raises AttributeError",
-            rc == 0 and out.strip() == "ATTRIBUTEERROR",
+            "lazy import, AttributeError for an unknown attribute, and "
+            "find_repo_root(strict=False) returning None",
+            rc == 0 and out.splitlines() == ["IMPORTED", "ATTRIBUTEERROR", "NONE"],
             f"exit {rc}: {out}",
         )
 
@@ -359,26 +340,6 @@ def case_patching_repo_root_redirects_run_git() -> None:
                rc2 == 0 and out2.strip() == real, f"exit {rc2}, want {real}: {out2}")
 
 
-def case_sha256_prefix_contract() -> None:
-    """One algorithm, two serializations: prefixed and bare hex."""
-    sys.path.insert(0, str(MODULE.parent))
-    from _repo_utils import sha256_of
-
-    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        f = Path(tmp) / "payload.bin"
-        payload = b"the bytes that get hashed\n\x00\xff"
-        f.write_bytes(payload)
-        want = hashlib.sha256(payload).hexdigest()
-        record("sha256_of() returns sha256:<hex> by default",
-               sha256_of(f) == f"sha256:{want}", sha256_of(f))
-        record("sha256_of(prefix=False) returns bare hex",
-               sha256_of(f, prefix=False) == want, sha256_of(f, prefix=False))
-        record("both forms are the same digest",
-               sha256_of(f) == "sha256:" + sha256_of(f, prefix=False))
-        record("prefix is keyword-only (a positional second arg is rejected)",
-               _rejects_positional(sha256_of, f))
-
-
 def _rejects_positional(fn, arg) -> bool:
     try:
         fn(arg, False)
@@ -393,34 +354,43 @@ def _rejects_positional(fn, arg) -> bool:
 STREAMED_PAYLOAD = bytes(range(256)) * (8 * 1024 * 1024 // 256) + b"\x00\xffpartial tail"
 
 
-def case_sha256_streams_large_files() -> None:
-    """`sha256_of()` reads its file in chunks (issue #587), so hashing a
-    staged tarball or a routed layout never needs the file to fit in memory.
+def case_sha256_contract() -> None:
+    """`sha256_of()` serializes one algorithm two ways, prefixed and bare
+    hex, and reads its file in chunks (issue #587), so hashing a staged
+    tarball or a routed layout never needs the file to fit in memory.
 
     The digest first, in both forms, against an independent whole-buffer
-    hash: the empty file (whose only read is the loop's end-of-file one) and
-    the multi-chunk file. Then the property a whole-file read cannot meet,
-    which the digest alone would not detect because both read every byte:
-    tracing the Python allocations of one call over the multi-chunk file,
-    the peak stays under half the file."""
-    sys.path.insert(0, str(MODULE.parent))
+    hash: the empty file (whose only read is the loop's end-of-file one), a
+    single-chunk file and the multi-chunk file. Then the property a whole-file
+    read cannot meet, which the digest alone would not detect because both
+    read every byte: tracing the Python allocations of one call over the
+    multi-chunk file, the peak stays under half the file."""
     import tracemalloc
 
     from _repo_utils import sha256_of
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         want: dict[Path, str] = {}
-        for name, content in (("empty.bin", b""), ("multi-chunk.bin", STREAMED_PAYLOAD)):
+        for name, content in (
+            ("empty.bin", b""),
+            ("single-chunk.bin", b"the bytes that get hashed\n\x00\xff"),
+            ("multi-chunk.bin", STREAMED_PAYLOAD),
+        ):
             f = Path(tmp) / name
             f.write_bytes(content)
             want[f] = hashlib.sha256(content).hexdigest()
         for f, hexdigest in want.items():
+            prefixed = sha256_of(f)
             record(f"{f.name}: sha256_of() returns sha256:<hex>",
-                   sha256_of(f) == f"sha256:{hexdigest}", sha256_of(f))
+                   prefixed == f"sha256:{hexdigest}", prefixed)
+            bare = sha256_of(f, prefix=False)
             record(f"{f.name}: sha256_of(prefix=False) returns bare hex",
-                   sha256_of(f, prefix=False) == hexdigest, sha256_of(f, prefix=False))
+                   bare == hexdigest, bare)
 
         big = Path(tmp) / "multi-chunk.bin"
+        record("prefix is keyword-only (a positional second arg is rejected)",
+               _rejects_positional(sha256_of, big))
+
         # Measure only this hash's own allocations, and leave a caller's
         # tracing session (`python -X tracemalloc`) running afterwards.
         was_tracing = tracemalloc.is_tracing()
@@ -442,81 +412,6 @@ def case_sha256_streams_large_files() -> None:
                f"peak {peak} bytes traced of {len(STREAMED_PAYLOAD)}, tracing live: {live}")
 
 
-def case_stager_takes_sha256_of_from_here() -> None:
-    """The fleet stager hashes through `sha256_of()` (issue #587), not a
-    private copy.
-
-    Read statically, the way the cross-check drivers' imports are read in
-    `case_pinned_constants_and_width_seed`, so a re-added helper fails here
-    without a staging run: a second implementation is a second place for the
-    netlist pin check and the tarball log to drift from the hash every
-    checker computes. `flow/run-par-corners-fleet.py` keeps its own loop on
-    purpose and is not read here -- it is archived into the fleet payload as
-    a single file, beside no `_repo_utils.py` to import."""
-    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
-    tree = ast.parse(stager.read_text(encoding="utf-8"))
-    imported = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports sha256_of from _repo_utils",
-           "sha256_of" in imported, f"imported {sorted(imported)}")
-    defined = {
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    record("stage-par-corners-fleet.py defines no sha256_of of its own",
-           "sha256_of" not in defined, f"defines {sorted(defined & {'sha256_of'})}")
-    imported_modules = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports no hashlib (no hash loop of its own)",
-           "hashlib" not in imported_modules, f"imports {sorted(imported_modules & {'hashlib'})}")
-
-
-def case_stager_resolves_klt_through_here() -> None:
-    """The fleet stager resolves `klt` through `resolve_klt()` (issue #574),
-    not a private candidate loop.
-
-    Read statically like the hash above. The stager's own loop tried `$KLT`,
-    the checkout `.venv` and `$PATH` and passed over a missing `$KLT`, so a
-    mistyped pin staged with whatever else was installed -- the silent
-    fallback issues #376/#382 took out of the cross-check drivers. The legs
-    themselves run through the real CLI in
-    `verification/test_stage_par_corners_fleet.py`."""
-    stager = MODULE.parent.parent / "flow" / "stage-par-corners-fleet.py"
-    tree = ast.parse(stager.read_text(encoding="utf-8"))
-    imported = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-        for alias in node.names
-    }
-    record("stage-par-corners-fleet.py imports resolve_klt from _repo_utils",
-           "resolve_klt" in imported, f"imported {sorted(imported)}")
-    called = {
-        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
-    }
-    record("stage-par-corners-fleet.py calls resolve_klt",
-           "resolve_klt" in called, f"calls {sorted(name for name in called if 'klt' in name)}")
-    defined = {
-        node.name
-        for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    record("stage-par-corners-fleet.py defines no resolve_klt of its own",
-           not defined & {"resolve_klt", "_resolve_klt"},
-           f"defines {sorted(defined & {'resolve_klt', '_resolve_klt'})}")
-
-
 def case_resolve_klt_precedence() -> None:
     """`resolve_klt()` precedence: `$KLT` verbatim (even nonexistent) ->
     beside-interpreter -> `$PATH` -> `None`, and with `preferred=` given,
@@ -529,32 +424,25 @@ def case_resolve_klt_precedence() -> None:
     never executes -- with `sys.executable` redirected into a throwaway
     directory so the interpreter-beside leg is under the test's control.
     """
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import resolve_klt
 
     def _write_exec_stub(path: Path) -> Path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("#!/bin/sh\nexit 111  # stub klt; never meant to run\n")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-        return path
+        return write_executable(path, "#!/bin/sh\nexit 111  # stub klt; never meant to run\n")
 
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
-        saved_env = dict(os.environ)
         saved_executable = sys.executable
-        try:
-            os.environ["PATH"] = path_env
-            if klt is None:
-                os.environ.pop("KLT", None)
-            else:
-                os.environ["KLT"] = klt
-            sys.executable = str(fake_root / ".venv" / "bin" / "python")
-            return resolve_klt(preferred=preferred)
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_env)
-            sys.executable = saved_executable
+        with _env(PATH=path_env):
+            try:
+                if klt is None:
+                    os.environ.pop("KLT", None)
+                else:
+                    os.environ["KLT"] = klt
+                sys.executable = str(fake_root / ".venv" / "bin" / "python")
+                return resolve_klt(preferred=preferred)
+            finally:
+                sys.executable = saved_executable
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-resolve-klt-") as td:
         tmp = Path(td)
@@ -630,7 +518,6 @@ def case_klt_error_message_unwrap_and_tail() -> None:
     """`klt_error_message()` unwraps klt's stderr error envelope to the
     bare message; anything else passes through tail-truncated via
     `tail()`, which keeps the end where the failure text is."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import klt_error_message, tail
 
     envelope = json.dumps({
@@ -666,7 +553,6 @@ def case_read_transcript_counts_and_completeness() -> None:
     a missing file is None (never zero mismatches); rows are counted once;
     only an exact expected count is complete -- and a transcript with no
     rows is never complete, not even at 0 of 0 (issue #693)."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import read_transcript, transcript_completeness_error
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -718,7 +604,6 @@ def case_transcript_width_error() -> None:
     (issue #676): the rows are grouped by the `width` they report, and only
     a transcript whose every row carries the requested integer width is
     accepted -- anything else names the first offending row."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import read_transcript, transcript_width_error
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -801,7 +686,6 @@ def case_pinned_constants_and_width_seed() -> None:
     the recorded values, the per-`WIDTH` formula, and -- statically -- that
     both cross-check drivers take them from here rather than from a private
     copy held equal by a comment."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import DEFAULT_CASES, PINNED_BASE_SEED, width_seed
 
     record("PINNED_BASE_SEED is the recorded evidence's base seed",
@@ -862,9 +746,9 @@ def case_pinned_constants_and_width_seed() -> None:
 # case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
 # response envelope on stdout. Like the real testbench it opens the
 # transcript before its loop, so a zero-case run leaves an empty file rather
-# than none. `no-verdict` / `crash` leave stdout empty, the way klt does for
-# a request that never produced a verdict; `list` / `null` put valid JSON
-# that is not an object on stdout and exit 3 (issue #753).
+# than none. Every mode prints an envelope: a stdout that is not one is
+# refused inside `run_klt_functional_verification()`, whose own case below
+# checks that (issue #753).
 RUN_STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -874,21 +758,10 @@ if argv[0] != "functional-verification" or argv[2:5] != ["--format", "json", "-o
     sys.exit(99)
 request_path, run_dir = argv[1], argv[5]
 width = json.load(open(request_path))["parameters"]["WIDTH"]
-mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript|no-verdict|crash|list|null
+mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript
 cases = int(os.environ["CROSS_CHECK_CASES"])
 seed = os.environ["CROSS_CHECK_SEED"]
 transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
-
-if mode in ("list", "null"):
-    print("[]" if mode == "list" else "null")
-    sys.exit(3)
-if mode == "no-verdict":
-    sys.stderr.write(json.dumps({"schema_version": 1, "error": {
-        "command": "functional-verification", "message": "boom: no simulator"}}))
-    sys.exit(2)
-if mode == "crash":
-    sys.stderr.write("Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure")
-    sys.exit(1)
 
 rows = {"pass": cases, "fail": cases, "short": cases - 1, "no-transcript": 0}[mode]
 if mode != "no-transcript":
@@ -911,16 +784,16 @@ def case_run_klt_cross_check() -> None:
     """`run_klt_cross_check()` (issue #491) against a stub `klt`: request
     write, stale-transcript removal, `CROSS_CHECK_*` forwarding over an
     inherited value, envelope / raw stderr / transcript verdict returned,
-    exit 3 (a *failing* verdict) as a result, and `KltInvocationError` with
-    the exit code and unwrapped stderr when stdout is not the envelope. A
-    zero-case run (issue #693) passes in klt's own verdict and leaves an
-    empty transcript, yet comes back incomplete."""
-    sys.path.insert(0, str(MODULE.parent))
-    from _repo_utils import KltInvocationError, run_klt_cross_check, tail
+    and exit 3 (a *failing* verdict) as a result. A zero-case run (issue
+    #693) passes in klt's own verdict and leaves an empty transcript, yet
+    comes back incomplete. A stdout that is not the envelope raises
+    `KltInvocationError` in the helper this runner calls; refusing it is
+    `case_run_klt_functional_verification()`'s to check (issue #804)."""
+    from _repo_utils import KltInvocationError, run_klt_cross_check
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-run-klt-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", RUN_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", RUN_STUB_KLT)
         request = {
             "schema": "klt.functional_verification.request/1",
             "engine": "icarus",
@@ -1011,49 +884,6 @@ def case_run_klt_cross_check() -> None:
                and outcome[3] == f"no transcript written (expected {cases} vectors)",
                repr(outcome))
 
-        # No verdict: stdout is not the envelope.
-        outcome, run_dir, _ = run("no-verdict")
-        record("[no-verdict] non-JSON stdout raises KltInvocationError",
-               isinstance(outcome, KltInvocationError), repr(outcome))
-        if isinstance(outcome, KltInvocationError):
-            record("[no-verdict] carries klt's exit code", outcome.returncode == 2,
-                   str(outcome.returncode))
-            record("[no-verdict] detail is klt's stderr error envelope, unwrapped",
-                   outcome.detail == "boom: no simulator", repr(outcome.detail))
-            record("[no-verdict] str() names the command, exit and diagnostic",
-                   str(outcome) == "`klt functional-verification` exited 2 "
-                                   "without a response envelope on stdout: boom: no simulator",
-                   str(outcome))
-        record("[no-verdict] the request was still written (kept for diagnosis)",
-               (run_dir / "request.json").is_file())
-
-        # A crash before any envelope: the traceback passes through
-        # tail-truncated, keeping the end where the failure text is.
-        outcome, _, _ = run("crash")
-        traceback = "Traceback (most recent call last): " + "x" * 2000 + " the-actual-failure"
-        record("[crash] non-envelope stderr is tail-truncated via klt_error_message",
-               isinstance(outcome, KltInvocationError) and outcome.returncode == 1
-               and outcome.detail == tail(traceback, 600)
-               and outcome.detail.endswith("the-actual-failure"),
-               repr(getattr(outcome, "detail", outcome)))
-
-        # Valid JSON that is not an object carries no verdict either, and
-        # klt exits 3 on it: the shared runner must refuse it by name here,
-        # where both cross-check drivers come through, rather than hand it
-        # back for a caller to crash on `envelope.get` (issue #753).
-        for mode, printed in (("list", "list"), ("null", "NoneType")):
-            outcome, run_dir, _ = run(mode)
-            record(f"[{mode}] a JSON {printed} on stdout raises KltInvocationError",
-                   isinstance(outcome, KltInvocationError), repr(outcome))
-            if isinstance(outcome, KltInvocationError):
-                record(f"[{mode}] carries klt's exit code 3", outcome.returncode == 3,
-                       str(outcome.returncode))
-                record(f"[{mode}] names what klt printed",
-                       outcome.detail == f"klt printed {printed}, not a response envelope",
-                       repr(outcome.detail))
-            record(f"[{mode}] the request was still written (kept for diagnosis)",
-                    (run_dir / "request.json").is_file())
-
         # A zero-case run is the one shape klt's own verdict cannot catch:
         # the testbench's loop never runs, so it passes and the transcript
         # it opened is empty. Both drivers take `incomplete` from here, so
@@ -1100,12 +930,11 @@ def case_run_klt_functional_verification() -> None:
     failing verdict alike, and `KltInvocationError` -- the exit code with
     the unwrapped stderr, or with the type klt printed -- for every stdout
     that is not a JSON object."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltInvocationError, run_klt_functional_verification, tail
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-invoke-klt-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
         log = tmp / "stub.log"
         run_dir = tmp / "run" / "out"
         run_dir.parent.mkdir()
@@ -1131,6 +960,7 @@ def case_run_klt_functional_verification() -> None:
             runner passes its `CROSS_CHECK_*` additions."""
             with _env(STUB_LOG=str(log), STUB_STDOUT=stdout, STUB_EXIT=str(exit),
                       STUB_STDERR=stderr, STUB_MARKER="inherited"):
+                log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_functional_verification(
                         str(stub), request_path, run_dir, *extra,
@@ -1138,7 +968,7 @@ def case_run_klt_functional_verification() -> None:
                     )
                 except KltInvocationError as exc:
                     outcome = exc
-            return outcome, json.loads(log.read_text().splitlines()[-1])
+            return outcome, json.loads(log.read_text())
 
         # A passing verdict: the argv shape, an inherited environment, and
         # the result as the decoded object plus the raw stderr.
@@ -1230,12 +1060,11 @@ def case_run_klt_pdk_find() -> None:
     an exit-0 stdout that is not JSON, not an object, has no `version` key
     or names no `assets.libs_ref`. A `klt` that cannot start is left an
     `OSError`."""
-    sys.path.insert(0, str(MODULE.parent))
     from _repo_utils import KltPdkFindError, run_klt_pdk_find, tail
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-pdk-find-") as td:
         tmp = Path(td)
-        stub = _write_exec(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
+        stub = write_executable(tmp / "stub-bin" / "klt", INVOKE_STUB_KLT)
         log = tmp / "stub.log"
         report = {
             "schema_version": 1,
@@ -1270,6 +1099,7 @@ def case_run_klt_pdk_find() -> None:
             with _env(STUB_LOG=str(log), STUB_EXIT=str(exit), STUB_STDERR=stderr,
                       STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
                       STUB_MARKER="inherited"):
+                log.unlink(missing_ok=True)
                 try:
                     outcome = run_klt_pdk_find(
                         str(stub), variant,
@@ -1277,7 +1107,7 @@ def case_run_klt_pdk_find() -> None:
                     )
                 except KltPdkFindError as exc:
                     outcome = exc
-            return outcome, json.loads(log.read_text().splitlines()[-1])
+            return outcome, json.loads(log.read_text())
 
         def refused(label: str, outcome, returncode: int, detail: str) -> None:
             record(f"{label} raises KltPdkFindError",
@@ -1389,12 +1219,21 @@ def case_pdk_find_callers_query_through_here() -> None:
     """The three Python scripts that ask klt where the PDK is take the query
     from `run_klt_pdk_find()` (issue #764), not a copy of their own.
 
-    Read statically like the stager's hash and `klt` resolution above, so a
-    re-added private query fails here without a PDK or a simulator: each
+    Read statically, the way the cross-check drivers' imports are read in
+    `case_pinned_constants_and_width_seed`, so a re-added private query fails here without a PDK or a simulator: each
     script imports and calls the helper, and carries no list or tuple that
     spells `"pdk", "find"` itself. `flow/run-par-corners-fleet.py` keeps its
     own probe on purpose and is not read here -- it is archived into the
-    fleet payload as a single file, beside no `_repo_utils.py` to import."""
+    fleet payload as a single file, beside no `_repo_utils.py` to import.
+
+    The stager is also held to `sha256_of()` (issue #587): a second
+    implementation is a second place for the netlist pin check and the tarball
+    log to drift from the hash every checker computes. And to `resolve_klt()`
+    (issue #574): its own candidate loop passed over a missing `$KLT`, so a
+    mistyped pin staged with whatever else was installed -- the silent
+    fallback issues #376/#382 took out of the cross-check drivers. Those legs
+    run through the real CLI in
+    `verification/test_stage_par_corners_fleet.py`."""
     root = MODULE.parent.parent
     for rel in ("verification/gate-level/gate_level_cross_check.py",
                 "verification/equiv/run_equiv.py",
@@ -1425,6 +1264,33 @@ def case_pdk_find_callers_query_through_here() -> None:
                 private.append(node.lineno)
         record(f"{name} spells no `pdk find` argv of its own", not private,
                f"at line(s) {private}")
+        if rel != "flow/stage-par-corners-fleet.py":
+            continue
+        defined = {
+            node.name
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        record(f"{name} imports sha256_of from _repo_utils",
+               "sha256_of" in imported, f"imported {sorted(imported)}")
+        record(f"{name} defines no sha256_of of its own",
+               "sha256_of" not in defined, f"defines {sorted(defined & {'sha256_of'})}")
+        imported_modules = {
+            alias.name
+            for node in tree.body
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        record(f"{name} imports no hashlib (no hash loop of its own)",
+               "hashlib" not in imported_modules,
+               f"imports {sorted(imported_modules & {'hashlib'})}")
+        record(f"{name} imports resolve_klt from _repo_utils",
+               "resolve_klt" in imported, f"imported {sorted(imported)}")
+        record(f"{name} calls resolve_klt",
+               "resolve_klt" in called, f"calls {sorted(n for n in called if 'klt' in n)}")
+        record(f"{name} defines no resolve_klt of its own",
+               not defined & {"resolve_klt", "_resolve_klt"},
+               f"defines {sorted(defined & {'resolve_klt', '_resolve_klt'})}")
 
 
 def main() -> int:
@@ -1435,10 +1301,7 @@ def main() -> int:
     case_nested_copy_uses_its_own_git_toplevel()
     case_strict_modes_outside_a_git_tree()
     case_patching_repo_root_redirects_run_git()
-    case_sha256_prefix_contract()
-    case_sha256_streams_large_files()
-    case_stager_takes_sha256_of_from_here()
-    case_stager_resolves_klt_through_here()
+    case_sha256_contract()
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()

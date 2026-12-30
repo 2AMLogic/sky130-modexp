@@ -1,0 +1,61 @@
+# shellcheck shell=bash
+#
+# scripts/tests/runner-assertions.sh -- the one implementation of the
+# pass/fail counters, the colours, the assertion helpers, the runner preflight
+# and the final results check shared by this directory's two runner self-tests,
+# `test-run-loom-suites.sh` and `test-run-self-tests.sh` (issue #912).
+#
+# Both suites carried this block as byte-identical copies, so a change to a
+# diagnostic meant two edits. It is moved here verbatim; each suite keeps its
+# own fixture setup and its own runner-specific checks. The executable preflight
+# is the same in both, so it lives here too and each suite passes its runner.
+#
+# SOURCED, NEVER EXECUTED (no shebang, mode 644), like `scripts/pin-env.sh`.
+# The suites run under `set -uo pipefail` without `-e`, so a failed `source`
+# would not stop them: each caller follows the source with an explicit
+# failure exit, because without this file neither `ok` nor `bad` exists and
+# nothing would be counted. Each caller resolves `$SCRIPT_DIR` itself, on one
+# line, before sourcing this file:
+#
+#   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+#   . "${SCRIPT_DIR}/runner-assertions.sh" || { echo "FATAL: ..." >&2; exit 1; }
+#
+# so it must TRAVEL WITH its callers: a copy of either suite needs this file
+# next to it.
+
+PASS=0
+FAIL=0
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+NC='\033[0m'
+
+ok()  { PASS=$((PASS + 1)); printf "  ${GREEN}✓${NC} %s\n" "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf "  ${RED}✗${NC} %s\n" "$1"; [[ -n "${2:-}" ]] && printf "      %s\n" "$2"; }
+
+assert_eq() { # <label> <expected> <actual>
+    if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "expected [$2], got [$3]"; fi
+}
+assert_contains() { # <label> <needle> <haystack>
+    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1" "expected to contain [$2], got [$3]"; fi
+}
+assert_not_contains() { # <label> <needle> <haystack>
+    if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
+}
+
+# Exits 1, before the caller builds any fixture, unless the runner under test is
+# present and executable. Not counted as a pass or a failure.
+require_executable_runner() { # <runner-path>
+    [[ -x "$1" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$1"; exit 1; }
+}
+
+# Prints the totals, then exits 1 if anything failed and 0 otherwise. Each
+# suite calls this last.
+finish_runner_checks() {
+    echo
+    echo "Results: $PASS passed, $FAIL failed"
+    if [[ "$FAIL" -gt 0 ]]; then
+        exit 1
+    fi
+    exit 0
+}

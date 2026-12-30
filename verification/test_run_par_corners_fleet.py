@@ -36,11 +36,11 @@ traceback:
 7. no report written (the stub fails before printing one) -> nonzero, `FATAL`.
 
 Success is not a row of its own: each report order is checked by a case
-that runs the real CLI for more than the verdict. The reversed-subset
-request case (12) names the corners in reverse on the command line, gets
-a report whose rows are in the committed order, and asserts exit 0,
-`SHARD OK` and no traceback (issue #624); the successful collection case
-(8) names them in the committed order and gets a report whose rows are
+that runs the real CLI for more than the verdict. The partial-copy
+collection case (11) names the corners in reverse on the command line,
+gets a report whose rows are in the committed order, and asserts exit 0,
+`SHARD OK` and no traceback (issue #624); the clean collection case (8)
+names them in the committed order and gets a report whose rows are
 reversed (issue #633). So success is required with report rows in either
 order, each under a command line that named them in the other order.
 
@@ -68,13 +68,15 @@ byte for byte, the walks, and that no entry neither suffix list names
 gets a file-type check:
 
 8. a routed corner is walked once, and every output is collected, over a
-   report whose rows are in reverse order -- the failure cases keep the
-   committed order;
+   report whose rows are in reverse order -- the failure cases get rows
+   in the committed order;
 9. a listing failure (the first corner's directory) and
 10. a hash failure (its GDS) each skip that corner's metrics and index
     entry, and still collect the other corner;
 11. a copy failure (its nested log) keeps that corner's completed index
-    entry, and still collects the other corner.
+    entry, and still collects the other corner. This run also names the
+    corners in reverse on the command line, and carries the request,
+    snapshot and stream checks below.
 
 Requests (issue #612): the runner derives the shard request from the
 committed one by replacing only `pdk.rebuild_corners` -- with the requested
@@ -85,12 +87,10 @@ that one list replaced, and compared byte for byte with what it wrote, in
 `flow/` and in the output copy; the output copy of the committed request is
 compared byte for byte with the repository's:
 
-12. a reversed subset (`second first`) -> the shard request carries the
-    committed order, exit 0, `SHARD OK` over a report whose rows are in
-    the committed order -- the run the snapshot read probe and the stream
-    check below ride on;
-13. an unknown corner and
-14. a corner named twice -> nonzero, the refusal on stderr, no traceback,
+11. a reversed subset (`second first`) -> the shard request carries the
+    committed order, and the collection above follows it;
+12. an unknown corner and
+13. a corner named twice -> nonzero, the refusal on stderr, no traceback,
     and no shard request written anywhere.
 
 Environment (issue #614): the runner writes the environment snapshot to
@@ -101,18 +101,18 @@ artifact was written. The file keeps its bytes; stdout and `run.log` keep
 what a universal newline read of the file gives: CRLF and a lone CR as LF,
 the trailing newlines collapsed to one. The runner writes its requests
 before it takes the snapshot, so the read probe rides on the
-reversed-subset run (12), whose requests and snapshot are both checked,
+reversed-subset run (11), whose requests and snapshot are both checked,
 with `$PDK_ROOT` carrying CRLF, a lone CR and a non-ASCII character and
 `$PDK_ROOT_SHIPPED`, the snapshot's last line, ending in CRLF; the write
 probe has a case of its own (issue #638):
 
-12. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
+11. a read failure armed on the snapshot -> exit 0, `SHARD OK`, no
     traceback: the shard is not stopped, because the snapshot is never
     opened to read, so the armed error is never raised; the snapshot holds
     both values raw and is opened once, to write; stdout and `run.log`
     carry the file as a universal newline read gives it, ended by one
     newline;
-15. a write failure on the snapshot -> nonzero, the failure on stderr,
+14. a write failure on the snapshot -> nonzero, the failure on stderr,
     before either PDK probe: no probe line, no probe output, no report, no
     verdict.
 
@@ -122,9 +122,9 @@ probe, the shipped-deck probe and the routing request -- beside what it
 prints on stdout. The runner's `run` helper takes the stderr file as a
 required argument and opens it for the command; it used to let a call
 leave it out and then merged the two streams into the JSON file. The
-reversed-subset run (12) is checked on each of the six files alone:
+reversed-subset run (11) is checked on each of the six files alone:
 
-12. a run that reaches routing -> each JSON file holds exactly what the
+11. a run that reaches routing -> each JSON file holds exactly what the
     stub printed on stdout (`{}` for a PDK probe, the report for the
     routing request) and each stderr file exactly the diagnostic of its
     own command, so a runner that merges the streams of any of the three
@@ -155,6 +155,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _check import check, failures
 from _path_standins import launches, standins_on_parent_path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -274,15 +275,6 @@ if sys.argv[0].endswith("run-par-corners-fleet.py"):
     atexit.register(report)
 '''
 
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
-
 def stage(source_root: Path, probe: bool = False) -> Path:
     """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, the stub `klt` ahead of any installed one, and an empty directory for the child's `$PATH`; with `probe`, the walk-counting probe too."""
     for relative in (RUNNER, REQUEST):
@@ -359,10 +351,10 @@ def stage_files(corner: str) -> dict[str, str]:
     }
 
 
-def expected_index(corner: str) -> dict[str, dict]:
-    """The index entry the fixture promises for `corner`, hashed here rather than through any of the runner's code."""
+def expected_index(files: dict[str, str]) -> dict[str, dict]:
+    """The index entry the fixture promises for the corner staged as `files`, hashed here rather than through any of the runner's code."""
     index: dict[str, dict] = {}
-    for relative, text in stage_files(corner).items():
+    for relative, text in files.items():
         if Path(relative).suffix in HASHED_SUFFIXES:
             data = text.encode("utf-8")
             index[relative] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -381,24 +373,31 @@ def copied(source_root: Path, corner: str) -> dict[str, bytes] | None:
     }
 
 
-def check_collection(
-    source_root: Path,
-    probe_log: Path,
-    done: subprocess.CompletedProcess[str],
-    shard: list[str],
-    failure: tuple[str, str] | None,
-) -> list[str]:
-    """Problems in a collected run. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
+def success_problems(done: subprocess.CompletedProcess[str]) -> list[str]:
+    """Problems in the verdict of a run that must succeed: it must exit 0 with the verdict and no traceback."""
     problems: list[str] = []
     if done.returncode != 0 or OK_LINE not in done.stdout:
         problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
     if "Traceback" in done.stderr:
         problems.append("traceback on stderr")
+    return problems
+
+
+def check_collection(
+    source_root: Path,
+    probe_log: Path,
+    done: subprocess.CompletedProcess[str],
+    shard: list[str],
+    staged: dict[str, dict[str, str]],
+    failure: tuple[str, str] | None,
+) -> list[str]:
+    """Problems in a collected run. `staged` maps each corner to the stage files the stub was given. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
+    problems = success_problems(done)
     first, second = shard
     wanted_index: dict[str, dict] = {}
     wanted_metrics: dict[str, list[str]] = {}
     for corner in shard:
-        kept = sorted(rel for rel in stage_files(corner) if Path(rel).suffix in KEPT_SUFFIXES)
+        kept = sorted(rel for rel in staged[corner] if Path(rel).suffix in KEPT_SUFFIXES)
         if corner == first and failure:
             kind, relative = failure
             line = f"{COLLECT_LINE.format(first)}: {INJECTED_LINE.format(kind)}"
@@ -407,7 +406,7 @@ def check_collection(
             if kind != "copy":
                 continue
             kept = kept[: kept.index(relative)]
-        wanted_index[corner] = expected_index(corner)
+        wanted_index[corner] = expected_index(staged[corner])
         wanted_metrics[corner] = kept
     if COLLECT_LINE.format(second) in done.stdout:
         problems.append(f"unexpected {COLLECT_LINE.format(second)!r}")
@@ -427,7 +426,7 @@ def check_collection(
             problems.append(f"stage-metrics directory for {corner}, wanted none")
         elif set(found) != set(wanted_metrics[corner]):
             problems.append(f"copied {sorted(found)} for {corner}, wanted {wanted_metrics[corner]}")
-        elif any(found[rel] != stage_files(corner)[rel].encode("utf-8") for rel in found):
+        elif any(found[rel] != staged[corner][rel].encode("utf-8") for rel in found):
             problems.append(f"copied bytes differ from the stage files for {corner}")
     calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     walks = [call for call in calls if call.startswith("rglob ")]
@@ -442,14 +441,10 @@ def check_collection(
     return problems
 
 
-def request_problems(source_root: Path, done: subprocess.CompletedProcess[str], wanted: list[str]) -> list[str]:
-    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; the output copy of the committed request must equal the repository's; and the run must exit 0 with the verdict."""
+def request_problems(source_root: Path, wanted: list[str], original: bytes) -> list[str]:
+    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's. `original` is the repository's committed request, the bytes the corner names were read from."""
     problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
-    committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))
+    committed = json.loads(original)
     committed["pdk"]["rebuild_corners"] = wanted
     expected = (json.dumps(committed, indent=2) + "\n").encode("utf-8")
     for path in (source_root / SHARD_REQUEST, source_root / OUT / SHARD_REQUEST.name):
@@ -457,7 +452,7 @@ def request_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
         if found != expected:
             problems.append(f"{path} is not the committed request with only pdk.rebuild_corners={wanted}: {found!r}")
     copied = source_root / OUT / REQUEST.name
-    if not copied.is_file() or copied.read_bytes() != (REPO_ROOT / REQUEST).read_bytes():
+    if not copied.is_file() or copied.read_bytes() != original:
         problems.append(f"the output copy of {REQUEST} is not the source byte for byte")
     return problems
 
@@ -478,12 +473,8 @@ def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
 
 
 def environment_problems(source_root: Path, probe_log: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
-    """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: it must exit 0 with the verdict and no traceback; the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
+    """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
     problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
     snapshot = source_root / ENVIRONMENT
     try:
         raw = snapshot.read_bytes()
@@ -562,25 +553,24 @@ def stream_problems(source_root: Path, report: bytes) -> list[str]:
 
 
 def main() -> int:
-    committed = json.loads((REPO_ROOT / REQUEST).read_text(encoding="utf-8"))["pdk"][
-        "rebuild_corners"
-    ]
+    original = (REPO_ROOT / REQUEST).read_bytes()
+    committed = json.loads(original)["pdk"]["rebuild_corners"]
     if len(committed) < 3:
         raise RuntimeError(f"{REQUEST} names fewer than three corners; this self-test needs three")
     first, second, third = committed[:3]
     shard = [first, second]
     cases = [
-        ("a substituted corner exits nonzero", shard, [[first, "route"], [third, "route"]], "ok"),
-        ("a duplicate corner exits nonzero", shard, [[first, "route"], [first, "route"]], "ok"),
-        ("a missing corner exits nonzero", shard, [[first, "route"]], "ok"),
-        ("a non-route stage exits nonzero", shard, [[first, "route"], [second, "place"]], "ok"),
-        ("a failed report exits nonzero", shard, [[first, "route"], [second, "route"]], "error"),
-        ("a complete map plus an extra duplicate row exits nonzero", shard, [[first, "route"], [second, "route"], [first, "route"]], "ok"),
-        ("no report exits nonzero", shard, None, "ok"),
+        ("a substituted corner exits nonzero", [[first, "route"], [third, "route"]], "ok"),
+        ("a duplicate corner exits nonzero", [[first, "route"], [first, "route"]], "ok"),
+        ("a missing corner exits nonzero", [[first, "route"]], "ok"),
+        ("a non-route stage exits nonzero", [[first, "route"], [second, "place"]], "ok"),
+        ("a failed report exits nonzero", [[first, "route"], [second, "route"]], "error"),
+        ("a complete map plus an extra duplicate row exits nonzero", [[first, "route"], [second, "route"], [first, "route"]], "ok"),
+        ("no report exits nonzero", None, "ok"),
     ]
     with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
-        for number, (label, corners, runs, status) in enumerate(cases, 1):
-            done = run_shard(stage(Path(tmp) / f"case-{number}"), corners, runs, status)
+        for number, (label, runs, status) in enumerate(cases, 1):
+            done = run_shard(stage(Path(tmp) / f"case-{number}"), shard, runs, status)
             problems = sentinel_problems(sentinel_log)
             if done.returncode == 0:
                 problems.append("exit 0, wanted nonzero")
@@ -598,53 +588,45 @@ def main() -> int:
             check(f"case {number}: {label}", not problems, detail)
         routed = [[first, "route"], [second, "route"]]
         routed_reversed = [[second, "route"], [first, "route"]]
-        tree = json.dumps({corner: stage_files(corner) for corner in shard})
+        staged = {corner: stage_files(corner) for corner in shard}
+        tree = json.dumps(staged)
         collection_cases = [
-            ("a routed corner is walked once and collected whole over a report whose rows are in reverse order", None, routed_reversed),
-            ("a listing failure skips that corner's metrics and index entry", ("walk", ""), routed),
-            ("a hash failure skips that corner's metrics and index entry", ("read", "modexp.gds"), routed),
-            ("a copy failure keeps that corner's completed index entry", ("copy", "nested/openroad.log"), routed),
+            ("a routed corner is walked once and collected whole over a report whose rows are in reverse order", shard, None, routed_reversed),
+            ("a listing failure skips that corner's metrics and index entry", shard, ("walk", ""), routed),
+            ("a hash failure skips that corner's metrics and index entry", shard, ("read", "modexp.gds"), routed),
+            ("a copy failure keeps that corner's completed index entry; the same run names a reversed subset, whose shard request is the committed one in the committed order, survives a read failure on the snapshot, which it writes once, raw, and logs with CRLF and CR as LF, and keeps each klt command's JSON and stderr in separate files", [second, first], ("copy", "nested/openroad.log"), routed),
         ]
-        for number, (label, failure, runs) in enumerate(collection_cases, len(cases) + 1):
+        for number, (label, corners, failure, runs) in enumerate(collection_cases, len(cases) + 1):
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
-            env = {
-                "STUB_STAGE_FILES": tree,
-                "STUB_PROBE_LOG": str(probe_log),
-                "STUB_FAIL_STAT": str(STAGE_ROOT / first / "modexp.odb"),
-            }
+            reversed_subset = corners != shard
+            env = snapshot_env(source_root, probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
+            env["STUB_STAGE_FILES"] = tree
+            env["STUB_FAIL_STAT"] = str(STAGE_ROOT / first / "modexp.odb")
             if failure:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
-            done = run_shard(source_root, shard, runs, "ok", env)
-            problems = check_collection(source_root, probe_log, done, shard, failure) + sentinel_problems(sentinel_log)
-            check(f"case {number}: {label}", not problems, "; ".join(problems))
-        request_cases = [
-            ("a reversed subset is the committed request with its corners in the committed order, a read failure on the snapshot does not stop the shard, which writes it once, raw, and logs it with CRLF and CR as LF, and each klt command's JSON and stderr land in separate files", [second, first], [first, second], None),
-            ("an unknown corner is refused", [first, "no-such-corner"], None, UNKNOWN_LINE),
-            ("a corner named twice is refused", [first, second, first], None, TWICE_LINE),
-        ]
-        for number, (label, corners, wanted, refusal) in enumerate(request_cases, len(cases) + len(collection_cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}", probe=wanted is not None)
-            probe_log = Path(tmp) / f"case-{number}.probe"
-            env = snapshot_env(source_root, probe_log, "read") if wanted else None
-            done = run_shard(source_root, corners, routed, "ok", env)
-            if wanted:
-                problems = request_problems(source_root, done, wanted) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", routed))
-            else:
-                problems = refusal_problems(source_root, done, refusal)
+            done = run_shard(source_root, corners, runs, "ok", env)
+            problems = check_collection(source_root, probe_log, done, shard, staged, failure)
+            if reversed_subset:
+                problems += request_problems(source_root, shard, original) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", runs))
             problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
-        environment_cases = [
-            ("a write failure on the snapshot stops the shard before the probes", "write"),
+        refusal_cases = [
+            ("an unknown corner is refused", [first, "no-such-corner"], UNKNOWN_LINE),
+            ("a corner named twice is refused", [first, second, first], TWICE_LINE),
         ]
-        for number, (label, failed) in enumerate(environment_cases, len(cases) + len(collection_cases) + len(request_cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}", probe=True)
-            probe_log = Path(tmp) / f"case-{number}.probe"
-            done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, failed))
-            problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
+        for number, (label, corners, refusal) in enumerate(refusal_cases, len(cases) + len(collection_cases) + 1):
+            source_root = stage(Path(tmp) / f"case-{number}")
+            done = run_shard(source_root, corners, routed, "ok")
+            problems = refusal_problems(source_root, done, refusal) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
-    total = len(cases) + len(collection_cases) + len(request_cases) + len(environment_cases)
+        total = len(cases) + len(collection_cases) + len(refusal_cases) + 1
+        source_root = stage(Path(tmp) / f"case-{total}", probe=True)
+        probe_log = Path(tmp) / f"case-{total}.probe"
+        done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, "write"))
+        problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
+        check(f"case {total}: a write failure on the snapshot stops the shard before the probes", not problems, "; ".join(problems))
     print(f"{total - len(failures)}/{total} cases passed")
     return 1 if failures else 0
 

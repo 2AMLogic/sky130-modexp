@@ -29,6 +29,13 @@ a stubbed `klt` (+ stub `iverilog`, so nothing simulates) and asserts:
    verdict (issue #753): the WIDTH fails by name through the shared
    runner's `KltInvocationError` -- its evidence kept -- never an
    `AttributeError` traceback from `envelope.get`.
+6. `run_width()`'s `first_mismatch` is opt-in (issue #840), checked
+   in-process because the CLI never asks for the key: with
+   `include_first_mismatch=True` the summary names the earliest wrong row,
+   off the scan that counted the mismatches (`None` with nothing wrong or no
+   transcript), and is otherwise the default summary; without it the
+   summary carries no such key, so the gate, a mint and the archived
+   candidate runner serialize the keys they always did.
 
 `--mint-record` is intentionally not exercised here: it runs only on an
 all-pass gate (`overall_ok`), so the keep-failing-artifacts cleanup path can
@@ -42,31 +49,18 @@ Exit codes: 0 all pass, 1 otherwise.
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import cross_check  # noqa: E402
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
-
-def _write_exec(path: Path, text: str) -> Path:
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
+from _check import check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
 # the request's WIDTH from the `-o` run dir, writes the transcript the real
@@ -75,7 +69,8 @@ def _write_exec(path: Path, text: str) -> Path:
 # fields `parse_results_xml` produces for a failed testcase (name, status,
 # error_type, error_message) -- exactly what the fix must surface. A
 # $STUB_VERDICT of `list` / `null` prints valid JSON that is not an object
-# and exits 3 instead, with no transcript (issue #753).
+# and exits 3 instead, with no transcript (issue #753). $STUB_MISMATCH_AT is
+# a comma-separated list of the case indices whose rows differ; empty for none.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -96,7 +91,7 @@ if verdict_spec.startswith("fail:"):
     verdict = "fail" if width == int(verdict_spec.split(":", 1)[1]) else "pass"
 else:
     verdict = verdict_spec
-mismatch_at = int(os.environ.get("STUB_MISMATCH_AT", "-1"))
+wrong_at = {int(x) for x in os.environ.get("STUB_MISMATCH_AT", "").split(",") if x}
 
 tmode = os.environ.get("STUB_TRANSCRIPT", "full")  # full|none|short|long
 rows = {"full": cases, "none": -1, "short": max(cases - 2, 0), "long": cases + 2}[tmode]
@@ -105,7 +100,7 @@ if tmode == "none":
 f = open(transcript, "w") if tmode != "none" else None
 if f is not None:
     for i in range(rows):
-        got = f"mismatch-{i}" if (verdict == "fail" and i == mismatch_at) else "ok"
+        got = f"mismatch-{i}" if (verdict == "fail" and i in wrong_at) else "ok"
         f.write(json.dumps({"width": width, "case": i, "got": got, "want": "ok"}) + "\n")
     f.close()
 
@@ -146,6 +141,19 @@ sys.exit(0)
 '''
 
 
+def _stub_bin(tmp: Path, klt: str = STUB_KLT) -> Path:
+    stub_bin = tmp / "stub-bin"
+    write_executable(stub_bin / "klt", klt)
+    write_executable(stub_bin / "iverilog", STUB_IVERILOG)
+    return stub_bin
+
+
+def _scratch(tmp: Path, name: str) -> Path:
+    scratch = tmp / name
+    scratch.mkdir()
+    return scratch
+
+
 def _cli(
     args: list[str], stub_bin: Path, scratch: Path, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
@@ -169,20 +177,15 @@ def _cli(
 
 
 def _build_root(scratch: Path) -> Path | None:
-    roots = sorted(scratch.glob("modexp-cross-check-*"))
-    return roots[0] if roots else None
+    return min(scratch.glob("modexp-cross-check-*"), default=None)
 
 
 def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     """WIDTH=4 passes, WIDTH=8 fails: exit 1, counts unchanged, detail
     printed, failing run's evidence kept, passing run's evidence deleted."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "scratch"
-        scratch.mkdir()
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        scratch = _scratch(Path(tmp), "scratch")
+        stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
             ["--widths", "4", "8", "--cases", "40"],
@@ -240,17 +243,14 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
 def test_all_pass_cleans_up_unchanged() -> None:
     """All-pass run: exit 0, no diagnosability output, build root removed."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "scratch"
-        scratch.mkdir()
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        scratch = _scratch(Path(tmp), "scratch")
+        stub_bin = _stub_bin(Path(tmp))
 
-        proc = _cli(["--widths", "4", "--cases", "5"], stub_bin, scratch)
+        proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch)
         check("all-pass run exits 0", proc.returncode == 0, f"rc={proc.returncode}")
         check("all-pass run reports PASS",
-              "RESULT: PASS" in proc.stdout, proc.stdout[-200:])
+              "WIDTH=4: PASS -- 3/3 match, 0 mismatches" in proc.stdout
+              and "RESULT: PASS" in proc.stdout, proc.stdout[-300:])
         check("no failing-testcase output on a green run",
               "failing testcase(s)" not in proc.stdout, proc.stdout[-300:])
         check("no keep note on a green run",
@@ -261,33 +261,23 @@ def test_all_pass_cleans_up_unchanged() -> None:
 def test_incomplete_transcripts_fail() -> None:
     """Missing / short / overlong transcripts fail the RTL driver (issue #418)."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
         for mode, needle in (
             ("none", "no transcript written"),
             ("short", "transcript has 1 vectors, expected 3"),
             ("long", "transcript has 5 vectors, expected 3"),
         ):
-            scratch = Path(tmp) / f"scratch-{mode}"
-            scratch.mkdir()
+            scratch = _scratch(Path(tmp), f"scratch-{mode}")
             proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
                         extra_env={"STUB_TRANSCRIPT": mode})
             check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
             check(f"{mode} transcript names the gap", needle in proc.stdout, proc.stdout[-300:])
             check(f"{mode} transcript is not reported as 3/3",
                   "3/3 match" not in proc.stdout, proc.stdout[-300:])
-        # Complete transcript still passes.
-        scratch = Path(tmp) / "scratch-full"
-        scratch.mkdir()
-        proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch)
-        check("complete transcript exits 0", proc.returncode == 0, proc.stdout[-300:])
         # Reused dir: a prior run's transcript must not satisfy a run that writes none.
         reuse = Path(tmp) / "reuse"
         reuse.mkdir()
-        scratch = Path(tmp) / "scratch-reuse"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-reuse")
         proc = _cli(["--widths", "4", "--cases", "3", "--transcript-dir", str(reuse)],
                     stub_bin, scratch)
         check("reuse: first run passes", proc.returncode == 0, proc.stdout[-300:])
@@ -304,13 +294,9 @@ def test_zero_cases_is_not_a_pass() -> None:
     must exit 1 with or without a failing klt verdict, and must name the
     cause. `--cases 1` is the smallest real run and still passes."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
 
-        scratch = Path(tmp) / "scratch-zero"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-zero")
         proc = _cli(["--widths", "4", "--cases", "0"], stub_bin, scratch)
         out = proc.stdout
         check("--cases 0 exits 1", proc.returncode == 1, f"rc={proc.returncode}")
@@ -323,13 +309,12 @@ def test_zero_cases_is_not_a_pass() -> None:
               "INCOMPLETE: no vectors observed (expected 0)" in out, out[-400:])
         check("--cases 0 is not described as a short transcript",
               "transcript has 0 vectors" not in out, out[-400:])
+        root = _build_root(scratch)
         check("--cases 0 keeps the run's evidence for diagnosis",
-              _build_root(scratch) is not None
-              and (_build_root(scratch) / "width-4.jsonl").is_file())
+              root is not None and (root / "width-4.jsonl").is_file())
         check("--cases 0: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
 
-        scratch = Path(tmp) / "scratch-negative"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-negative")
         proc = _cli(["--widths", "4", "--cases", "-1"], stub_bin, scratch)
         check("--cases -1 still exits 1", proc.returncode == 1, f"rc={proc.returncode}")
         check("--cases -1 prints no 'RESULT: PASS'", "RESULT: PASS" not in proc.stdout,
@@ -337,8 +322,7 @@ def test_zero_cases_is_not_a_pass() -> None:
         check("--cases -1 names the cause",
               "INCOMPLETE: no vectors observed (expected -1)" in proc.stdout, proc.stdout[-400:])
 
-        scratch = Path(tmp) / "scratch-one"
-        scratch.mkdir()
+        scratch = _scratch(Path(tmp), "scratch-one")
         proc = _cli(["--widths", "4", "--cases", "1"], stub_bin, scratch)
         check("--cases 1 exits 0", proc.returncode == 0, f"rc={proc.returncode}")
         check("--cases 1 reports WIDTH=4: PASS on 1/1",
@@ -352,13 +336,9 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
     (issue #753) -- never an `AttributeError` traceback from `envelope.get`
     -- and the run's evidence is kept like any other no-verdict run."""
     with tempfile.TemporaryDirectory() as tmp:
-        stub_bin = Path(tmp) / "stub-bin"
-        stub_bin.mkdir()
-        _write_exec(stub_bin / "klt", STUB_KLT)
-        _write_exec(stub_bin / "iverilog", STUB_IVERILOG)
+        stub_bin = _stub_bin(Path(tmp))
         for mode, printed in (("list", "list"), ("null", "NoneType")):
-            scratch = Path(tmp) / f"scratch-{mode}"
-            scratch.mkdir()
+            scratch = _scratch(Path(tmp), f"scratch-{mode}")
             proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
                         extra_env={"STUB_VERDICT": mode})
             out = proc.stdout
@@ -371,9 +351,9 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
                   "FATAL: no WIDTH runs completed" in out and "RESULT:" not in out, out[-200:])
             check(f"{mode} stdout prints no WIDTH=4: PASS", "WIDTH=4: PASS" not in out, out[-400:])
             check(f"{mode} stdout: no traceback", "Traceback" not in proc.stderr, proc.stderr[-300:])
+            root = _build_root(scratch)
             check(f"{mode} stdout keeps the run's evidence for diagnosis",
-                  _build_root(scratch) is not None
-                  and (_build_root(scratch) / "klt-width4" / "request.json").is_file())
+                  root is not None and (root / "klt-width4" / "request.json").is_file())
 
 
 def test_failing_tests_block_is_bounded() -> None:
@@ -395,6 +375,49 @@ def test_failing_tests_block_is_bounded() -> None:
     check("no failing entries renders empty", empty == "", repr(empty))
 
 
+def test_first_mismatch_is_opt_in() -> None:
+    """`run_width()`'s `include_first_mismatch` (issue #840). Driven
+    in-process against the stub `klt`: the CLI itself never asks for the
+    key, the mutant check does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        stub_bin = Path(tmp) / "stub-bin"
+        klt = str(write_executable(stub_bin / "klt", STUB_KLT))
+        build_root = Path(tmp) / "build"
+        # The defaults `_cli` gives a CLI run, plus a value for every other
+        # stub input, so the ambient shell cannot steer this in-process call.
+        stub_defaults = {"STUB_VERDICT": "pass", "STUB_FAIL_MESSAGE": "unreached",
+                         "STUB_STDERR": "", "STUB_MISMATCH_AT": "",
+                         "STUB_TRANSCRIPT": "full"}
+
+        def run(options: dict | None = None, **env: str) -> dict:
+            with patch.dict(os.environ, stub_defaults, **env):
+                return cross_check.run_width(8, 10, 11, build_root, klt, **(options or {}))
+
+        opt_in = {"include_first_mismatch": True}
+
+        plain = run(STUB_VERDICT="fail", STUB_MISMATCH_AT="3,5,7")
+        named = run(opt_in, STUB_VERDICT="fail", STUB_MISMATCH_AT="3,5,7")
+        check("three wrong rows: the default summary counts them and names none",
+              plain["mismatches"] == 3 and "first_mismatch" not in plain,
+              repr(sorted(plain)))
+        check("opting in names the earliest wrong row",
+              named.get("first_mismatch") == {"width": 8, "case": 3, "got": "mismatch-3",
+                                              "want": "ok"},
+              repr(named.get("first_mismatch")))
+        check("opting in changes nothing else in the summary",
+              {k: v for k, v in named.items() if k != "first_mismatch"} == plain,
+              repr(named))
+        clean = run(opt_in)
+        check("opted in, nothing wrong: first_mismatch is None",
+              clean["klt_pass"] and clean["mismatches"] == 0
+              and clean["first_mismatch"] is None and clean["transcript_error"] is None,
+              repr(clean))
+        missing = run(opt_in, STUB_VERDICT="fail", STUB_TRANSCRIPT="none")
+        check("opted in, no transcript: first_mismatch is None and the run is incomplete",
+              missing["first_mismatch"] is None and missing["observed"] == 0
+              and missing["transcript_error"] is not None, repr(missing))
+
+
 def main() -> int:
     test_failing_width_keeps_evidence_and_prints_detail()
     test_all_pass_cleans_up_unchanged()
@@ -402,6 +425,7 @@ def main() -> int:
     test_zero_cases_is_not_a_pass()
     test_non_object_stdout_is_a_handled_failure()
     test_failing_tests_block_is_bounded()
+    test_first_mismatch_is_opt_in()
     return 1 if failures else 0
 
 

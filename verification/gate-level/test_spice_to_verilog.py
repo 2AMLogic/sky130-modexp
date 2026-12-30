@@ -235,26 +235,29 @@ Xdff2 clk ibus[1] q_out rst_n \\$98 \\$98 \\$98
 """
 
 
-def run_converter(
-    workdir: Path, spice: str, report: dict | None, extra=(), top="tiny", lef=FIXTURE_LEF
-):
-    """Run the real converter as a subprocess. Returns (exit_code, stdout+stderr, verilog_text)."""
-    spice_path = workdir / "layout.spice"
-    lef_path = workdir / "cells.lef"
-    out_path = workdir / "out.v"
-    spice_path.write_text(spice)
-    lef_path.write_text(lef)
-    argv = [
-        sys.executable, str(CONVERTER), str(spice_path), str(lef_path), str(out_path),
-        "--top", top,
-    ]
-    if report is not None:
-        report_path = workdir / "report.json"
-        report_path.write_text(json.dumps(report))
-        argv += ["--report", str(report_path)]
-    argv += list(extra)
-    proc = subprocess.run(argv, capture_output=True, text=True)
-    verilog = out_path.read_text() if out_path.exists() else ""
+def run_converter(spice: str, report: dict | None, extra=(), top="tiny", lef=FIXTURE_LEF):
+    """Run the real converter as a subprocess in a fresh scratch directory.
+
+    Returns (exit_code, stdout+stderr, verilog_text).
+    """
+    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
+        workdir = Path(tmp)
+        spice_path = workdir / "layout.spice"
+        lef_path = workdir / "cells.lef"
+        out_path = workdir / "out.v"
+        spice_path.write_text(spice)
+        lef_path.write_text(lef)
+        argv = [
+            sys.executable, str(CONVERTER), str(spice_path), str(lef_path), str(out_path),
+            "--top", top,
+        ]
+        if report is not None:
+            report_path = workdir / "report.json"
+            report_path.write_text(json.dumps(report))
+            argv += ["--report", str(report_path)]
+        argv += list(extra)
+        proc = subprocess.run(argv, capture_output=True, text=True)
+        verilog = out_path.read_text() if out_path.exists() else ""
     return proc.returncode, proc.stdout + proc.stderr, verilog
 
 
@@ -263,8 +266,7 @@ def run_converter(
 # --------------------------------------------------------------------------
 def case_happy_path():
     """Baseline: clean conversion, no validation problems, correct shape."""
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, v = run_converter(Path(tmp), FIXTURE_SPICE, FIXTURE_REPORT, ["--check"])
+    rc, out, v = run_converter(FIXTURE_SPICE, FIXTURE_REPORT, ["--check"])
     problems = []
     if rc != 0:
         problems.append(f"exit {rc}, expected 0 -- output:\n{out}")
@@ -308,8 +310,7 @@ def case_multi_driver():
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 \\$10",
     )
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -324,8 +325,7 @@ def case_floating_input():
         "Xdff1 clk \\$10 q_out[0] rst_n",
         "Xdff1 clk \\$77 q_out[0] rst_n",
     )
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -340,8 +340,7 @@ def case_report_mismatch():
     dropped instance impossible to miss."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["abstracted_cells"][0]["instance_count"] = 3
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -354,8 +353,7 @@ def case_pin_count_mismatch():
     """A top-level pin count disagreeing with the report must be reported."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["pin_count"] = 7
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -371,8 +369,7 @@ def case_report_net_missing():
     diagnostic can only come from the nets[] membership check."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["nets"] = [n for n in report["nets"] if n["name"] != "clk"]
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -392,8 +389,7 @@ def case_report_net_escaping():
     for n in report["nets"]:
         if n["name"] == "\\$10":
             n["name"] = "$10"
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, report, ["--check"])
+    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -409,8 +405,7 @@ def case_pin_arity_mismatch():
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
         "Xinv0 d_in[1] \\$99 \\$98 q_out[1]",
     )
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None)
+    rc, out, _v = run_converter(spice, None)
     problems = []
     if rc == 0:
         problems.append("exit 0, expected a hard failure")
@@ -427,8 +422,7 @@ def case_power_signal_overlap():
     (A top-level VDD/VSS port overlapping is the *expected* PDN case, which
     `case_pdn_power_ports` covers in the positive direction.)"""
     spice = FIXTURE_SPICE.replace("\\$10", "\\$99")
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -447,8 +441,7 @@ def case_unconnected_top_pin():
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
         "Xinv0 \\$10 \\$99 \\$98 \\$98 q_out[1]",
     )
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -465,8 +458,7 @@ def case_mixed_bus_directions():
     The handoff net is renamed onto the `d_in[1]` port bit, so a cell output
     drives one bit of an otherwise-input bus."""
     spice = FIXTURE_SPICE.replace("\\$10", "d_in[1]")
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -481,8 +473,7 @@ def case_noncontiguous_port_bus():
     `d_in[2]` everywhere (top `.SUBCKT` and the `X` card alike), so the
     port bus is `[0, 2]` and nothing else changes."""
     spice = FIXTURE_SPICE.replace("d_in[1]", "d_in[2]")
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"])
+    rc, out, _v = run_converter(spice, None, ["--check"])
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -497,8 +488,7 @@ def case_noncontiguous_internal_bus():
     DEF-net-named bus is `[0, 2]`. The port-bus guard cannot see this bus
     (it is not a port), so this path needs its own control."""
     spice = FIXTURE_SPICE_INTERNAL_BUS.replace("ibus[1]", "ibus[2]")
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), spice, None, ["--check"], top="tiny_ibus")
+    rc, out, _v = run_converter(spice, None, ["--check"], top="tiny_ibus")
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -517,8 +507,7 @@ def case_pin_missing_lef_direction():
     lef = FIXTURE_LEF.replace("  PIN Q\n    DIRECTION OUTPUT ;\n  END Q\n", "")
     if "PIN Q" in lef:
         return ["fixture mutation failed: the dfrtp Q PIN entry is still in the LEF"]
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, _v = run_converter(Path(tmp), FIXTURE_SPICE, None, ["--check"], lef=lef)
+    rc, out, _v = run_converter(FIXTURE_SPICE, None, ["--check"], lef=lef)
     problems = []
     if rc == 0:
         problems.append("exit 0 with --check, expected nonzero")
@@ -539,10 +528,9 @@ def case_pdn_power_ports():
     tie-cell-style instance wired directly onto the rail reads a real
     constant. Existing no-PDN behavior (covered by every other case above,
     all of whose fixtures carry no VDD/VSS pin) must be unaffected."""
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, v = run_converter(
-            Path(tmp), FIXTURE_SPICE_PDN, FIXTURE_REPORT_PDN, ["--check"], top="tiny_pdn",
-        )
+    rc, out, v = run_converter(
+        FIXTURE_SPICE_PDN, FIXTURE_REPORT_PDN, ["--check"], top="tiny_pdn",
+    )
     problems = []
     if rc != 0:
         problems.append(f"exit {rc}, expected 0 -- output:\n{out}")
@@ -568,10 +556,9 @@ def case_internal_bus_grouping():
     unpacked-array declaration of a *different* size for the same name
     `ibus` -- a redeclaration error compiling the second one, not the two
     bits of one 2-bit net."""
-    with tempfile.TemporaryDirectory(prefix="s2v-selftest-") as tmp:
-        rc, out, v = run_converter(
-            Path(tmp), FIXTURE_SPICE_INTERNAL_BUS, None, ["--check"], top="tiny_ibus",
-        )
+    rc, out, v = run_converter(
+        FIXTURE_SPICE_INTERNAL_BUS, None, ["--check"], top="tiny_ibus",
+    )
     problems = []
     if rc != 0:
         problems.append(f"exit {rc}, expected 0 -- output:\n{out}")

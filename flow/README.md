@@ -71,7 +71,7 @@ ratified set. Each kind of corner analysis has one entry point:
 - **Nominal single build**: `flow/run-par.sh <out_dir>` (Cold start step 3
   above), which runs `flow/par-modexp.json` exactly as committed.
 - **Timing the committed layout at every corner**: the standalone STA sweep
-  in [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout-run-sta-corner-sweepsh)
+  in [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout)
   below — one `klt sta` request against `layout/modexp.def`, no P&R.
 - **Physical rebuild per corner** (a fresh `floorplan → place → cts →
   route` at each corner, so eighteen differently-placed designs rather than
@@ -115,13 +115,11 @@ it takes the design from `DESIGN` (else the stem of the repo's one
 `rtl/*.v`), the repository root from `$REPO_ROOT` (else `git rev-parse
 --show-toplevel`) and `klt` from `$KLT`, through the same
 [environment variables and shared helper](../docs/environment.md#reusing-the-scripts-from-another-depth-common-copies)
-the other runners take, so a `common/` copy works from any depth. Two
-checks in `scripts/test-design-env.sh` hold its defaults: run against a
-request-capture stub, the eighteen requests it issues are byte-identical
-to the archived script's and equal `flow/par-modexp-corners.json` on the
-corner ids, the frozen netlist and every physical input. That checks the
-requests; it is not a claim that the loop and `klt`'s native
-`pdk.rebuild_corners` sweep route identically. The live evidence for the
+the other runners take, so a `common/` copy works from any depth. One
+check in `scripts/test-design-env.sh` covers that: it runs a `common/`
+copy of the script from outside its repository against a request-capture
+`klt` stub and asserts the sweep uses the consumer's design, netlist and
+klt. The live evidence for the
 per-corner rebuild sweep is the successor record
 [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md),
 which supersedes the archived one.
@@ -192,49 +190,52 @@ Each shard's `klt` report, shard request, routed-artifact index and the
 environment its image provided are frozen under that record's artifact
 directory.
 
-## Multi-corner STA of the committed layout (`run-sta-corner-sweep.sh`)
+## Multi-corner STA of the committed layout
 
 **Added by issue #86; rewritten as a single `klt sta` envelope by issue
-#132.** `flow/run-sta-corner-sweep.sh` answers a different question from
-`run-corner-sweep.sh` above, and is the one to reach for when you want
-per-corner timing **of the layout this repo actually ships**:
+#132; run as a direct `klt sta` command since issue #824, which removed the
+`flow/run-sta-corner-sweep.sh` wrapper around it.** This sweep answers a
+different question from `run-corner-sweep.sh` above, and is the one to reach
+for when you want per-corner timing **of the layout this repo actually
+ships**:
 
 ```bash
-./flow/run-sta-corner-sweep.sh                  # all 18 ratified corners
-./flow/run-sta-corner-sweep.sh -o /tmp/out.json # write the envelope elsewhere
+PDK=sky130A klt sta flow/sta-modexp.json --format json > /tmp/sta-corner-sweep.json
 ```
 
 It runs `klt sta` — a standalone OpenSTA analysis of an already-routed DEF
 (klayout-tools#1099, available at this repo's pinned `klt` revision; see
 `docs/cli/sta.md`) — against the committed `layout/modexp.def`. It never
 places, routes, or runs CTS, so **the geometry is byte-identical across all
-eighteen corners**: the table it produces characterizes one design at
-eighteen corners, rather than measuring eighteen differently-optimized
-designs the way a per-corner rebuild necessarily does. It also needs no
-synthesis netlist and no P&R run, and completes in seconds per corner
-rather than minutes.
+eighteen corners**: the response characterizes one design at eighteen
+corners, rather than measuring eighteen differently-optimized designs the
+way a per-corner rebuild necessarily does. It also needs no synthesis
+netlist and no P&R run, and completes in seconds per corner rather than
+minutes. `klt` is the one on `$PATH` (`source .venv/bin/activate`, as in
+Cold start, runs the pinned release; to time against another
+`klayout-tools` pin, put that pin's `klt` first on `$PATH`). Its own
+scratch lands in the gitignored `flow/.klt/sta/`, and the response goes
+wherever stdout is redirected. Read the per-corner result from the
+response's `corners[]`: one entry per corner, with `worst_slack_ns`,
+`worst_hold_slack_ns`, `fmax_mhz` and `timing_status`.
 
-**One envelope, not eighteen (issue #132).** The script used to shell out
+**One envelope, not eighteen (issue #132).** The sweep used to shell out
 to `klt sta` once per corner with the scalar `pdk.corner` and staple the
 eighteen responses into a hand-rolled JSON array. That array is not a
 `klt sta` envelope, so `klt signoff --manifest` could not read it as T1
 item-5 evidence — the gap `verification/signoff/README.md` named
-explicitly. The committed request `flow/sta-modexp.json` now carries
+explicitly. The committed request `flow/sta-modexp.json` carries
 `pdk.corners` (a list —
 [klayout-tools#1871](https://github.com/2AMLogic/klayout-tools/issues/1871)),
 which characterizes the same loaded geometry at N corners inside one
 request/response round trip and whose response **is** a signoff-readable
-envelope with a `corners[]` array. The script is now a thin wrapper around
-that single invocation, plus a pass/fail summary printed to stdout. Because
-the corner list lives in the committed request rather than in the script's
-argv, there is no per-corner-subset CLI form: `-o` / `--output` names the
-JSON destination **only** and always carries all 18 corners. For a subset,
-run `klt sta` on a *separate* request — copy `flow/sta-modexp.json` to a
-sibling file in `flow/` (its `def` path is relative), trim the copy's
-`pdk.corners` list, and run `PDK=sky130A klt sta <copy> --format json`
-directly, which is exactly what the wrapper forwards. Leave
-`flow/sta-modexp.json` itself untouched: the live STA
-record pins it by content hash
+envelope with a `corners[]` array. Because the corner list lives in the
+committed request, not on the command line, the command above always times
+all 18 corners. For a subset, copy `flow/sta-modexp.json` to a sibling file
+in `flow/` (its `def` path is relative), trim the copy's `pdk.corners`
+list, and run `PDK=sky130A klt sta <copy> --format json`. Leave
+`flow/sta-modexp.json` itself untouched: the live STA record pins it by
+content hash
 ([`20261027-013950-98bf55d`](../verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md)),
 so editing it would stale that evidence.
 
@@ -242,8 +243,8 @@ so editing it would stale that evidence.
 but **archived/frozen** — its record, recipe and frozen evidence are
 described once, in the archival note under [Re-running a single corner, or
 the full ratified corner set](#re-running-a-single-corner-or-the-full-ratified-corner-set)
-above. `klt sta` (`run-sta-corner-sweep.sh` + `flow/sta-modexp.json`
-above) is the current answer to the corner question for the committed
+above. `klt sta` on `flow/sta-modexp.json` (the command above) is the
+current answer to the corner question for the committed
 `layout/modexp.def`. STA results:
 [`verification/records/sta-corner-sweep/`](../verification/records/sta-corner-sweep/)
 and `docs/baseline.md`.
@@ -258,10 +259,13 @@ wrapper also checks the root's `sky130A/SOURCES` against the pin in
 `scripts/setup-env.sh` and refuses to run on a mismatch (a stray `~/.volare`
 at the previous pin is never silently used).
 
-The response lands in `flow/sta-corner-sweep-results.json` (gitignored);
-the sweep's evidence record is
-`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`.
-That 100 MHz sweep is no longer what `verification/signoff/block-manifest.json`
+The sweep's evidence record is
+`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`;
+frozen copies of the wrapper's earlier revisions stay under
+`verification/records/sta-corner-sweep/artifacts/`. That record's clock is
+the committed request's flat 10 ns (100 MHz) at every corner, not the
+per-corner periods of decision records 0020 and 0021, and it is no longer
+what `verification/signoff/block-manifest.json`
 cites for T1 item 5: since decision record 0021 (PR #544) the STA citation is
 the propagated-clock re-grade run of record
 `verification/records/sta-corner-sweep/records/20261214-060400-cf4ab83.md`,
@@ -302,7 +306,9 @@ root against the open_pdks pin in `scripts/setup-env.sh`.
 
 What lands in `<out-dir>`: `<design>_openrcx_<corner>.spef`, the `.tcl` OpenROAD
 ran and its `.log`, and `openrcx-extract.json`, which records the DEF, LEF and
-rule-file hashes, the OpenROAD build and image digest, and each SPEF's hash.
+rule-file hashes, the OpenROAD build and the image and digest the wrapper
+passed to Docker (`OPENROAD_DOCKER_IMAGE` / `OPENROAD_DOCKER_DIGEST` overrides
+included; see `docs/environment.md`, "How it's wired up"), and each SPEF's hash.
 Commit that summary with the record that uses it and keep the SPEFs
 themselves in the artifact store (`verification/README.md`, "Artifact store").
 OpenRCX does not write the DEF's power and ground nets, so `klt sta` reports
@@ -414,8 +420,9 @@ current requirement.
   a full `floorplan → place → cts → route` run) was the local interim
   substitute. **Closed at the current pin** (`klayout-tools==0.8.0`) on
   both halves: `klt sta`'s `pdk.corners` list re-times one physical build
-  at N corners in a single request (`flow/run-sta-corner-sweep.sh` +
-  `flow/sta-modexp.json` above), and one `klt place-and-route` request
+  at N corners in a single request (`flow/sta-modexp.json`, in
+  [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout)
+  above), and one `klt place-and-route` request
   carrying `pdk.rebuild_corners` (from
   [klayout-tools#3550](https://github.com/2AMLogic/klayout-tools/pull/3550);
   verified against the `0.8.0` release's `docs/cli/place-and-route.md`,

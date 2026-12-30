@@ -155,21 +155,33 @@ def _extract_meta_block(text: str, path: Path) -> dict:
 class _LoadedRecord(NamedTuple):
     """One tracked record, read and metadata-parsed once: its text plus
     either the parsed record-meta (`meta`) or, when that block is missing or
-    malformed, the diagnostic (`meta_error`) in its place. Every later pass
-    reuses this result rather than reading and parsing the file again."""
+    malformed, the diagnostic (`meta_error`) in its place; and, given parsed
+    metadata, either the normalized `supersedes` ids (`supersedes`) or, when
+    that field is malformed, the diagnostic (`supersedes_error`) in its
+    place. Every later pass reuses these results rather than reading,
+    parsing and normalizing the file again."""
 
     path: Path
     text: str
     meta: dict | None
     meta_error: str | None
+    supersedes: list[str] | None
+    supersedes_error: str | None
 
 
 def _load_record(path: Path) -> _LoadedRecord:
     text = path.read_text(encoding="utf-8")
     try:
-        return _LoadedRecord(path, text, _extract_meta_block(text, path), None)
+        meta = _extract_meta_block(text, path)
     except LintError as exc:
-        return _LoadedRecord(path, text, None, str(exc))
+        return _LoadedRecord(path, text, None, str(exc), None, None)
+    try:
+        supersedes = normalize_supersedes(meta.get("supersedes"))
+    except ValueError as exc:
+        return _LoadedRecord(
+            path, text, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
+        )
+    return _LoadedRecord(path, text, meta, None, supersedes, None)
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -194,15 +206,12 @@ def _extract_prose_fields(text: str) -> dict:
         sub_content = []
         while j < len(lines):
             nxt = lines[j]
-            if not nxt.strip():
-                break  # blank line ends this field's block
-            if re.match(r"^-\s+\*\*.+?\*\*:", nxt.strip()) and not nxt.startswith((" ", "\t")):
-                break  # next top-level bullet
-            if nxt.startswith((" ", "\t")):
-                sub_content.append(nxt.strip())
-                j += 1
-                continue
-            break
+            continuation = nxt.strip()
+            # A blank or non-indented line ends this field's block.
+            if not continuation or not nxt.startswith((" ", "\t")):
+                break
+            sub_content.append(continuation)
+            j += 1
         if not value and sub_content:
             value = " ".join(sub_content)
         elif value and sub_content:
@@ -218,7 +227,7 @@ def _extract_prose_fields(text: str) -> dict:
                 parts.append(line)
             value = " ".join(parts)
         fields[name] = value
-        i = j if j > i + 1 else i + 1
+        i = j
     return fields
 
 
@@ -323,12 +332,10 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
         elif value.strip().lower() in _PLACEHOLDER_VALUES:
             errors.append(f"{path}: required field `{field}` is empty/placeholder")
 
-    try:
-        supersedes = normalize_supersedes(meta.get("supersedes"))
-    except ValueError as exc:
-        errors.append(f"{path}: invalid `supersedes`: {exc}")
-        supersedes = []
+    if record.supersedes_error is not None:
+        errors.append(record.supersedes_error)
     else:
+        supersedes = record.supersedes
         known_ids = all_record_ids_by_experiment.get(experiment, set())
         seen: set[str] = set()
         for target in supersedes:
@@ -407,22 +414,15 @@ def check_hash_freshness(
 
 def check_append_only(base_ref: str, require: bool) -> list[str]:
     try:
+        failure = f"could not resolve base ref `{base_ref}`"
         merge_base = run_git("merge-base", base_ref, "HEAD")
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or str(exc)).strip()
-        msg = f"append-only check: could not resolve base ref `{base_ref}` ({detail})"
-        if require:
-            return [msg]
-        print(f"SKIP: {msg}")
-        return []
-
-    try:
+        failure = "`git diff` failed"
         diff = run_git(
             "diff", "--name-status", merge_base, "HEAD", "--", "verification/records/"
         )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
-        msg = f"append-only check: `git diff` failed ({detail})"
+        msg = f"append-only check: {failure} ({detail})"
         if require:
             return [msg]
         print(f"SKIP: {msg}")
@@ -467,13 +467,15 @@ def main() -> int:
     # and reporting only "the directory is gone" would let it through with a
     # misleading diagnosis. Record it as an error and keep going so the
     # append-only check below still runs and names the deleted paths.
-    record_files = _tracked_record_files() if RECORDS_ROOT.exists() else []
+    record_files: list[Path] = []
     if not RECORDS_ROOT.exists():
         all_errors.append(f"{RECORDS_ROOT.relative_to(REPO_ROOT)} does not exist")
-    elif not record_files:
-        all_errors.append(
-            "no tracked records under verification/records/**/records/*.md"
-        )
+    else:
+        record_files = _tracked_record_files()
+        if not record_files:
+            all_errors.append(
+                "no tracked records under verification/records/**/records/*.md"
+            )
 
     print(f"== linting {len(record_files)} record(s) ==")
     for error in all_errors:
@@ -481,25 +483,19 @@ def main() -> int:
 
     records = [_load_record(path) for path in record_files]
 
+    # Both indexes in one traversal, each keyed by the record's own
+    # experiment directory (the same identity `lint_record` resolves its
+    # targets against): an id a record supersedes freezes that record there,
+    # not a same-id record in another experiment. A record with malformed
+    # metadata or `supersedes` has `supersedes` unset -- its diagnostic is
+    # reported by lint_record -- so a malformed value freezes nothing.
     all_ids_by_experiment: dict[str, set] = {}
+    superseded_ids_by_experiment: dict[str, set[str]] = {}
     for record in records:
         experiment = record.path.parent.parent.name
         all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
-
-    superseded_ids_by_experiment: dict[str, set[str]] = {}
-    for record in records:
-        if record.meta_error is not None:
-            continue  # reported by lint_record
-        try:
-            superseded = normalize_supersedes(record.meta.get("supersedes"))
-        except ValueError:
-            continue  # reported by lint_record
-        # Keyed by the successor's own experiment directory (the same
-        # identity `lint_record` resolves its targets against): an id a
-        # record supersedes freezes that record there, not a same-id record
-        # in another experiment.
-        experiment = record.path.parent.parent.name
-        superseded_ids_by_experiment.setdefault(experiment, set()).update(superseded)
+        if record.supersedes:
+            superseded_ids_by_experiment.setdefault(experiment, set()).update(record.supersedes)
 
     # Created inside main() so every invocation -- including a second call
     # in one process -- hashes the tree it actually sees (issue #591).

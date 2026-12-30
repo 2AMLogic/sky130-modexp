@@ -12,16 +12,19 @@ Method: build a throwaway git repo in a temp dir, copy the *real*
 its repo root from `__file__`, so the copy lints the fixture repo), and run
 it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
 monkeypatched, so this exercises the shipped entry point rather than a
-stand-in.
+stand-in. That repo is built once and every case and every check below gets
+a private copy of it (`.git` included), since each starts from the same
+seed commit and base ref.
 
-Two checks look inside that black box: to prove each record is read and its
-metadata parsed exactly once per invocation, a small driver imports the
-copied linter, wraps its file read and metadata parser in pass-through
-counters (they count and delegate, nothing else) and runs the shipped
-`main()` with the flags CI uses. A second driver wraps the content hash the
-same way: an input several live records cite is hashed once per invocation,
-every record is still compared against its own recorded hash, and a later
-`main()` call in the same process hashes the file again.
+Two checks look inside that black box: to prove each record is read, its
+metadata parsed and -- whenever that metadata parses -- its `supersedes`
+field normalized exactly once per invocation, a small driver imports the
+copied linter, wraps its file read, metadata parser and `supersedes`
+normalizer in pass-through counters (they count and delegate, nothing else)
+and runs the shipped `main()` with the flags CI uses. A second driver wraps
+the content hash the same way: an input several live records cite is hashed
+once per invocation, every record is still compared against its own recorded
+hash, and a later `main()` call in the same process hashes the file again.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -156,47 +159,54 @@ def make_record(
 
 def build_fixture_repo(tmp: Path) -> Path:
     """A minimal repo with one valid record committed, and `BASE_REF`
-    pointing at that commit so the append-only check has a base to diff."""
+    pointing at that commit so the append-only check has a base to diff.
+    Built once per run; `copy_fixture_repo` hands each case and check its own."""
     repo = tmp / "fixture"
     (repo / "rtl").mkdir(parents=True)
-    (repo / "verification" / "records" / "demo" / "records").mkdir(parents=True)
+    (repo / "verification").mkdir()
 
     (repo / "rtl" / "dut.v").write_text(DUMMY_RTL, encoding="utf-8")
     shutil.copyfile(LINTER, repo / "verification" / "check_records.py")
     shutil.copyfile(REPO_UTILS, repo / "verification" / "_repo_utils.py")
 
-    record = make_record(
-        "20260101-000000-abc1234",
-        "demo",
-        inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-    )
-    (
-        repo / "verification" / "records" / "demo" / "records" / "20260101-000000-abc1234.md"
-    ).write_text(record, encoding="utf-8")
-
     _git(repo, "init", "--quiet")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: initial record")
+    _add_record(repo, "20260101-000000-abc1234", None, "fixture: initial record")
     _git(repo, "update-ref", BASE_REF, "HEAD")
     return repo
 
 
+def copy_fixture_repo(base: Path, tmp: Path) -> Path:
+    """A private copy of `base` at the path `build_fixture_repo` would have
+    created under `tmp`, `.git` included: the caller gets its own worktree,
+    index, `HEAD` and `BASE_REF`, so its mutation, commit and append-only
+    diff against the base never touch the shared seed."""
+    repo = tmp / "fixture"
+    shutil.copytree(base, repo, symlinks=True)
+    return repo
+
+
 def run_linter(
-    repo: Path, base_ref: str = BASE_REF, script: Path | None = None
+    cwd: Path,
+    base_ref: str = BASE_REF,
+    script: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
-    """Run the fixture's copied linter (or `script`, a driver placed beside
-    it) with the flags CI uses; returns its exit code and combined output."""
+    """Run the linter from `cwd` with the flags CI uses; returns its exit code
+    and combined output. The linter is the copy in the fixture repo at `cwd`
+    unless `script` names another one (a nested copy, or a driver placed
+    beside it). `env`, if given, replaces the inherited environment."""
     result = subprocess.run(
         [
             sys.executable,
-            str(script or repo / "verification" / "check_records.py"),
+            str(script or cwd / "verification" / "check_records.py"),
             "--base-ref",
             base_ref,
             "--require-append-only",
         ],
-        cwd=repo,
+        cwd=cwd,
         capture_output=True,
         text=True,
+        env=env,
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -231,13 +241,9 @@ def stale_diagnostic(
 
 
 # --- cases -----------------------------------------------------------------
-# Each case mutates a fresh fixture repo and returns nothing; the harness
+# Each case gets a fresh fixture repo and may mutate it (a mutation returns
+# nothing; None leaves the fixture untouched); the harness
 # asserts the expected exit code and a substring of the linter's output.
-
-
-def case_valid(repo: Path) -> None:
-    """Control: an untouched fixture must pass, or every negative case below
-    would pass for the wrong reason."""
 
 
 def case_missing_required_field(repo: Path) -> None:
@@ -255,13 +261,11 @@ def case_missing_required_meta_key(repo: Path) -> None:
 
 
 def case_edited_existing_record(repo: Path) -> None:
-    path = record_path(repo, "demo", "20260101-000000-abc1234")
-    path.write_text(
-        path.read_text(encoding="utf-8").replace("fixture claim", "edited claim"),
-        encoding="utf-8",
+    _edit_committed_record(
+        repo,
+        lambda text: text.replace("fixture claim", "edited claim"),
+        "fixture: edit an existing record",
     )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: edit an existing record")
 
 
 def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
@@ -353,11 +357,60 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     )
 
 
-def case_dangling_supersedes(repo: Path) -> None:
-    _add_record(
-        repo, "20260104-000000-abc1234", "20250101-000000-deadbee",
-        "fixture: supersedes a nonexistent record",
-    )
+# (record id, invalid `supersedes` value, the diagnostic that record must get)
+INVALID_SUPERSEDES = (
+    (
+        "20260104-000000-abc1234",
+        "20250101-000000-deadbee",
+        "supersedes `20250101-000000-deadbee`, which has no record",
+    ),
+    (
+        "20260107-000000-abc1234",
+        ["20260101-000000-abc1234", "20250101-000000-deadbee"],
+        "supersedes `20250101-000000-deadbee`, which has no record",
+    ),
+    (
+        "20260108-000000-abc1234",
+        ["20260101-000000-abc1234", "20260101-000000-abc1234"],
+        "supersedes lists `20260101-000000-abc1234` more than once",
+    ),
+    (
+        "20260109-000000-abc1234",
+        [42],
+        "invalid `supersedes`: list elements must be non-empty strings, got 42",
+    ),
+    (
+        "20260110-000000-abc1234",
+        ["none"],
+        "invalid `supersedes`: `none` is not valid inside a supersedes list",
+    ),
+    (
+        "20260111-000000-abc1234",
+        7,
+        'invalid `supersedes`: must be null, "none", a record id, '
+        "or a list of record ids, got int",
+    ),
+    (
+        "20260112-000000-abc1234",
+        ["20260112-000000-abc1234"],
+        "supersedes itself (`20260112-000000-abc1234`)",
+    ),
+)
+
+
+def case_invalid_supersedes(repo: Path) -> None:
+    """One record per `INVALID_SUPERSEDES` row, committed together and linted
+    in one run; each diagnostic is matched against its record's filename."""
+    for rid, supersedes, _ in INVALID_SUPERSEDES:
+        record_path(repo, "demo", rid).write_text(
+            make_record(
+                rid, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
+                supersedes=supersedes,
+            ),
+            encoding="utf-8",
+        )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
 def _add_record(
@@ -402,41 +455,6 @@ def case_list_supersedes_valid(repo: Path) -> None:
     _add_record(repo, "20260106-000000-abc1234", ["20260101-000000-abc1234"], "fixture: list")
 
 
-def case_list_supersedes_dangling(repo: Path) -> None:
-    _add_record(
-        repo,
-        "20260107-000000-abc1234",
-        ["20260101-000000-abc1234", "20250101-000000-deadbee"],
-        "fixture: list with dangling id",
-    )
-
-
-def case_list_supersedes_duplicate(repo: Path) -> None:
-    _add_record(
-        repo,
-        "20260108-000000-abc1234",
-        ["20260101-000000-abc1234", "20260101-000000-abc1234"],
-        "fixture: duplicate ids",
-    )
-
-
-def case_list_supersedes_non_string(repo: Path) -> None:
-    _add_record(repo, "20260109-000000-abc1234", [42], "fixture: non-string element")
-
-
-def case_list_supersedes_none_element(repo: Path) -> None:
-    _add_record(repo, "20260110-000000-abc1234", ["none"], "fixture: none in list")
-
-
-def case_supersedes_wrong_type(repo: Path) -> None:
-    _add_record(repo, "20260111-000000-abc1234", 7, "fixture: int supersedes")
-
-
-def case_supersedes_self(repo: Path) -> None:
-    rid = "20260112-000000-abc1234"
-    _add_record(repo, rid, [rid], "fixture: self supersedes")
-
-
 def case_empty_list_supersedes(repo: Path) -> None:
     _add_record(repo, "20260113-000000-abc1234", [], "fixture: empty list")
 
@@ -449,6 +467,20 @@ def case_list_supersedes_exempts_freshness(repo: Path) -> None:
     _add_record(
         repo, "20260114-000000-abc1234", ["20260101-000000-abc1234"],
         "fixture: list supersedes with changed source", rtl=new_rtl,
+    )
+
+
+def case_malformed_supersedes_exempts_nothing(repo: Path) -> None:
+    """The negative counterpart of the list exemption: a malformed
+    `supersedes` (`none` inside the list) names a record that has gone
+    stale, but an invalid field is a diagnostic, not an exemption -- the
+    stale record must still fail freshness."""
+    new_rtl = DUMMY_RTL + "// v3\n"
+    (repo / "rtl" / "dut.v").write_text(new_rtl, encoding="utf-8")
+    _add_record(
+        repo, "20260121-000000-abc1234",
+        ["20260101-000000-abc1234", "none"],
+        "fixture: malformed supersedes naming a stale record", rtl=new_rtl,
     )
 
 
@@ -635,10 +667,12 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
 
 
 CASES = [
-    # (name, mutation, expected_exit, expected_substring(s), [base selector])
-    # A tuple of substrings must all appear; the optional 5th element is a
-    # callable returning the `--base-ref` value the case runs with.
-    ("valid record passes", case_valid, 0, "PASS: all records valid"),
+    # (name, mutation, expected_exit, expected_substring(s), [base ref])
+    # A tuple of substrings must all appear; the optional 5th element is the
+    # `--base-ref` value the case runs with (default: `BASE_REF`).
+    # Control: an untouched fixture must pass, or every negative case below
+    # would pass for the wrong reason.
+    ("valid record passes", None, 0, "PASS: all records valid"),
     (
         "record missing a required prose field fails",
         case_missing_required_field,
@@ -718,10 +752,15 @@ CASES = [
         ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
     ),
     (
-        "supersedes naming a nonexistent record fails",
-        case_dangling_supersedes,
+        "seven invalid supersedes values each fail with their own diagnostic",
+        case_invalid_supersedes,
         1,
-        "which has no record",
+        (
+            *(f"{rid}.md: {reason}" for rid, _, reason in INVALID_SUPERSEDES),
+            # the append-only check is clean, so all seven errors are the records'
+            "OK: no append-only violations",
+            "FAIL: 7 record-lint error(s)",
+        ),
     ),
     (
         "list supersedes passes",
@@ -736,46 +775,19 @@ CASES = [
         "PASS: all records valid",
     ),
     (
-        "list supersedes naming a nonexistent record fails",
-        case_list_supersedes_dangling,
-        1,
-        "which has no record",
-    ),
-    (
-        "duplicate ids in one supersedes list fail",
-        case_list_supersedes_duplicate,
-        1,
-        "more than once",
-    ),
-    (
-        "non-string supersedes list element fails",
-        case_list_supersedes_non_string,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "`none` inside a supersedes list fails",
-        case_list_supersedes_none_element,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "wrong-typed supersedes fails without crashing",
-        case_supersedes_wrong_type,
-        1,
-        "invalid `supersedes`",
-    ),
-    (
-        "self-supersession fails",
-        case_supersedes_self,
-        1,
-        "supersedes itself",
-    ),
-    (
         "record named only inside a list is exempt from freshness",
         case_list_supersedes_exempts_freshness,
         0,
         "PASS: all records valid",
+    ),
+    (
+        "a malformed supersedes names no exemption: the stale record still fails",
+        case_malformed_supersedes_exempts_nothing,
+        1,
+        (
+            "`none` is not valid inside a supersedes list",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, DUMMY_RTL + "// v3\n"),
+        ),
     ),
     (
         "a successor in another experiment does not exempt a same-id record",
@@ -860,78 +872,77 @@ CASES = [
         0,
         "no append-only violations",
     ),
-    # Merge-queue cases (issue #390): the optional 5th element selects the
-    # `--base-ref` value the case runs with, standing in for the
-    # base-selection `if` in ci.yml's records job.
-    (
-        "explicit-sha base (merge_group shape) passes a clean repo",
-        case_valid,
-        0,
-        "no append-only violations",
-        base_commit_sha,
-    ),
-    (
-        "explicit-sha base (merge_group shape) still catches an edit",
-        case_edited_existing_record,
-        1,
-        "append-only violation",
-        base_commit_sha,
-    ),
-    (
-        "empty merge-group base fails closed",
-        case_valid,
-        1,
-        "could not resolve base ref",
-        lambda repo: "",
-    ),
-    (
-        "unresolvable merge-group base sha fails closed",
-        case_valid,
-        1,
-        "could not resolve base ref",
-        lambda repo: "0" * 40,
-    ),
 ]
 
 
-def check_nested_copy_resolves_toplevel() -> list[str]:
+def merge_queue_cases(seed_sha: str) -> list[tuple]:
+    """Merge-queue cases (issue #390), in the shape of `CASES` rows: the 5th
+    element is the `--base-ref` value the case runs with, standing in for the
+    base-selection `if` in ci.yml's records job. `seed_sha` is the fixture
+    base as an explicit full sha."""
+    return [
+        (
+            "explicit-sha base (merge_group shape) passes a clean repo",
+            None,
+            0,
+            "no append-only violations",
+            seed_sha,
+        ),
+        (
+            "explicit-sha base (merge_group shape) still catches an edit",
+            case_edited_existing_record,
+            1,
+            "append-only violation",
+            seed_sha,
+        ),
+        (
+            "empty merge-group base fails closed",
+            None,
+            1,
+            "could not resolve base ref",
+            "",
+        ),
+        (
+            "unresolvable merge-group base sha fails closed",
+            None,
+            1,
+            "could not resolve base ref",
+            "0" * 40,
+        ),
+    ]
+
+
+def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     """The linter and `_repo_utils.py`, copied one directory deeper (as a
     vendored `common/` copy would sit), must still lint the enclosing repo
     -- not the copy's parent directory -- and `$REPO_ROOT` must override."""
     problems = []
-    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
-        repo = build_fixture_repo(Path(tmpdir))
-        nested = repo / "common"
-        nested.mkdir()
-        shutil.copyfile(LINTER, nested / "check_records.py")
-        shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-        args = ["--base-ref", BASE_REF, "--require-append-only"]
+    nested = repo / "common"
+    nested.mkdir()
+    shutil.copyfile(LINTER, nested / "check_records.py")
+    shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
 
-        def run(script: Path, cwd: Path, env_root: Path | None = None):
-            env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-            if env_root is not None:
-                env["REPO_ROOT"] = str(env_root)
-            res = subprocess.run(
-                [sys.executable, str(script), *args],
-                cwd=cwd, capture_output=True, text=True, env=env,
-            )
-            return res.returncode, res.stdout + res.stderr
-
-        rc, out = run(nested / "check_records.py", repo)
-        if rc != 0 or "verification/records/demo/records/20260101-000000-abc1234.md" not in out:
-            problems.append(f"nested copy did not lint the enclosing repo (exit {rc}): {out.strip()}")
-        # Same bytes, run from outside the repo: git toplevel comes from the
-        # script's own directory, not the caller's cwd.
-        rc, out = run(nested / "check_records.py", Path(tmpdir))
-        if rc != 0 or "PASS: all records valid" not in out:
-            problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
-        # $REPO_ROOT beats the git lookup: pointing it at a repo with no
-        # records dir must fail, proving the override is honoured.
-        empty = Path(tmpdir) / "empty"
-        empty.mkdir()
-        rc, out = run(nested / "check_records.py", repo, env_root=empty)
-        if rc == 0:
-            problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
+    # Run from outside the repo: git toplevel comes from the script's own
+    # directory, not the caller's cwd, and the enclosing repo is linted.
+    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
+    if (
+        rc != 0
+        or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
+        or "PASS: all records valid" not in out
+    ):
+        problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
+    # $REPO_ROOT beats the git lookup: pointing it at a repo with no
+    # records dir must fail, proving the override is honoured.
+    empty = repo.parent / "empty"
+    empty.mkdir()
+    rc, out = run_linter(
+        repo,
+        script=nested / "check_records.py",
+        env={**env, "REPO_ROOT": str(empty)},
+    )
+    if rc == 0:
+        problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
 
 
@@ -941,8 +952,9 @@ from pathlib import Path
 
 import check_records as linter
 
-reads, parses = [], []
+reads, parses, normalizes = [], [], []
 read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
+normalize_supersedes = linter.normalize_supersedes
 
 
 def counting_read_text(self, *args, **kwargs):
@@ -956,11 +968,18 @@ def counting_extract_meta_block(text, path):
     return extract_meta_block(text, path)
 
 
+def counting_normalize_supersedes(value):
+    normalizes.append(value)
+    return normalize_supersedes(value)
+
+
 Path.read_text = counting_read_text
 linter._extract_meta_block = counting_extract_meta_block
+linter.normalize_supersedes = counting_normalize_supersedes
 status = linter.main()
 print("RECORD_READS=" + ",".join(sorted(reads)))
 print("META_PARSES=" + ",".join(sorted(parses)))
+print("SUPERSEDES_NORMALIZES=" + str(len(normalizes)))
 sys.exit(status)
 """
 
@@ -970,50 +989,72 @@ MALFORMED_RECORDS = (
     ("20260104-000000-abc1234", _break_meta_json, "record-meta block is not valid JSON"),
 )
 
+# (record id, its malformed `supersedes` value, the diagnostic the linter reports)
+MALFORMED_SUPERSEDES = (
+    (
+        "20260105-000000-abc1234",
+        ["20260101-000000-abc1234", "none"],
+        "`none` is not valid inside a supersedes list",
+    ),
+)
 
-def check_each_record_read_and_parsed_once() -> list[str]:
+
+def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     """Every tracked record is read and its metadata parsed exactly once per
     invocation -- including a record whose metadata fails to parse: its
     diagnostic is kept from that one attempt and reused, not re-derived by
-    each later pass reading and parsing the file again. `COUNTING_DRIVER` is
-    written beside the copied linter so its `import check_records` resolves
-    to that copy, then run with the linter's own flags."""
+    each later pass reading and parsing the file again -- and `supersedes`
+    is normalized exactly once per record whose metadata did parse, the
+    record with a malformed field included: its diagnostic is kept from that
+    one attempt and reused by the schema check and the freshness-exemption
+    index alike. `COUNTING_DRIVER` is written beside the copied linter so
+    its `import check_records` resolves to that copy, then run with the
+    linter's own flags."""
     problems = []
-    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
-        repo = build_fixture_repo(Path(tmpdir))
-        _add_record(
-            repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
-            "fixture: supersede the base record",
-        )
-        for rid, corrupt, _ in MALFORMED_RECORDS:
-            _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+    _add_record(
+        repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
+        "fixture: supersede the base record",
+    )
+    for rid, corrupt, _ in MALFORMED_RECORDS:
+        _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+    for rid, value, _ in MALFORMED_SUPERSEDES:
+        _add_record(repo, rid, value, "fixture: malformed supersedes field")
 
-        driver = repo / "verification" / "count_record_reads.py"
-        driver.write_text(COUNTING_DRIVER, encoding="utf-8")
-        exit_code, output = run_linter(repo, script=driver)
-        if exit_code != 1:
+    driver = repo / "verification" / "count_record_reads.py"
+    driver.write_text(COUNTING_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+    if exit_code != 1:
+        problems.append(
+            f"instrumented run exited {exit_code}, expected 1 "
+            f"(three malformed records): {output.strip()}"
+        )
+    for _, _, diagnostic in MALFORMED_RECORDS + MALFORMED_SUPERSEDES:
+        if diagnostic not in output:
+            problems.append(f"output missing {diagnostic!r}")
+
+    counted = dict(
+        line.split("=", 1)
+        for line in output.splitlines()
+        if line.startswith(("RECORD_READS=", "META_PARSES=", "SUPERSEDES_NORMALIZES="))
+    )
+    records_dir = repo / "verification" / "records" / "demo" / "records"
+    expected = sorted(path.name for path in records_dir.glob("*.md"))
+    for key in ("RECORD_READS", "META_PARSES"):
+        seen = sorted(name for name in counted.get(key, "").split(",") if name)
+        if seen != expected:
             problems.append(
-                f"instrumented run exited {exit_code}, expected 1 "
-                f"(two malformed records): {output.strip()}"
+                f"{key.replace('_', ' ').lower()}: {seen}; "
+                f"expected each of {expected} exactly once"
             )
-        for _, _, diagnostic in MALFORMED_RECORDS:
-            if diagnostic not in output:
-                problems.append(f"output missing {diagnostic!r}")
-
-        counted = dict(
-            line.split("=", 1)
-            for line in output.splitlines()
-            if line.startswith(("RECORD_READS=", "META_PARSES="))
+    # Metadata that does not parse has no `supersedes` to normalize;
+    # every record whose metadata did parse has exactly one.
+    readable = len(expected) - len(MALFORMED_RECORDS)
+    if counted.get("SUPERSEDES_NORMALIZES") != str(readable):
+        problems.append(
+            f"supersedes normalizations: {counted.get('SUPERSEDES_NORMALIZES')}; "
+            f"expected exactly one for each of the {readable} record(s) "
+            f"with readable metadata"
         )
-        records_dir = repo / "verification" / "records" / "demo" / "records"
-        expected = sorted(path.name for path in records_dir.glob("*.md"))
-        for key in ("RECORD_READS", "META_PARSES"):
-            seen = sorted(name for name in counted.get(key, "").split(",") if name)
-            if seen != expected:
-                problems.append(
-                    f"{key.replace('_', ' ').lower()}: {seen}; "
-                    f"expected each of {expected} exactly once"
-                )
     return problems
 
 
@@ -1044,7 +1085,7 @@ sys.exit(status)
 """
 
 
-def check_shared_input_hashed_once_per_run() -> list[str]:
+def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     """A provenance input several live records cite is hashed once per
     invocation, and only the digest is shared: each record is still compared
     against its own recorded hash and keeps its own diagnostic. The fixture's
@@ -1055,50 +1096,48 @@ def check_shared_input_hashed_once_per_run() -> list[str]:
     process to prove the lookup is per invocation: the second call must hash
     the edited file again, not reuse the first call's digest."""
     problems = []
-    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
-        repo = build_fixture_repo(Path(tmpdir))
-        (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
-        _add_record(
-            repo, "20260119-000000-abc1234", None,
-            "fixture: record minted against v2", rtl=V2_RTL,
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _add_record(
+        repo, "20260119-000000-abc1234", None,
+        "fixture: record minted against v2", rtl=V2_RTL,
+    )
+
+    driver = repo / "verification" / "count_input_hashes.py"
+    driver.write_text(HASH_COUNTING_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+    if exit_code != 1:
+        problems.append(
+            f"instrumented run exited {exit_code}, expected 1 "
+            f"(two stale records after the edit): {output.strip()}"
         )
 
-        driver = repo / "verification" / "count_input_hashes.py"
-        driver.write_text(HASH_COUNTING_DRIVER, encoding="utf-8")
-        exit_code, output = run_linter(repo, script=driver)
-        if exit_code != 1:
+    counted = dict(
+        line.split("=", 1)
+        for line in output.splitlines()
+        if line.startswith(("FIRST_RUN_HASHES=", "SECOND_RUN_HASHES="))
+    )
+    for key in ("FIRST_RUN_HASHES", "SECOND_RUN_HASHES"):
+        seen = [name for name in counted.get(key, "").split(",") if name]
+        if seen != ["dut.v"]:
             problems.append(
-                f"instrumented run exited {exit_code}, expected 1 "
-                f"(two stale records after the edit): {output.strip()}"
+                f"{key.replace('_', ' ').lower()}: {seen}; "
+                f"expected rtl/dut.v hashed exactly once"
             )
 
-        counted = dict(
-            line.split("=", 1)
-            for line in output.splitlines()
-            if line.startswith(("FIRST_RUN_HASHES=", "SECOND_RUN_HASHES="))
-        )
-        for key in ("FIRST_RUN_HASHES", "SECOND_RUN_HASHES"):
-            seen = [name for name in counted.get(key, "").split(",") if name]
-            if seen != ["dut.v"]:
-                problems.append(
-                    f"{key.replace('_', ' ').lower()}: {seen}; "
-                    f"expected rtl/dut.v hashed exactly once"
-                )
-
-        minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
-        edited_rtl = (repo / "rtl" / "dut.v").read_text(encoding="utf-8")
-        for substring in (
-            # first invocation: the early record is stale, the later one fresh
-            "FAIL: 1 record-lint error(s)",
-            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
-            f"OK:   {minted_later.relative_to(repo)}",
-            # second invocation: both stale against the edited file
-            "FAIL: 2 record-lint error(s)",
-            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, edited_rtl),
-            stale_diagnostic("20260119-000000-abc1234", V2_RTL, edited_rtl),
-        ):
-            if substring not in output:
-                problems.append(f"output missing {substring!r}")
+    minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
+    edited_rtl = (repo / "rtl" / "dut.v").read_text(encoding="utf-8")
+    for substring in (
+        # first invocation: the early record is stale, the later one fresh
+        "FAIL: 1 record-lint error(s)",
+        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+        f"OK:   {minted_later.relative_to(repo)}",
+        # second invocation: both stale against the edited file
+        "FAIL: 2 record-lint error(s)",
+        stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, edited_rtl),
+        stale_diagnostic("20260119-000000-abc1234", V2_RTL, edited_rtl),
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
     return problems
 
 
@@ -1108,8 +1147,8 @@ EXTRA_CHECKS = [
         check_nested_copy_resolves_toplevel,
     ),
     (
-        "each record is read and its metadata parsed once per run",
-        check_each_record_read_and_parsed_once,
+        "each record is read, parsed and its supersedes normalized once per run",
+        check_each_record_read_parsed_normalized_once,
     ),
     (
         "an input shared by several live records is hashed once per run",
@@ -1126,48 +1165,53 @@ def main() -> int:
         print(f"FATAL: {REPO_UTILS} not found", file=sys.stderr)
         return 1
 
-    print(f"== check_records.py self-test ({len(CASES)} cases) ==")
     failures = 0
-    for name, mutate, expected_exit, expected_substring, *base_selector in CASES:
-        with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
-            repo = build_fixture_repo(Path(tmpdir))
-            mutate(repo)
-            base_ref = base_selector[0](repo) if base_selector else BASE_REF
-            exit_code, output = run_linter(repo, base_ref)
+    with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as basedir:
+        base_repo = build_fixture_repo(Path(basedir))
+        cases = CASES + merge_queue_cases(base_commit_sha(base_repo))
+        print(f"== check_records.py self-test ({len(cases)} cases) ==")
+        for name, mutate, expected_exit, expected_substring, *override in cases:
+            with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
+                repo = copy_fixture_repo(base_repo, Path(tmpdir))
+                if mutate is not None:
+                    mutate(repo)
+                base_ref = override[0] if override else BASE_REF
+                exit_code, output = run_linter(repo, base_ref)
 
-            problems = []
-            if exit_code != expected_exit:
-                problems.append(f"exit {exit_code}, expected {expected_exit}")
-            substrings = (
-                (expected_substring,) if isinstance(expected_substring, str) else expected_substring
-            )
-            for substring in substrings:
-                if substring not in output:
-                    problems.append(f"output missing {substring!r}")
+                problems = []
+                if exit_code != expected_exit:
+                    problems.append(f"exit {exit_code}, expected {expected_exit}")
+                substrings = (
+                    (expected_substring,) if isinstance(expected_substring, str) else expected_substring
+                )
+                for substring in substrings:
+                    if substring not in output:
+                        problems.append(f"output missing {substring!r}")
 
+                if problems:
+                    failures += 1
+                    print(f"FAIL: {name}")
+                    for problem in problems:
+                        print(f"  - {problem}")
+                    print("  --- linter output ---")
+                    for line in output.splitlines():
+                        print(f"  | {line}")
+                else:
+                    print(f"OK:   {name}")
+
+        for name, check in EXTRA_CHECKS:
+            with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
+                problems = check(copy_fixture_repo(base_repo, Path(tmpdir)))
             if problems:
                 failures += 1
                 print(f"FAIL: {name}")
                 for problem in problems:
                     print(f"  - {problem}")
-                print("  --- linter output ---")
-                for line in output.splitlines():
-                    print(f"  | {line}")
             else:
                 print(f"OK:   {name}")
 
-    for name, check in EXTRA_CHECKS:
-        problems = check()
-        if problems:
-            failures += 1
-            print(f"FAIL: {name}")
-            for problem in problems:
-                print(f"  - {problem}")
-        else:
-            print(f"OK:   {name}")
-
     print()
-    total = len(CASES) + len(EXTRA_CHECKS)
+    total = len(cases) + len(EXTRA_CHECKS)
     if failures:
         print(f"FAIL: {failures}/{total} self-test case(s) did not behave as specified")
         return 1

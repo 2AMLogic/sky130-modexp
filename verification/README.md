@@ -80,6 +80,19 @@ need a concrete schema to be checkable rather than aspirational:
   `test_cross_check_exhaustive.py` / `test_cross_check_klt_resolution.py` —
   `cross_check.py`'s self-tests (record minting, failing-`WIDTH`
   diagnosability, the exhaustive leg and its testbench, the no-`klt` FATAL).
+- `_exec_stub.py` — the executable-stub writer the offline self-tests share
+  (issue #885): one place that writes a stub `klt` / `iverilog` and sets
+  its owner execute bit. Its module docstring describes it.
+- `_check.py` — the `check()` helper and `failures` list the offline
+  self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
+  line and records a failing check's label, where each suite once carried
+  its own copy. Each suite keeps its own final summary and exit code.
+  `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
+  runs; `test_interface_check.py` keeps a private copy, and the module
+  docstring says why. It also holds
+  `capture_main()`, the in-process CLI capture that `test_run_equiv.py`,
+  `test_run_rtl_equiv.py` and `test_gate_level_klt_resolution.py` share
+  (issues #910, #1190).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
@@ -103,12 +116,22 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/spef-net-compare.py`, issue #796): two hand-written SPEFs, one in
   the `klt extract` shape and one in OpenROAD's name-mapped shape, compared
   through the real functions against hand-computed totals; one negative case
-  per file the module refuses.
+  per file the module refuses; and each input read once, with its `sha256`
+  and `size` checked to describe the bytes its nets came from while the file
+  is armed to be replaced on a reopen (issue #857).
 - `test_sta_matrix_report.py` — the STA matrix report's self-test
   (`flow/sta-matrix-report.py`, issue #796): synthetic `klt sta` envelopes
   checked against hand-computed counts, then one negative case per envelope
   property the report must name (a drifted control, a missing, unannotated or
   failed entry, a shared SPEF hash, another build or period map).
+- `test_extract_openrcx.py` — the OpenRCX extractor's self-test
+  (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
+  `--print-image-reference`, issue #837): the real extractor and wrapper in a
+  scratch checkout against a stub `docker` that logs its argv, over the five
+  override environments, checking that the summary's image and digest are the
+  reference every `docker run` named; plus the whole `docker run` argv, the
+  `openroad` symlink route, a query that is forwarded and a malformed
+  reference refused. Its module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;
@@ -124,12 +147,12 @@ need a concrete schema to be checkable rather than aspirational:
   count clock edges from `start` to `done` for candidate Montgomery schedules,
   calibrated against the shipped `rtl/modexp.v` and record `0001`'s latency
   formula (issue #280). Not RTL; run with `verification/cycle-price/run.sh`.
-- `antenna/` — the antenna-ratio evidence's derivation and its self-test:
-  `summarize_erc_antenna.py` reduces a stored full `klt erc --pdk` report to
-  the per-level summary the `antenna` record commits (`--check`
-  byte-compares), and `test_summarize_erc_antenna.py` holds it to its
-  contract. See `antenna/README.md`, which also carries the record's
-  negative-control recipe.
+- `antenna/` — how the antenna-ratio record's `klt` half is reproduced: the
+  verdict with its bound, retrieval and re-grade of the stored full
+  `klt erc --pdk` report, and the record's negative-control recipe. The
+  summarizer that reduced that report to the committed per-level summary
+  served one recorded run and is held at commit `695a3dd`, not on `main`
+  (issue #801). See `antenna/README.md`.
 - `records/` — the append-only evidence records this convention produces.
 - `signoff/` — the `klt signoff --manifest` block manifest, the committed
   tier-verdict report, and the runner that checks it in CI against the T1
@@ -517,11 +540,27 @@ requests name).
 a scratch copy of its gate netlist in which the first
 `sky130_fd_sc_hd__nand2_1` instance has become a `sky130_fd_sc_hd__nor2_1`.
 The run fails if that mutant is reported `equivalent`, and also if the
-mutant run only timed out. On the committed netlists both mutants end
+mutant run only timed out. An `inconclusive` mutant passes the control only
+if its proof reached a `$equiv` tally with at least one cell unproven, which
+shows the engine examined it. On the committed netlists both mutants end
 `inconclusive`: induction cannot prove them, and the engine's bounded search
 (4 cycles from an all-zero register state) finds no counterexample trace.
 That shows the check does not pass a one-cell mutant. It is not a refutation
 of the mutant, and the records do not call it one.
+
+**Leaving the checkout untouched.** By default the runner writes inside
+`verification/equiv/` (gitignored). `--work-dir DIR` runs every request from a
+copy under `DIR`, which then also receives the staged liberty, the negative
+control's mutant and klt's scratch; `--out` moves the envelopes and
+`run-summary.json`. With both outside the checkout, a run writes nothing in it
+(Python's `__pycache__` aside). The pinned WASI Yosys must be able to read
+`DIR`, so it cannot be under the host temp directory
+([`docs/environment.md`](../docs/environment.md), "one sharp edge"):
+
+```bash
+python3 verification/equiv/run_equiv.py --negative-control --require-pins \
+    --work-dir "$HOME/equiv-run/work" --out "$HOME/equiv-run/out"
+```
 
 **Why a wrapper and not a bare `klt equiv`.** A `klt equiv` request names
 its liberty by path only; it has no PDK block
@@ -1039,9 +1078,8 @@ those legs need a fetched `sky130A` PDK (and, for place-and-route,
 `openroad`), which are pinned and installed locally per
 `scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
 CI. Those legs are **run locally and recorded**: a contributor with the
-pinned environment runs the `klt` entry point (`flow/run-par.sh`,
-`flow/run-sta-corner-sweep.sh`,
-`verification/gate-level/run-gate-level-sim.sh`,
+pinned environment runs the `klt` entry point (`klt sta` directly;
+`flow/run-par.sh`, `verification/gate-level/run-gate-level-sim.sh`,
 `verification/equiv/run_equiv.py` and
 `verification/equiv/run_rtl_equiv.py` wrap the multi-step ones),
 verifies the result, and mints a record with `--mint-record` (or by hand,

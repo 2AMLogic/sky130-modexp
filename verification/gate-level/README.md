@@ -10,10 +10,11 @@ simulation of the RTL. Synthesis mapping, tie-cell insertion, CTS, and
 OpenROAD's placement/timing optimizations were all unverified by simulation.
 
 **Both legs pass on the committed layout.** Leg 1 checks functional equivalence
-at zero delay. For Leg 2, the [SDF-exporting P&R run](../records/place-and-route/records/20261027-050000-163f791.md)
-reproduced the committed DEF, GDS and Verilog byte-for-byte. The regression
-passes with routed net delays on the as-built netlist.
-[Leg 2](#leg-2) details the annotation limits.
+at zero delay. Leg 2 annotates the SDF from the
+[SDF-exporting P&R run](../records/place-and-route/records/20261027-050000-163f791.md),
+which reproduced the committed DEF, GDS and Verilog byte-for-byte. The
+regression passes with cell (`IOPATH`) delays annotated. That SDF carries no
+nonzero net delay. [Leg 2](#leg-2) details the annotation limits.
 
 ## Why the netlist here is derived from the layout, not exported by P&R
 
@@ -161,16 +162,10 @@ the links will not exist yet otherwise. This mirrors the precedent
 `flow/par-modexp.json` already sets (its `netlist` path is a scratch artifact
 an earlier step produces).
 
-**Leg 2 (SDF) is not run by that script, or by any script here** — it needs a
-fresh `klt place-and-route` re-run (`post_route_spef`/`post_route_sdf`, and
-`openroad`). Its literal, copy-pasteable cold-start sequence —
-`./scripts/setup-env.sh` → the P&R request carrying
-`post_route_spef`/`post_route_sdf` → the SDF subset filter (the disclosed
-IOPATH/antenna exclusion) → the `klt functional-verification` request
-carrying `options.sdf` — is the **"Run configuration"** section of
-`verification/records/gate-level-sim/records/20260923-054800-e26f603.md`. The
-live T1-item-7 run, on the committed layout, is
-`verification/records/gate-level-sim/records/20261027-050100-163f791.md`.
+**Leg 2 (SDF) is not run by that script, or by any script here.** It needs the
+SDF that a `klt place-and-route` run exports. The committed one, and the run
+that replays it, are described in the
+[live Leg 2 record](../records/gate-level-sim/records/20261229-064000-2f0c1e7.md). Its request and envelopes are in that record's artifacts.
 
 ## What was run, and what it showed
 
@@ -185,8 +180,8 @@ with `git ls-files verification/gate-level` — no `test_modexp.py` there — an
 `jq -r '.testbench.search_path' verification/gate-level/request-modexp-gate-level.json`.
 
 Result: `status: "pass"`, 2/2 tests, `failed_count: 0`. The simulated time is
-**identical** to the RTL run's (`test_modexp_known_vectors` 23750.0 ns,
-`test_modexp_random` 180480.0 ns) — the routed design is not merely
+**identical** to the RTL run's (`test_modexp_known_vectors` 23765.0 ns,
+`test_modexp_random` 180495.0 ns) — the routed design is not merely
 functionally correct, it is cycle-for-cycle identical to the RTL.
 
 ### Leg 1b — 500-case deep run, byte-identical vectors
@@ -216,29 +211,31 @@ this one. The case count is **not** reduced (500, matching the RTL claim).
 
 ## Leg 2
 
-Issue #236 ran the committed suite against `layout/modexp.v` with nominal-corner
-(`tt_025C_1v80`) SPEF-derived SDF. All three runs passed both tests, with
-`environment.sdf.annotated: true`, zero unresolved net delays and the same
-simulated times as Leg 1. T1 item 7 cites the
-[committed-layout replay](../records/gate-level-sim/records/20261027-050100-163f791.md).
+The [live replay](../records/gate-level-sim/records/20261229-064000-2f0c1e7.md)
+runs the committed suite against `layout/modexp.v` with the nominal-corner
+(`tt_025C_1v80`) SPEF-derived SDF, unfiltered, at the `min` column. All three
+runs passed both tests with `environment.sdf.annotated: true`. T1 item 7 cites
+it.
 
-- **Net delays.** Of 1,921 raw `INTERCONNECT` entries, 1,920 were annotated.
-  The filter dropped one unresolvable antenna-diode connection,
-  `mod_in[8] ANTENNA_1.DIODE`, with delay `(0.000:0.000:0.000)`.
-- **Cell delays and timing checks.** The filter excluded all 1,959 `IOPATH`
-  entries. Icarus skipped all 130 `TIMINGCHECK` sections in the filtered SDF.
-  A split warning line accounts for the 129 reported by `klt`.
+- **Cell delays.** The SDF's 1,959 `IOPATH` entries are annotated; 1,829 are
+  nonzero, up to 1.171 ns.
+- **Net delays are not exercised.** All 1,921 `INTERCONNECT` entries are zero
+  in every column. `klt` 0.8.0 removes 49 of them, which Icarus cannot attach.
+- **Timing checks.** Delay annotation drops the `TIMINGCHECK` sections. A
+  separate run with `options.sdf.timing_checks` (`klt` 0.10.14, since the
+  pinned 0.8.0 lacks the option) evaluated 650 of 1,170 declared checks and
+  found no violation. It did not evaluate 390 checks with no non-negative
+  limit at `min`, `HOLD` and `RECOVERY` limits among them, or 130 whose events
+  never occurred.
+- **The bench matters.** `_dut.py` changes inputs on the falling clock edge.
+  Before issue #921 it changed them right after the rising edge. With cell
+  delays, the clock tree delays that edge at the flops, so they sampled the new
+  values, and the same replay fails 0/2. Earlier records attributed that
+  failure to the cell models under Icarus and filtered `IOPATH` out.
 
 The nominal P&R run reported WNS +4.28617 ns. Its `spef_sta` block reported
 +4.05365 ns worst setup slack and zero setup or hold violations, with SPEF
 coverage of 754 of 758 nets. [P&R record](../records/place-and-route/records/20261027-050000-163f791.md)
-
-The `IOPATH` isolation tests come from #133. On that earlier route the
-sky130 `specify` models stalled under Icarus 13 with full annotation at both
-10 ns and 100 ns, while net-delay-only annotation passed. Issue #236 reused
-the exclusion without repeating those tests. The isolation table and upstream
-filings for the antenna and cell-arc cases (klayout-tools#2363 and klayout-tools#2364)
-are in the [#133 record](../records/gate-level-sim/records/20260923-054800-e26f603.md).
 
 ### Earlier attempts (superseded; evidence in the append-only records)
 
@@ -254,11 +251,10 @@ are in the [#133 record](../records/gate-level-sim/records/20260923-054800-e26f6
   unresolved entries (klayout-tools#1619, fixed by #1857 + #2304). That run
   used a fresh P&R re-run, not `layout/modexp.gds`. Record:
   `verification/records/gate-level-sim/records/20260909-230216-92e00f2.md`.
-- **2026-09-23, issue #133** — first passing `INTERCONNECT`-only Leg 2 run.
-  It annotated 1,924 entries and dropped four antenna-diode entries on an
-  earlier route. [Issue #236's replay](../records/gate-level-sim/records/20261027-050100-163f791.md)
-  supersedes the [#133 run](../records/gate-level-sim/records/20260923-054800-e26f603.md)
-  on the committed layout.
+- **2026-09-23, issue #133, and 2026-10-27, issue #236** — passing
+  `INTERCONNECT`-only Leg 2 runs, with every `IOPATH` entry filtered out. Records:
+  [#133](../records/gate-level-sim/records/20260923-054800-e26f603.md) and
+  [#236](../records/gate-level-sim/records/20261027-050100-163f791.md).
 
 ## Known upstream gaps (friction protocol, `CLAUDE.md`)
 
@@ -272,7 +268,7 @@ are in the [#133 record](../records/gate-level-sim/records/20260923-054800-e26f6
 | Icarus `$sdf_annotate` cannot resolve a top-level-port-attached `INTERCONNECT` entry even under `-ginterconnect` | [klayout-tools#1056](https://github.com/2AMLogic/klayout-tools/issues/1056) (filed by issue #55) — **fixed** by [#1069](https://github.com/2AMLogic/klayout-tools/pull/1069) (merged 2026-08-17) — this repo's `klt` pin bumped past it by issue #78; the narrower residual it exposed is klayout-tools#1619 below |
 | Sibling `INTERCONNECT` entries on a port-touching net fail even after `#1069`'s wrapper fix (a driver net fanning out to both a top-level port and internal instance-pin loads: the port entry resolves, its internal siblings do not) | [klayout-tools#1619](https://github.com/2AMLogic/klayout-tools/issues/1619) (filed by issue #78) — **fixed** by [#1857](https://github.com/2AMLogic/klayout-tools/pull/1857) + [#2304](https://github.com/2AMLogic/klayout-tools/pull/2304) — this repo's `klt` pin bumped past both by issue #133 |
 | Icarus cannot resolve `INTERCONNECT` to a physical-only antenna-diode load | [klayout-tools#2363](https://github.com/2AMLogic/klayout-tools/issues/2363) — #236 excludes one zero-delay entry (`mod_in[8] ANTENNA_1.DIODE`, `(0.000:0.000:0.000)`). The earlier #133 route excluded four. |
-| `IOPATH` back-annotation on the sky130 `specify`-branch models kills a timing-clean design under Icarus 13 (dead at 1× and 10× clock; `INTERCONNECT`-only passes) — the "all tests fail once `options.sdf` exists" shape is annotation-class-dependent, not purely a timing outcome | [klayout-tools#2364](https://github.com/2AMLogic/klayout-tools/issues/2364) (filed by issue #133) — **this is why Leg 2's passing run annotates net delays only**; the record's isolation table is the discriminating evidence [#1888](https://github.com/2AMLogic/klayout-tools/pull/1888)'s attribution lacked |
+| Reported as: `IOPATH` back-annotation on the sky130 `specify` models kills a timing-clean design under Icarus 13 | [klayout-tools#2364](https://github.com/2AMLogic/klayout-tools/issues/2364) (filed by issue #133, closed) — issue #921 found the cause in this repo's bench (inputs changed right after the rising edge), not in the simulator or cell models |
 
 ## What this does and does not model
 
@@ -285,10 +281,10 @@ on flop outputs prevents clock-edge races. The simulation checks whether the
 extracted connectivity behaves correctly. Its only view of the geometry is
 the netlist supplied by `klt extract`.
 
-**Leg 2 (net delays)** uses the same corner-independent Verilog library with
-nominal-corner (`tt_025C_1v80`) SPEF-derived SDF `INTERCONNECT` delays. The
-replay excludes `IOPATH` cell delays and exercises no `TIMINGCHECK` setup/hold
-checks. For timing across corners, see the committed layout's
+**Leg 2 (SDF)** uses the same Verilog library's `specify` branch with the
+nominal-corner (`tt_025C_1v80`) SPEF-derived SDF: cell delays, and net delays
+that are all zero. It is one nominal-corner export at one column, not a timing
+sign-off. For timing across corners, see the committed layout's
 [18-corner `klt sta` sweep](../records/sta-corner-sweep/records/20261027-013950-98bf55d.md).
 
 **Both legs** simulate at cell-instance granularity. The GDS includes a PDN,
@@ -303,5 +299,5 @@ artifacts for its run. The [verification guide](../README.md) describes the
 record format.
 
 - [Leg 1, extraction-derived netlist](../records/gate-level-sim/records/20261027-030100-1c651cc.md)
-- [Leg 1, as-built netlist with `options.defines`](../records/gate-level-sim/records/20261117-112523-2abccc2.md)
-- [Leg 2, committed-layout SDF replay](../records/gate-level-sim/records/20261027-050100-163f791.md)
+- [Leg 1, as-built netlist with `options.defines`](../records/gate-level-sim/records/20261229-064100-2f0c1e7.md)
+- [Leg 2, committed-layout SDF replay](../records/gate-level-sim/records/20261229-064000-2f0c1e7.md)

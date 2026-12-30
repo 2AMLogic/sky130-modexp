@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import contextlib
 import datetime
-import hashlib
 import inspect
 import json
 import os
 import re
-import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,15 +29,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
+from _check import check, expected_sha256, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
-
-# A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
-# prove the CLI's argument validation runs before any store call.
-RECORDING_STUB = """#!/usr/bin/env python3
-import os, sys
-open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
-sys.exit(0)
-"""
 
 # A `klt` that *simulates*: a passing `functional-verification` (writes
 # exactly $CROSS_CHECK_CASES matching vectors to $CROSS_CHECK_TRANSCRIPT and
@@ -66,19 +59,15 @@ if a[:1] == ["functional-verification"]:
 _SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
 SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 
-# Minimal `iverilog` stub for the offline CLI test: `cross_check.py` checks
-# `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
-# and the `evidence records` CI runner does not install Icarus.
-IVERILOG_STUB = """#!/usr/bin/env python3
-print("Icarus Verilog version 0.0-stub")
-"""
-
 # Call-logging variants of the tool stubs: each appends its argv and the
 # `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
 # else. For the seed-rule test (issue #674) one log answers both "did a
 # rejected run invoke any tool at all?" and "which seed reached the
 # simulator?"; for the record-id collision tests (issue #677) it counts the
 # uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
+# The `iverilog` one is there because `cross_check.py` checks
+# `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
+# and the `evidence records` CI runner does not install Icarus.
 _LOG_CALL = (
     'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
     ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
@@ -111,21 +100,6 @@ CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 def _tick(seconds: int) -> datetime.datetime:
     return CLOCK + datetime.timedelta(seconds=seconds)
 
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
-
-def _write_exec(path: Path, text: str) -> Path:
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
 def _with_call_log(stub: str, log: Path) -> str:
     """A STUB-derived script with a call log spliced in behind its imports:
     every invocation appends its argv to `log`. The log path is baked into
@@ -137,7 +111,8 @@ def _with_call_log(stub: str, log: Path) -> str:
     return f"{shebang}\n{imports}\n{line}\n{rest}"
 
 
-def _init_repo(root: Path) -> None:
+def _build_seed(root: Path) -> None:
+    """The committed base checkout every case copies."""
     git = ["git", "-C", str(root)]
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
@@ -146,6 +121,16 @@ def _init_repo(root: Path) -> None:
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
     subprocess.run(git + ["add", "-A"], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
+
+
+# Set by `main()`, which owns the temporary directory holding it.
+_seed: Path
+
+
+def _init_repo(root: Path) -> None:
+    """Make `root` a private copy of the seed, `.git` included: its own
+    worktree, index and `HEAD`, so nothing a case does reaches another."""
+    shutil.copytree(_seed, root, symlinks=True, dirs_exist_ok=True)
 
 
 def _summaries(root: Path) -> list[dict]:
@@ -165,8 +150,7 @@ def _summaries(root: Path) -> list[dict]:
     transcripts = root / "transcripts"
     transcripts.mkdir(exist_ok=True)
     sim_bin = root / "simulator-bin"
-    sim_bin.mkdir(exist_ok=True)
-    simulator = _write_exec(sim_bin / "klt", SIM_KLT_STUB)
+    simulator = write_executable(sim_bin / "klt", SIM_KLT_STUB)
     summaries = [
         cross_check.run_width(
             width, FIXTURE_CASES, FIXTURE_SEED, transcripts, klt=str(simulator),
@@ -204,8 +188,6 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
     try:
         cross_check.REPO_ROOT = root
         cross_check.RTL_SOURCE = root / "rtl" / "modexp.v"
-        cross_check.TESTBENCH_SOURCE = SCRIPT_DIR / "cross_check_tb.py"
-        cross_check.DUT_DRIVER_SOURCE = SCRIPT_DIR / "_dut.py"
         cross_check._utc_now = lambda: now
         _repo_utils.REPO_ROOT = root
         os.environ["KLT_ARTIFACT_BROKER"] = "stub-broker"
@@ -227,10 +209,11 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
                 os.environ[k] = v
 
 
-def _mint(root: Path, klt: Path, *, now: datetime.datetime, **kwargs) -> Path:
-    """Run `mint_record` against the throwaway checkout at `root`, with the
-    clock frozen at `now`."""
-    summaries = _summaries(root)
+def _mint(
+    root: Path, klt: Path, summaries: list[dict], *, now: datetime.datetime, **kwargs
+) -> Path:
+    """Run `mint_record` over `summaries` against the throwaway checkout at
+    `root`, with the clock frozen at `now`."""
     with _offline_checkout(root, klt, now):
         return cross_check.mint_record(
             summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
@@ -285,10 +268,12 @@ def test_mint_statistical_convention() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
-        record = _mint(root, klt, now=_tick(0), author="convention-test (issue #678)")
+        record = _mint(
+            root, klt, _summaries(root), now=_tick(0),
+            author="convention-test (issue #678)",
+        )
         text = record.read_text(encoding="utf-8")
         convention = _bullet(text, "Statistical convention")
         check("statistical convention bullet is present", bool(convention))
@@ -313,10 +298,13 @@ def test_mint_with_supersedes() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
-        record = _mint(root, klt, now=_tick(0), author="test-author (issue #315)")
+        summaries = _summaries(root)
+
+        record = _mint(
+            root, klt, summaries, now=_tick(0), author="test-author (issue #315)"
+        )
         meta = _meta(record)
         text = record.read_text(encoding="utf-8")
         check("plain mint: supersedes is null in metadata", meta["supersedes"] is None,
@@ -327,13 +315,14 @@ def test_mint_with_supersedes() -> None:
         check("plain mint: hardcoded author line is gone",
               "loom-builder (issue #5)" not in text)
         check("plain mint: manifest written",
-              len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1)
+              len(_minted(root)[1]) == 1)
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
         prior_bytes = record.read_bytes()
         superseding = _mint(
-            root, klt, now=_tick(1), author="other (issue #315)", supersedes=prior_id
+            root, klt, summaries, now=_tick(1), author="other (issue #315)",
+            supersedes=prior_id,
         )
         meta2 = _meta(superseding)
         text2 = superseding.read_text(encoding="utf-8")
@@ -349,7 +338,7 @@ def test_mint_with_supersedes() -> None:
         # Several live ancestors at once -> list form; one id stays scalar.
         id2 = meta2["record_id"]
         multi = _mint(
-            root, klt, now=_tick(2), author="third (issue #336)",
+            root, klt, summaries, now=_tick(2), author="third (issue #336)",
             supersedes=[prior_id, id2],
         )
         meta3 = _meta(multi)
@@ -359,7 +348,8 @@ def test_mint_with_supersedes() -> None:
         check("multi-supersede mint: bullet lists both ids",
               f"- **Supersedes**: {prior_id}, {id2}" in text3)
         single = _meta(_mint(
-            root, klt, now=_tick(3), author="fourth (issue #336)", supersedes=[prior_id]
+            root, klt, summaries, now=_tick(3), author="fourth (issue #336)",
+            supersedes=[prior_id],
         ))
         check("one-element list mints the legacy scalar",
               single["supersedes"] == prior_id, repr(single["supersedes"]))
@@ -381,22 +371,25 @@ def test_mint_with_supersedes() -> None:
             cross_check.REPO_ROOT, _repo_utils.REPO_ROOT = saved
 
 
-def _refused(label: str, root: Path, klt: Path, **mint_kwargs) -> None:
+def _refused(
+    label: str, root: Path, klt: Path, summaries: list[dict], *,
+    expected_id: str, **mint_kwargs
+) -> None:
     """A mint on a taken id must raise `RecordIdCollisionError` naming the
     id, having asked `klt` for nothing -- no upload, not even the probe."""
     log = klt.parent / "calls.log"
     calls_before = _calls(log)
-    rid = f"{mint_kwargs['now']:%Y%m%d-%H%M%S}-{_short_sha(root)}"
     try:
-        _mint(root, klt, **mint_kwargs)
+        _mint(root, klt, summaries, **mint_kwargs)
     except cross_check.RecordIdCollisionError as exc:
         check(f"{label}: refused as a record-id collision", True)
-        check(f"{label}: the error names the id", rid in str(exc), str(exc))
+        check(f"{label}: the error names the id", expected_id in str(exc), str(exc))
     else:
         check(f"{label}: refused as a record-id collision", False,
               "the mint went ahead")
-    check(f"{label}: zero uploads, no klt call at all", _calls(log) == calls_before,
-          repr(_calls(log)[len(calls_before):]))
+    calls_after = _calls(log)
+    check(f"{label}: zero uploads, no klt call at all", calls_after == calls_before,
+          repr(calls_after[len(calls_before):]))
 
 
 def test_mint_refuses_taken_record_id() -> None:
@@ -408,33 +401,39 @@ def test_mint_refuses_taken_record_id() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
+        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         log = bin_dir / "calls.log"
         sha = _short_sha(root)
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
         staging = root / cross_check.ARTIFACT_STAGING_DIR
 
-        first = _mint(root, klt, now=_tick(0), author="first (issue #677)")
+        summaries = _summaries(root)
+
+        first = _mint(
+            root, klt, summaries, now=_tick(0), author="first (issue #677)"
+        )
         first_id = first.stem
+        expected_first_id = f"20260102-030405-{sha}"
         check("record id keeps the <YYYYMMDD>-<HHMMSS>-<short-sha> format",
-              first_id == f"20260102-030405-{sha}", first_id)
+              first_id == expected_first_id, first_id)
         manifest = manifests / f"{cross_check.EXPERIMENT_SLUG}-{first_id}.manifest.json"
-        check("first mint: one upload per transcript", len(_uploads(_calls(log))) == 2,
-              repr(_calls(log)))
+        first_calls = _calls(log)
+        check("first mint: one upload per transcript", len(_uploads(first_calls)) == 2,
+              repr(first_calls))
         record_bytes, manifest_bytes = first.read_bytes(), manifest.read_bytes()
 
         # Same second, same revision: the id is taken by a record + manifest.
-        _refused("same-second mint", root, klt, now=_tick(0),
+        _refused("same-second mint", root, klt, summaries,
+                 expected_id=expected_first_id, now=_tick(0),
                  author="second (issue #677)", supersedes=first_id)
         check("same-second mint: first record is byte-identical",
               first.read_bytes() == record_bytes)
         check("same-second mint: first manifest is byte-identical",
               manifest.read_bytes() == manifest_bytes)
+        minted, stored = _minted(root)
         check("same-second mint: still one record and one manifest",
-              len(list(records.glob("*.md"))) == 1
-              and len(list(manifests.glob("*.manifest.json"))) == 1)
+              len(minted) == 1 and len(stored) == 1)
         check("same-second mint: no staging left behind",
               not (staging / first_id).exists())
 
@@ -443,7 +442,9 @@ def test_mint_refuses_taken_record_id() -> None:
         lone_id = f"{_tick(5):%Y%m%d-%H%M%S}-{sha}"
         lone = manifests / f"{cross_check.EXPERIMENT_SLUG}-{lone_id}.manifest.json"
         lone.write_text('{"schema_version": 1, "entries": []}\n')
-        _refused("manifest-only id", root, klt, now=_tick(5), author="x (issue #677)")
+        _refused("manifest-only id", root, klt, summaries,
+                 expected_id=lone_id, now=_tick(5),
+                 author="x (issue #677)")
         check("manifest-only id: manifest is byte-identical",
               lone.read_text() == '{"schema_version": 1, "entries": []}\n')
         check("manifest-only id: no record written",
@@ -455,8 +456,8 @@ def test_mint_refuses_taken_record_id() -> None:
         held = staging / held_id
         held.mkdir(parents=True)
         (held / "width-4.jsonl").write_text("the holder's staged transcript\n")
-        _refused("id held by another writer", root, klt, now=_tick(6),
-                 author="x (issue #677)")
+        _refused("id held by another writer", root, klt, summaries,
+                 expected_id=held_id, now=_tick(6), author="x (issue #677)")
         check("id held by another writer: its staged bytes survive",
               (held / "width-4.jsonl").is_file()
               and (held / "width-4.jsonl").read_text() == "the holder's staged transcript\n")
@@ -466,12 +467,13 @@ def test_mint_refuses_taken_record_id() -> None:
 
         # One second later the retry derives its own id, so both records
         # exist and the second can supersede the first.
-        retry = _mint(root, klt, now=_tick(1), author="second (issue #677)",
+        retry = _mint(root, klt, summaries, now=_tick(1), author="second (issue #677)",
                       supersedes=first_id)
         check("later-second retry: mints its own record",
               retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
+        retry_supersedes = _meta(retry)["supersedes"]
         check("later-second retry: supersedes the first",
-              _meta(retry)["supersedes"] == first_id, repr(_meta(retry)["supersedes"]))
+              retry_supersedes == first_id, repr(retry_supersedes))
         check("later-second retry: both records exist, the first byte-identical",
               retry.is_file() and first.read_bytes() == record_bytes)
         check("later-second retry: first manifest is byte-identical",
@@ -491,10 +493,7 @@ def test_overlapping_mints_claim_one_id() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", LOGGING_STUB)
-        records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-        manifests = root / "manifests" / "artifacts"
+        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         summaries = _summaries(root)
 
         start = threading.Barrier(writers)
@@ -549,8 +548,7 @@ def test_overlapping_mints_claim_one_id() -> None:
         calls = _calls(bin_dir / "calls.log")
         check("overlapping mints: only the winner uploads (one per transcript)",
               len(_uploads(calls)) == len(summaries), repr(calls))
-        minted = list(records.glob("*.md"))
-        stored = list(manifests.glob("*.manifest.json"))
+        minted, stored = _minted(root)
         check("overlapping mints: one record and one manifest",
               len(minted) == 1 and len(stored) == 1,
               f"{len(minted)} record(s), {len(stored)} manifest(s)")
@@ -578,8 +576,7 @@ def test_mint_cites_one_revision() -> None:
         root = Path(tmp)
         _init_repo(root)
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
 
         before = _head_revision(root)
         real_store, real_revision = cross_check.store_files, cross_check._git_revision
@@ -633,13 +630,6 @@ TESTBENCH_REL = "verification/cross_check_tb.py"
 DUT_DRIVER_REL = "verification/_dut.py"
 
 
-def _sha256_bytes(data: bytes) -> str:
-    """A content hash in the record's own spelling, computed here rather than
-    through `sha256_of()` so the digest checks do not rest on the function
-    the mint itself uses."""
-    return "sha256:" + hashlib.sha256(data).hexdigest()
-
-
 def _lint_records(root: Path, base: str) -> subprocess.CompletedProcess:
     """The real record linter over the checkout at `root`, with the flags CI
     passes. `$REPO_ROOT` is what points the shipped script at the fixture."""
@@ -690,8 +680,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         ).stdout.strip()
 
         bin_dir = root / "stub-bin"
-        bin_dir.mkdir()
-        klt = _write_exec(bin_dir / "klt", STUB)
+        klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
         with _offline_checkout(root, klt, _tick(0)):
             # This checkout's own testbench and driver, not the real ones.
@@ -707,12 +696,12 @@ def test_mint_pins_shared_dut_driver() -> None:
         check("DUT driver mint: the record's inputs name the shared DUT driver",
               DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
         check("DUT driver mint: the recorded digest is the helper's on disk",
-              recorded.get(DUT_DRIVER_REL) == _sha256_bytes(helper.read_bytes()),
+              recorded.get(DUT_DRIVER_REL) == expected_sha256(helper),
               repr(recorded.get(DUT_DRIVER_REL)))
         check(
             "DUT driver mint: the RTL and the testbench are still pinned, each to its own file",
             all(
-                recorded.get(rel) == _sha256_bytes((root / rel).read_bytes())
+                recorded.get(rel) == expected_sha256(root / rel)
                 for rel in (RTL_REL, TESTBENCH_REL)
             ),
             repr(recorded),
@@ -752,7 +741,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         check(
             "DUT driver edit: the diagnostic names the recorded and the current digest",
             f"recorded {recorded.get(DUT_DRIVER_REL)}, "
-            f"current {_sha256_bytes(helper.read_bytes())}" in stale_out,
+            f"current {expected_sha256(helper)}" in stale_out,
             stale_out[-600:],
         )
         check("DUT driver edit: the RTL, the testbench and the record are byte-identical",
@@ -777,91 +766,45 @@ def test_mint_pins_shared_dut_driver() -> None:
             check(
                 "DUT driver CLI mint: the recorded digest is the real helper's on disk",
                 cli_recorded.get(DUT_DRIVER_REL)
-                == _sha256_bytes((SCRIPT_DIR / "_dut.py").read_bytes()),
+                == expected_sha256(SCRIPT_DIR / "_dut.py"),
                 repr(cli_recorded),
             )
-
-
-def _cli(args: list[str], klt_dir: Path, log: Path) -> subprocess.CompletedProcess:
-    # `$KLT` pins the stub: `resolve_klt()` prefers the `klt` beside the
-    # running interpreter (an in-checkout `.venv`) over `$PATH`, which would
-    # silently drive the real klt and leave the call log unwritten (issue #580).
-    env = {
-        **os.environ,
-        "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-        "KLT": str(klt_dir / "klt"),
-        "KLT_CALL_LOG": str(log),
-        "KLT_ARTIFACT_BROKER": "stub-broker",
-        "CROSS_CHECK_NO_REEXEC": "1",
-    }
-    return subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / "cross_check.py"), *args],
-        capture_output=True, text=True, env=env,
-    )
 
 
 def test_cli_rejects_bad_record_args() -> None:
     """The real CLI, invoked as a subprocess, rejecting bad record arguments
     *before* it runs anything: an unknown `--supersedes` id, a repeated
-    `--supersedes` id, and a `--mint-record` without `--author` must exit
-    nonzero having invoked no `klt` (a recording stub is first on `$PATH`)
-    and having written no record or manifest. `klt artifact put` stores
-    objects permanently, so this ordering is the whole point -- validation
-    must not happen after a run.
+    `--supersedes` id, a `--supersedes` without `--mint-record`, and a
+    `--mint-record` without `--author` must each exit nonzero naming the rule,
+    having invoked neither `klt` nor `iverilog` and having written no record
+    or manifest. `klt artifact put` stores objects permanently, so this
+    ordering is the whole point -- validation must not happen after a run.
 
-    Against the real repo -- these must bail out before touching it."""
-    repo_root = _repo_utils.REPO_ROOT
-    real_records = repo_root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
-    manifests = repo_root / "manifests" / "artifacts"
+    Each case gets its own throwaway repo, so a validation regression runs
+    against that and never against the live evidence directories."""
+    missing = "20991231-235959-0000000"
+    mint = ["--mint-record", "--author", "x"]
+    cases = (
+        ("unknown --supersedes", [*mint, "--supersedes", missing],
+         f"FATAL: --supersedes '{missing}': no such record"),
+        ("--mint-record without --author", ["--mint-record"],
+         "--mint-record requires --author"),
+        ("--supersedes without --mint-record", ["--supersedes", missing],
+         "--author/--supersedes are only meaningful with --mint-record"),
+        ("repeated --supersedes",
+         [*mint, "--supersedes", missing, "--supersedes", missing],
+         "FATAL: --supersedes given the same record id twice"),
+    )
     with tempfile.TemporaryDirectory() as tmp:
-        klt_dir = Path(tmp)
-        _write_exec(klt_dir / "klt", RECORDING_STUB)
-        log = klt_dir / "calls.log"
-
-        before_records = {p.name for p in real_records.glob("*.md")} if real_records.exists() else set()
-        before_manifests = {p.name for p in manifests.glob("*")} if manifests.exists() else set()
-
-        unknown = _cli(
-            ["--mint-record", "--author", "x", "--supersedes", "20991231-235959-0000000"],
-            klt_dir, log,
-        )
-        check("unknown --supersedes exits nonzero", unknown.returncode != 0,
-              f"rc={unknown.returncode}")
-        check("unknown --supersedes names the id in stderr",
-              "20991231-235959-0000000" in unknown.stderr, unknown.stderr[-300:])
-
-        no_author = _cli(["--mint-record"], klt_dir, log)
-        check("--mint-record without --author exits nonzero", no_author.returncode != 0,
-              f"rc={no_author.returncode}")
-        check("--mint-record without --author names --author",
-              "--author" in (no_author.stderr + no_author.stdout))
-
-        orphan = _cli(["--supersedes", "whatever"], klt_dir, log)
-        check("--supersedes without --mint-record exits nonzero", orphan.returncode != 0,
-              f"rc={orphan.returncode}")
-
-        dup = _cli(
-            [
-                "--mint-record", "--author", "x",
-                "--supersedes", "20991231-235959-0000000",
-                "--supersedes", "20991231-235959-0000000",
-            ],
-            klt_dir, log,
-        )
-        check("repeated --supersedes id exits nonzero", dup.returncode != 0,
-              f"rc={dup.returncode}")
-        check(
-            "repeated --supersedes FATAL names the rule",
-            "FATAL: --supersedes given the same record id twice" in dup.stderr,
-            dup.stderr[-200:],
-        )
-
-        check("no klt invocation", not log.exists(),
-              log.read_text() if log.exists() else "")
-        after_records = {p.name for p in real_records.glob("*.md")} if real_records.exists() else set()
-        after_manifests = {p.name for p in manifests.glob("*")} if manifests.exists() else set()
-        check("no record written", after_records == before_records)
-        check("no manifest written", after_manifests == before_manifests)
+        for i, (label, args, diagnostic) in enumerate(cases):
+            proc, root, log = _fresh_repo_cli(Path(tmp), f"bad-args-{i}", args)
+            check(f"{label} exits nonzero", proc.returncode != 0,
+                  f"rc={proc.returncode}")
+            check(f"{label} names the rule", diagnostic in proc.stderr,
+                  proc.stderr[-300:])
+            check(f"{label} invokes no tool", not log.exists(),
+                  log.read_text() if log.exists() else "")
+            _check_no_mint(label, root)
 
 
 def test_cli_mints_repeated_supersedes() -> None:
@@ -884,46 +827,28 @@ def test_cli_mints_repeated_supersedes() -> None:
         for rid in (prior_a, prior_b):
             (recs / f"{rid}.md").write_text(f"<!-- record-meta -->\n# {rid}\n")
 
-        selected_dir = root / "selected-bin"
-        selected_dir.mkdir()
-        selected_log = selected_dir / "calls.log"
-        selected = _write_exec(
-            selected_dir / "klt", _with_call_log(SIM_KLT_STUB, selected_log)
-        )
         # The decoy: store-capable but with no simulation behind it, first
-        # on `$PATH` beside the `iverilog` the CLI needs. Capable on purpose
-        # -- a mint that reached it would still "succeed", leaving a record
-        # whose provenance names a klt that never stored its bytes.
+        # on `$PATH` ahead of the launcher's `klt` and `iverilog`. Capable on
+        # purpose -- a mint that reached it would still "succeed", leaving a
+        # record whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
-        path_dir.mkdir()
         path_log = path_dir / "calls.log"
-        _write_exec(path_dir / "klt", _with_call_log(STUB, path_log))
-        _write_exec(path_dir / "iverilog", IVERILOG_STUB)
-        env = {
-            **os.environ,
-            "PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(selected),
-            "REPO_ROOT": str(root),
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            # The store half is now the shared STUB, which reads $STUB_MODE:
-            # pin its success mode so an ambient value cannot make it refuse.
-            "STUB_MODE": "ok",
-            "CROSS_CHECK_NO_REEXEC": "1",
-        }
-        proc = subprocess.run(
+        write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
+        search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
+        proc, selected_log = _launch_cli(
+            root,
             [
-                sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-                "--widths", "4", "--cases", "2",
                 "--mint-record", "--author", "cli-test (issue #421)",
                 "--supersedes", prior_a, "--supersedes", prior_b,
             ],
-            capture_output=True, text=True, env=env,
+            {"PATH": os.pathsep.join(search_path)},
         )
         out = proc.stdout + proc.stderr
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
         check("repeated --supersedes CLI mints a record", "Minted record:" in out, out[-200:])
 
-        minted = [p for p in recs.glob("*.md") if p.stem not in (prior_a, prior_b)]
+        records, manifests = _minted(root)
+        minted = [p for p in records if p.stem not in (prior_a, prior_b)]
         check("exactly one new record file", len(minted) == 1,
               ", ".join(p.name for p in minted))
         if len(minted) == 1:
@@ -940,13 +865,15 @@ def test_cli_mints_repeated_supersedes() -> None:
             )
         check(
             "manifest written for the minted record",
-            len(list((root / "manifests" / "artifacts").glob("*.manifest.json"))) == 1,
+            len(manifests) == 1,
         )
 
         # Issue #673: every klt call the CLI made went to the selected stub
         # -- the version probe, the WIDTH, the store's capability check and
         # the upload -- and none reached the decoy on `$PATH`.
-        selected_calls = _calls(selected_log)
+        # The launcher's log ends each line with the seed the tool was
+        # handed; drop it so the probes can be matched exactly.
+        selected_calls = [c.rsplit(" seed=", 1)[0] for c in _calls(selected_log)]
         path_calls = _calls(path_log)
         check("selected klt answers --version", "--version" in selected_calls,
               repr(selected_calls))
@@ -968,32 +895,30 @@ def test_cli_mints_repeated_supersedes() -> None:
 FRESH_REPO_WIDTH = 4
 
 
-def _fresh_repo_cli(
-    tmp: Path,
-    name: str,
+def _launch_cli(
+    root: Path,
     args: list[str],
     extra_env: dict[str, str] | None = None,
     *,
     cases: int = 2,
     widths: list[int] | None = None,
-) -> tuple[subprocess.CompletedProcess, Path, Path]:
+) -> tuple[subprocess.CompletedProcess, Path]:
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
-    a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
-    call-logging stubs. Returns the completed process, the repo root and the
-    tools' call log. `extra_env` is laid over the child's environment.
+    the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process and the tools' call log.
+    `extra_env` is laid over the child's environment.
 
-    A fresh repo per call: a record id is second-resolution, so two mints
-    into one repo inside the same second derive the same id and the second
-    is refused (issue #677).
+    The child's `TMPDIR` is `<root>-tmp`, beside the repo, unless `extra_env`
+    replaces it: the runner keeps a red run's build root under it (issue
+    #361), so it is a directory inside the owning test's own, deleted with the
+    fixture rather than left behind in the caller's `TMPDIR` (issue #897).
     """
-    root = tmp / name
-    root.mkdir()
-    _init_repo(root)
     klt_dir = root / "stub-bin"
-    klt_dir.mkdir()
-    klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
-    _write_exec(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
+    klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
+    write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
+    run_tmp = root.parent / f"{root.name}-tmp"
+    run_tmp.mkdir()
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
@@ -1003,6 +928,7 @@ def _fresh_repo_cli(
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
+        "TMPDIR": str(run_tmp),
         **(extra_env or {}),
     }
     proc = subprocess.run(
@@ -1013,6 +939,29 @@ def _fresh_repo_cli(
         ],
         capture_output=True, text=True, env=env, check=False,
     )
+    return proc, log
+
+
+def _fresh_repo_cli(
+    tmp: Path,
+    name: str,
+    args: list[str],
+    extra_env: dict[str, str] | None = None,
+    *,
+    cases: int = 2,
+    widths: list[int] | None = None,
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """`_launch_cli` against a fresh throwaway repo `tmp/name`. Returns the
+    completed process, the repo root and the tools' call log.
+
+    A fresh repo per call: a record id is second-resolution, so two mints
+    into one repo inside the same second derive the same id and the second
+    is refused (issue #677).
+    """
+    root = tmp / name
+    root.mkdir()
+    _init_repo(root)
+    proc, log = _launch_cli(root, args, extra_env, cases=cases, widths=widths)
     return proc, root, log
 
 
@@ -1023,6 +972,41 @@ def _minted(root: Path) -> tuple[list[Path], list[Path]]:
         sorted(records.glob("*.md")),
         sorted((root / "manifests" / "artifacts").glob("*.manifest.json")),
     )
+
+
+def _check_no_mint(label: str, root: Path) -> None:
+    """Check that a run left neither a record nor a manifest under `root`."""
+    records, manifests = _minted(root)
+    check(f"{label} writes no record", not records,
+          ", ".join(p.name for p in records))
+    check(f"{label} writes no manifest", not manifests,
+          ", ".join(p.name for p in manifests))
+
+
+def test_seed_copies_are_isolated() -> None:
+    """A commit and file changes in one case's copy leave the seed's and the
+    next copy's `HEAD`, contents and status as the seed was built."""
+
+    def state(root: Path) -> tuple[str, str, str]:
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        return _head_revision(root), (root / "rtl" / "modexp.v").read_text(), status
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = state(_seed)
+        first = Path(tmp) / "first"
+        _init_repo(first)
+        (first / "rtl" / "modexp.v").write_text("// changed\n")
+        subprocess.run(["git", "-C", str(first), "commit", "-qam", "change"], check=True)
+        (first / "untracked").write_text("x\n")
+        second = Path(tmp) / "second"
+        _init_repo(second)
+
+        check("a case's commit advances its own HEAD", _head_revision(first) != base[0])
+        check("the seed is untouched by a case's commit and files", state(_seed) == base)
+        check("the next copy starts from the seed", state(second) == base)
 
 
 def test_cli_seed_rule() -> None:
@@ -1042,7 +1026,6 @@ def test_cli_seed_rule() -> None:
 
         proc, root, log = _fresh_repo_cli(tmp_p, "rejected", ["--seed", str(custom), *mint])
         calls = log.read_text() if log.exists() else ""
-        records, manifests = _minted(root)
         check("custom --seed with --mint-record exits nonzero", proc.returncode != 0,
               f"rc={proc.returncode}")
         check(
@@ -1051,10 +1034,7 @@ def test_cli_seed_rule() -> None:
             proc.stderr[-300:],
         )
         check("custom --seed with --mint-record invokes no tool", not calls, calls)
-        check("custom --seed with --mint-record writes no record", not records,
-              ", ".join(p.name for p in records))
-        check("custom --seed with --mint-record writes no manifest", not manifests,
-              ", ".join(p.name for p in manifests))
+        _check_no_mint("custom --seed with --mint-record", root)
 
         proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
         calls = log.read_text() if log.exists() else ""
@@ -1177,7 +1157,6 @@ def test_cli_zero_cases_never_mint() -> None:
 
         proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
         calls = _calls(log)
-        records, manifests = _minted(root)
         check("--cases 0 with --mint-record: the cross-check itself ran",
               any(c.startswith("functional-verification") for c in calls), calls)
         check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
@@ -1192,12 +1171,10 @@ def test_cli_zero_cases_never_mint() -> None:
               "INCOMPLETE: no vectors observed" in proc.stdout, proc.stdout[-400:])
         check("--cases 0 with --mint-record: no traceback",
               "Traceback" not in proc.stderr, proc.stderr[-300:])
-        check("--cases 0 with --mint-record writes no record", not records,
-              ", ".join(p.name for p in records))
-        check("--cases 0 with --mint-record writes no manifest", not manifests,
-              ", ".join(p.name for p in manifests))
+        _check_no_mint("--cases 0 with --mint-record", root)
+        uploads = _uploads(calls)
         check("--cases 0 with --mint-record: zero uploads",
-              not _uploads(calls), repr(_uploads(calls)))
+              not uploads, repr(uploads))
         check("--cases 0 with --mint-record: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
@@ -1235,28 +1212,8 @@ def test_cli_reports_taken_record_id() -> None:
             (recs / f"{when:%Y%m%d-%H%M%S}-{sha}.md").write_text(f"held {offset}\n")
         before = {p.name: p.read_bytes() for p in recs.iterdir()}
 
-        klt_dir = root / "stub-bin"
-        klt_dir.mkdir()
-        klt = _write_exec(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
-        _write_exec(klt_dir / "iverilog", IVERILOG_STUB)
-        log = klt_dir / "calls.log"
-        env = {
-            **os.environ,
-            "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(klt),
-            "KLT_CALL_LOG": str(log),
-            "REPO_ROOT": str(root),
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            "STUB_MODE": "ok",
-            "CROSS_CHECK_NO_REEXEC": "1",
-        }
-        proc = subprocess.run(
-            [
-                sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-                "--widths", "4", "--cases", "2",
-                "--mint-record", "--author", "cli-test (issue #677)",
-            ],
-            capture_output=True, text=True, env=env,
+        proc, log = _launch_cli(
+            root, ["--mint-record", "--author", "cli-test (issue #677)"]
         )
         calls = _calls(log)
         check("taken-id CLI run: the cross-check itself ran and passed",
@@ -1269,7 +1226,8 @@ def test_cli_reports_taken_record_id() -> None:
               and "already" in proc.stderr, proc.stderr[-400:])
         check("taken-id CLI run: no traceback", "Traceback" not in proc.stderr,
               proc.stderr[-400:])
-        check("taken-id CLI run: zero uploads", not _uploads(calls), repr(_uploads(calls)))
+        uploads = _uploads(calls)
+        check("taken-id CLI run: zero uploads", not uploads, repr(uploads))
         check("taken-id CLI run: every held record is byte-identical",
               {p.name: p.read_bytes() for p in recs.iterdir()} == before)
         check("taken-id CLI run: no manifest written",
@@ -1298,17 +1256,13 @@ def test_cli_rejects_repeated_widths() -> None:
                 tmp_p, f"repeated-{label}", extra, widths=[dup, dup]
             )
             calls = log.read_text() if log.exists() else ""
-            records, manifests = _minted(root)
             check(f"repeated --widths ({label}) exits nonzero", proc.returncode != 0,
                   f"rc={proc.returncode}")
             check(f"repeated --widths ({label}) names the WIDTH",
                   f"--widths given the same WIDTH twice: {dup}" in proc.stderr,
                   proc.stderr[-300:])
             check(f"repeated --widths ({label}) invokes no tool", not calls, calls)
-            check(f"repeated --widths ({label}) writes no record", not records,
-                  ", ".join(p.name for p in records))
-            check(f"repeated --widths ({label}) writes no manifest", not manifests,
-                  ", ".join(p.name for p in manifests))
+            _check_no_mint(f"repeated --widths ({label})", root)
 
         for label, extra in modes:
             build = tmp_p / f"distinct-{label}-build"
@@ -1378,7 +1332,6 @@ def test_cli_refuses_a_rejected_manifest() -> None:
             )
             out = proc.stdout + proc.stderr
             calls = _calls(log)
-            records, manifests = _minted(root)
             check(f"{mode} manifest: the cross-check itself ran and passed",
                   "RESULT: PASS" in proc.stdout
                   and any(c.startswith("functional-verification") for c in calls),
@@ -1393,10 +1346,7 @@ def test_cli_refuses_a_rejected_manifest() -> None:
                   proc.stderr[-400:])
             check(f"{mode} manifest: the transcript was uploaded before the check",
                   len(_uploads(calls)) == 1, repr(calls))
-            check(f"{mode} manifest: writes no record", not records,
-                  ", ".join(p.name for p in records))
-            check(f"{mode} manifest: writes no manifest", not manifests,
-                  ", ".join(p.name for p in manifests))
+            _check_no_mint(f"{mode} manifest:", root)
             check(f"{mode} manifest: no staging left behind",
                   not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
@@ -1425,8 +1375,12 @@ def _own_tests() -> list:
 
 
 def main() -> int:
-    for test in _own_tests():
-        test()
+    global _seed
+    with tempfile.TemporaryDirectory() as tmp:
+        _seed = Path(tmp) / "seed"
+        _build_seed(_seed)
+        for test in _own_tests():
+            test()
     return 1 if failures else 0
 
 

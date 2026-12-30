@@ -11,29 +11,49 @@
 #
 # Everything runs in `mktemp -d` sandboxes, each a throwaway `git init` repo
 # of synthetic test_*.py files, with the real runner pointed at it through
-# $REPO_ROOT. Nothing touches the real repo and no real self-test runs; `git
-# add` is all a sandbox needs, since the runner reads the index.
+# $REPO_ROOT (or, for the default path, a copy of the runner living in it).
+# Nothing touches the real repo and no real self-test runs; `git add` is all a
+# sandbox needs, since the runner reads the index.
 #
 # What is pinned here, and why each one matters:
 #
 #   A. the happy path: every guarded test_*.py runs, at any depth under
 #      verification/, in sorted order, each one printed before it runs; a
-#      guard outranks a cocotb import; a non-test_*.py is never matched
-#   B. a cocotb testbench module (no guard, imports cocotb) is skipped
+#      guard outranks a cocotb import, single-quoted or reversed alike; a
+#      non-test_*.py is never matched
+#   B. a cocotb testbench module (no guard, imports cocotb, as `import
+#      cocotb, sys` or `from cocotb.x import y`) is skipped
 #   C. a guarded self-test that fails stops the run with that exit code and
-#      the ones after it do not run -- the `&&` semantics the hand list had
+#      the ones after it do not run -- the `&&` semantics the hand list had;
+#      one killed by a signal stops it with 128 + the signal, the status the
+#      shell loop reported (issue #829 moved that loop into Python)
 #   D. THE #712 INVARIANT: a tracked test_*.py with neither the guard nor a
-#      cocotb import fails the step, naming the file
+#      cocotb import fails the step, naming the file -- every such file in
+#      one pass, whatever its shape (a lookalike `import cocotbext` is one),
+#      none of them run or skipped
 #   E. only tracked files are found: an untracked test_*.py does not run,
 #      and runs once added
 #   F. verification/records/ is excluded both ways: not run, and not held to
 #      the guard-or-cocotb rule
+#   I. a checkout path containing spaces, in the directory and in a file
+#      name, is one path end to end (issue #829); A's sandbox is such a
+#      checkout
+#   J. what a self-test sees of the repo root, as the shell loop left it: its
+#      working directory and $PWD naming it, and an inherited $REPO_ROOT
+#      handed on resolved to the top level (issue #829; a plain os.chdir and
+#      a pass-through environ both silently changed this)
 #   H. classification is by parsing, not grepping (the Judge's #716 finding):
 #      a main guard or a cocotb import shown inside a docstring does not
-#      classify a file, a real `import cocotb, sys` does, and a guard nested
-#      under a function or an `if` is not module-level
+#      classify a file, and a guard nested under a function or an `if` is
+#      not module-level; the negative shapes sit in D's sandbox, where one
+#      run names them all, and a file that does not parse is run, so the
+#      interpreter's own SyntaxError fails the step
 #   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
-#      that is not a git work tree, and a repo with no tracked test_*.py
+#      that is not a git work tree, a repo with no tracked test_*.py, and a
+#      `git ls-files` that fails -- reported as that failure, never read as
+#      an empty index, and nothing it listed before failing is run
+#   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
+#      inherited one, exported empty included, still does (issue #842)
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -43,29 +63,15 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
 
-PASS=0
-FAIL=0
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
-ok()  { PASS=$((PASS + 1)); printf "  ${GREEN}✓${NC} %s\n" "$1"; }
-bad() { FAIL=$((FAIL + 1)); printf "  ${RED}✗${NC} %s\n" "$1"; [[ -n "${2:-}" ]] && printf "      %s\n" "$2"; }
-
-assert_eq() { # <label> <expected> <actual>
-    if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "expected [$2], got [$3]"; fi
+# shellcheck source=runner-assertions.sh
+. "$SCRIPT_DIR/runner-assertions.sh" || {
+    echo "FATAL: cannot source $SCRIPT_DIR/runner-assertions.sh -- it must travel with this script." >&2
+    exit 1
 }
-assert_contains() { # <label> <needle> <haystack>
-    if [[ "$3" == *"$2"* ]]; then ok "$1"; else bad "$1" "expected to contain [$2], got [$3]"; fi
-}
-assert_not_contains() { # <label> <needle> <haystack>
-    if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
-}
-ran_lines() { printf '%s\n' "$out" | grep -E '^RAN ' || true; }
 
-[[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
+require_executable_runner "$RUNNER"
 command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
+REAL_GIT="$(command -v git)"
 
 TMPROOT="$(mktemp -d)"
 trap 'rm -rf "$TMPROOT"' EXIT
@@ -86,17 +92,15 @@ run_runner() { # sets $out and $rc
     rc=$?
 }
 
-SANDBOX_SEQ=0
-new_sandbox() { # a fresh empty git repo; its index is the runner's view
-    SANDBOX_SEQ=$((SANDBOX_SEQ + 1))
-    SANDBOX="$TMPROOT/repo-$SANDBOX_SEQ"
+new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1"; its index is the runner's view
+    SANDBOX="$TMPROOT/$1"
     mkdir -p "$SANDBOX"
     git -C "$SANDBOX" init -q
 }
 
 # ---------------------------------------------------------------------------
-echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/"
-new_sandbox
+echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path, (J) repo root"
+new_sandbox "repo with spaces"
 guarded verification/test_zeta.py zeta
 guarded verification/test_alpha.py alpha
 guarded verification/gate-level/test_mid.py mid
@@ -109,39 +113,58 @@ write_py verification/test_cocotb_module.py \
     'raise SystemExit("the cocotb testbench module must not run here")' \
     'import cocotb' \
     'from cocotb.clock import Clock'
+write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
+write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
+write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
+write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
+guarded "verification/test_with space.py" with-space
 guarded verification/check_not_a_test.py not-a-test
-guarded verification/test_untracked.py untracked
 guarded verification/records/drc-lvs/test_frozen.py frozen
 write_py verification/records/drc-lvs/test_frozen_bare.py 'print("RAN frozen-bare")'
+# (J) The probe of what a self-test sees of the repo root.
+write_py verification/test_root.py \
+    'import os' \
+    'if __name__ == "__main__":' \
+    '    real = os.path.realpath' \
+    '    root = os.environ["REPO_ROOT"]' \
+    '    print("RAN cwd", real(os.getcwd()) == real(root), real(os.environ["PWD"]) == real(root),' \
+    '        real(os.environ["OLDPWD"]) != real(root))' \
+    '    print("RAN root", root)'
 # `-f`: a global excludes file on the host must not empty the index.
-git -C "$SANDBOX" add -f -- verification/test_zeta.py verification/test_alpha.py \
-    verification/gate-level verification/test_both.py verification/test_cocotb_module.py \
-    verification/check_not_a_test.py verification/records
-run_runner
+git -C "$SANDBOX" add -f -- verification
+# Created after staging, so it stays untracked.
+guarded verification/test_untracked.py untracked
+# A relative $REPO_ROOT, given from inside the sandbox.
+out="$(cd "$SANDBOX/verification" && REPO_ROOT=.. "$RUNNER" 2>&1)"
+rc=$?
+top="$(cd "$SANDBOX" && pwd -P)"
 
-assert_eq "(a) exit 0" 0 "$rc"
-assert_eq "(b) every guarded self-test ran, in sorted order, nested ones included" \
-    "RAN mid
+assert_eq "(a) a relative \$REPO_ROOT is honoured: exit 0" 0 "$rc"
+assert_eq "(b) the whole transcript: each launch just before its child's output, the cocotb skips, in sorted order, nothing else; the self-tests inherit \$REPO_ROOT resolved to the top level, with cwd and \$PWD naming it and \$OLDPWD not" \
+    "== python3 verification/gate-level/test_mid.py
+RAN mid
+== python3 verification/test_alpha.py
 RAN alpha
+== python3 verification/test_both.py
 RAN both
-RAN zeta" "$(ran_lines)"
-assert_contains "(c) each file is printed before it runs, nested" "== python3 verification/gate-level/test_mid.py" "$out"
-assert_contains "(d) ...and top-level" "== python3 verification/test_zeta.py" "$out"
-assert_contains "(e) a cocotb testbench module is reported as skipped" "skip verification/test_cocotb_module.py" "$out"
-assert_not_contains "(f) ...and it did not run" "must not run here" "$out"
-assert_not_contains "(g) a non-test_*.py with a guard is not matched" "not-a-test" "$out"
-assert_not_contains "(h) an untracked test_*.py does not run" "untracked" "$out"
-assert_not_contains "(i) a tracked test_*.py under verification/records/ does not run" "RAN frozen" "$out"
-assert_not_contains "(j) ...and records/ is not held to the guard-or-cocotb rule" "test_frozen_bare" "$out"
-
-git -C "$SANDBOX" add -f -- verification/test_untracked.py
-run_runner
-assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
-assert_contains "(l) the same file runs once it is tracked" "RAN untracked" "$out"
+-- skip verification/test_cocotb_module.py (cocotb testbench module)
+-- skip verification/test_from_sub.py (cocotb testbench module)
+-- skip verification/test_multi_import.py (cocotb testbench module)
+== python3 verification/test_reversed.py
+RAN reversed
+== python3 verification/test_root.py
+RAN cwd True True True
+RAN root $top
+== python3 verification/test_single_quote.py
+RAN single
+== python3 verification/test_with space.py
+RAN with-space
+== python3 verification/test_zeta.py
+RAN zeta" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(C) a failing self-test is fatal"
-new_sandbox
+new_sandbox failure
 guarded verification/test_aaa_first.py first
 guarded verification/test_bbb_broken.py broken 3
 guarded verification/test_ccc_after.py after
@@ -153,22 +176,35 @@ assert_contains "(n) the ones before it ran" "RAN first" "$out"
 assert_contains "(o) the failing one is named" "FAIL: verification/test_bbb_broken.py" "$out"
 assert_not_contains "(p) the ones after it did not run" "after" "$out"
 
-# ---------------------------------------------------------------------------
-echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module"
-new_sandbox
-guarded verification/test_fine.py fine
-write_py verification/test_bare.py 'print("RAN bare")'
-git -C "$SANDBOX" add -f -- verification
+# The middle path is already staged and the runner reads its contents from the
+# worktree, so overwriting it is all the signal case needs.
+write_py verification/test_bbb_broken.py \
+    'import os, signal' \
+    'if __name__ == "__main__":' \
+    '    os.kill(os.getpid(), signal.SIGTERM)'
 run_runner
 
-assert_eq "(q) exit 1" 1 "$rc"
-assert_contains "(r) the file is named" "FAIL: verification/test_bare.py" "$out"
-assert_not_contains "(s) it is not run" "RAN bare" "$out"
-assert_contains "(t) the runnable self-tests still ran" "RAN fine" "$out"
+assert_eq "(am) a self-test killed by a signal ends the run with the shell's status for it, 128 + 15" 143 "$rc"
+assert_contains "(an) ...naming the file" "FAIL: verification/test_bbb_broken.py exited 143" "$out"
+assert_not_contains "(ao) ...and the ones after it did not run" "after" "$out"
 
 # ---------------------------------------------------------------------------
-echo "(H) classification parses the file; text inside a string classifies nothing"
-new_sandbox
+echo "(H) classification parses the file: a file that does not parse is run"
+# The same staged path again, now holding a syntax error.
+write_py verification/test_bbb_broken.py 'def (:'
+run_runner
+
+assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1 "$rc"
+# The last line whole: naming the file is not enough, since the unclassified
+# failure names it too and also exits 1.
+assert_eq "(al) ...reported as the child's own failure" \
+    "FAIL: verification/test_bbb_broken.py exited 1" "$(printf '%s\n' "$out" | tail -n 1)"
+
+# ---------------------------------------------------------------------------
+echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
+new_sandbox unclassified
+guarded verification/test_fine.py fine
+write_py verification/test_bare.py 'print("RAN bare")'
 write_py verification/test_doc_guard.py \
     '"""Usage:' \
     '' \
@@ -177,62 +213,30 @@ write_py verification/test_doc_guard.py \
     '"""' \
     'def test_x():' \
     '    print("RAN doc-guard")'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(w) a column-zero guard inside a docstring does not classify the file: exit 1" 1 "$rc"
-assert_contains "(x) ...and the file is named" "FAIL: verification/test_doc_guard.py" "$out"
-assert_not_contains "(y) ...and it is not run" "== python3" "$out"
-
-new_sandbox
 write_py verification/test_doc_cocotb.py \
     '"""A testbench module would say:' \
     '    import cocotb' \
     '"""' \
     'def test_x():' \
     '    pass'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(z) an indented cocotb import inside a docstring does not classify the file: exit 1" 1 "$rc"
-assert_contains "(aa) ...and the file is named" "FAIL: verification/test_doc_cocotb.py" "$out"
-assert_not_contains "(ab) ...and it is not reported as skipped" "skip verification" "$out"
-
-new_sandbox
-write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
-write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
-write_py verification/test_lookalike.py 'import cocotbext' 'def test_x():' '    pass'
-git -C "$SANDBOX" add -f -- verification/test_multi_import.py verification/test_from_sub.py
-run_runner
-assert_eq "(ac) \`import cocotb, sys\` and \`from cocotb.x import y\` classify as cocotb modules: exit 0" 0 "$rc"
-assert_contains "(ad) ...skipped" "skip verification/test_multi_import.py" "$out"
-git -C "$SANDBOX" add -f -- verification/test_lookalike.py
-run_runner
-assert_eq "(ae) \`import cocotbext\` is not cocotb: exit 1" 1 "$rc"
-assert_contains "(af) ...and the file is named" "FAIL: verification/test_lookalike.py" "$out"
-
-new_sandbox
 write_py verification/test_nested_guard.py \
     'def f():' \
     '    if __name__ == "__main__":' \
     '        print("RAN nested")'
+write_py verification/test_lookalike.py 'import cocotbext' 'def test_x():' '    pass'
 git -C "$SANDBOX" add -f -- verification
 run_runner
-assert_eq "(ag) a guard nested in a function is not module-level: exit 1" 1 "$rc"
 
-new_sandbox
-write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
-write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(ah) single-quoted and reversed guards classify: exit 0" 0 "$rc"
-assert_contains "(ai) ...the single-quoted one ran" "RAN single" "$out"
-assert_contains "(aj) ...and the reversed one ran" "RAN reversed" "$out"
-
-new_sandbox
-write_py verification/test_broken.py 'def (:'
-git -C "$SANDBOX" add -f -- verification
-run_runner
-assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1 "$rc"
-assert_contains "(al) ...naming the file" "FAIL: verification/test_broken.py" "$out"
+assert_eq "(q) exit 1" 1 "$rc"
+why='is a tracked test_*.py under verification/ with neither an `if __name__ == "__main__":` guard nor a cocotb import -- add the guard so it runs here, or the import if it is a cocotb testbench module'
+assert_eq "(r) the whole transcript: the runnable self-test alone is launched, then every other file is named once, in Git's order, and nothing is skipped" \
+    "== python3 verification/test_fine.py
+RAN fine
+FAIL: verification/test_bare.py $why
+FAIL: verification/test_doc_cocotb.py $why
+FAIL: verification/test_doc_guard.py $why
+FAIL: verification/test_lookalike.py $why
+FAIL: verification/test_nested_guard.py $why" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
@@ -241,15 +245,72 @@ mkdir -p "$SANDBOX/verification"
 run_runner
 assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
 
-new_sandbox
-git -C "$SANDBOX" add -f -- verification 2>/dev/null
+new_sandbox hidden
+guarded verification/test_hidden.py hidden
 run_runner
 assert_eq "(v) a repo with no tracked test_*.py exits 1" 1 "$rc"
 
+# (E) The same file, now staged in the same index, runs.
+git -C "$SANDBOX" add -f -- verification
+run_runner
+assert_eq "(k) exit 0 once that file is tracked" 0 "$rc"
+assert_contains "(l) the same file runs once it is tracked" "RAN hidden" "$out"
+# One `git` shim, first on $PATH, serves G and K; each launch names the
+# subcommand that fails in $SHIM_FAULT, and every other one is the real Git's.
+# A failing `ls-files` lists the index for real first, so the run gets as far
+# as the listing, and the listing names the staged file: a runner that
+# dispatched from it before reading Git's status would run it here. A failing
+# `rev-parse` says nothing but the diagnostic.
+mkdir -p "$SANDBOX/bin"
+cat >"$SANDBOX/bin/git" <<'SHIM'
+#!/usr/bin/env bash
+case "$SHIM_FAULT:$1" in
+    ls-files:ls-files)
+        "$SHIM_REAL_GIT" "$@"
+        echo "simulated: index unreadable" >&2
+        exit 128
+        ;;
+    rev-parse:rev-parse)
+        echo "simulated: no top level" >&2
+        exit 128
+        ;;
+esac
+exec "$SHIM_REAL_GIT" "$@"
+SHIM
+chmod +x "$SANDBOX/bin/git"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=ls-files SHIM_REAL_GIT="$REAL_GIT" \
+    REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
+rc=$?
+assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
+assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
+assert_not_contains "(au) ...not as a repo holding no self-test" "no tracked test_*.py" "$out"
+assert_not_contains "(av) ...and nothing ran from the failed listing" "RAN hidden" "$out"
+
 # ---------------------------------------------------------------------------
-echo
-echo "Results: $PASS passed, $FAIL failed"
-if [[ "$FAIL" -gt 0 ]]; then
-    exit 1
-fi
-exit 0
+echo "(K) with \$REPO_ROOT unset, Git is not asked for the top level"
+# G's last sandbox is reused, `git` shim and all: test_hidden.py is still
+# staged in it.
+# The default path enters the repo the runner lives in, so the copy that runs
+# lives in the sandbox; the real runner would enter the real repo. The shim's
+# failing `rev-parse` stands in for the lookup: consulting the top level fails
+# the run.
+mkdir -p "$SANDBOX/scripts"
+cp "$REPO_ROOT/scripts/run-self-tests.py" "$REPO_ROOT/scripts/run-self-tests.sh" "$SANDBOX/scripts/"
+out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+    env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+rc=$?
+assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
+assert_contains "(bb) ...and the self-test ran" "RAN hidden" "$out"
+
+for inherited in "$SANDBOX" ""; do
+    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
+        REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
+    rc=$?
+    label="REPO_ROOT='$inherited'"
+    assert_eq "(bc) an inherited $label still goes through the top-level lookup: exit 1" 1 "$rc"
+    assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
+    assert_not_contains "(be) ...and with $label nothing ran" "RAN hidden" "$out"
+done
+
+# ---------------------------------------------------------------------------
+finish_runner_checks

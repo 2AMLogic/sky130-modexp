@@ -295,22 +295,6 @@ def resolve_yosys(klt: str) -> str | None:
     return shutil.which("yosys")
 
 
-def stage_liberty(out_dir: Path, libs_ref: Path) -> Path:
-    """Copy the corner's liberty from the PDK into the run directory.
-
-    The klt leg's staging rule, reused: a copy, never a link, replaced
-    whenever its bytes differ from the PDK's. `stage_liberties` stages the
-    liberties a request names, so it is handed that shape: both sides naming
-    the bare `pdk-<name>.lib` this leg reads.
-    """
-    liberty = f"pdk-{LIBERTY}.lib"
-    return klt_leg.stage_liberties(
-        {"gold": {"liberty": liberty}, "gate": {"liberty": liberty}},
-        out_dir / "request.json",
-        libs_ref,
-    )[0]
-
-
 def run_yosys(
     yosys: str, script: Path, env: dict, timeout_s: float
 ) -> tuple[str, int | None, bool]:
@@ -597,9 +581,10 @@ def prove(
 ) -> tuple[dict, dict | None, list[str]]:
     """Prove one (gold, gate, map) triple: the induction, then the reset
     check, whose `-show` list is the pairing the proof logged. `name_stem`
-    maps a script stem to its path. Returns (proof, reset or None, files)."""
+    maps a script filename to its path; each log takes its script's name with
+    `.log` for `.ys`. Returns (proof, reset or None, files)."""
     files: list[str] = []
-    script = name_stem("proof" if undef else "proof-no-undef").with_suffix(".ys")
+    script = name_stem("proof.ys" if undef else "proof-no-undef.ys")
     script.write_text(
         proof_script(gold, gate, liberty, map_path, label, undef=undef), encoding="utf-8"
     )
@@ -608,7 +593,7 @@ def prove(
     files += [script.name, script.with_suffix(".log").name]
     reset = None
     if with_reset:
-        script = name_stem("reset").with_suffix(".ys")
+        script = name_stem("reset.ys")
         script.write_text(
             reset_script(gold, gate, liberty, map_path, label, proof["pairs"]), encoding="utf-8"
         )
@@ -692,11 +677,9 @@ def reset_failure(prefix: str, reset: dict, paired: int) -> str | None:
 
 def run_pair(yosys: str, out_dir: Path, label: str, netlist: Netlist, liberty: Path,
              map_path: Path, env: dict, timeout_s: float) -> tuple[dict, list[str]]:
-    run_dir = out_dir / label
-    run_dir.mkdir(parents=True, exist_ok=True)
     block: dict = {"label": label, "gate": netlist_entry(netlist)}
     proof, reset, files = prove(
-        yosys, lambda stem: out_dir / f"{label}-{stem}", RTL_PATH, netlist.path, liberty, map_path,
+        yosys, lambda name: out_dir / f"{label}-{name}", RTL_PATH, netlist.path, liberty, map_path,
         label, env, timeout_s,
     )
     block.update(proof=proof, reset=reset, files=files)
@@ -755,7 +738,7 @@ def run_control(
         return block, None, [f"{prefix}: {exc}"]
     block["mutant"] = file_entry(mutant)
     proof, reset, files = prove(
-        yosys, lambda stem: control_dir / stem, gold, gold_gate, liberty, control_map,
+        yosys, lambda name: control_dir / name, gold, gold_gate, liberty, control_map,
         f"ctl-{site.name}", env, timeout_s,
     )
     block.update(proof=proof, reset=reset, files=[mutant.name, *files])
@@ -864,7 +847,7 @@ def main(argv: list[str] | None = None) -> int:
                 for label, path in given.items()
             }
         if args.liberty is None:
-            liberty = stage_liberty(out_dir, libs_ref)
+            liberty = klt_leg.stage_liberty(libs_ref, LIBERTY, out_dir, PDK)
             liberty_entry = file_entry(liberty)
         else:
             source = args.liberty.absolute()
@@ -936,7 +919,7 @@ def main(argv: list[str] | None = None) -> int:
             gold, gate, control_map = control_inputs[UNDEF_OFF_CONTROL]
             control_dir = out_dir / "controls" / site.name
             proof, _, files = prove(
-                yosys, lambda stem: control_dir / stem, gold, gate, liberty, control_map,
+                yosys, lambda name: control_dir / name, gold, gate, liberty, control_map,
                 f"ctl-{site.name}", env, args.timeout_s, undef=False, with_reset=False,
             )
             false_pass = proof["verdict"] == "proven"

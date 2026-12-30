@@ -45,7 +45,8 @@ Cases:
 16. the two-hot mutant is not proven without `-undef` -> still exit 0
     (that run is informational);
 17. `--require-pins` against the off-pin stubs -> exit 1; without the flag
-    the same run passes and the summary says it was off-pin;
+    the run passes and the summary says it was off-pin (checked on case 1's
+    default run);
 18. `$YOSYS` names no executable -> exit 1 with a `FATAL:` line, no traceback;
 19. the PDK has no such liberty -> exit 1 before any Yosys proof run;
 20. the gate netlist has no cell to mutate -> exit 1, no control proof run;
@@ -64,7 +65,10 @@ Cases:
     still run, against the first netlist;
 29. a caller's netlist or liberty that cannot be read, a bad `--netlist`
     value or control-sites file, or `--control-sites` without
-    `--negative-control` -> refused, naming it, before any proof.
+    `--negative-control` -> refused, naming it, before any proof;
+30. caller labels sharing a prefix before a dot, or spelling one of the
+    runner's output names -> exit 0, four files per pair under the full
+    label, and the map and summary preserved.
 
 Usage: python3 verification/test_run_rtl_equiv.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -72,9 +76,6 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
-import contextlib
-import hashlib
-import io
 import json
 import os
 import sys
@@ -86,15 +87,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "equiv"))
 
 import run_rtl_equiv  # noqa: E402
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
+from _check import capture_main, check, failures  # noqa: E402
+from _check import expected_sha256 as _sha  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -156,7 +151,7 @@ if mode == "crash":
     print("ERROR: stub: yosys exploded", file=sys.stderr)
     sys.exit(1)
 if mode == "timeout":
-    time.sleep(float(os.environ.get("STUB_SLEEP", "5")))
+    time.sleep(5)
     sys.exit(0)
 
 # every file a proof or reset script names is an input and must be a regular file
@@ -276,10 +271,6 @@ GATE_FIND = "sky130_fd_sc_hd__and2_1 _0596_ ("
 GATE_REPLACE = "sky130_fd_sc_hd__or2_1 _0596_ ("
 
 
-def _sha(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 class Fixture:
     """One throwaway design tree, fake PDK and stub `klt` / `yosys`.
 
@@ -308,32 +299,20 @@ class Fixture:
         self.log = root / "stub.log"
         self.log.write_text("", encoding="utf-8")
         self.bin = root / "bin"
-        self.bin.mkdir()
-        self.klt = self._stub("klt", STUB_KLT)
-        self.yosys = self._stub("yosys", STUB_YOSYS)
-        self._saved = (
-            run_rtl_equiv.RTL_PATH, dict(run_rtl_equiv.NETLIST_PATHS),
-            dict(run_rtl_equiv.CONTROL_SITES),
-        )
+        self.klt = write_executable(self.bin / "klt", STUB_KLT)
+        self.yosys = write_executable(self.bin / "yosys", STUB_YOSYS)
+        self._saved = run_rtl_equiv.RTL_PATH, run_rtl_equiv.NETLIST_PATHS
         run_rtl_equiv.RTL_PATH = self.rtl
         run_rtl_equiv.NETLIST_PATHS = {"synth": self.synth, "as-built": self.gate}
 
-    def _stub(self, name: str, text: str) -> Path:
-        path = self.bin / name
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
-        return path
-
     def close(self) -> None:
-        rtl, netlists, sites = self._saved
+        rtl, netlists = self._saved
         run_rtl_equiv.RTL_PATH = rtl
         run_rtl_equiv.NETLIST_PATHS = netlists
-        run_rtl_equiv.CONTROL_SITES = sites
 
     def run(self, *flags: str, yosys: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_rtl_equiv.main()` in-process; return (exit code, stdout, stderr)."""
         saved_env = dict(os.environ)
-        out, err = io.StringIO(), io.StringIO()
         os.environ.update(
             {
                 "KLT": str(self.klt),
@@ -346,31 +325,24 @@ class Fixture:
         )
         argv = ["--out", str(self.out), *flags]
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = run_rtl_equiv.main(argv)
-        except SystemExit as exc:
-            rc = exc.code if isinstance(exc.code, int) else 1
-            if exc.code is not None and not isinstance(exc.code, int):
-                err.write(str(exc.code) + "\n")
-        except Exception:
-            rc = 1
-            traceback.print_exc(file=err)
+            return capture_main(run_rtl_equiv.main, argv)
         finally:
             os.environ.clear()
             os.environ.update(saved_env)
-        return rc, out.getvalue(), err.getvalue()
 
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
-    def scripts(self, kind: str) -> list[Path]:
-        """The generated scripts of one kind the stub was asked to run, in order."""
-        found = []
+    def scripts(self) -> dict[str, list[Path]]:
+        """The generated scripts the stub was asked to run, grouped by kind, in order."""
+        found: dict[str, list[Path]] = {"map": [], "proof": [], "reset": []}
         for call in self.calls():
             if len(call) == 2 and call[0] == "-s":
                 path = Path(call[1])
-                if path.read_text(encoding="utf-8").startswith(f"# run_rtl_equiv: {kind} "):
-                    found.append(path)
+                text = path.read_text(encoding="utf-8")
+                for kind, paths in found.items():
+                    if text.startswith(f"# run_rtl_equiv: {kind} "):
+                        paths.append(path)
         return found
 
     def summary(self) -> dict:
@@ -379,7 +351,8 @@ class Fixture:
 
 def case(name: str, body, **fixture_kwargs) -> None:
     with tempfile.TemporaryDirectory(prefix="run-rtl-equiv-test-") as tmp:
-        fx = Fixture(Path(tmp), **fixture_kwargs)
+        # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
+        fx = Fixture(Path(tmp).resolve(), **fixture_kwargs)
         try:
             body(fx)
         except Exception:
@@ -401,6 +374,10 @@ def case_default(fx: Fixture) -> None:
     check("1 default: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("1 default: RESULT: PASS", "RESULT: PASS" in out, out)
     summary = fx.summary()
+    check("17 without --require-pins: passes and records off-pin",
+          rc == 0 and summary["on_pins"] is False
+          and summary["pins"]["klt"] == {"pinned": "0.8.0", "observed": "9.9-stub", "match": False},
+          repr(summary["pins"]))
     check("1 default: two genuine pairs, both recorded",
           [p["label"] for p in summary["pairs"]] == ["synth", "as-built"],
           repr(summary.get("pairs")))
@@ -422,7 +399,8 @@ def case_default(fx: Fixture) -> None:
               pair["files"] == [f"{pair['label']}-proof.ys", f"{pair['label']}-proof.log",
                                 f"{pair['label']}-reset.ys", f"{pair['label']}-reset.log"]
               and all((fx.out / name).is_file() for name in pair["files"]), repr(pair["files"]))
-    maps = fx.scripts("map")
+    scripts = fx.scripts()
+    maps = scripts["map"]
     check("1 default: one map script, generated by synth -encfile",
           len(maps) == 1, repr(fx.calls()))
     check("1 default: map script is klt's synthesis front end stopped after the fsm stage",
@@ -447,7 +425,7 @@ def case_default(fx: Fixture) -> None:
     check("1 default: the liberty hash is the staged copy's",
           summary["inputs"]["liberty"]["sha256"] == _sha(staged),
           repr(summary["inputs"]["liberty"]))
-    proofs = fx.scripts("proof")
+    proofs = scripts["proof"]
     check("1 default: a proof script per pair, reading the committed inputs by absolute path",
           len(proofs) == 2
           and all(f"read_verilog {fx.rtl}" in p.read_text(encoding="utf-8") for p in proofs),
@@ -465,7 +443,7 @@ def case_default(fx: Fixture) -> None:
     check("1 default: proof script reads the liberty as functions and keeps klt's side prep",
           [line for line in text.splitlines() if line.startswith(("read_liberty", "opt -noff"))]
           == ["opt -noff", f"read_liberty -ignore_miss_func {staged}", "opt -noff"], text)
-    resets = fx.scripts("reset")
+    resets = scripts["reset"]
     check("1 default: a reset script per pair with -make_assert and the one-step reset check",
           len(resets) == 2 and resets[0].read_text(encoding="utf-8").splitlines()[-4:] == [
               f"equiv_make -make_assert -encfile {fx.out / 'fsm.map'} gold gate equiv2",
@@ -539,7 +517,7 @@ def case_controls(fx: Fixture) -> None:
           and swapped["files"] == ["fsm.map", "proof.ys", "proof.log", "reset.ys", "reset.log"]
           and all((fx.out / "controls" / c["name"] / name).is_file()
                   for c in controls for name in c["files"]), repr(controls))
-    no_undef = fx.scripts("proof")
+    no_undef = fx.scripts()["proof"]
     no_undef = [p for p in no_undef if "no-undef" in p.read_text(encoding="utf-8").splitlines()[0]]
     check("2 controls: one no-undef proof script, on the two-hot mutant",
           len(no_undef) == 1 and no_undef[0].parent == fx.out / "controls" / "gate-two-hot"
@@ -558,8 +536,9 @@ def case_map_none(fx: Fixture) -> None:
     rc, out, err = fx.run(STUB_MODE_MAP="none")
     check("3 no map written: exit 1", rc == 1, f"rc={rc}")
     check("3 no map written: FATAL names the map", "FATAL" in err and "fsm.map" in err, err)
+    scripts = fx.scripts()
     check("3 no map written: no proof or reset script run",
-          fx.scripts("proof") == [] and fx.scripts("reset") == [])
+          scripts["proof"] == [] and scripts["reset"] == [])
     check("3 no map written: no RESULT: PASS", "RESULT: PASS" not in out, out)
 
 
@@ -567,7 +546,7 @@ def case_map_empty(fx: Fixture) -> None:
     rc, out, err = fx.run(STUB_MODE_MAP="empty")
     check("4 empty map: exit 1", rc == 1, f"rc={rc}")
     check("4 empty map: FATAL says the map has no .fsm line", "FATAL" in err and ".fsm" in err, err)
-    check("4 empty map: no proof script run", fx.scripts("proof") == [])
+    check("4 empty map: no proof script run", fx.scripts()["proof"] == [])
 
 
 def case_map_garbage(fx: Fixture) -> None:
@@ -665,12 +644,6 @@ def case_require_pins(fx: Fixture) -> None:
     check("17 --require-pins off-pin: exit 1", rc == 1, f"rc={rc}")
     check("17 --require-pins off-pin: names the klt pin",
           "9.9-stub" in err and "RESULT: FAIL" in out, err)
-    rc, _, _ = fx.run()
-    summary = fx.summary()
-    check("17 without --require-pins: passes and records off-pin",
-          rc == 0 and summary["on_pins"] is False
-          and summary["pins"]["klt"] == {"pinned": "0.8.0", "observed": "9.9-stub", "match": False},
-          repr(summary["pins"]))
 
 
 def case_genuine_deep_induction(fx: Fixture) -> None:
@@ -717,7 +690,7 @@ def case_missing_pdk_liberty(fx: Fixture) -> None:
     check("19 PDK lacks the liberty: exit 1", rc == 1, f"rc={rc}")
     check("19 PDK lacks the liberty: FATAL names the file",
           "FATAL" in err and "sky130_fd_sc_hd__tt_025C_1v80.lib" in err, err)
-    check("19 PDK lacks the liberty: no Yosys proof run", fx.scripts("proof") == [])
+    check("19 PDK lacks the liberty: no Yosys proof run", fx.scripts()["proof"] == [])
 
 
 def case_gate_site_missing(fx: Fixture) -> None:
@@ -754,7 +727,7 @@ def case_caller_inputs(fx: Fixture) -> None:
     staged = [fx.out / "inputs" / n for n in ("netlist-a.v", "netlist-b.v", "liberty.lib")]
     check("26 caller inputs: staged as regular copies under --out",
           all(p.is_file() and not p.is_symlink() for p in staged))
-    text = fx.scripts("proof")[1].read_text(encoding="utf-8")
+    text = fx.scripts()["proof"][1].read_text(encoding="utf-8")
     check("26 caller inputs: the proof reads the copies",
           f"read_verilog {staged[1]}" in text
           and f"read_liberty -ignore_miss_func {staged[2]}" in text
@@ -772,6 +745,28 @@ def case_caller_inputs(fx: Fixture) -> None:
           summary["toolchain"]["pdk"] is None and summary["on_pins"] is False
           and summary["pins"]["pdk"]["match"] is False
           and summary["pins"]["pdk"]["observed"] is None, repr(summary["pins"]))
+
+
+def case_caller_labels(fx: Fixture) -> None:
+    """Accepted labels that share a prefix before a dot, or spell one of the
+    runner's own output names."""
+    first, second, lib = _caller_files(fx)
+    labels = ("variant.a", "variant.b", "fsm.map", "run-summary.json")
+    flags = [arg for label, path in zip(labels, (first, second, first, second))
+             for arg in ("--netlist", f"{label}={path}")]
+    rc, out, err = fx.run(*flags, "--liberty", str(lib), STUB_PDK_FORBIDDEN="1")
+    check("30 caller labels: exit 0", rc == 0, f"rc={rc} err={err!r}")
+    pairs = fx.summary()["pairs"]
+    check("30 caller labels: every pair recorded", [p["label"] for p in pairs] == list(labels),
+          repr(pairs))
+    for pair in pairs:
+        label = pair["label"]
+        check(f"30 caller labels: {label} keeps four files under its full label",
+              pair["files"] == [f"{label}-proof.ys", f"{label}-proof.log",
+                                f"{label}-reset.ys", f"{label}-reset.log"]
+              and all((fx.out / name).is_file() for name in pair["files"]), repr(pair["files"]))
+    check("30 caller labels: the map is preserved",
+          (fx.out / "fsm.map").read_text(encoding="utf-8") == STUB_MAP)
 
 
 def _sites(fx: Fixture, sites: object) -> str:
@@ -841,7 +836,7 @@ def case_refused_inputs(fx: Fixture) -> None:
         rc, _, err = fx.run(*flags)
         check(f"29 refused ({word}): non-zero, names it, no traceback",
               rc != 0 and word in err and "Traceback" not in err, f"rc={rc} {err}")
-    check("29 refused inputs: no proof script run", fx.scripts("proof") == [])
+    check("29 refused inputs: no proof script run", fx.scripts()["proof"] == [])
 
 
 def main() -> int:
@@ -853,7 +848,7 @@ def main() -> int:
         case_swapped_reset_passes, case_no_undef_not_proven, case_require_pins,
         case_genuine_deep_induction, case_reset_asserts_missing, case_control_no_phrase,
         case_control_reset_crash, case_caller_inputs, case_caller_control_sites,
-        case_unbuildable_controls, case_refused_inputs,
+        case_unbuildable_controls, case_refused_inputs, case_caller_labels,
     ):
         case(body.__name__, body)
     case(case_bad_yosys.__name__, case_bad_yosys)

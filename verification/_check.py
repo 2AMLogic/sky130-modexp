@@ -1,0 +1,109 @@
+"""The per-check line, failure list and in-process CLI capture and expected
+file digest the offline self-tests share.
+
+`failures` and `check()` are what thirteen suites under `verification/` each
+used to carry a byte-identical copy of: print one `PASS <label>` line per
+check, or `FAIL <label> -- <detail>` when it fails and a detail is given,
+and record a failing check's label in the suite's `failures` list. A change
+to that line's format took thirteen edits and could drift between them
+(issue #895).
+
+Each suite keeps its own final summary and exit code, since those differ in
+wording. The shared list is only ever read through `len(failures)`,
+`if failures:` and iteration over its labels, and nothing rebinds it:
+`check()` appends in place, so the name a suite imports and the name this
+module appends to are one list.
+
+`scripts/run-self-tests.py` runs every suite in its own Python process, so a
+module-level list is still private to one suite. Where a suite imports a
+fixture from another, the imported names are constants or helpers that
+never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
+`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`, and
+`test_cross_check_mint.py` takes `REJECTED` and `STUB` from
+`test_artifact_store.py`. A fixture that did call `check()` would be
+recorded in the importing suite's tally, not the defining suite's.
+
+`test_stage_par_corners_fleet.py` also reports the number of checks run, so
+its own `check()` is a counting wrapper: it increments that suite's
+`checks_run` and hands the line and the failure record to this module's
+`check()`. No counter lives here.
+
+One suite keeps a private copy, and this module does not serve it:
+`test_interface_check.py`, whose content hash is attested in the T1 item 9
+signoff evidence (`signoff/inventory-item9.json`), so editing it would force
+a re-attestation.
+
+`capture_main()` is what two of the thirteen, `test_run_equiv.py` and
+`test_run_rtl_equiv.py`, each used to carry a byte-identical copy of (issue
+#910), and what `test_gate_level_klt_resolution.py` uses too (issue #1190).
+All three drive a script's `main(argv)` in process and need the same answer to "what would this invocation have printed, and what would it have
+exited with?", so one helper redirects `sys.stdout` and `sys.stderr` into
+two separate strings, calls `main(argv)` and returns `(status, stdout,
+stderr)`:
+
+- a normal return -> its own value, as the status;
+- `SystemExit` carrying an `int` -> that code;
+- `SystemExit` carrying `None` or anything but an `int` -> 1, and a code
+  that is not `None` is written to stderr as `str(code)` and a newline,
+  which is what the interpreter would have printed for it;
+- any other `Exception` -> 1, with the traceback on stderr.
+
+That traceback names this module's `capture_main` frame, between the
+fixture's function and the script under test.
+
+`expected_sha256()` is what the same two suites each used to define as a
+private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
+bytes, which they compare against what a runner recorded. It deliberately
+does not call the production `sha256_of`: both runners use that to produce
+the values under test, so a regression in it would also move the
+expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
+same reason when comparing the file digests in a minted record.
+
+Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
+script's module-level path overrides and their restoration in a `finally` stay
+in each fixture, since those differ per script, and the `finally` runs whether
+or not `main()` raised. The helper reads neither `check()` nor `failures`:
+a suite decides for itself what a captured status or stream means.
+
+This module is a plain sibling import (`from _check import capture_main,
+check, failures`), not a self-test itself: its name is outside the
+`test_*.py` glob `scripts/run-self-tests.py` discovers.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import traceback
+from pathlib import Path
+from typing import Callable
+
+failures: list[str] = []
+
+
+def check(label: str, ok: bool, detail: str = "") -> None:
+    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
+    if not ok:
+        failures.append(label)
+
+
+def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int, str, str]:
+    """Call `main(argv)` with both streams captured; return (status, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = main(argv)
+    except SystemExit as exc:
+        rc = exc.code if isinstance(exc.code, int) else 1
+        if exc.code is not None and not isinstance(exc.code, int):
+            err.write(str(exc.code) + "\n")
+    except Exception:
+        rc = 1
+        traceback.print_exc(file=err)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def expected_sha256(path: Path) -> str:
+    """The `sha256:<hex>` digest of `path`, computed independently of the code under test."""
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()

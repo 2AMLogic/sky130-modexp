@@ -86,9 +86,17 @@ def parse_spef(path: Path) -> dict:
     `res_total` (ohm), `res_segments`, `res_nonzero`, the header total
     `cap_header` (fF), the `*CONN` pins, and the raw `caps` and `resistors`
     with design-side node names (map resolved, escapes removed), which
-    `topology()` counts."""
+    `topology()` counts.
+
+    The file is read once, as bytes: `sha256` and `size` describe the bytes
+    the table was parsed from, so a report cannot pair one file's nets with
+    a replacement's digest (issue #857)."""
     path = Path(path)
-    text = path.read_text(encoding="utf-8", errors="replace")
+    data = path.read_bytes()
+    sha256 = hashlib.sha256(data).hexdigest()
+    size = len(data)
+    text = data.decode("utf-8", errors="replace")
+    del data
     c_scale = r_scale = None
     header: dict[str, str] = {}
     name_map: dict[str, str] = {}
@@ -197,11 +205,10 @@ def parse_spef(path: Path) -> dict:
         raise SpefError(f"{path}: unterminated *D_NET block of {current_name}")
     if c_scale is None or r_scale is None:
         raise SpefError(f"{path}: no *C_UNIT / *R_UNIT")
-    data = path.read_bytes()
     return {
         "path": path.as_posix(),
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "size": len(data),
+        "sha256": sha256,
+        "size": size,
         "program": header.get("PROGRAM"),
         "version": header.get("VERSION"),
         "date": header.get("DATE"),

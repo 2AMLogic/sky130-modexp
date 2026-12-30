@@ -27,7 +27,7 @@
 #
 # Usage:
 #   ./scripts/setup-env.sh
-#   ./scripts/setup-env.sh --pdk-root /custom/path
+#   ./scripts/setup-env.sh --pdk-root=/custom/path
 #
 # The resolved versions this script pins are recorded in
 # docs/environment.md -- update both together if you re-pin.
@@ -106,10 +106,8 @@ for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
   if [ -z "${found}" ]; then
     continue
   fi
-  ver="$("${found}" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null)"
-  major="${ver%%.*}"
-  minor="${ver##*.}"
-  if [ "${major}" = "3" ] && [ "${minor}" -le 13 ] 2>/dev/null; then
+  # Exit status is the verdict: 0 for Python 3.6 through 3.13 inclusive.
+  if "${found}" -c 'import sys; sys.exit(not (3, 6) <= sys.version_info[:2] <= (3, 13))' 2>/dev/null; then
     PYTHON_BIN="${found}"
     break
   fi
@@ -127,7 +125,7 @@ if [ -z "${PYTHON_BIN}" ]; then
   echo "     3.10 > plain python3 automatically once one exists on \$PATH."
   exit 1
 fi
-echo "python3: $(${PYTHON_BIN} --version 2>&1) (${PYTHON_BIN})"
+echo "python3: $("${PYTHON_BIN}" --version 2>&1) (${PYTHON_BIN})"
 
 if [ ! -d "${VENV_DIR}" ]; then
   if ! "${PYTHON_BIN}" -m venv "${VENV_DIR}"; then
@@ -142,7 +140,6 @@ else
 fi
 
 VENV_PY="${VENV_DIR}/bin/python3"
-VENV_PIP="${VENV_DIR}/bin/pip"
 if [ ! -x "${VENV_PY}" ]; then
   echo "FATAL: ${VENV_PY} not found after venv creation -- venv looks corrupt."
   echo "  -> remove ${VENV_DIR} and re-run this script."
@@ -151,6 +148,10 @@ fi
 
 echo
 echo "== 2/4 klayout-tools (klt) ==${KLT_VERSION} =="
+# Every pip command in this script runs as `"${VENV_PY}" -m pip`, never through
+# the venv's generated bin/pip launcher: setup reuses an existing .venv, whose
+# launcher can be missing or still name a since-replaced interpreter, so the
+# interpreter this probe tests is the only one known to have pip (issue #884).
 if ! "${VENV_PY}" -m pip --version >/dev/null 2>&1; then
   echo "FATAL: pip is not available inside ${VENV_DIR}."
   echo "  -> remove ${VENV_DIR} and re-run this script (venv bootstrap likely"
@@ -158,10 +159,29 @@ if ! "${VENV_PY}" -m pip --version >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! "${VENV_PIP}" install --quiet --upgrade pip; then
+if ! "${VENV_PY}" -m pip install --quiet --upgrade pip; then
   echo "WARNING: could not upgrade pip in ${VENV_DIR}; continuing with the"
   echo "  version venv bundled."
 fi
+
+# Prints a failed command, indented, for the user to paste and re-run. %q
+# shell-escapes each word, so the line can be pasted as printed even when the
+# checkout path contains a space or a backslash. Printed with printf, not echo:
+# an echo that expands backslash escapes (bash's `xpg_echo`) would undo part of
+# that escaping, and the line would name a path that is not the one that failed.
+print_retry_command() { # $... = the words of the command that failed
+  local retry_cmd
+  printf -v retry_cmd '%q ' "$@"
+  printf '       %s\n' "${retry_cmd% }"
+}
+
+# The command that re-runs a failed install for pip's own diagnostics: the
+# same interpreter and the same requirements as the install that failed (issue
+# #692), with --quiet dropped.
+pip_retry_hint() { # $... = the requirements of the install that failed
+  echo "  -> re-run with the venv's Python for a full traceback:"
+  print_retry_command "${VENV_PY}" -m pip install "$@"
+}
 
 # The three requirements, declared once. The quiet install and the retry
 # command its failure message prints are both built from this array, so the
@@ -172,20 +192,13 @@ PIP_REQUIREMENTS=(
   "cocotb==${COCOTB_VERSION}"
   "ciel==${CIEL_VERSION}"
 )
-if ! "${VENV_PIP}" install --quiet "${PIP_REQUIREMENTS[@]}"; then
+if ! "${VENV_PY}" -m pip install --quiet "${PIP_REQUIREMENTS[@]}"; then
   echo "FATAL: failed to install klayout-tools/cocotb/ciel into ${VENV_DIR}."
   echo "  -> common causes: no network access to PyPI, or no C/C++"
   echo "     toolchain for a dependency's native build (install Xcode CLI"
   echo "     tools on macOS: 'xcode-select --install'; build-essential on"
   echo "     Debian/Ubuntu)."
-  echo "  -> re-run with the venv's own pip for a full traceback:"
-  # %q shell-escapes each word, so the line can be pasted as printed even when
-  # the checkout path contains a space. No --quiet: pip's output is the point.
-  # Printed with printf, not echo: an echo that expands backslash escapes
-  # (bash's `xpg_echo`) would undo part of that escaping, and the line would
-  # name a pip that is not this venv's.
-  printf -v retry_cmd '%q ' "${VENV_PIP}" install "${PIP_REQUIREMENTS[@]}"
-  printf '       %s\n' "${retry_cmd% }"
+  pip_retry_hint "${PIP_REQUIREMENTS[@]}"
   exit 1
 fi
 INSTALLED_KLT_VERSION="$("${VENV_PY}" -m klayout_tools.cli --version 2>/dev/null || true)"
@@ -199,12 +212,12 @@ echo "== 3/4 yosys (YoWASP ${YOWASP_YOSYS_VERSION}) =="
 # file. The check below is the load-bearing half -- it verifies the *content*
 # of the WebAssembly module (Yosys + its embedded `abc`), which is the mapper
 # identity `yosys -V` does not expose.
-if ! "${VENV_PIP}" install --quiet "yowasp-yosys==${YOWASP_YOSYS_VERSION}"; then
-  echo "FATAL: failed to install yowasp-yosys==${YOWASP_YOSYS_VERSION} into ${VENV_DIR}."
+YOWASP_REQUIREMENT="yowasp-yosys==${YOWASP_YOSYS_VERSION}"
+if ! "${VENV_PY}" -m pip install --quiet "${YOWASP_REQUIREMENT}"; then
+  echo "FATAL: failed to install ${YOWASP_REQUIREMENT} into ${VENV_DIR}."
   echo "  -> common causes: no network access to PyPI, or a proxy that"
   echo "     rejects the ~40 MB wheel download."
-  echo "  -> re-run with the venv's own pip for a full traceback:"
-  echo "       ${VENV_PIP} install \"yowasp-yosys==${YOWASP_YOSYS_VERSION}\""
+  pip_retry_hint "${YOWASP_REQUIREMENT}"
   exit 1
 fi
 
@@ -234,12 +247,16 @@ PY
 
 case "${WASM_INFO}" in
   OK*)
-    WASM_PATH="$(printf '%s' "${WASM_INFO}" | cut -f2)"
-    WASM_SHA="$(printf '%s' "${WASM_INFO}" | cut -f3)"
+    # The digest follows the last tab; everything between the first and last
+    # tabs is the path, which may itself contain tabs or newlines.
+    WASM_SHA=${WASM_INFO##*$'\t'}
+    WASM_PATH=${WASM_INFO#*$'\t'}
+    WASM_PATH=${WASM_PATH%$'\t'*}
     ;;
   *)
     echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
-    echo "  detail: $(printf '%s' "${WASM_INFO}" | cut -f2-)"
+    WASM_DETAIL=${WASM_INFO#*$'\t'}
+    echo "  detail: ${WASM_DETAIL}"
     echo "  -> remove ${VENV_DIR} and re-run this script."
     exit 1
     ;;
@@ -272,8 +289,8 @@ if ! ln -sfn "yowasp-yosys" "${VENV_DIR}/bin/yosys"; then
 fi
 echo "linked:     ${VENV_DIR}/bin/yosys -> yowasp-yosys"
 echo "reports:    $("${VENV_DIR}/bin/yosys" -V 2>&1 | head -1)"
-if command -v yosys >/dev/null 2>&1; then
-  echo "note: a host 'yosys' is also on \$PATH ($(command -v yosys)). It is NOT"
+if HOST_YOSYS="$(command -v yosys)"; then
+  echo "note: a host 'yosys' is also on \$PATH (${HOST_YOSYS}). It is NOT"
   echo "  the pinned build unless it resolves to the link above -- activate the"
   echo "  venv ('source ${VENV_DIR}/bin/activate') before running"
   echo "  'klt synthesize', or the mapper that produced your numbers is"
@@ -283,9 +300,14 @@ fi
 echo
 echo "== 4/4 sky130A PDK (ciel ${CIEL_VERSION}, open_pdks ${CIEL_SKY130_VERSION:0:12}) =="
 mkdir -p "${PDK_ROOT}"
-if "${VENV_DIR}/bin/ciel" enable \
-    --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}" \
-    -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"; then
+# The fetch command, declared once: it is run below, and the manual retry hint a
+# failed fetch prints is built from the same words.
+ciel_enable_cmd=(
+  "${VENV_DIR}/bin/ciel" enable
+  --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}"
+  -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"
+)
+if "${ciel_enable_cmd[@]}"; then
   # Verify the tree we will actually use IS the pinned open_pdks revision: its
   # SOURCES file names the revision it was built from. A missing or different
   # revision is a hard failure, never a silent pass -- a stray tree (e.g. a
@@ -314,7 +336,7 @@ else
   echo "  -> common causes: no network access to GitHub releases, or a rate"
   echo "     limit on unauthenticated GitHub API requests -- set GITHUB_TOKEN"
   echo "     and re-run, or run manually:"
-  echo "       ${VENV_DIR}/bin/ciel enable --pdk-root ${PDK_ROOT} --pdk-family ${CIEL_PDK_FAMILY} -l sky130_fd_pr -l sky130_fd_sc_hd ${CIEL_SKY130_VERSION}"
+  print_retry_command "${ciel_enable_cmd[@]}"
   status=1
 fi
 
@@ -343,7 +365,6 @@ if command -v openroad >/dev/null 2>&1; then
   echo "  openroad: $(openroad -version 2>&1 | head -1) (native, on \$PATH)"
 elif command -v docker >/dev/null 2>&1; then
   ln -sf "../../scripts/openroad-docker.sh" "${VENV_DIR}/bin/openroad"
-  chmod +x "${VENV_DIR}/bin/openroad"
   echo "  openroad: not native, but docker is available -- symlinked"
   echo "    ${VENV_DIR}/bin/openroad -> scripts/openroad-docker.sh (pinned"
   echo "    openroad/orfs image; see docs/environment.md). After"

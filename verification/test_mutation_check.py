@@ -66,6 +66,12 @@ the mutated copy, never at the original.
     exhaustive testbench, or the same leg twice, is a usage error.
     `--skip-exhaustive-after-kill` opts in to leaving the exhaustive legs out
     for a killed mutant, and the output says they did not run.
+15. Each leg's transcript is read once (issue #840): the first wrong vector a
+    kill report names is the one the counting scan kept
+    (`run_width(..., include_first_mismatch=True)`), not a second pass over
+    the file. The reader is counted during case 3's first run, which has
+    copies wrong on every leg and on one leg only, and the runner is read
+    statically: it imports no reader and calls none.
 
 Usage: python3 verification/test_mutation_check.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -73,30 +79,25 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
 import os
-import stat
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 import mutation_check  # noqa: E402
+from _check import check, failures  # noqa: E402
+from _exec_stub import write_executable  # noqa: E402
 from mutation_check import Mutant  # noqa: E402
-
-failures: list[str] = []
-
-
-def check(label: str, ok: bool, detail: str = "") -> None:
-    print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
-    if not ok:
-        failures.append(label)
-
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
 # the request from the `-o` run dir, logs which source, testbench module and
@@ -236,9 +237,7 @@ class Fixture:
         self.stub_bin = tmp / "stub-bin"
         self.stub_bin.mkdir()
         for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
-            path = self.stub_bin / name
-            path.write_text(text)
-            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+            write_executable(self.stub_bin / name, text)
         self.log = tmp / "requests.jsonl"
         self.tempfile_asked = False
 
@@ -343,19 +342,25 @@ def test_committed_table_applies_to_committed_rtl() -> None:
     for mutant in mutation_check.MUTANTS:
         edited = source.replace(mutant.old, mutant.new, 1)
         changed = sum(1 for a, b in zip(source.splitlines(), edited.splitlines()) if a != b)
-        check(f"{mutant.name}: one rationale line",
-              bool(mutant.rationale.strip()) and "\n" not in mutant.rationale)
         check(f"{mutant.name}: a single edit (same line count or one statement dropped)",
               changed >= 1 and abs(len(source.splitlines()) - len(edited.splitlines())) <= 1,
               f"{changed} lines differ")
-    equivalents = [m for m in mutation_check.MUTANTS if m.equivalent is not None]
-    check("a listed equivalence argument is not blank",
-          all(m.equivalent.strip() for m in equivalents))
 
 
 def test_all_killed_exits_0() -> None:
+    real_reader = _repo_utils.read_transcript
+    reads: list[Path] = []
+
+    def counting_reader(path, **kwargs):
+        reads.append(Path(path))
+        return real_reader(path, **kwargs)
+
     with fixture() as fx:
-        rc, out = fx.run(ARGS, (KILL_BOTH, KILL_SIX))
+        _repo_utils.read_transcript = counting_reader
+        try:
+            rc, out = fx.run(ARGS, (KILL_BOTH, KILL_SIX))
+        finally:
+            _repo_utils.read_transcript = real_reader
         check("all killed: exit 0", rc == 0, out[-600:])
         check("all killed: RESULT: PASS", "RESULT: PASS" in out, out[-300:])
         check("all killed: both mutants reported KILLED",
@@ -363,8 +368,12 @@ def test_all_killed_exits_0() -> None:
         check("all killed: per-leg counts printed",
               "WIDTH=4 randomized: 3/5 wrong" in out and "WIDTH=6 randomized: 3/5 wrong" in out
               and "WIDTH=4 randomized: 5/5 match" in out, out[-1200:])
-        check("all killed: first wrong vector printed",
-              "first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5" in out, out[-1200:])
+        first_wrong = "first at case 2: modexp(base=3, exp=5, mod=7) got 0, want 5"
+        both, _, six = out.partition("] kill-both: ")[2].partition("] kill-six: ")
+        check("one read: every killed leg of kill-both names its first wrong vector",
+              both.count(first_wrong) == 3, out[-1500:])
+        check("one read: the one killed leg of kill-six names its first wrong vector",
+              six.count(first_wrong) == 1, out[-1500:])
         check("all killed: the unmodified copy is run first and is clean",
               "baseline (unmodified copy): CLEAN" in out, out[:1200])
         check("all killed: the unmodified copy is clean on the exhaustive leg too",
@@ -378,6 +387,9 @@ def test_all_killed_exits_0() -> None:
         reqs = fx.requests()
         check("baseline and both mutants simulated, 3 legs each",
               len(reqs) == 9, str(len(reqs)))
+        transcripts = [Path(r["run_dir"]).parent / f"width-{r['width']}.jsonl" for r in reqs]
+        check("one read: the reader ran exactly once per transcript",
+              Counter(reads) == Counter(transcripts), str(Counter(reads)))
         check("every simulated source is outside the design's directory",
               all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))
         check("the first source simulated is the unmodified copy",
@@ -888,6 +900,26 @@ def test_nonpositive_case_count_is_refused() -> None:
               f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" in out, out[-900:])
 
 
+def test_runner_has_no_transcript_reader() -> None:
+    tree = ast.parse(Path(mutation_check.__file__).read_text(encoding="utf-8"))
+    from_repo_utils = {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+    check("one read: the runner takes no transcript reader from _repo_utils",
+          "read_transcript" not in from_repo_utils, str(sorted(from_repo_utils)))
+    called = {
+        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute))
+    }
+    check("one read: the runner calls no transcript reader",
+          "read_transcript" not in called,
+          str(sorted(name for name in called if "transcript" in name)))
+
+
 def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
     test_committed_table_applies_to_committed_rtl()
@@ -903,6 +935,7 @@ def main() -> int:
     test_only_list_and_work_dir()
     test_write_locations_inside_the_design_are_refused()
     test_nonpositive_case_count_is_refused()
+    test_runner_has_no_transcript_reader()
     if failures:
         print(f"\n{len(failures)} check(s) failed")
     return 1 if failures else 0

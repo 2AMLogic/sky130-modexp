@@ -37,6 +37,7 @@ GOOD = {
         "uri": f"artifact:evidence/o__r/{SHA[:2]}/{SHA}", "name": "r/a.jsonl",
     }],
 }
+IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
 failures: list[str] = []
 
 
@@ -66,33 +67,28 @@ def run_base_case(
     *,
     base: dict[str, bytes],
     after: dict[str, bytes] | None = None,
-    manifest: dict | None = None,
-    base_ref: str = "basepoint",
+    base_ref: str = "HEAD^",
 ) -> None:
-    """Commit `base`, tag it `basepoint`, commit `after` + `manifest` on top,
-    then run the checker with `--base-ref base_ref`."""
+    """Commit `base`, commit `after` + the `GOOD` manifest on top (so `HEAD^` is
+    the base), then run the checker with `--base-ref base_ref`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-        subprocess.run(git + ["config", "user.name", "test"], check=True)
         for rel, data in base.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
         subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-qm", "base"], check=True)
-        subprocess.run(git + ["branch", "basepoint"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
         for rel, data in (after or {}).items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
-        if manifest is not None:
-            d = root / "manifests" / "artifacts"
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "t.manifest.json").write_text(json.dumps(manifest))
+        d = root / "manifests" / "artifacts"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "t.manifest.json").write_text(json.dumps(GOOD))
         subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-qm", "branch work"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
         proc = subprocess.run(
             [
@@ -111,10 +107,59 @@ def run_base_case(
         print(proc.stdout + proc.stderr)
 
 
+def run_symlink_case(label: str, *, base_ref: str) -> None:
+    """A tracked symlink to matching but untracked bytes, beside a tracked
+    regular match: only the regular file is reported."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        git = ["git", "-C", str(root)]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
+
+        d = root / "manifests" / "artifacts"
+        d.mkdir(parents=True)
+        (d / "t.manifest.json").write_text(json.dumps(GOOD))
+        (root / "genuine.jsonl").write_bytes(BLOB)
+        (root / "link.jsonl").symlink_to("untracked.jsonl")
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
+        (root / "untracked.jsonl").write_bytes(BLOB)
+
+        proc = subprocess.run(
+            [
+                sys.executable, str(CHECKER),
+                "--repo-root", str(root),
+                "--base-ref", base_ref,
+            ],
+            capture_output=True,
+            text=True,
+        )
+    hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
+    want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
+    fell_back = "NOTICE: could not resolve base ref" in proc.stdout
+    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "HEAD^")
+    print(("PASS " if ok else "FAIL ") + f"{label} (rc={proc.returncode}, want 1)")
+    if not ok:
+        failures.append(label)
+        print(proc.stdout + proc.stderr)
+
+
 def mutated(fn) -> dict:
     m = copy.deepcopy(GOOD)
     fn(m)
     return m
+
+
+def split_size_from_digest(m: dict) -> None:
+    """Entry 0 keeps the blob's digest but under a wrong size; a second entry
+    carries the blob's real size under a different digest."""
+    other = "0" * 64
+    m["entries"][0]["size"] = len(BLOB) + 1
+    m["entries"].append({
+        "sha256": other, "size": len(BLOB), "kind": "evidence",
+        "producer": {"tool": "klt", "version": "0", "loom.repo": "o/r", "commit": None},
+        "uri": f"artifact:evidence/o__r/{other[:2]}/{other}",
+    })
 
 
 def main() -> int:
@@ -131,6 +176,12 @@ def main() -> int:
     run_case("not json", 1, raw="{nope")
     run_case("committed blob matches entry", 1, GOOD, tracked={"leak.jsonl": BLOB})
     run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
+    run_case(
+        "size from one entry admits another entry's digest",
+        1,
+        mutated(split_size_from_digest),
+        tracked={"leak.jsonl": BLOB},
+    )
 
     # Merge-base scoping of the collision check (issue #315).
     legacy = "verification/records/x/artifacts/20260101-aaaaaaa/width-4.jsonl"
@@ -138,43 +189,39 @@ def main() -> int:
         "legacy blob unchanged at base, manifest added after",
         0,
         base={legacy: BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "blob added after the base",
         1,
         base={"README.md": b"base\n"},
         after={"leak.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "legacy blob copied to a new path after the base",
         1,
         base={legacy: BLOB},
         after={"copy.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "tracked file modified after the base to match an entry",
         1,
         base={"drifts.jsonl": b"something else entirely\n"},
         after={"drifts.jsonl": BLOB},
-        manifest=GOOD,
     )
     run_base_case(
         "unresolvable base ref falls back to every tracked file",
         1,
         base={legacy: BLOB},
-        manifest=GOOD,
         base_ref="no/such/ref",
     )
     run_base_case(
         "unresolvable base ref, no colliding file",
         0,
         base={"other.txt": b"different"},
-        manifest=GOOD,
         base_ref="no/such/ref",
     )
+    run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")
+    run_symlink_case("tracked symlink skipped in the whole-tree scan", base_ref="no/such/ref")
     return 1 if failures else 0
 
 

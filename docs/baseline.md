@@ -370,11 +370,10 @@ rather than a second reading of the P&R database.
   equivalent); the 500-case deep run matches the RTL cross-check 500/500
   with a per-vector transcript byte-identical to
   `verification/records/width-cross-check/artifacts/20260808-031948-5488082/width-16.jsonl`.
-- **Leg 2 (net-delay SDF): PASS with a disclosed annotation-class
-  exclusion.** On the committed layout, all 1,920 net-delay `INTERCONNECT`
-  entries are back-annotated (`environment.sdf.annotated: true`); every
-  `IOPATH` cell-arc entry is excluded — record
-  [`verification/records/gate-level-sim/records/20261027-050100-163f791.md`](../verification/records/gate-level-sim/records/20261027-050100-163f791.md).
+- **Leg 2 (SDF): PASS with cell (`IOPATH`) delays annotated.** On the
+  committed layout, `environment.sdf.annotated: true`. Net delays are not
+  exercised, since every `INTERCONNECT` entry in the SDF is zero — record
+  [`verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md`](../verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md).
 
 Full method, scope, provenance guards, and the upstream friction filed
 along the way:

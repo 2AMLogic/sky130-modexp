@@ -66,14 +66,13 @@
 # suite was skipped.
 
 # Deliberately NOT `set -e`. This script is invoked from a GitHub Actions
-# `run:` block, whose default shell is `bash -eo pipefail`; under `-e` a suite
-# that exits non-zero would make the `out=$(bash "$f" 2>&1)` assignment abort
-# the whole step immediately, before the pass/fail classification below ever
-# runs -- silently turning every suite AFTER the first failing one into a false
-# "did not run" pass, which is exactly the blind spot the jobs calling this
-# script exist to close. `set +e` overrides the inherited runner default so
-# every suite runs and each rc is classified explicitly. This rationale is now
-# stated once, here, instead of once per copy.
+# `run:` block, whose default shell is `bash -eo pipefail`, and every selected
+# suite must run and receive a verdict even after an earlier one fails --
+# otherwise the suites AFTER the first failure become a false "did not run"
+# pass, which is exactly the blind spot the jobs calling this script exist to
+# close. `set +e` states that here, and each suite's status is captured with
+# `|| rc=$?` while its output streams straight into the log group (not buffered,
+# so a stalled or timed-out suite still shows how far it got).
 set +e -u -o pipefail
 
 glob=
@@ -107,20 +106,20 @@ die() {
 }
 
 need_value() {
-  # $1 = flag name, $2 = number of remaining args after the flag
-  [[ "$2" -ge 1 ]] || die "$1 requires a value"
+  # Takes the remaining argument list: $1 = flag name, $2 = its value
+  [[ $# -ge 2 ]] || die "$1 requires a value"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --glob) need_value "$1" "$(($# - 1))"; glob=$2; shift 2 ;;
-    --label) need_value "$1" "$(($# - 1))"; label=$2; shift 2 ;;
-    --missing-manifest-note) need_value "$1" "$(($# - 1))"; missing_manifest_note=$2; shift 2 ;;
-    --skip-note) need_value "$1" "$(($# - 1))"; skip_note=$2; shift 2 ;;
-    --empty-note) need_value "$1" "$(($# - 1))"; empty_note=$2; shift 2 ;;
-    --manifest-prefix) need_value "$1" "$(($# - 1))"; manifest_prefix=$2; shift 2 ;;
-    --excluded-manifest) need_value "$1" "$(($# - 1))"; excluded_manifest=$2; shift 2 ;;
-    --consumer-skips) need_value "$1" "$(($# - 1))"; consumer_skips=$2; shift 2 ;;
+    --glob) need_value "$@"; glob=$2; shift 2 ;;
+    --label) need_value "$@"; label=$2; shift 2 ;;
+    --missing-manifest-note) need_value "$@"; missing_manifest_note=$2; shift 2 ;;
+    --skip-note) need_value "$@"; skip_note=$2; shift 2 ;;
+    --empty-note) need_value "$@"; empty_note=$2; shift 2 ;;
+    --manifest-prefix) need_value "$@"; manifest_prefix=$2; shift 2 ;;
+    --excluded-manifest) need_value "$@"; excluded_manifest=$2; shift 2 ;;
+    --consumer-skips) need_value "$@"; consumer_skips=$2; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
@@ -146,15 +145,35 @@ fi
 
 # Same parse as check-ci-suite-manifest.sh's manifest_names(): strip `#`
 # comments, first whitespace-delimited token is the suite name. With a
-# --manifest-prefix, only entries under that prefix can name a suite in this
+# non-empty prefix, only entries under that prefix can name a suite in this
 # job's glob, so match those by basename.
-if [[ -n "$manifest_prefix" ]]; then
-  excluded_names=$(sed -E 's/#.*$//' "$excluded_manifest" \
-    | awk -v p="$manifest_prefix" 'index($1, p) == 1 { n = $1; sub(/.*\//, "", n); print n }')
-else
-  excluded_names=$(sed -E 's/#.*$//' "$excluded_manifest" | awk 'NF { print $1 }')
-fi
-consumer_names=$(sed -E 's/#.*$//' "$consumer_skips" | awk 'NF { print $1 }')
+manifest_names() {
+  # $1 = manifest file, $2 = literal prefix ("" = every entry, verbatim)
+  # The prefix goes through ENVIRON: `awk -v` would decode backslash escapes.
+  p="$2" awk '
+    BEGIN { p = ENVIRON["p"] }
+    { sub(/#.*/, "") }
+    !NF { next }
+    p == "" { print $1; next }
+    index($1, p) == 1 { n = $1; sub(/.*\//, "", n); print n }
+  ' <"$1"
+}
+excluded_names=$(manifest_names "$excluded_manifest" "$manifest_prefix")
+# Consumer skips are always bare suite names, whatever --manifest-prefix says.
+consumer_names=$(manifest_names "$consumer_skips" "")
+
+# Literal, case-sensitive, whole-line membership in a newline-separated list,
+# without a process per lookup. `[` ignores an inherited `nocasematch`.
+name_listed() {
+  # $1 = name, $2 = list
+  # grep reads a newline-bearing name as several patterns; keep that behaviour.
+  if [[ "$1" == *$'\n'* ]]; then
+    grep -qxF -- "$1" <<<"$2"
+    return
+  fi
+  local list=$'\n'$2$'\n' line=$'\n'$1$'\n'
+  [ "${list#*"$line"}" != "$list" ]
+}
 
 # Expand the glob ourselves, with nullglob so an unmatched pattern becomes an
 # explicit error below instead of being handed to `bash` as a literal filename.
@@ -167,35 +186,41 @@ if [[ "${#suites[@]}" -eq 0 ]]; then
   exit 1
 fi
 
+# Reason lookup shared by both manifests; the caller binds `n`, the first token
+# to match. Print the reason verbatim from the manifest, with the suite name
+# removed (reasons may contain `#NNNN`, so take the raw line, not the
+# comment-stripped one).
+# shellcheck disable=SC2016  # awk fields, not shell expansions
+reason_rule='$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }'
+
 overall_fail=0
-ran=()
 skipped=()
 for f in "${suites[@]}"; do
   name=${f##*/}
-  if grep -qxF -- "$name" <<<"$excluded_names"; then
-    # Print the reason verbatim from the manifest, with the suite name
-    # removed (reasons may contain `#NNNN`, so take the raw line, not the
-    # comment-stripped one).
-    reason=$(awk -v n="${manifest_prefix}${name}" '$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }' "$excluded_manifest")
-    echo "SKIPPED (listed in $excluded_manifest): $name -- ${reason:-<no reason given>}"
-    skipped+=("$name")
-    continue
-  elif grep -qxF -- "$name" <<<"$consumer_names"; then
-    reason=$(awk -v n="$name" '$1 == n { $1 = ""; sub(/^ +/, ""); print; exit }' "$consumer_skips")
-    echo "SKIPPED (listed in $consumer_skips): $name -- ${reason:-<no reason given>}"
+  manifest=
+  if name_listed "$name" "$excluded_names"; then
+    manifest=$excluded_manifest
+    # ENVIRON, not `awk -v`: the key carries the literal --manifest-prefix.
+    reason=$(n="${manifest_prefix}${name}" awk 'BEGIN { n = ENVIRON["n"] } '"$reason_rule" "$manifest")
+  elif name_listed "$name" "$consumer_names"; then
+    manifest=$consumer_skips
+    reason=$(awk -v n="$name" "$reason_rule" "$manifest")
+  fi
+  if [[ -n "$manifest" ]]; then
+    echo "SKIPPED (listed in $manifest): $name -- ${reason:-<no reason given>}"
     skipped+=("$name")
     continue
   fi
 
-  ran+=("$name")
   if [[ "$dry_run" -eq 1 ]]; then
     continue
   fi
   echo "::group::$f"
-  out=$(bash "$f" 2>&1)
-  rc=$?
-  printf '%s\n' "$out"
-  echo "::endgroup::"
+  rc=0
+  bash "$f" 2>&1 || rc=$?
+  # The leading newline keeps `::endgroup::` on its own line even when the
+  # suite's last write was unterminated.
+  printf '\n::endgroup::\n'
 
   # NOTE: the resolve-var suite used to be carved out here, with its cases
   # (i)/(j) tolerated as a known pre-existing failure (#96). That carve-out is
@@ -212,15 +237,18 @@ for f in "${suites[@]}"; do
     overall_fail=1
   fi
 done
+# Every matched suite that was not skipped counts as run, failures and dry
+# runs included.
+ran_count=$((${#suites[@]} - ${#skipped[@]}))
 
 echo
-echo "Summary: ran ${#ran[@]} suite(s), skipped ${#skipped[@]} suite(s) listed in $excluded_manifest or $consumer_skips"
+echo "Summary: ran $ran_count suite(s), skipped ${#skipped[@]} suite(s) listed in $excluded_manifest or $consumer_skips"
 for s in ${skipped[@]+"${skipped[@]}"}; do
   echo "  not run ($skip_note): $s"
 done
 # Don't let the job go green having run nothing (e.g. a resync that moves every
 # suite in this glob into a skip list).
-if [[ "${#ran[@]}" -eq 0 ]]; then
+if [[ "$ran_count" -eq 0 ]]; then
   echo "::error::no $label suite was run -- $empty_note"
   exit 1
 fi

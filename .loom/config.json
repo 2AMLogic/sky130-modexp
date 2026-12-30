@@ -1,6 +1,9 @@
 {
   "version": "2",
   "offlineMode": false,
+  "guards": {
+    "engine": "bash"
+  },
   "forge": {
     "type": "auto",
     "gitea": {
