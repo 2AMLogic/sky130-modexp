@@ -40,7 +40,10 @@ Cases:
     unchanged;
  6. a wrapper whose query answers with no `@`, with no image before it or
     no digest after it -> exit 1 with `FATAL:`, and no summary written;
- 7. both entry points pass `bash -n`.
+ 7. a SPEF with CRLF and lone-CR line ends and invalid UTF-8 keeps the digest
+    and size of its raw bytes, while the net count and the replacement-decoded
+    version are read as from translated lines;
+ 8. both entry points pass `bash -n`.
 
 Usage: python3 verification/test_extract_openrcx.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -421,6 +424,26 @@ def main() -> int:
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
 
+        # 7. Raw bytes for digest and size, translated text for the fields.
+        # Run before case 6, which replaces the wrapper.
+        mixed = (SPEF.encode("utf-8")
+                 .replace(VERSION.encode() + b'"\n', VERSION.encode() + b'\xff"\r\n')
+                 .replace(b"\n*D_NET a", b"\r*D_NET a")
+                 .replace(b"\n*D_NET b", b"\r\n*D_NET b"))
+        mixed_spef = root / "mixed.spef"
+        mixed_spef.write_bytes(mixed)
+        out_dir = repo / "out" / "mixed"
+        rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
+                         env({}, [stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
+        summary_path = out_dir / "openrcx-extract.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        entry = summary.get("corners", {}).get("nom", {}).get("spef", {})
+        check("mixed bytes: raw digest and size, translated net count, replacement-decoded version",
+              rc == 0
+              and [entry.get(k) for k in ("sha256", "size", "d_nets", "version")]
+              == [hashlib.sha256(mixed).hexdigest(), len(mixed), 2, VERSION + "\ufffd"],
+              f"rc={rc} spef={entry} stderr={err[-300:]}")
+
         # 6. A malformed reply is refused before a previous run's artifacts in
         # the same directory are touched.
         write_executable(wrapper, STUB_WRAPPER)
@@ -443,7 +466,7 @@ def main() -> int:
                   and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
                   f"rc={rc} stderr={err[-300:]}")
 
-    # 7. Syntax of both entry points.
+    # 8. Syntax of both entry points.
     for path in (WRAPPER, EXTRACTOR):
         done = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True, check=False)
         check(f"bash -n: {path.relative_to(REPO_ROOT).as_posix()}", done.returncode == 0, done.stderr.strip())
