@@ -524,7 +524,6 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         shutil.copy2(REPO_ROOT / rel, checkout / rel)
     if case.mutation:
         case.mutation(checkout)
-    stub = install_klt(case_dir / "klt")
     venv_klt = checkout / ".venv" / "bin" / "klt"
     override = ""
     # The stager child's whole environment (issue #600): what the stub reads,
@@ -537,7 +536,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     if case.find_error:
         env["STUB_PDK_FIND_ERROR"] = case.find_error
     if case.klt == "override":
-        override = str(stub)
+        override = str(install_klt(case_dir / "klt"))
     elif case.klt == "missing":
         install_klt(venv_klt)
         override = str(case_dir / "no-such" / "klt")
@@ -545,7 +544,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         install_klt(venv_klt)
     elif case.klt == "path":
         install_klt(venv_klt, executable=False)
-        env["PATH"] = str(stub.parent)
+        env["PATH"] = str(install_klt(case_dir / "klt").parent)
     elif case.klt == "none":
         install_klt(venv_klt, executable=False)
     elif case.klt in ("stale-abs", "stale-bare", "stale-empty"):
