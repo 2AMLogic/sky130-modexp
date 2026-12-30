@@ -13,6 +13,40 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-30
 
+- **Issue #1288** (closed): Set up the fleet submitter stand-in when the command is checked
+- **PR #1341**: Set up the fleet submitter stand-in when the command is checked
+- **Issue #1308** (closed): Reuse fail() for unclassified self-tests in the discovery runner
+- **PR #1337**: Reuse fail() for unclassified self-tests in the discovery runner
+- **Issue #1291** (closed): Share the record-linter test launcher with the nested checkout probes
+- **PR #1323**: test: share the record-linter launcher with the nested checkout probes
+- **Issue #1314** (closed): Read the pin-check fixture’s setup pins once through the shared parser
+- **PR #1327**: Read the pin-check fixture's setup pins once through the shared parser
+- **Issue #1297** (closed): Share attestation output checks for explicit KLT and default uvx
+- **PR #1329**: test(docs-post-stage): share attestation output checks
+- **Issue #1299** (closed): Pass the required CI jobs directly to the installer-wiring check
+- **PR #1322**: Pass required CI jobs to wiring_failures as arguments
+- **PR #1312**: refactor: drop the unused limit argument from klt_error_message
+- **PR #1305**: test(verification): install seven more suites' stubs through write_executable
+- **PR #1306**: test: check all seven invalid supersedes values in one record-linter run
+- **PR #1301**: fix(setup-env): show the --pdk-root=/path form in the usage header
+- **PR #1307**: ci: use checkout's origin/main snapshot in the records job
+- **PR #1303**: test: run bad mint argument cases in throwaway repos
+- **PR #1302**: Remove the --no-regen switch from the gate-level runner
+- **Issue #1274** (closed): Have the Python compatibility probe return a verdict directly
+- **PR #1289**: Have the Python compatibility probe return a verdict directly
+- **PR #1277**: docs: Guide document maintenance update
+- **Issue #1271** (closed): Name Loom suite-runner marker directories by phase and drop the counter
+- **PR #1280**: Name Loom suite-runner marker directories by phase and drop the counter
+- **Issue #1262** (closed): Remove the repeated requested-corners column from negative verdict fixtures
+- **PR #1281**: Remove the repeated requested-corners column from negative verdict fixtures
+- **Issue #1275** (closed): Share the inherited REPO_ROOT failure checks in the discovery fixture
+- **PR #1285**: test: share the inherited REPO_ROOT failure checks in the discovery fixture
+- **Issue #1273** (closed): Assert argv and cwd together for direct KLT and uvx invocations
+- **PR #1282**: test: assert docs-post-stage KLT argv and cwd together
+- **Issue #1276** (closed): Share the record linter’s append-only Git failure handler
+- **PR #1286**: Share the record linter's append-only Git failure handler
+- **Issue #1272** (closed): Use one copy loop for the five pin-check inputs
+- **PR #1283**: Share one fixture context manager in test_check_pins
 - **Issue #1267** (closed): Pass the fixture checkout explicitly to run_setup_env
 - **PR #1279**: test: pass the fixture checkout explicitly to run_setup_env
 - **Issue #1263** (closed): Replace the cross-check first-mismatch fixture’s manual environment restoration with patch.dict
