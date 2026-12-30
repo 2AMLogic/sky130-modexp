@@ -224,7 +224,7 @@ def resolve_pdk(klt: str, env: dict, pdk: str = PDK) -> tuple[Path, str]:
 
 
 def from_pdk(liberty: str | None) -> bool:
-    return liberty is not None and LIBERTY_NAME.match(liberty) is not None
+    return liberty is not None and LIBERTY_NAME.fullmatch(liberty) is not None
 
 
 def stage_liberty(libs_ref: Path, name: str, dest_dir: Path, pdk: str = PDK) -> Path:
@@ -258,7 +258,7 @@ def stage_liberties(
         liberty = request[side].get("liberty")
         if not from_pdk(liberty) or request_path.parent / liberty in staged:
             continue
-        name = LIBERTY_NAME.match(liberty).group("name")
+        name = LIBERTY_NAME.fullmatch(liberty).group("name")
         staged.append(stage_liberty(libs_ref, name, request_path.parent, pdk))
     return staged
 
