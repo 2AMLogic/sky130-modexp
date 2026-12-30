@@ -221,7 +221,7 @@ class Fixture:
         self.stub.write_text(STUB_KLT, encoding="utf-8")
         self.stub.chmod(0o755)
 
-    def run(self, *flags: str, request: Path | None = None, here: Path | None = None,
+    def run(self, *flags: str, request: Path | None = None,
             klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
         """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr)."""
         saved_env = dict(os.environ)
@@ -235,7 +235,7 @@ class Fixture:
         )
         argv = ["--request", str(request or self.request), "--out", str(self.out), *flags]
         saved = run_equiv.HERE, run_equiv.INPUT_ROOT
-        run_equiv.HERE, run_equiv.INPUT_ROOT = here or self.req_dir, self.root
+        run_equiv.HERE, run_equiv.INPUT_ROOT = self.req_dir, self.root
         try:
             return capture_main(run_equiv.main, argv)
         finally:
