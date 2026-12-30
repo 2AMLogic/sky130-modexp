@@ -101,11 +101,10 @@ run_runner() { # [extra args...]
 # Each phase gets a FRESH marker directory rather than a cleared one, so no
 # phase can be polluted by a previous phase's markers and nothing here has to
 # delete a path held in a variable.
-MARKER_SEQ=0
-fresh_markers() {
-    MARKER_SEQ=$((MARKER_SEQ + 1))
-    MARKER_DIR="$TMPROOT/markers-$MARKER_SEQ"
-    mkdir -p "$MARKER_DIR"
+# Plain mkdir: a repeated phase name stops the run instead of sharing markers.
+fresh_markers() { # <phase>
+    MARKER_DIR="$TMPROOT/markers-$1"
+    mkdir "$MARKER_DIR" || exit 1
 }
 
 # Markers are fixed alphanumeric names created by make_suite, so a glob is both
@@ -125,7 +124,7 @@ assert_no_markers() { # <label>
 # ---------------------------------------------------------------------------
 echo "(A) happy path: no skips, every suite runs, exit 0"
 # ---------------------------------------------------------------------------
-fresh_markers
+fresh_markers happy-path
 out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 0 when every suite passes" "0" "$rc"
@@ -153,7 +152,7 @@ EOF
 # ---------------------------------------------------------------------------
 echo "(B) the #107 invariant: a mid-list failure must not stop later suites"
 # ---------------------------------------------------------------------------
-fresh_markers
+fresh_markers mid-list-failure
 LIVE_LOG="$TMPROOT/live.log"
 # shellcheck disable=SC2094  # reading the log while it is written is the test
 LIVE_LOG="$LIVE_LOG" run_runner >"$LIVE_LOG"
@@ -198,7 +197,7 @@ echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
 # This one unprefixed run also serves D, E and G's real-run comparison, so its
 # transcript and marker directory are saved under their own names.
-fresh_markers
+fresh_markers unprefixed
 unprefixed_markers=$MARKER_DIR
 unprefixed_out=$(run_runner)
 rc=$?
@@ -216,7 +215,7 @@ echo "(C2) --manifest-prefix confines which manifest entries can match"
 # One prefixed run serves C2, E(c) and E2. Its no-reason entry for E2 skips
 # test-b, which the unprefixed run ignores.
 # The prefix is literal: decoding its backslash escape would read `v/s/`.
-fresh_markers
+fresh_markers prefixed
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 assert_contains "(a) a prefixed entry skips by basename" \
     "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
@@ -277,7 +276,7 @@ test-b.sh  skipped for this test
 test-c.sh  skipped for this test
 test-d.sh  skipped for this test
 EOF
-fresh_markers
+fresh_markers all-skipped
 out=$(run_runner --excluded-manifest all-skipped.txt)
 rc=$?
 assert_eq "(a) exits 1 with nothing run" "1" "$rc"
@@ -290,7 +289,7 @@ assert_no_markers "(d) no suite was executed"
 # ---------------------------------------------------------------------------
 echo "(G) --dry-run classifies identically without executing anything"
 # ---------------------------------------------------------------------------
-fresh_markers
+fresh_markers dry-run
 dry=$(run_runner --dry-run)
 dry_rc=$?
 assert_eq "(a) exit 0 -- no suite ran, so no suite could fail" "0" "$dry_rc"
