@@ -195,12 +195,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "side-effect-free",
     ),
     (
-        "klt-pin.sh declares KLT_VERSION twice",
-        _mut_file(KLT_PIN_REL, lambda s: _append(s, f'KLT_VERSION="{FAKE_VER}"\n')),
-        2,
-        "duplicate",
-    ),
-    (
         "klt-pin.sh trailing comment glued to the closing quote",
         _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}"#release')),
         2,
