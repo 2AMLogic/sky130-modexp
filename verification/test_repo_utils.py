@@ -356,25 +356,6 @@ def case_patching_repo_root_redirects_run_git() -> None:
                rc2 == 0 and out2.strip() == real, f"exit {rc2}, want {real}: {out2}")
 
 
-def case_sha256_prefix_contract() -> None:
-    """One algorithm, two serializations: prefixed and bare hex."""
-    from _repo_utils import sha256_of
-
-    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        f = Path(tmp) / "payload.bin"
-        payload = b"the bytes that get hashed\n\x00\xff"
-        f.write_bytes(payload)
-        want = hashlib.sha256(payload).hexdigest()
-        record("sha256_of() returns sha256:<hex> by default",
-               sha256_of(f) == f"sha256:{want}", sha256_of(f))
-        record("sha256_of(prefix=False) returns bare hex",
-               sha256_of(f, prefix=False) == want, sha256_of(f, prefix=False))
-        record("both forms are the same digest",
-               sha256_of(f) == "sha256:" + sha256_of(f, prefix=False))
-        record("prefix is keyword-only (a positional second arg is rejected)",
-               _rejects_positional(sha256_of, f))
-
-
 def _rejects_positional(fn, arg) -> bool:
     try:
         fn(arg, False)
@@ -389,33 +370,43 @@ def _rejects_positional(fn, arg) -> bool:
 STREAMED_PAYLOAD = bytes(range(256)) * (8 * 1024 * 1024 // 256) + b"\x00\xffpartial tail"
 
 
-def case_sha256_streams_large_files() -> None:
-    """`sha256_of()` reads its file in chunks (issue #587), so hashing a
-    staged tarball or a routed layout never needs the file to fit in memory.
+def case_sha256_contract() -> None:
+    """`sha256_of()` serializes one algorithm two ways, prefixed and bare
+    hex, and reads its file in chunks (issue #587), so hashing a staged
+    tarball or a routed layout never needs the file to fit in memory.
 
     The digest first, in both forms, against an independent whole-buffer
-    hash: the empty file (whose only read is the loop's end-of-file one) and
-    the multi-chunk file. Then the property a whole-file read cannot meet,
-    which the digest alone would not detect because both read every byte:
-    tracing the Python allocations of one call over the multi-chunk file,
-    the peak stays under half the file."""
+    hash: the empty file (whose only read is the loop's end-of-file one), a
+    single-chunk file and the multi-chunk file. Then the property a whole-file
+    read cannot meet, which the digest alone would not detect because both
+    read every byte: tracing the Python allocations of one call over the
+    multi-chunk file, the peak stays under half the file."""
     import tracemalloc
 
     from _repo_utils import sha256_of
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         want: dict[Path, str] = {}
-        for name, content in (("empty.bin", b""), ("multi-chunk.bin", STREAMED_PAYLOAD)):
+        for name, content in (
+            ("empty.bin", b""),
+            ("single-chunk.bin", b"the bytes that get hashed\n\x00\xff"),
+            ("multi-chunk.bin", STREAMED_PAYLOAD),
+        ):
             f = Path(tmp) / name
             f.write_bytes(content)
             want[f] = hashlib.sha256(content).hexdigest()
         for f, hexdigest in want.items():
+            prefixed = sha256_of(f)
             record(f"{f.name}: sha256_of() returns sha256:<hex>",
-                   sha256_of(f) == f"sha256:{hexdigest}", sha256_of(f))
+                   prefixed == f"sha256:{hexdigest}", prefixed)
+            bare = sha256_of(f, prefix=False)
             record(f"{f.name}: sha256_of(prefix=False) returns bare hex",
-                   sha256_of(f, prefix=False) == hexdigest, sha256_of(f, prefix=False))
+                   bare == hexdigest, bare)
 
         big = Path(tmp) / "multi-chunk.bin"
+        record("prefix is keyword-only (a positional second arg is rejected)",
+               _rejects_positional(sha256_of, big))
+
         # Measure only this hash's own allocations, and leave a caller's
         # tracing session (`python -X tracemalloc`) running afterwards.
         was_tracing = tracemalloc.is_tracing()
@@ -1327,8 +1318,7 @@ def main() -> int:
     case_nested_copy_uses_its_own_git_toplevel()
     case_strict_modes_outside_a_git_tree()
     case_patching_repo_root_redirects_run_git()
-    case_sha256_prefix_contract()
-    case_sha256_streams_large_files()
+    case_sha256_contract()
     case_resolve_klt_precedence()
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
