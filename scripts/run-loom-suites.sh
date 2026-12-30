@@ -4,14 +4,14 @@
 # two-manifest skip protocol (#185), and report every suite as run or skipped.
 #
 # This is the single implementation of the suite-classification algorithm that
-# the `guard-hooks` and `merge-pr-suites` jobs in `.github/workflows/ci.yml`
-# both use (#338). It used to exist twice, as two ~50-line `run:` heredocs in
-# that workflow with 43 byte-identical code lines between them, which meant the
-# repo's reading of two external contracts -- upstream's `manifest_names()`
+# the `guard-hooks` job in `.github/workflows/ci.yml` uses (#338). It used to
+# exist twice, as two ~50-line `run:` heredocs in that workflow with 43
+# byte-identical code lines between them, which meant the repo's reading of two
+# external contracts -- upstream's `manifest_names()`
 # parsing idiom from `.loom/scripts/tests/check-ci-suite-manifest.sh`, and the
 # `#185` consumer-skips supplement in `.github/ci-suites-consumer-skips.txt` --
 # had to be re-applied in two places 130 lines apart, with a green build if
-# only one was updated (each job consults the manifests only for its own glob,
+# only one was updated (each job consulted the manifests only for its own glob,
 # so a half-applied change mis-skips silently). The same rule
 # `verification/_repo_utils.py` states for Python: one implementation per
 # contract.
@@ -19,11 +19,10 @@
 # This script is REPO-OWNED on purpose. It must stay outside `.loom/`, because
 # a `chore: resync installed Loom surfaces` commit copies upstream's `.loom/`
 # wholesale over this repo's copies with no diff review -- the exact failure
-# mode (#107, #126) the two jobs calling this script exist to catch. It is also
+# mode (#107) the job calling this script exists to catch. It is also
 # deliberately NOT a wrapper around upstream's `.loom/scripts/tests/run-ci-suites.sh`:
 # that runner's `ci-wired.txt` references suite directories absent from this
-# consumer repo, so it fails its own precondition check here (the full reason is
-# recorded in the `merge-pr-suites` job comment).
+# consumer repo, so it fails its own precondition check here.
 #
 # Usage:
 #   scripts/run-loom-suites.sh --glob PATTERN --label TEXT \

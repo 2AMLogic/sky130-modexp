@@ -6,7 +6,7 @@
 # The suite-classification algorithm this exercises used to exist only as two
 # near-identical heredocs inside `.github/workflows/ci.yml`, which made it the
 # one piece of classification logic in the repo with no self-test -- while being
-# the logic that decides whether the `guard-hooks` and `merge-pr-suites` jobs
+# the logic that decides whether the `guard-hooks` job
 # actually ran anything. #338 extracted it to a repo-owned script; this is the
 # self-test that makes the extraction worth having, in the same spirit as
 # `verification/test_check_records.py` and `verification/test_check_pins.py`.
@@ -20,7 +20,7 @@
 #   A. the happy path: every suite runs, `::group::` framing, exit 0
 #   B. THE #107 INVARIANT: a suite failing in the middle must not stop the
 #      ones after it -- that is the `set +e` override's entire purpose, and the
-#      blind spot (a false "did not run" pass) the two jobs exist to close.
+#      blind spot (a false "did not run" pass) the guard-hooks job exists to close.
 #      The same failing suite checks that its stdout and stderr stream while
 #      it is running, and that an unterminated last line does not swallow
 #      `::endgroup::`

@@ -1030,8 +1030,7 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   event's base, not two; plus `compileall` / `bash -n` over the
   verification, `flow/` and `scripts/` scripts, and the Loom suite-runner's
   hermetic self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the
-  runner that decides whether `guard-hooks` / `merge-pr-suites` ran
-  anything.
+  runner that decides whether `guard-hooks` ran anything.
 - **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
@@ -1058,11 +1057,11 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   `iverilog` + `cocotb` install); and
   `gen_characterization_envelope.py --check` checks the item 8 envelope and
   manifest pin (#266). No PDK.
-- **`guard-hooks`**, **`merge-pr-suites`** — the vendored Loom regression
-  suites (`.loom/hooks/tests/*.sh`, `.loom/scripts/tests/test-merge-pr-*.sh`)
-  through the repo-owned runner `scripts/run-loom-suites.sh` and its two
-  skip manifests, so a `chore: resync installed Loom surfaces` commit that
-  silently reverts a merged fix fails the build (#107, #126, #185).
+- **`guard-hooks`** — the vendored Loom guard-hook regression suites
+  (`.loom/hooks/tests/*.sh`) through the repo-owned runner
+  `scripts/run-loom-suites.sh` and its two skip manifests, so a `chore: resync
+  installed Loom surfaces` commit that silently reverts a merged fix fails the
+  build (#107, #185).
 - **`curator-idempotency-suites`** — the one hermetic Curator
   heartbeat-idempotency suite
   (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
