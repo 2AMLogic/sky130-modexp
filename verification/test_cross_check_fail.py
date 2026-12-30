@@ -416,14 +416,14 @@ def test_first_mismatch_is_opt_in() -> None:
         klt = str(write_executable(stub_bin / "klt", STUB_KLT))
         build_root = Path(tmp) / "build"
 
-        def run(*, include: bool = False, **env: str) -> dict:
+        def run(options: dict | None = None, **env: str) -> dict:
             with _stub_env(**env):
-                return cross_check.run_width(
-                    8, 10, 11, build_root, klt, include_first_mismatch=include
-                )
+                return cross_check.run_width(8, 10, 11, build_root, klt, **(options or {}))
+
+        opt_in = {"include_first_mismatch": True}
 
         plain = run(STUB_VERDICT="fail", STUB_MISMATCH_AT="3,5,7")
-        named = run(STUB_VERDICT="fail", STUB_MISMATCH_AT="3,5,7", include=True)
+        named = run(opt_in, STUB_VERDICT="fail", STUB_MISMATCH_AT="3,5,7")
         check("three wrong rows: the default summary counts them and names none",
               plain["mismatches"] == 3 and "first_mismatch" not in plain,
               repr(sorted(plain)))
@@ -434,12 +434,12 @@ def test_first_mismatch_is_opt_in() -> None:
         check("opting in changes nothing else in the summary",
               {k: v for k, v in named.items() if k != "first_mismatch"} == plain,
               repr(named))
-        clean = run(include=True)
+        clean = run(opt_in)
         check("opted in, nothing wrong: first_mismatch is None",
               clean["klt_pass"] and clean["mismatches"] == 0
               and clean["first_mismatch"] is None and clean["transcript_error"] is None,
               repr(clean))
-        missing = run(STUB_VERDICT="fail", STUB_TRANSCRIPT="none", include=True)
+        missing = run(opt_in, STUB_VERDICT="fail", STUB_TRANSCRIPT="none")
         check("opted in, no transcript: first_mismatch is None and the run is incomplete",
               missing["first_mismatch"] is None and missing["observed"] == 0
               and missing["transcript_error"] is not None, repr(missing))
