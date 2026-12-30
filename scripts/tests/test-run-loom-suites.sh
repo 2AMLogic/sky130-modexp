@@ -177,18 +177,21 @@ assert_not_contains "(e) a passing suite is not reported FAILED" \
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
+# This one unprefixed run also serves D, E and G's real-run comparison, so its
+# transcript and marker directory are saved under their own names.
 fresh_markers
-out=$(run_runner)
+unprefixed_markers=$MARKER_DIR
+unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
-    "SKIPPED (listed in excluded.txt): test-c.sh --" "$out"
+    "SKIPPED (listed in excluded.txt): test-c.sh --" "$unprefixed_out"
 if [[ ! -f "$MARKER_DIR/ran-c" ]]; then ok "(c) a skipped suite is NOT executed"; else
     bad "(c) a skipped suite is NOT executed" "marker ran-c exists"; fi
 assert_contains "(d) summary counts 2 ran / 2 skipped" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$out"
+    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$unprefixed_out"
 assert_contains "(e) skip-note is rendered in the trailing list" \
-    "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$out"
+    "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
 echo "(C2) --manifest-prefix confines which manifest entries can match"
 # One prefixed run serves C2, E(c) and E2. The no-reason suite E2 needs has to
@@ -209,21 +212,18 @@ if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore run
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
-fresh_markers
-out=$(run_runner)
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
-    "SKIPPED (listed in consumer.txt): test-d.sh --" "$out"
-if [[ ! -f "$MARKER_DIR/ran-d" ]]; then ok "(b) it is not executed"; else
+    "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
+if [[ ! -f "$unprefixed_markers/ran-d" ]]; then ok "(b) it is not executed"; else
     bad "(b) it is not executed" "marker ran-d exists"; fi
 
 # ---------------------------------------------------------------------------
 echo "(E) reasons are printed verbatim from the manifest"
 # ---------------------------------------------------------------------------
-out=$(run_runner)
 assert_contains "(a) upstream reason kept verbatim, including its #NNNN" \
-    'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$out"
+    'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$unprefixed_out"
 assert_contains "(b) consumer reason kept verbatim, including its #NNNN" \
-    'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$out"
+    'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$unprefixed_out"
 assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping" \
     'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$prefixed_out"
 
@@ -283,9 +283,7 @@ assert_not_contains "(d) no suite output is relayed" "output of test-a.sh" "$dry
 # The classification half must match a real run line-for-line -- that property
 # is what makes --dry-run usable as a before/after comparison against the old
 # inline runners.
-fresh_markers
-real=$(run_runner)
-real_class=$(printf '%s\n' "$real" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
+real_class=$(printf '%s\n' "$unprefixed_out" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
 dry_class=$(printf '%s\n' "$dry" | grep -E '^(SKIPPED|Summary:|  not run)' || true)
 assert_eq "(e) dry-run classification is byte-identical to a real run" "$real_class" "$dry_class"
 
