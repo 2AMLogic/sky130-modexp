@@ -95,7 +95,11 @@ def normalize_supersedes(value) -> list[str]:
     )
 
 
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
+# The record-id syntax, shared by both matchers: filenames anchor it, prose
+# mentions bound it on word boundaries.
+_RECORD_ID_PATTERN = r"\d{8}-\d{6}-[0-9a-f]{7,40}"
+
+RECORD_ID_RE = re.compile(r"^" + _RECORD_ID_PATTERN + r"$")
 
 # Record ids mentioned anywhere in a **Supersedes** bullet's value, and the
 # phrasing ("does **not** supersede", "not superseded by", ...) that marks a
@@ -103,7 +107,7 @@ RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{7,40}$")
 # retire. Committed records do name non-targets this way (frozen history,
 # append-only), so the bullet-vs-meta check exempts ids that appear after
 # such a cue instead of failing on them.
-_SUPERSEDES_BULLET_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{7,40}\b")
+_SUPERSEDES_BULLET_ID_RE = re.compile(r"\b" + _RECORD_ID_PATTERN + r"\b")
 _NEGATED_SUPERSEDE_RE = re.compile(r"not\*{0,2}\s*supersede", re.IGNORECASE)
 _LIST_WRAP_RE = re.compile(r"(?:[,;&]|\b(?:and|or))\s*$", re.IGNORECASE)
 _SENTENCE_BREAK_RE = re.compile(r"[.;]\s|[.;]$")
