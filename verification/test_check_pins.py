@@ -147,9 +147,9 @@ def _append(s: str, text: str) -> str:
     return s + text
 
 
-def _eof_commented(s: str) -> str:
-    """Inline-commented pin assignment as the last line, no trailing newline."""
-    return s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release').rstrip("\n")
+def _inline_commented(s: str) -> str:
+    """Add an inline comment to the KLT_VERSION pin assignment."""
+    return s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release')
 
 
 def _frozen_artifact(root: Path) -> None:
@@ -233,7 +233,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "positive: inline comment after the closing quote is accepted",
-        _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release')),
+        _mut_file(KLT_PIN_REL, _inline_commented),
         0,
         None,
     ),
@@ -251,7 +251,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
-        _mut_file(KLT_PIN_REL, lambda s: _append(_eof_commented(s), f'KLT_VERSION="{FAKE_VER}"\n')),
+        _mut_file(KLT_PIN_REL, lambda s: _append(_inline_commented(s).rstrip("\n"), f'KLT_VERSION="{FAKE_VER}"\n')),
         2,
         "duplicate",
     ),
