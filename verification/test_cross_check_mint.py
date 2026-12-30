@@ -952,37 +952,29 @@ def test_cli_mints_repeated_supersedes() -> None:
 FRESH_REPO_WIDTH = 4
 
 
-def _fresh_repo_cli(
-    tmp: Path,
-    name: str,
+def _launch_cli(
+    root: Path,
     args: list[str],
     extra_env: dict[str, str] | None = None,
     *,
     cases: int = 2,
     widths: list[int] | None = None,
-) -> tuple[subprocess.CompletedProcess, Path, Path]:
+) -> tuple[subprocess.CompletedProcess, Path]:
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
-    a fresh throwaway repo `tmp/name` whose `klt` and `iverilog` are the
-    call-logging stubs. Returns the completed process, the repo root and the
-    tools' call log. `extra_env` is laid over the child's environment.
+    the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
+    call-logging stubs. Returns the completed process and the tools' call log.
+    `extra_env` is laid over the child's environment.
 
-    The child's `TMPDIR` is `tmp/name-tmp` unless `extra_env` replaces it: the
-    runner keeps a red run's build root under it (issue #361), so it is a
-    directory inside the owning test's own, deleted with the fixture rather
-    than left behind in the caller's `TMPDIR` (issue #897).
-
-    A fresh repo per call: a record id is second-resolution, so two mints
-    into one repo inside the same second derive the same id and the second
-    is refused (issue #677).
+    The child's `TMPDIR` is `<root>-tmp`, beside the repo, unless `extra_env`
+    replaces it: the runner keeps a red run's build root under it (issue
+    #361), so it is a directory inside the owning test's own, deleted with the
+    fixture rather than left behind in the caller's `TMPDIR` (issue #897).
     """
-    root = tmp / name
-    root.mkdir()
-    _init_repo(root)
     klt_dir = root / "stub-bin"
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
     log = root / "calls.log"
-    run_tmp = tmp / f"{name}-tmp"
+    run_tmp = root.parent / f"{root.name}-tmp"
     run_tmp.mkdir()
     env = {
         **os.environ,
@@ -1004,6 +996,29 @@ def _fresh_repo_cli(
         ],
         capture_output=True, text=True, env=env, check=False,
     )
+    return proc, log
+
+
+def _fresh_repo_cli(
+    tmp: Path,
+    name: str,
+    args: list[str],
+    extra_env: dict[str, str] | None = None,
+    *,
+    cases: int = 2,
+    widths: list[int] | None = None,
+) -> tuple[subprocess.CompletedProcess, Path, Path]:
+    """`_launch_cli` against a fresh throwaway repo `tmp/name`. Returns the
+    completed process, the repo root and the tools' call log.
+
+    A fresh repo per call: a record id is second-resolution, so two mints
+    into one repo inside the same second derive the same id and the second
+    is refused (issue #677).
+    """
+    root = tmp / name
+    root.mkdir()
+    _init_repo(root)
+    proc, log = _launch_cli(root, args, extra_env, cases=cases, widths=widths)
     return proc, root, log
 
 
@@ -1226,27 +1241,8 @@ def test_cli_reports_taken_record_id() -> None:
             (recs / f"{when:%Y%m%d-%H%M%S}-{sha}.md").write_text(f"held {offset}\n")
         before = {p.name: p.read_bytes() for p in recs.iterdir()}
 
-        klt_dir = root / "stub-bin"
-        klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
-        write_executable(klt_dir / "iverilog", IVERILOG_STUB)
-        log = klt_dir / "calls.log"
-        env = {
-            **os.environ,
-            "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
-            "KLT": str(klt),
-            "KLT_CALL_LOG": str(log),
-            "REPO_ROOT": str(root),
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            "STUB_MODE": "ok",
-            "CROSS_CHECK_NO_REEXEC": "1",
-        }
-        proc = subprocess.run(
-            [
-                sys.executable, str(SCRIPT_DIR / "cross_check.py"),
-                "--widths", "4", "--cases", "2",
-                "--mint-record", "--author", "cli-test (issue #677)",
-            ],
-            capture_output=True, text=True, env=env,
+        proc, log = _launch_cli(
+            root, ["--mint-record", "--author", "cli-test (issue #677)"]
         )
         calls = _calls(log)
         check("taken-id CLI run: the cross-check itself ran and passed",
