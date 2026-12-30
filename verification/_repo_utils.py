@@ -286,6 +286,9 @@ def klt_error_message(stderr: str, limit: int = 600) -> str:
     return str(message)
 
 
+_MISMATCH_EXAMPLE_CAP = 5
+
+
 def read_transcript(path: Path) -> dict | None:
     """Count the per-vector JSONL transcript a cross-check run wrote.
 
@@ -295,8 +298,8 @@ def read_transcript(path: Path) -> dict | None:
     when `path` is not a file -- the caller must treat that as an incomplete
     run, never as zero mismatches. Otherwise returns `{"total": rows,
     "mismatches": rows whose got != want, "examples": the first
-    five mismatching rows, "widths": the rows grouped by the
-    `width` each reports}`.
+    `_MISMATCH_EXAMPLE_CAP` mismatching rows, "widths": the rows grouped by
+    the `width` each reports}`.
 
     `widths` is what the transcript says about the elaborated DUT (issue
     #676): one entry per distinct reported value, in first-seen order, as
@@ -319,7 +322,7 @@ def read_transcript(path: Path) -> dict | None:
             vec = json.loads(line)
             if vec["got"] != vec["want"]:
                 mismatches += 1
-                if len(examples) < 5:
+                if len(examples) < _MISMATCH_EXAMPLE_CAP:
                     examples.append(vec)
             # Grouped on the value's JSON spelling, so 4, "4", 4.0 and true
             # stay apart; "" is no value's spelling and marks a missing key.
