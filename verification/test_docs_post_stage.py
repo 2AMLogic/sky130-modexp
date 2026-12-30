@@ -77,7 +77,9 @@ asked and what became of the envelope:
     untracked but not staged -> exit 1 before any `klt`, naming that path;
 15. a staged `README.md` with a worktree-only inventory change (a blank line
     appended, `README.md` dropped from `hygiene`, or unparsable) -> exit 1
-    before any `klt`, naming the inventory.
+    before any `klt`, naming the inventory;
+16. `UV_TOOL_DIR` set, `UV_CACHE_DIR` unset, a writable default cache and a
+    missing `$TMPDIR` -> attests: no scratch directory is needed.
 
 Usage: python3 verification/test_docs_post_stage.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -506,6 +508,17 @@ def case_uvx_overrides(fx: Fixture) -> None:
           f"rc={rc!r} dirs={dirs!r} err={err!r}")
 
 
+def case_uvx_no_scratch_needed(fx: Fixture, uvx_argv: list[str]) -> None:
+    fx.stage("README.md", "stand-in README.md, edited\n")
+    tool = str(fx.repo.parent / "my-tools")
+    rc, out, err = fx.run(ambient={"UV_TOOL_DIR": tool, "TMPDIR": str(fx.tmp / "missing")})
+    rows = fx.uvx_rows()
+    check("16 given tool directory, writable default cache: an unusable $TMPDIR is not needed",
+          rc == 0 and out == f"{ENVELOPE_REL}\n" and [row["argv"] for row in rows] == [uvx_argv]
+          and [row["dirs"] for row in rows] == [{"tool": tool, "cache": str(fx.home / ".cache/uv")}],
+          f"rc={rc!r} out={out!r} rows={rows!r} err={err!r}")
+
+
 def main() -> int:
     hook = REPO_ROOT / HOOK_REL
     executable = hook.is_file() and os.access(hook, os.X_OK)
@@ -573,6 +586,7 @@ def main() -> int:
         run("inventory unreadable", case_inventory_unreadable)
         run("read-only home", case_uvx_read_only_home, uvx_argv)
         run("uv overrides", case_uvx_overrides)
+        run("no scratch needed", case_uvx_no_scratch_needed, uvx_argv)
 
     print()
     if failures:
