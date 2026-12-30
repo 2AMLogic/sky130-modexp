@@ -385,7 +385,7 @@ def success_problems(done: subprocess.CompletedProcess[str]) -> list[str]:
 
 def check_collection(
     source_root: Path,
-    probe_log: Path,
+    calls: list[str],
     done: subprocess.CompletedProcess[str],
     shard: list[str],
     staged: dict[str, dict[str, str]],
@@ -428,7 +428,6 @@ def check_collection(
             problems.append(f"copied {sorted(found)} for {corner}, wanted {wanted_metrics[corner]}")
         elif any(found[rel] != staged[corner][rel].encode("utf-8") for rel in found):
             problems.append(f"copied bytes differ from the stage files for {corner}")
-    calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     walks = [call for call in calls if call.startswith("rglob ")]
     wanted_walks = [f"rglob {STAGE_ROOT / corner}" for corner in shard]
     if walks != wanted_walks:
@@ -472,7 +471,7 @@ def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
     return problems
 
 
-def environment_problems(source_root: Path, probe_log: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
+def environment_problems(source_root: Path, calls: list[str], done: subprocess.CompletedProcess[str]) -> list[str]:
     """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
     problems: list[str] = []
     snapshot = source_root / ENVIRONMENT
@@ -493,7 +492,6 @@ def environment_problems(source_root: Path, probe_log: Path, done: subprocess.Co
         _, found, after = text.partition(logged)
         if not found or after.startswith("\n"):
             problems.append(f"{name} does not carry the snapshot as a universal newline read gives it, ended by one newline")
-    calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     opens = [call for call in calls if call.endswith(f" {ENVIRONMENT}")]
     wanted = [f"open w {ENVIRONMENT}"]
     if opens != wanted:
@@ -607,9 +605,10 @@ def main() -> int:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
             done = run_shard(source_root, corners, runs, "ok", env)
-            problems = check_collection(source_root, probe_log, done, shard, staged, failure)
+            calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
+            problems = check_collection(source_root, calls, done, shard, staged, failure)
             if reversed_subset:
-                problems += request_problems(source_root, shard, original) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", runs))
+                problems += request_problems(source_root, shard, original) + environment_problems(source_root, calls, done) + stream_problems(source_root, routing_stdout("ok", runs))
             problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         refusal_cases = [
