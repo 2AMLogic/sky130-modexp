@@ -872,11 +872,13 @@ echo "-- setup-env.sh launcher selection --"
 # the first provisioning step (pip follows it): the stub records it and fails,
 # which stops the script there. The record goes to fd 3, which check_launcher
 # joins to the captured output, so a call setup-env.sh silences with its own
-# redirections is still counted. The stub compares the call with the expected
-# one itself, so the record's first line carries the verdict even when a path
-# holds a newline. The sandbox path contains a space, so an unquoted expansion
-# of the selected interpreter cannot pass, and a backslash, so neither can a
-# mismatch report that expands it. REAL_PY is the interpreter itself, not
+# redirections is still counted, and opens with a newline, so output left on an
+# unterminated line cannot hide it. The stub compares the call with the expected
+# one itself, argument by argument, so a split path cannot pass and the record's
+# first line carries the verdict even when a path holds a newline. The sandbox
+# path contains a space, so an unquoted expansion of the selected interpreter
+# cannot pass, and a backslash, so neither can a mismatch report that expands
+# it. REAL_PY is the interpreter itself, not
 # `command -v python3`: that can be a shim whose shebang needs tools the
 # stripped PATH does not have.
 LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
@@ -898,10 +900,11 @@ case "\${1:-}" in
   --version) echo "Python $2.0"; exit 0 ;;
   -c) ${probe} ;;
 esac
-if [ "\$0 \$*" = "\${LAUNCH_EXPECT}" ]; then
-  printf '%sexpected\\n' "${LAUNCH_TRACE}" >&3
+if [ "\$#" -eq 3 ] && [ "\$0" = "\${LAUNCH_EXPECT_BIN}" ] && [ "\$1 \$2" = "-m venv" ] &&
+  [ "\$3" = "\${LAUNCH_EXPECT_DIR}" ]; then
+  printf '\\n%sexpected\\n' "${LAUNCH_TRACE}" >&3
 else
-  printf '%sunexpected: %s\\n' "${LAUNCH_TRACE}" "\$0 \$*" >&3
+  { printf '\\n%sunexpected:' "${LAUNCH_TRACE}"; printf ' [%s]' "\$0" "\$@"; printf '\\n'; } >&3
 fi
 exit 1
 EOF
@@ -917,7 +920,7 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
   out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}" HOME="${LAUNCH_SB}" \
-    LAUNCH_EXPECT="${bin}/${want} -m venv ${LAUNCH_SB}/.venv" \
+    LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${LAUNCH_SB}/.venv" \
     "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
   venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
   if [ -z "${want}" ]; then
