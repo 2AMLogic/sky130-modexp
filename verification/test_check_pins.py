@@ -100,17 +100,9 @@ def _set_script(script: str, name: str, value: str) -> str:
 Mutation = Callable[[Path], None]
 
 
-def _mut_script(fn: Callable[[str], str]) -> Mutation:
+def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
     def apply(root: Path) -> None:
-        p = root / SCRIPT_REL
-        p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
-
-    return apply
-
-
-def _mut_doc(fn: Callable[[str], str]) -> Mutation:
-    def apply(root: Path) -> None:
-        p = root / DOC_REL
+        p = root / rel
         p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
 
     return apply
@@ -132,14 +124,6 @@ def _append(s: str, text: str) -> str:
 def _eof_commented(s: str) -> str:
     """Inline-commented pin assignment as the last line, no trailing newline."""
     return s.replace(f'KLT_VERSION="{KLT_VER}"', f'KLT_VERSION="{KLT_VER}" # shared release').rstrip("\n")
-
-
-def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
-    def apply(root: Path) -> None:
-        p = root / rel
-        p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
-
-    return apply
 
 
 def _frozen_artifact(root: Path) -> None:
@@ -173,13 +157,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "CIEL_SKY130_VERSION bumped in doc table only",
-        _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(CIEL_REV, FAKE_REV))),
+        _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(CIEL_REV, FAKE_REV))),
         1,
         "CIEL_SKY130_VERSION=",
     ),
     (
         "klt install spec stale in the doc table row",
-        _mut_doc(lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
         1,
         "klayout-tools==0.7.0",
     ),
@@ -265,19 +249,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (single-quoted)",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (unquoted)",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
         1,
         "scripts/klt-pin.sh",
     ),
@@ -301,7 +285,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "cocotb spec stale in the doc table row",
-        _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", f"cocotb=={COCOTB_OLDER}"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", f"cocotb=={COCOTB_OLDER}"))),
         1,
         f"cocotb=={COCOTB_OLDER}",
     ),
@@ -343,7 +327,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION duplicated in setup-env.sh pin block",
-        _mut_script(lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
+        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
         1,
         "COCOTB_VERSION must be declared only",
     ),
@@ -351,7 +335,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: consistent re-pin of cocotb updates only cocotb-pin.sh and docs/environment.md",
         _both(
             _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_NEWER)),
-            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_NEWER))),
         ),
         0,
         None,
@@ -360,7 +344,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: pre-release-shaped cocotb pin passes (cocotb is not release-gated)",
         _both(
             _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_doc(lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(f"cocotb=={COCOTB_VER}", "cocotb==2.2.0.dev4"))),
         ),
         0,
         None,
@@ -381,20 +365,21 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
         _both(
             _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
         ),
         0,
         None,
     ),
     (
         "YOWASP_YOSYS_VERSION bumped in script only",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
         1,
         "YOWASP_YOSYS_VERSION=",
     ),
     (
         "yowasp-yosys spec stale in one table cell only",
-        _mut_doc(
+        _mut_file(
+            DOC_REL,
             lambda d: _edit_table(
                 d,
                 lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', 'pip install "yowasp-yosys==0.67.0.0.post9"'),
@@ -405,52 +390,53 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in script only",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
         1,
         "YOWASP_YOSYS_WASM_SHA256=",
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in doc only",
-        _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+        _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         1,
         "stale or unsynced pin",
     ),
     (
         "script value is a prefix of the doc value (token boundary)",
-        _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
+        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
         1,
         "YOWASP_YOSYS_VERSION=",
     ),
     (
         "required pin removed from the script's pin block",
-        _mut_script(lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _mut_file(SCRIPT_REL, lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
         1,
         "required pin CIEL_VERSION",
     ),
     (
         "pin block marker missing from script",
-        _mut_script(lambda s: s.replace("# --- pinned versions", "# --- versions")),
+        _mut_file(SCRIPT_REL, lambda s: s.replace("# --- pinned versions", "# --- versions")),
         2,
         "pinned versions",
     ),
     (
         "'## Pinned versions' section missing from doc",
-        _mut_doc(lambda d: d.replace("## Pinned versions", "## Versions")),
+        _mut_file(DOC_REL, lambda d: d.replace("## Pinned versions", "## Versions")),
         2,
         "Pinned versions",
     ),
     (
         "positive: consistent re-pin of every hash pin passes",
         _both(
-            _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+            _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         ),
         0,
         None,
     ),
     (
         "positive: externally pinned row (T1 tier checklist) is exempt from the reverse check",
-        _mut_doc(
+        _mut_file(
+            DOC_REL,
             lambda d: _edit_row(
                 d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{40}", "a" * 40, ln)
             )
@@ -460,7 +446,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "positive: rationale prose naming an old pin is out of scope",
-        _mut_doc(lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
+        _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
         0,
         None,
     ),
@@ -468,8 +454,8 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "positive: frozen artifact restating a pin may diverge after a re-pin",
         _both(
             _frozen_artifact,
-            _mut_script(lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
-            _mut_doc(lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
+            _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_WASM_SHA256", FAKE_SHA)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(YW_SHA, FAKE_SHA))),
         ),
         0,
         None,
