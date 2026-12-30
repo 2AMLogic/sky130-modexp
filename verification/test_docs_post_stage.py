@@ -281,14 +281,6 @@ class Fixture:
         return self._log(self.uvx_dirs_log)
 
 
-def case(name: str, hygiene: list[str], klt_ver: str, body) -> None:
-    with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
-        try:
-            body(Fixture(Path(td).resolve(), hygiene, klt_ver))
-        except Exception:
-            check(f"{name}: no exception", False, traceback.format_exc(limit=3))
-
-
 def case_nothing_staged(fx: Fixture) -> None:
     rc, out, _ = fx.run(klt=fx.stub_klt)
     check("1 nothing staged: exit 0", rc == 0, f"rc={rc!r}")
@@ -518,7 +510,11 @@ def main() -> int:
     other = next((p for p in hygiene if p != "README.md"), "LICENSE")
 
     def run(name: str, body, *extra) -> None:
-        case(name, hygiene, klt_ver, lambda fx: body(fx, *extra))
+        with tempfile.TemporaryDirectory(prefix="docs-post-stage-") as td:
+            try:
+                body(Fixture(Path(td).resolve(), hygiene, klt_ver), *extra)
+            except Exception:
+                check(f"{name}: no exception", False, traceback.format_exc(limit=3))
 
     run("nothing staged", case_nothing_staged)
     run("WORK_LOG.md staged", case_work_log_staged)
