@@ -13,6 +13,76 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-31
 
+- **PR #1717**: test: centralize t.manifest.json writer in artifact checker self-test
+- **PR #1722**: test: reuse the one-row transcript for the gate-level relative-path control
+- **PR #1716**: Convert the artifact-store test stub path once
+- **PR #1715**: Share the four repeated Git commit steps in the artifact-manifest self-test
+- **PR #1720**: Share the stub-klt log and env setup across two repo-utils self-tests
+- **PR #1721**: Reuse the prepared JSON document in equivalence runs
+- **PR #1713**: Reuse the selected corner list in the fleet shard runner
+- **PR #1719**: Check the default DUT driver digest on the accepted CLI mint
+- **PR #1718**: Remove the fixed stale release from the YoWASP guide test
+- **PR #1714**: Reset OpenRCX self-test stub logs in the launch helper
+- **PR #1706**: Record PDK provisioning success once in setup-env.sh
+- **PR #1697**: Use insertion-ordered dictionaries in the SPICE converter
+- **PR #1701**: test: reuse the empty test root for KLT fallback probes
+- **PR #1693**: Share pin reader selection between fleet staging and its self-test
+- **PR #1696**: test: derive the fleet stub deck path from the selected fixture override
+- **PR #1699**: Resolve the PDK variant once in the OpenROAD Docker wrapper
+- **PR #1695**: Stage the netlist through the fleet payload copy loop
+- **PR #1691**: test: read the syntax-error fixture's final line directly from Bash
+- **PR #1694**: Include the Loom runner fixture in npm lint:checks
+- **PR #1690**: test: keep execute permissions from fixture copies and rewrites
+- **PR #1692**: test: remove SIGPIPE-prone pipelines from help assertions
+- **PR #1664**: Use the shared KLT pin reader in the fleet stager self-test
+- **PR #1677**: test: unlink the missing provenance input in the record-linter fixture
+- **PR #1668**: refactor: inline single-use _first_cell helper in check_pins
+- **PR #1665**: test: share the Git fault launch setup across phases G and K
+- **PR #1676**: test: write the long OpenRCX pin file once
+- **PR #1666**: fix: reject a CRLF KLT pin in both equivalence runners
+- **PR #1670**: test: drop duplicate Bash syntax checks from the OpenRCX self-test
+- **PR #1663**: test: reuse the accepted TMPDIR run for the failed-setup probe regression
+- **PR #1667**: Resolve the design-env fixture interpreter once
+- **PR #1669**: test: use one fixture checkout for both REPO_ROOT import tests
+- **PR #1662**: Pass YoWASP probe stub output through the environment
+- **PR #1673**: Keep control-site fixture paths as Path until the RTL equivalence CLI boundary
+- **PR #1671**: test: drop redundant stub directory creation in three self-tests
+- **PR #1672**: test: give run_base_case one filename for both commits
+- **Issue #1704** (closed): Centralize the t.manifest.json writer for artifact checker tests
+- **Issue #1711** (closed): Reuse the one-row transcript for the gate-level relative-path control
+- **Issue #1710** (closed): Convert the artifact-store test stub path once
+- **Issue #1705** (closed): Share the four repeated Git commit steps in the artifact-manifest self-test
+- **Issue #1707** (closed): Share the fresh KLT stub log and environment setup across two repo-utils self-tests
+- **Issue #1712** (closed): Reuse the prepared JSON document in equivalence runs
+- **Issue #1702** (closed): Reuse the selected corner list in the fleet shard runner
+- **Issue #1708** (closed): Check the default DUT driver digest on the accepted CLI mint
+- **Issue #1709** (closed): Remove the fixed stale release from the YoWASP guide test
+- **Issue #1703** (closed): Reset OpenRCX self-test stub logs in the launch helper
+- **Issue #1700** (closed): Record PDK provisioning success once in setup-env.sh
+- **Issue #1689** (closed): Use insertion-ordered dictionaries in the SPICE converter
+- **Issue #1686** (closed): Reuse the empty test root for KLT fallback probes
+- **Issue #1687** (closed): Share pin reader selection between fleet staging and its self-test
+- **Issue #1684** (closed): Set the fleet test stub deck path after selecting the fixture override
+- **Issue #1685** (closed): Resolve the PDK variant once in the OpenROAD Docker wrapper
+- **Issue #1683** (closed): Stage the netlist through the fleet payload copy loop
+- **Issue #1688** (closed): Read the syntax-error fixture’s final line directly from Bash
+- **Issue #1679** (closed): Include the Loom runner fixture in npm lint:checks
+- **Issue #1680** (closed): Keep execute permissions from fixture copies and rewrites
+- **Issue #1682** (closed): Remove SIGPIPE-prone pipelines from help assertions
+- **Issue #1659** (closed): Use the shared KLT pin reader in the fleet stager self-test
+- **Issue #1674** (closed): Unlink the missing provenance input in the record-linter fixture
+- **Issue #1653** (closed): Inline the single-use _first_cell helper in check_pins
+- **Issue #1658** (closed): Share the Git fault launch setup across discovery fixture phases G and K
+- **Issue #1675** (closed): Stop rewriting 100,000 OpenRCX pin assignments
+- **Issue #1647** (closed): Apply the byte-preserving KLT pin reader to both equivalence runners
+- **Issue #1656** (closed): Drop the duplicate Bash syntax checks from the OpenRCX self-test
+- **Issue #1654** (closed): Reuse the accepted TMPDIR run to test failed mutation fixture setup
+- **Issue #1655** (closed): Resolve the design-env fixture interpreter once
+- **Issue #1651** (closed): Use one vendored-helper checkout for both REPO_ROOT import tests
+- **Issue #1649** (closed): Pass YoWASP probe stub output through the environment
+- **Issue #1657** (closed): Keep control-site fixture paths as Path until the RTL equivalence CLI boundary
+- **Issue #1652** (closed): Remove redundant stub directory creation in three verification self-tests
+- **Issue #1661** (closed): Give run_base_case one filename for both commits
 - **PR #1643**: Commit tracked record-lint edits by path
 - **PR #1646**: Drop two commits from the clean artifact fallback test
 - **PR #1650**: Check the OpenROAD mount override in the mixed-SPEF self-test
