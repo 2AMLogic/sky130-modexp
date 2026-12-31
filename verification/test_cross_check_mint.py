@@ -130,9 +130,10 @@ _seed: Path
 
 
 def _init_repo(root: Path) -> None:
-    """Make `root` a private copy of the seed, `.git` included: its own
-    worktree, index and `HEAD`, so nothing a case does reaches another."""
-    shutil.copytree(_seed, root, symlinks=True, dirs_exist_ok=True)
+    """Create `root` as a private copy of the seed, `.git` included: its own
+    worktree, index and `HEAD`, so nothing a case does reaches another.
+    `root` must not already exist."""
+    shutil.copytree(_seed, root, symlinks=True)
 
 
 def _summaries(root: Path) -> list[dict]:
@@ -176,7 +177,7 @@ def _store_checkout(stub: str):
     """Yield `(root, klt)`: a fresh temporary copy of the seed with `stub`
     installed as its store-only `klt`, removed on exit."""
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "repo"
         _init_repo(root)
         yield root, write_executable(root / "stub-bin" / "klt", stub)
 
@@ -610,7 +611,7 @@ def test_mint_pins_shared_dut_driver() -> None:
     only have come from that checkout's file at that path.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "repo"
         _init_repo(root)
         git = ["git", "-C", str(root)]
         (root / "verification").mkdir()
@@ -740,7 +741,6 @@ def test_cli_mints_repeated_supersedes() -> None:
     `$PATH` offers first."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
-        root.mkdir()
         _init_repo(root)
         prior_a = "20260101-000000-aaa1111"
         prior_b = "20260101-000000-bbb2222"
@@ -884,7 +884,6 @@ def _fresh_repo_cli(
     is refused (issue #677).
     """
     root = tmp / name
-    root.mkdir()
     _init_repo(root)
     proc, log = _launch_cli(root, args, extra_env, cases=cases, widths=widths)
     return proc, root, log
@@ -1126,7 +1125,6 @@ def test_cli_reports_taken_record_id() -> None:
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
-        root.mkdir()
         _init_repo(root)
         sha = _head_revision(root)[:7]
         recs = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
