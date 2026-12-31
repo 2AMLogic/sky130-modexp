@@ -1215,7 +1215,47 @@ def check_list_separator_search_stops_at_first_miss(repo: Path) -> list[str]:
     return problems
 
 
+def check_unmerged_record_linted_once(repo: Path) -> list[str]:
+    """A record left unmerged in the index is listed by git once per stage;
+    it must still be counted and diagnosed once, and the append-only check
+    must still run."""
+    rid = "20260102-000000-abc1234"
+    _write_record(repo, rid, None, omit_field="Claim")
+    path = record_path(repo, "demo", rid).relative_to(repo).as_posix()
+    blob = _git(repo, "hash-object", "-w", path).strip()
+    subprocess.run(
+        ["git", "update-index", "--index-info"],
+        cwd=repo,
+        input="".join(f"100644 {blob} {stage}\t{path}\n" for stage in (1, 2, 3)),
+        text=True,
+        check=True,
+    )
+
+    problems = []
+    staged = _git(repo, "ls-files", "--", path).splitlines()
+    if staged != [path] * 3:
+        problems.append(f"fixture is not unmerged: ls-files gave {staged}")
+    exit_code, output = run_linter(repo)
+    if exit_code != 1:
+        problems.append(f"exit {exit_code}, expected 1: {output.strip()}")
+    for substring in (
+        "== linting 2 record(s) ==",
+        "== append-only check ==",
+        "FAIL: 1 record-lint error(s)",
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
+    for substring in (f"FAIL: {path}", "missing required field bullet `- **Claim**:`"):
+        if output.count(substring) != 1:
+            problems.append(f"{substring!r} appears {output.count(substring)} times")
+    return problems
+
+
 EXTRA_CHECKS = [
+    (
+        "a record unmerged in the index is linted once",
+        check_unmerged_record_linted_once,
+    ),
     (
         "the list-separator search stops at a field's first miss",
         check_list_separator_search_stops_at_first_miss,
