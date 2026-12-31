@@ -81,6 +81,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -420,6 +421,33 @@ def test_all_killed_exits_0() -> None:
                   out[:1200])
             check(f"{label}: the exhaustive leg keeps its own label",
                   sweep_kill in out, out[:1200])
+
+
+def test_edit_after_the_opening_read_is_detected() -> None:
+    """The starting digest names the bytes the run was built from, so an edit
+    landing right after they are read fails the final disk check."""
+    real_read_bytes = Path.read_bytes
+    with fixture() as fx:
+        edited = []
+
+        def read_then_edit(path):
+            data = real_read_bytes(path)
+            if path == fx.rtl and not edited:
+                edited.append(path)
+                path.write_bytes(data + b"\n")
+            return data
+
+        with mock.patch.object(Path, "read_bytes", read_then_edit):
+            rc, out = fx.run(ARGS, (KILL_BOTH,))
+        started = f"sha256:{hashlib.sha256(fx.rtl_bytes).hexdigest()}"
+        ended = f"sha256:{hashlib.sha256(real_read_bytes(fx.rtl)).hexdigest()}"
+        check("edit after read: the temporary RTL was edited", edited == [fx.rtl], str(edited))
+        check("edit after read: exit 1", rc == 1, out[-600:])
+        check("edit after read: the banner identifies the bytes that were read",
+              f"({started})" in out, out[:1200])
+        check("edit after read: the change is reported with both digests",
+              f"changed during the run ({started} -> {ended})" in out, out[-600:])
+        check("edit after read: RESULT: FAIL", "RESULT: FAIL" in out, out[-300:])
 
 
 def test_survivor_exits_1_and_keeps_evidence() -> None:
@@ -947,6 +975,7 @@ def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
     test_committed_table_applies_to_committed_rtl()
     test_all_killed_exits_0()
+    test_edit_after_the_opening_read_is_detected()
     test_survivor_exits_1_and_keeps_evidence()
     test_documented_equivalent_exits_0()
     test_refuted_equivalence_exits_1()

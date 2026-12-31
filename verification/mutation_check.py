@@ -18,6 +18,7 @@ resolve a survivor.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -531,7 +532,9 @@ def main(
         shown = rtl_source
     pristine = rtl_source.read_bytes()
     source = pristine.decode("utf-8")
-    sha_before = sha256_of(rtl_source)
+    # Hash the snapshot itself: a second read could name other bytes than the
+    # ones the baseline and the mutants are built from.
+    sha_before = f"sha256:{hashlib.sha256(pristine).hexdigest()}"
 
     problems = table_problems(source, mutants, where=str(shown))
     selected = mutants
