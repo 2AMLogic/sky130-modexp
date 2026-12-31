@@ -23,7 +23,6 @@ anywhere by this module.
 
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import subprocess
@@ -93,7 +92,7 @@ def store_files(
         # One read: the bytes checked are the bytes published. The checker
         # gets them as text mode would read them (universal newlines).
         payload = work.read_bytes()
-        text = io.TextIOWrapper(io.BytesIO(payload), encoding="utf-8").read()
+        text = payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         errors, stored = check_manifest(text)
         if errors:
             raise ArtifactStoreError(
