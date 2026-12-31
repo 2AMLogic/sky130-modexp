@@ -138,6 +138,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from unittest.mock import patch
 
 from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
@@ -790,16 +791,16 @@ def plain_base() -> Iterator[Path]:
     be small."""
     for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
-            base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
+            # Strict: a symlink loop or a missing component must fall back.
+            parent = Path(os.path.realpath(candidate, strict=True))
+            if shlex.quote(str(parent)) != str(parent):
+                continue
+            scratch = tempfile.TemporaryDirectory(prefix="par-corners-plain-", dir=parent, ignore_cleanup_errors=True)
         except OSError:
             continue
-        if shlex.quote(str(base)) == str(base):
-            try:
-                yield base
-            finally:
-                shutil.rmtree(base, ignore_errors=True)
-            return
-        shutil.rmtree(base, ignore_errors=True)
+        with scratch as base:
+            yield Path(base)
+        return
     raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
@@ -955,6 +956,16 @@ def main() -> int:
                 )
             else:
                 check(f"a hand-written command that {defect} is accepted", not found, " / ".join(found))
+
+        # `plain_base()` passes over a first candidate the OS cannot traverse,
+        # even where lexical resolution would name a usable directory.
+        valid = plain_root / "valid"
+        valid.mkdir()
+        for name, target in (("loop", "loop"), ("broken", "absent/../valid")):
+            link = plain_root / name
+            link.symlink_to(target)
+            with patch(f"{__name__}.REPO_ROOT", link), plain_base() as base:
+                check(f"the scratch directory falls back past a {name} symlink", base.parent not in (link, valid), str(base))
     total = checks_run
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0
