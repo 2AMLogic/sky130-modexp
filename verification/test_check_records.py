@@ -90,73 +90,6 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
-def make_record(
-    record_id: str,
-    experiment: str,
-    *,
-    inputs: list[tuple[str, str]],
-    supersedes: object = None,
-    supersedes_bullet: str | None = None,
-    omit_field: str | None = None,
-    omit_provenance_key: str | None = None,
-) -> str:
-    """Render a record that satisfies the convention in
-    `verification/README.md`, optionally omitting one required prose field
-    so a negative case can be built from it. `supersedes_bullet` overrides
-    the **Supersedes** bullet's text so the bullet-vs-meta cross-check can
-    be driven with divergent halves (by default the bullet is rendered from
-    `supersedes` and agrees with it)."""
-    meta = {
-        "record_id": record_id,
-        "experiment": experiment,
-        "supersedes": supersedes,
-        "git_revision": "0" * 40,
-        "provenance": {
-            "klt_version": "0.0.0-selftest",
-            "pdk": {"name": "n/a", "version": "n/a"},
-            "deck": {"content_hash": "n/a"},
-            "inputs": [
-                {"path": path, "content_hash": content_hash}
-                for path, content_hash in inputs
-            ],
-        },
-    }
-    if omit_provenance_key is not None:
-        meta["provenance"].pop(omit_provenance_key)
-    fields = [
-        ("Record ID", record_id),
-        ("Claim", "`docs/baseline.md#the-measurement` -- fixture claim"),
-        ("Design provenance", "rtl (`rtl/dut.v` @ `" + "0" * 40 + "`)"),
-        ("Run configuration", "fixture run, no real simulator invoked"),
-        ("Statistical convention", "N/A (fixture)"),
-        ("Result", "**Overall: PASS** (fixture)"),
-        ("klt provenance", "klt 0.0.0-selftest; PDK: n/a; deck content_hash: n/a"),
-        ("Links", "Design under test: `rtl/dut.v`"),
-        ("Timestamp / author", "2026-01-01T00:00:00Z, selftest"),
-        (
-            "Supersedes",
-            supersedes_bullet
-            if supersedes_bullet is not None
-            else (
-                ", ".join(str(x) for x in supersedes)
-                if isinstance(supersedes, list) and supersedes
-                else (supersedes or "none")
-            ),
-        ),
-    ]
-    bullets = "\n".join(
-        f"- **{name}**: {value}" for name, value in fields if name != omit_field
-    )
-    return (
-        "<!-- record-meta\n"
-        + json.dumps(meta, indent=2)
-        + "\n-->\n\n"
-        + f"# Record {record_id}\n\n"
-        + bullets
-        + "\n"
-    )
-
-
 def build_fixture_repo(tmp: Path) -> Path:
     """A minimal repo with one valid record committed, and `BASE_REF`
     pointing at that commit so the append-only check has a base to diff.
@@ -390,14 +323,65 @@ def _write_record(
     rtl: str = DUMMY_RTL,
     corrupt=None,
     experiment: str = "demo",
-    **kwargs,
+    *,
+    supersedes_bullet: str | None = None,
+    omit_field: str | None = None,
+    omit_provenance_key: str | None = None,
 ) -> None:
     """Write a fresh record under `experiment` (its records directory is
-    created if needed) without staging it; `corrupt` optionally rewrites its
-    text first, to produce malformed metadata on purpose."""
-    text = make_record(
-        rid, experiment, inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
-        **kwargs,
+    created if needed) without staging it. The record satisfies the
+    convention in `verification/README.md` unless a negative case asks
+    otherwise: `omit_field` drops one required prose field,
+    `omit_provenance_key` drops one provenance key, and `corrupt` rewrites
+    the final text, to produce malformed metadata on purpose.
+    `supersedes_bullet` overrides the **Supersedes** bullet's text so the
+    bullet-vs-meta cross-check can be driven with divergent halves (by
+    default the bullet is rendered from `supersedes` and agrees with it)."""
+    meta = {
+        "record_id": rid,
+        "experiment": experiment,
+        "supersedes": supersedes,
+        "git_revision": "0" * 40,
+        "provenance": {
+            "klt_version": "0.0.0-selftest",
+            "pdk": {"name": "n/a", "version": "n/a"},
+            "deck": {"content_hash": "n/a"},
+            "inputs": [{"path": "rtl/dut.v", "content_hash": _sha256_text(rtl)}],
+        },
+    }
+    if omit_provenance_key is not None:
+        meta["provenance"].pop(omit_provenance_key)
+    fields = [
+        ("Record ID", rid),
+        ("Claim", "`docs/baseline.md#the-measurement` -- fixture claim"),
+        ("Design provenance", "rtl (`rtl/dut.v` @ `" + "0" * 40 + "`)"),
+        ("Run configuration", "fixture run, no real simulator invoked"),
+        ("Statistical convention", "N/A (fixture)"),
+        ("Result", "**Overall: PASS** (fixture)"),
+        ("klt provenance", "klt 0.0.0-selftest; PDK: n/a; deck content_hash: n/a"),
+        ("Links", "Design under test: `rtl/dut.v`"),
+        ("Timestamp / author", "2026-01-01T00:00:00Z, selftest"),
+        (
+            "Supersedes",
+            supersedes_bullet
+            if supersedes_bullet is not None
+            else (
+                ", ".join(str(x) for x in supersedes)
+                if isinstance(supersedes, list) and supersedes
+                else (supersedes or "none")
+            ),
+        ),
+    ]
+    bullets = "\n".join(
+        f"- **{name}**: {value}" for name, value in fields if name != omit_field
+    )
+    text = (
+        "<!-- record-meta\n"
+        + json.dumps(meta, indent=2)
+        + "\n-->\n\n"
+        + f"# Record {rid}\n\n"
+        + bullets
+        + "\n"
     )
     path = record_path(repo, experiment, rid)
     path.parent.mkdir(parents=True, exist_ok=True)
