@@ -55,6 +55,8 @@
 #   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
 #      inherited one, exported empty included, still does (issue #842), and a
 #      failed lookup exits 1 as not a git work tree with nothing run
+#   L. an unmerged path, listed by Git once per index stage, runs once, in its
+#      place among the others (issue #1756)
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -300,6 +302,35 @@ for inherited in "$SANDBOX" ""; do
     assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
     assert_not_contains "(be) ...and with $label nothing ran" "RAN hidden" "$out"
 done
+
+# ---------------------------------------------------------------------------
+echo "(L) an unmerged path runs once"
+new_sandbox unmerged
+guarded verification/test_aaa_first.py first
+guarded "verification/test_bbb un merged.py" unmerged
+guarded verification/test_ccc_last.py last
+git -C "$SANDBOX" add -f -- verification
+# Replace the middle path's stage-0 entry with stages 1, 2 and 3. The all-zero
+# mode line drops stage 0; the working-tree file is left as it is.
+middle="verification/test_bbb un merged.py"
+blob="$(git -C "$SANDBOX" hash-object -w -- "$middle")"
+{
+    printf '0 %040d\t%s\n' 0 "$middle"
+    for stage in 1 2 3; do
+        printf '100644 %s %s\t%s\n' "$blob" "$stage" "$middle"
+    done
+} | git -C "$SANDBOX" update-index --index-info
+assert_eq "(bf) the fixture's index lists the unmerged path three times" 3 \
+    "$(git -C "$SANDBOX" ls-files -- "$middle" | wc -l | tr -d ' ')"
+run_runner
+assert_eq "(bg) exit 0" 0 "$rc"
+assert_eq "(bh) each file is launched once, the unmerged one in its place" \
+    "== python3 verification/test_aaa_first.py
+RAN first
+== python3 $middle
+RAN unmerged
+== python3 verification/test_ccc_last.py
+RAN last" "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks
