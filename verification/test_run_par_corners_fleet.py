@@ -148,6 +148,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -481,7 +482,7 @@ def environment_problems(source_root: Path, calls: list[str], done: subprocess.C
     for wanted, label in wanted_raw:
         if wanted.encode("utf-8") not in raw:
             problems.append(f"the snapshot does not hold {label} raw: {raw[-200:]!r}")
-    logged = snapshot.read_text(encoding="utf-8").rstrip("\n") + "\n"
+    logged = io.StringIO(raw.decode("utf-8"), newline=None).read().rstrip("\n") + "\n"
     for name, text in (("stdout", done.stdout), ("run.log", log.decode("utf-8"))):
         _, found, after = text.partition(logged)
         if not found or after.startswith("\n"):
