@@ -317,14 +317,14 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     return errors, notes
 
 
-def main(argv: list[str] | None = None) -> int:
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--repo-root",
         type=Path,
         help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
     )
-    args = ap.parse_args(argv)
+    args = ap.parse_args()
     root = args.repo_root
     if root is None:
         root = find_repo_root(strict=False)
