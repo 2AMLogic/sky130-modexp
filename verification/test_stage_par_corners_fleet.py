@@ -550,21 +550,18 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     elif case.klt == "none":
         install_klt(venv_klt, executable=False)
     elif case.klt in ("stale-abs", "stale-bare", "stale-empty"):
-        stale = case_dir / "stale" / "klt"
+        # An empty `$PATH` entry selects the working directory, the checkout.
+        stale = (checkout if case.klt == "stale-empty" else case_dir / "stale") / "klt"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("#!/no/such/interpreter\n", encoding="utf-8")
         stale.chmod(0o755)
-        good = install_klt(case_dir / "good" / "klt", marker=case_dir / "second-candidate-ran")
         if case.klt == "stale-abs":
             override = str(stale)
         else:
+            good = install_klt(case_dir / "good" / "klt", marker=case_dir / "second-candidate-ran")
             override = "klt"
-            if case.klt == "stale-bare":
-                env["PATH"] = f"{stale.parent}{os.pathsep}{good.parent}"
-            else:
-                # `.` selects the working directory (the checkout), where the stale launcher sits.
-                shutil.copy2(stale, checkout / "klt")
-                env["PATH"] = f"{os.pathsep}{good.parent}"
+            first = "" if case.klt == "stale-empty" else str(stale.parent)
+            env["PATH"] = f"{first}{os.pathsep}{good.parent}"
     elif case.klt in ("symlink-abs", "symlink-bare"):
         # `tools/current` -> `../versions/selected/bin`, so `tools/current/..` is
         # `versions/selected` to the OS but `tools` once `..` is collapsed
