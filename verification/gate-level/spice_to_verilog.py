@@ -454,8 +454,7 @@ class Conversion:
         return out
 
     # -- emission ----------------------------------------------------------
-    def to_verilog(self, header_lines) -> str:
-        ports = self.ports()
+    def to_verilog(self, header_lines, ports) -> str:
         port_names = {name for _d, name, _m, _l in ports}
 
         # Nets needing a `wire` declaration: every signal net that is not a
@@ -654,7 +653,8 @@ def main(argv=None) -> int:
             "see verification/gate-level/README.md for the full scope statement.",
         ]
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(conv.to_verilog(header))
+    ports = conv.ports()  # appends to conv.problems: call once, before the snapshot
+    args.output.write_text(conv.to_verilog(header, ports))
 
     problems = pin_set_errors + conv.problems + report_errors
     print(
@@ -664,8 +664,8 @@ def main(argv=None) -> int:
         f"{len(conv.signal_nets)} signal nets, "
         f"{len(conv.power_nets)} power-pin nets"
     )
-    outs = [p for p in conv.ports() if p[0] == "output"]
-    ins = [p for p in conv.ports() if p[0] == "input"]
+    outs = [p for p in ports if p[0] == "output"]
+    ins = [p for p in ports if p[0] == "input"]
     print(f"  ports: {len(ins)} input, {len(outs)} output (directions derived from LEF)")
     if conv.top_power_pins:
         print(
