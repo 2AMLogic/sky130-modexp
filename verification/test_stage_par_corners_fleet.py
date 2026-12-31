@@ -471,13 +471,14 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     files = ["SOURCES", ".config/options.json", tech]
     files += [f"{lib}/{view}/{CELL_LIBRARY}.{view}" for view in ("lef", "techlef", "gds")]
     files += [f"{lib}/lib/{CELL_LIBRARY}__{corner}.lib" for corner in CORNERS]
-    for rel in files:
+    deck = {rel: f"stub {rel}\n".encode() for rel in files}
+    for rel, content in deck.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"stub {rel}\n", encoding="utf-8")
+        path.write_bytes(content)
     (root / links[0]).symlink_to(Path(tech).name)
     os.link(root / tech, root / links[1])
-    return {rel: f"stub {rel}\n".encode() for rel in files} | {rel: f"stub {tech}\n".encode() for rel in links}
+    return deck | {rel: deck[tech] for rel in links}
 
 
 def install_klt(path: Path, *, executable: bool = True, marker: Path | None = None) -> Path:
