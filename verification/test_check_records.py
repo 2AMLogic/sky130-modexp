@@ -652,6 +652,9 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
     _git(repo, "update-ref", BASE_REF, "HEAD")
+    # The linter honours this setting; pin it so the rename case is exercised
+    # whatever the user's global config says.
+    _git(repo, "config", "diff.renames", "true")
 
     (artifacts / "moved").rename(artifacts / "moved-to")
     for name in ("result", "result "):
@@ -661,20 +664,23 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
 
 
-def case_edited_non_utf8_pathname(repo: Path) -> None:
-    """An edit to an artifact whose name is not valid UTF-8 still produces the
-    violation diagnostic (PR #1457 merge-risk hold)."""
+def case_edited_unusual_pathnames(repo: Path) -> None:
+    """Edits to artifacts whose names could collide or split once decoded and
+    printed: each gets its own one-line, ASCII diagnostic (PR #1457 reviews)."""
     artifacts = repo / "verification" / "records" / "demo" / "artifacts"
     artifacts.mkdir(parents=True)
-    artifact = artifacts / os.fsdecode(b"result-\xff")
-    artifact.write_text("before\n", encoding="utf-8")
+    names = (b"byte-\xff", b"byte-\\xff", b"end-\r", b"end-\n", "caf\u00e9".encode())
+    paths = [artifacts / os.fsdecode(name) for name in names]
+    for path in paths:
+        path.write_text("before\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifact")
+    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
     _git(repo, "update-ref", BASE_REF, "HEAD")
 
-    artifact.write_text("after\n", encoding="utf-8")
+    for path in paths:
+        path.write_text("after\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: edit artifact")
+    _git(repo, "commit", "--quiet", "-m", "fixture: edit artifacts")
 
 
 CASES = [
@@ -734,12 +740,21 @@ CASES = [
         ),
     ),
     (
-        "non-UTF-8 pathname is reported, not a decode crash (append-only)",
-        case_edited_non_utf8_pathname,
+        "unusual pathnames are reported distinctly, one line each (append-only)",
+        case_edited_unusual_pathnames,
         1,
         (
-            "`M` on verification/records/demo/artifacts/result-\\xff relative to",
-            "FAIL: 1 record-lint error(s)",
+            *(
+                f'`M` on "verification/records/demo/artifacts/{quoted}" relative to'
+                for quoted in (
+                    r"byte-\377",
+                    r"byte-\\xff",
+                    r"end-\r",
+                    r"end-\n",
+                    r"caf\303\251",
+                )
+            ),
+            "FAIL: 5 record-lint error(s)",
         ),
     ),
     (

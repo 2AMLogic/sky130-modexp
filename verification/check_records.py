@@ -430,14 +430,16 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         failure = f"could not resolve base ref `{base_ref}`"
         merge_base = run_git("merge-base", base_ref, "HEAD")
         failure = "`git diff` failed"
-        # Not `run_git`: with `-z`, pathnames are raw bytes, which need not be
-        # UTF-8, and nothing may be stripped from the last one.
+        # Not `run_git`: its `strip()` would eat a last pathname's trailing
+        # spaces. Git's own quoting keeps each path on one ASCII line and
+        # distinct names distinct (newlines, non-UTF-8 bytes, ...).
         diff = subprocess.run(
             [
                 "git",
+                "-c",
+                "core.quotePath=true",
                 "diff",
                 "--name-status",
-                "-z",
                 "--diff-filter=a",  # lowercase excludes pure additions -- allowed
                 merge_base,
                 "HEAD",
@@ -446,9 +448,8 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
             ],
             cwd=REPO_ROOT,
             capture_output=True,
+            text=True,
             check=True,
-            encoding="utf-8",
-            errors="backslashreplace",  # keeps the diagnostic printable
         ).stdout
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
@@ -459,12 +460,8 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         return []
 
     errors = []
-    fields = iter(diff.split("\0"))
-    for status in fields:
-        if not status:
-            continue
-        # A rename or copy entry carries two paths, every other status one.
-        paths = [next(fields) for _ in range(2 if status[0] in "RC" else 1)]
+    for line in diff.splitlines():
+        status, *paths = line.split("\t")
         errors.append(
             f"append-only violation: `{status}` on {', '.join(paths)} "
             f"relative to {base_ref} -- records/artifacts must only be added"
