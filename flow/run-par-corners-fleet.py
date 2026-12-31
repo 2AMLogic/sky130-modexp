@@ -173,7 +173,8 @@ def main(argv: list[str]) -> int:
         raise SystemExit(__doc__)
     OUT.mkdir(parents=True, exist_ok=True)
     shard = json.loads(REQUEST.read_text(encoding="utf-8"))
-    shard["pdk"]["rebuild_corners"] = select_corners(shard["pdk"]["rebuild_corners"], corners)
+    shard_corners = select_corners(shard["pdk"]["rebuild_corners"], corners)
+    shard["pdk"]["rebuild_corners"] = shard_corners
     SHARD_REQUEST.write_text(json.dumps(shard, indent=2) + "\n", encoding="utf-8")
     shutil.copy2(SHARD_REQUEST, OUT / SHARD_REQUEST.name)
     shutil.copy2(REQUEST, OUT / REQUEST.name)
@@ -212,7 +213,7 @@ def main(argv: list[str]) -> int:
     elapsed = time.monotonic() - started
     say(f"place-and-route rc={rc} elapsed_s={elapsed:.0f}")
 
-    collect(shard["pdk"]["rebuild_corners"])
+    collect(shard_corners)
 
     try:
         report = json.loads((OUT / "corner-rebuild-output.json").read_text(encoding="utf-8"))
@@ -221,7 +222,7 @@ def main(argv: list[str]) -> int:
         return rc or 1
     runs = report.get("corner_runs") or []
     reached = {run_.get("corner"): run_.get("stage_reached") for run_ in runs}
-    expected = {corner: "route" for corner in shard["pdk"]["rebuild_corners"]}
+    expected = {corner: "route" for corner in shard_corners}
     say(f"status={report.get('status')} stage_reached={reached}")
     ok = report.get("status") == "ok" and len(runs) == len(corners) and reached == expected
     say("SHARD OK: every corner reached route" if ok else "SHARD FAILED")
