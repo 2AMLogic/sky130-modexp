@@ -142,7 +142,7 @@ from unittest.mock import patch
 
 from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
-from check_pins import ParseError, parse_pin_block, parse_pin_file
+from check_pins import ParseError, parse_pin_block, read_pin_file
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -235,11 +235,13 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def _pin(name: str, rel: Path) -> str:
-    """The committed pin, read with the lint's own parsers so an indented or
+    """The committed pin, read with the lint's own readers so an indented or
     commented assignment the lint accepts is a fixture this test can build."""
-    text = (REPO_ROOT / rel).read_text(encoding="utf-8")
     try:
-        value = parse_pin_file(text, rel, name) if rel == KLT_PIN_REL else parse_pin_block(text).get(name)
+        if rel == KLT_PIN_REL:
+            value = read_pin_file(REPO_ROOT, rel, name)
+        else:
+            value = parse_pin_block((REPO_ROOT / rel).read_text(encoding="utf-8")).get(name)
     except ParseError as exc:
         raise RuntimeError(f"{exc}; self-test fixture cannot be built") from exc
     if not value:
