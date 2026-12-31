@@ -96,16 +96,11 @@ FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
 
-def _table_span(doc: str) -> tuple[int, int]:
+def _edit_table(doc: str, fn: Callable[[str], str]) -> str:
     start = doc.index("## Pinned versions")
     table = doc.index("\n|", start)
     end = doc.index("\n\n", table)
-    return start, end
-
-
-def _edit_table(doc: str, fn: Callable[[str], str]) -> str:
-    s, e = _table_span(doc)
-    return doc[:s] + fn(doc[s:e]) + doc[e:]
+    return doc[:start] + fn(doc[start:end]) + doc[end:]
 
 
 def _edit_row(doc: str, row_prefix: str, fn: Callable[[str], str]) -> str:
