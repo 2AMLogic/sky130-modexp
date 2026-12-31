@@ -128,6 +128,11 @@ def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
     return apply
 
 
+def _remove_assignment(rel: Path, name: str) -> Mutation:
+    """Remove *name*'s whole assignment line: any trailing comment, and its newline or EOF."""
+    return _mut_file(rel, lambda s: re.sub(rf'^{name}="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE))
+
+
 def _both(*muts: Mutation) -> Mutation:
     def apply(root: Path) -> None:
         for m in muts:
@@ -190,7 +195,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
+        _remove_assignment(KLT_PIN_REL, "KLT_VERSION"),
         1,
         "required pin KLT_VERSION",
     ),
@@ -294,7 +299,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION removed from cocotb-pin.sh",
-        _mut_file(COCOTB_PIN_REL, lambda s: re.sub(r'^COCOTB_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
+        _remove_assignment(COCOTB_PIN_REL, "COCOTB_VERSION"),
         1,
         "required pin COCOTB_VERSION",
     ),
@@ -387,7 +392,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "required pin removed from the script's pin block",
-        _mut_file(SCRIPT_REL, lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _remove_assignment(SCRIPT_REL, "CIEL_VERSION"),
         1,
         "required pin CIEL_VERSION",
     ),
