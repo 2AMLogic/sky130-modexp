@@ -241,21 +241,26 @@ digest = hashlib.sha256()
 with open(path, "rb") as handle:
     for chunk in iter(lambda: handle.read(1 << 20), b""):
         digest.update(chunk)
-print(digest.hexdigest(), path)
+# The path goes out as its filesystem bytes: print() raises on a name that is
+# not valid UTF-8 when stdout's error handler is strict.
+sys.stdout.buffer.write(os.fsencode(f"{digest.hexdigest()} {path}\n"))
 PY
 )"
 WASM_STATUS=$?
 
-# A zero status alone is not an identity: require both fields too.
-WASM_INFO_FORMAT='^([0-9a-f]{64}) (.+)$'
-if [ "${WASM_STATUS}" -ne 0 ] || ! [[ "${WASM_INFO}" =~ ${WASM_INFO_FORMAT} ]]; then
+# A zero status alone is not an identity: require both fields too. Only the
+# digest is matched against a regex: in a UTF-8 locale `.` does not match a
+# byte that is not valid UTF-8, and a path may hold any byte.
+WASM_SHA=${WASM_INFO%% *}
+WASM_PATH=${WASM_INFO#"${WASM_SHA}"}
+WASM_PATH=${WASM_PATH# }
+if [ "${WASM_STATUS}" -ne 0 ] || ! [[ "${WASM_SHA}" =~ ^[0-9a-f]{64}$ ]] ||
+   [ -z "${WASM_PATH}" ]; then
   echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
   echo "  detail: ${WASM_INFO:-the probe printed nothing (exit ${WASM_STATUS})}"
   echo "  -> remove ${VENV_DIR} and re-run this script."
   exit 1
 fi
-WASM_SHA=${BASH_REMATCH[1]}
-WASM_PATH=${BASH_REMATCH[2]}
 
 if [ "${WASM_SHA}" != "${YOWASP_YOSYS_WASM_SHA256}" ]; then
   echo "FATAL: pinned Yosys/ABC build identity does NOT match."

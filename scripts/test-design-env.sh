@@ -1241,6 +1241,23 @@ else
     "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -14 | tr '\n' '|')"
 fi
 
+# A path need not be valid UTF-8. C.UTF-8 is where a regex over it would fail;
+# the strict handler is what stdout gets in locales such as en_US.UTF-8.
+raw_pkg="${SANDBOX}/pkg-raw-"$'\xff'
+fake_pkg "${raw_pkg}" ''
+: > "${raw_pkg}/yowasp_yosys/yosys.wasm"
+for io in utf-8:surrogateescape utf-8:strict; do
+  capture_retry_run "FAKE_PKG=${raw_pkg}" LC_ALL=C.UTF-8 "PYTHONIOENCODING=${io}"
+  if [ "${RETRY_RC}" -eq 1 ] &&
+     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qxF "  module:   ${raw_pkg}/yowasp_yosys/yosys.wasm" &&
+     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qF "actual:   sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; then
+    ok "setup-env.sh (${io}) reports a non-UTF-8 module path intact"
+  else
+    no "setup-env.sh (${io}) reports a non-UTF-8 module path intact" \
+      "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -14 | tr '\n' '|')"
+  fi
+done
+
 # A probe that exits 0 without both fields is not a module identity.
 for output in '' "${PINNED_WASM_SHA}" "${PINNED_WASM_SHA} " 'not-a-digest stub.wasm'; do
   cat > "${RETRY_PY}" <<EOF
