@@ -159,6 +159,17 @@ def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) 
     return res.returncode, res.stdout + res.stderr
 
 
+def repo_utils_imports(tree: ast.Module) -> set[str]:
+    """Original names (not `as` aliases) that `tree`'s top-level
+    `from _repo_utils import ...` statements import."""
+    return {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+
+
 def case_env_wins_and_is_resolved() -> None:
     """$REPO_ROOT beats the git lookup, and comes back resolved."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
@@ -544,27 +555,23 @@ def case_read_transcript_counts_and_completeness() -> None:
         # than counting a short transcript.
         zero_rows = {"total": 0, "mismatches": 0, "examples": [], "widths": []}
         zero_finding = (
-            "no vectors observed (expected 0); a run that compared nothing proves nothing"
+            "no vectors observed (expected {}); a run that compared nothing proves nothing"
         )
-        record("zero rows at expected 0 is incomplete, naming the cause",
-               transcript_completeness_error(zero_rows, 0) == zero_finding,
-               repr(transcript_completeness_error(zero_rows, 0)))
-        record("zero rows against a nonzero count names the cause too",
-               transcript_completeness_error(zero_rows, 5)
-               == "no vectors observed (expected 5); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, 5)))
-        record("zero rows against a negative count names the cause too",
-               transcript_completeness_error(zero_rows, -1)
-               == "no vectors observed (expected -1); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, -1)))
+        for label, expected in (
+            ("zero rows at expected 0 is incomplete, naming the cause", 0),
+            ("zero rows against a nonzero count names the cause too", 5),
+            ("zero rows against a negative count names the cause too", -1),
+        ):
+            finding = transcript_completeness_error(zero_rows, expected)
+            record(label, finding == zero_finding.format(expected), repr(finding))
         for label, content in (("an empty file", ""), ("a blank-lines-only file", "\n\n   \n")):
             t.write_text(content)
             empty = read_transcript(t)
             record(f"{label} reads as zero rows, not None",
                    empty == zero_rows, repr(empty))
+            finding = transcript_completeness_error(empty, 0)
             record(f"{label} is judged like a zero-row transcript",
-                   transcript_completeness_error(empty, 0) == zero_finding,
-                   repr(transcript_completeness_error(empty, 0)))
+                   finding == zero_finding.format(0), repr(finding))
 
 
 def case_transcript_width_error() -> None:
@@ -682,12 +689,7 @@ def case_pinned_constants_and_width_seed() -> None:
     for driver in (MODULE.parent / "cross_check.py",
                    MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
         tree = ast.parse(driver.read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
                shared <= imported, f"imported {sorted(imported)}")
         own_constants = {
@@ -1220,12 +1222,7 @@ def case_pdk_find_callers_query_through_here() -> None:
                 "flow/stage-par-corners-fleet.py"):
         name = Path(rel).name
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{name} imports run_klt_pdk_find from _repo_utils",
                "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
         called = {

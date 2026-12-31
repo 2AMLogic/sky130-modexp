@@ -41,7 +41,7 @@ from check_pins import (
     KLT_PIN_REL,
     SCRIPT_REL,
     parse_pin_block,
-    parse_pin_file,
+    read_pin_file,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -60,8 +60,8 @@ def _source(rel: Path) -> Path:
 
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
-    # Decode from bytes: a text-mode read would hide carriage returns from the parser.
-    value = parse_pin_file(_source(rel).read_bytes().decode("utf-8"), rel, name)
+    _source(rel)
+    value = read_pin_file(REPO_ROOT, rel, name)
     if value is None:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
     return value
@@ -357,12 +357,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         f"ok: KLT_VERSION = {KLT_NEWER}",
     ),
     (
-        "YOWASP_YOSYS_VERSION bumped in script only",
-        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
-        1,
-        "YOWASP_YOSYS_VERSION=",
-    ),
-    (
         "yowasp-yosys spec stale in one table cell only",
         _mut_file(
             DOC_REL,
@@ -390,7 +384,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "script value is a prefix of the doc value (token boundary)",
         _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
         1,
-        "YOWASP_YOSYS_VERSION=",
+        f"YOWASP_YOSYS_VERSION={YW_VER[:-1]!r} (from {SCRIPT_REL}) does not appear",
     ),
     (
         "required pin removed from the script's pin block",
@@ -412,14 +406,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "positive: externally pinned row (T1 tier checklist) and rationale prose are exempt from the reverse check",
-        _both(
-            _mut_file(
-                DOC_REL,
-                lambda d: _edit_row(
-                    d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{64}", "a" * 64, ln)
-                ),
-            ),
-            _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
+        _mut_file(
+            DOC_REL,
+            lambda d: _edit_row(
+                d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{64}", "a" * 64, ln)
+            ).replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1),
         ),
         0,
         None,

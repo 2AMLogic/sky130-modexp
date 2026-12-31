@@ -15,6 +15,8 @@ location is refused like any other store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
+The published file is the checked manifest byte for byte, CR and CRLF line
+endings included.
 A manifest the check accepts is stored and merged as before, and the
 entries it returns with that verdict are the stored manifest's own; a
 manifest it rejects yields none.
@@ -71,6 +73,11 @@ elif mode == "fileuri":
 elif mode == "brokerurl":
     entry["producer"]["commit"] = "https://broker.example.invalid/evidence"
 doc["entries"].append(entry)
+if mode in ("crlf", "cr"):
+    eol = b"\\r\\n" if mode == "crlf" else b"\\r"
+    text = json.dumps(doc, indent=1) + "\\n"
+    open(manifest, "wb").write(text.encode().replace(b"\\n", eol))
+    sys.exit(0)
 json.dump(doc, open(manifest, "w"))
 '''
 
@@ -190,6 +197,13 @@ def main() -> int:
             "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
             {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
         )
+
+        for mode, eol in (("crlf", b"\r\n"), ("cr", b"\r")):
+            out = tmp_p / mode / "x.manifest.json"
+            got = store_files(files, out, klt=str(klt), env={**base, "STUB_MODE": mode})
+            doc = {"schema_version": 1, "entries": got}
+            want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", eol)
+            check(f"{mode}: stored bytes published unchanged", out.read_bytes() == want)
 
         test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
     return 1 if failures else 0
