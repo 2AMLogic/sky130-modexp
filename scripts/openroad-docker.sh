@@ -107,7 +107,8 @@ MOUNT_DIR="${OPENROAD_DOCKER_MOUNT:-$(pwd)}"
 # effort throughout: if nothing resolves, no extra mount is added and a
 # downstream `openroad` "cannot read file" error will point at the same gap
 # this comment describes.
-PDK_MOUNT_DIR="$(klt pdk find --pdk "${PDK:-sky130A}" --format json 2>/dev/null \
+pdk_variant="${PDK:-sky130A}"
+PDK_MOUNT_DIR="$(klt pdk find --pdk "${pdk_variant}" --format json 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["root"])' 2>/dev/null || true)"
 if [ -z "${PDK_MOUNT_DIR}" ]; then
   if [ -n "${PDK_ROOT:-}" ] && [ -d "${PDK_ROOT}" ]; then
@@ -152,7 +153,7 @@ if [ -n "${PIN_FILE}" ]; then
   fi
 fi
 if [ -n "${PDK_MOUNT_DIR}" ] && [ -n "${PIN_REV}" ]; then
-  SOURCES_FILE="${PDK_MOUNT_DIR}/${PDK:-sky130A}/SOURCES"
+  SOURCES_FILE="${PDK_MOUNT_DIR}/${pdk_variant}/SOURCES"
   if [ ! -f "${SOURCES_FILE}" ]; then
     echo "WARNING: ${SOURCES_FILE} not found; cannot verify the PDK revision" \
          "against the pin ${PIN_REV}." >&2
