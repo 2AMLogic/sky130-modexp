@@ -93,8 +93,6 @@ for arg in "$@"; do
   esac
 done
 
-status=0
-
 echo "== 1/4 python venv =="
 # cocotb (COCOTB_VERSION, from scripts/cocotb-pin.sh) refuses to build on
 # Python > 3.13 with a RuntimeError, not a graceful skip -- pick a compatible
@@ -310,6 +308,8 @@ ciel_enable_cmd=(
   --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}"
   -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"
 )
+# Failed until the fetched tree passes every check below.
+status=1
 if "${ciel_enable_cmd[@]}"; then
   # Verify the tree we will actually use IS the pinned open_pdks revision: its
   # SOURCES file names the revision it was built from. A missing or different
@@ -318,21 +318,19 @@ if "${ciel_enable_cmd[@]}"; then
   SOURCES_FILE="${PDK_ROOT}/sky130A/SOURCES"
   if [ ! -f "${SOURCES_FILE}" ]; then
     echo "FATAL: ${SOURCES_FILE} not found; cannot verify the open_pdks revision."
-    status=1
   elif ! grep -q "${CIEL_SKY130_VERSION}" "${SOURCES_FILE}"; then
     echo "FATAL: PDK revision mismatch under ${PDK_ROOT}: ${SOURCES_FILE} does not"
     echo "  name the pinned open_pdks ${CIEL_SKY130_VERSION}. It says:"
     sed 's/^/    /' "${SOURCES_FILE}"
-    status=1
   elif [ ! -d "${PDK_ROOT}/sky130A/libs.ref/sky130_fd_sc_hd" ]; then
     # 'ciel enable -l' fetches only the named libraries; without the standard
     # cells the tree verifies via SOURCES but 'klt synthesize' cannot find a
     # liberty file. Fail here rather than at the first synthesis run.
     echo "FATAL: ${PDK_ROOT}/sky130A/libs.ref/sky130_fd_sc_hd not found after"
     echo "  'ciel enable'; the standard-cell library is required by 'klt synthesize'."
-    status=1
   else
     echo "sky130A ready under ${PDK_ROOT} (open_pdks ${CIEL_SKY130_VERSION:0:12} verified via SOURCES)"
+    status=0
   fi
 else
   echo "FATAL: 'ciel enable' failed to fetch sky130 ${CIEL_SKY130_VERSION:0:12}."
@@ -340,7 +338,6 @@ else
   echo "     limit on unauthenticated GitHub API requests -- set GITHUB_TOKEN"
   echo "     and re-run, or run manually:"
   print_retry_command "${ciel_enable_cmd[@]}"
-  status=1
 fi
 
 echo
