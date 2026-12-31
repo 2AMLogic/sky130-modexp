@@ -59,10 +59,8 @@ from _repo_utils import KltPdkFindError, resolve_klt, run_klt_pdk_find, sha256_o
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
-    SHARED_PINS,
     ParseError,
-    parse_pin_block,
-    read_pin_file,
+    read_pin,
 )
 
 REQUEST = Path("flow/par-modexp-corners.json")
@@ -134,11 +132,7 @@ def pinned(name: str, pin_file: Path = SCRIPT_REL) -> str:
     missing and empty pins each die with their own message, before anything
     is staged."""
     try:
-        if pin_file in SHARED_PINS:
-            value = read_pin_file(REPO_ROOT, pin_file, name)
-        else:
-            text = (REPO_ROOT / pin_file).read_bytes().decode("utf-8")
-            value = parse_pin_block(text).get(name)
+        value = read_pin(REPO_ROOT, pin_file, name)
     except (OSError, UnicodeDecodeError) as exc:
         die(f"cannot read the pin file {pin_file}: {exc}")
     except ParseError as exc:
