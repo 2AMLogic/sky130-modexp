@@ -232,14 +232,14 @@ import re
 import sys
 from pathlib import Path
 
-# argv[3] is the repository root; the streaming digest helper lives under it.
-sys.path.insert(0, str(Path(sys.argv[3]) / "verification"))
-from _repo_utils import sha256_of  # noqa: E402
-
 out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, def_path, *corner_args = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
+
+# The streaming digest helper lives under the repository root.
+sys.path.insert(0, str(repo_root / "verification"))
+from _repo_utils import sha256_of  # noqa: E402
 
 
 def rel(path):
