@@ -263,7 +263,7 @@ with open(os.path.join(os.environ["STUB_LOG"], "regen.args"), "a") as log:
     log.write("\n".join(sys.argv[1:]) + "\n")
 Path(sys.argv[3]).write_text("// stub netlist\n")
 STUB
-chmod +x "${GL}/.venv/bin/python3" "${GL}/bin/klt" "${GLV}/run-gate-level-sim.sh"
+chmod +x "${GL}/.venv/bin/python3" "${GL}/bin/klt"
 
 # make_pdk <libs.ref>: the three PDK files the runner checks, as empty files
 make_pdk() {
@@ -478,7 +478,6 @@ done
 # report with exit 3 so the version gate and byte comparison run end to end.
 mkdir -p "${PIN_SB}/spec" "${PIN_SB}/verification/signoff/evidence"
 cp "${REPO_ROOT}/verification/signoff/run-signoff.sh" "${PIN_SB}/verification/signoff/run-signoff.sh"
-chmod +x "${PIN_SB}/verification/signoff/run-signoff.sh"
 cp "${REPO_ROOT}/verification/signoff/tier-report.json" "${PIN_SB}/verification/signoff/tier-report.json"
 cp "${REPO_ROOT}/spec/modexp.md" "${PIN_SB}/spec/modexp.md"
 for ev in modexp-spec-rows.json item-6-na-statement.json item-6-no-statistical-rows.md; do
@@ -1118,7 +1117,7 @@ fi
 exit 0
 EOF
 printf '#!/bin/sh\necho "Yosys stub"\n' > "${SETUP_SB}/.venv/bin/yowasp-yosys"
-chmod +x "${RETRY_PY}" "${SETUP_SB}/.venv/bin/yowasp-yosys"
+chmod +x "${SETUP_SB}/.venv/bin/yowasp-yosys"
 ciel_stub() { # $1 = exit status, $2... = shell commands run before exiting
   local rc="$1"; shift
   {
