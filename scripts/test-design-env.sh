@@ -233,10 +233,14 @@ git -C "${GL}" init -q
 cp "${HELPER}" "${GL}/scripts/design-env.sh"
 cp "${REPO_ROOT}/verification/gate-level/run-gate-level-sim.sh" "${GLV}/"
 : > "${GL}/rtl/gadget.v"
-cat > "${GL}/.venv/bin/python3" <<STUB
+# REAL_PY is the interpreter itself, not `command -v python3`: that can be a
+# shim whose shebang needs tools a stripped PATH does not have. The launcher
+# and YoWASP fixtures below use it too.
+REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
+cat > "${GL}/.venv/bin/python3" <<'STUB'
 #!/bin/sh
-printf '%s\n' "\$1" >> "\${STUB_LOG}/python3.first-arg"
-exec "$(command -v python3)" "\$@"
+printf '%s\n' "$1" >> "${STUB_LOG}/python3.first-arg"
+exec "${REAL_PY}" "$@"
 STUB
 cat > "${GL}/bin/klt" <<'STUB'
 #!/bin/sh
@@ -288,7 +292,7 @@ run_gate_level() {
   mkdir -p "${GL}/scratch/tmp"
   rm -f "${GLV}/pdk-primitives.v" "${GLV}/pdk-sky130_fd_sc_hd.v" "${GLV}/gadget_post_route.v"
   env -u REPO_ROOT -u DESIGN -u KLT PATH="/usr/bin:/bin" KLT="${GL}/bin/klt" TMPDIR="${GL}/scratch/tmp" \
-    STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" \
+    REAL_PY="${REAL_PY}" STUB_LOG="${GL}/scratch" STUB_REPLY="${reply}" STUB_PDK_RC="${pdk_rc}" \
     "${GLV}/run-gate-level-sim.sh" "$@" > "${GL}/scratch/stdout" 2> "${GL}/scratch/stderr"
 }
 # gl_diff <what> <got> <wanted>: adds "what is <got>, wanted <wanted>" to the caller's why
@@ -875,15 +879,12 @@ echo "-- setup-env.sh launcher selection --"
 # first line carries the verdict even when a path holds a newline. The sandbox
 # path contains a space, so an unquoted expansion of the selected interpreter
 # cannot pass, and a backslash, so neither can a mismatch report that expands
-# it. REAL_PY is the interpreter itself, not
-# `command -v python3`: that can be a shim whose shebang needs tools the
-# stripped PATH does not have.
+# it.
 # The checkout staged here, with setup-env.sh and the files that travel with it,
 # also serves the two retry sections below. The launcher cases never create its
 # venv: their stubs exit on `-m venv`.
 SETUP_SB="${SANDBOX}/setup\\tests repo"
 LAUNCH_TRACE="launcher-stub-provision: "
-REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
 mkdir -p "${SETUP_SB}/scripts"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
   "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${SETUP_SB}/scripts/"
