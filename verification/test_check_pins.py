@@ -357,12 +357,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         f"ok: KLT_VERSION = {KLT_NEWER}",
     ),
     (
-        "YOWASP_YOSYS_VERSION bumped in script only",
-        _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", "0.69.0.0.post1")),
-        1,
-        "YOWASP_YOSYS_VERSION=",
-    ),
-    (
         "yowasp-yosys spec stale in one table cell only",
         _mut_file(
             DOC_REL,
@@ -390,7 +384,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "script value is a prefix of the doc value (token boundary)",
         _mut_file(SCRIPT_REL, lambda s: _set_script(s, "YOWASP_YOSYS_VERSION", YW_VER[:-1])),
         1,
-        "YOWASP_YOSYS_VERSION=",
+        f"YOWASP_YOSYS_VERSION={YW_VER[:-1]!r} (from {SCRIPT_REL}) does not appear",
     ),
     (
         "required pin removed from the script's pin block",
