@@ -172,6 +172,16 @@ def _summaries(root: Path) -> list[dict]:
 
 
 @contextlib.contextmanager
+def _store_checkout(stub: str):
+    """Yield `(root, klt)`: a fresh temporary copy of the seed with `stub`
+    installed as its store-only `klt`, removed on exit."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _init_repo(root)
+        yield root, write_executable(root / "stub-bin" / "klt", stub)
+
+
+@contextlib.contextmanager
 def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
     """Point the module's repo-root globals at `root`, log `klt`'s calls to
     `calls.log` beside it and freeze the mint clock at `now`; restore the
@@ -243,12 +253,7 @@ def test_mint_statistical_convention() -> None:
     replacement -- reproducible across runs, but a triple can recur within
     one run. The bullet must give the case count and must not claim the
     draws have "no repetition"."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         record = _mint(
             root, klt, _summaries(root), now=_tick(0),
             author="convention-test (issue #678)",
@@ -273,12 +278,7 @@ def test_mint_with_supersedes() -> None:
     **Supersedes** prose bullet, that `--author` text replaces the previously
     hardcoded author line, and that omitting `supersedes` still yields
     `null` / `none`."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         summaries = _summaries(root)
 
         record = _mint(
@@ -360,12 +360,8 @@ def test_mint_refuses_taken_record_id() -> None:
     (issue #677). The second must fail before staging or uploading anything
     and leave the first's record and manifest exactly as they were; a mint
     one second later gets its own id."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
-        log = bin_dir / "calls.log"
+    with _store_checkout(LOGGING_STUB) as (root, klt):
+        log = klt.parent / "calls.log"
         sha = _head_revision(root)[:7]
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
@@ -452,11 +448,7 @@ def test_overlapping_mints_claim_one_id() -> None:
     its attempt, so the losers all run while the winner still holds the id.
     """
     writers = 4
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
+    with _store_checkout(LOGGING_STUB) as (root, klt):
         summaries = _summaries(root)
 
         start = threading.Barrier(writers)
@@ -507,7 +499,7 @@ def test_overlapping_mints_claim_one_id() -> None:
             and all(isinstance(e, cross_check.RecordIdCollisionError) for e in lost),
             repr(lost),
         )
-        calls = _calls(bin_dir / "calls.log")
+        calls = _calls(klt.parent / "calls.log")
         check("overlapping mints: only the winner uploads (one per transcript)",
               len(_uploads(calls)) == len(summaries), repr(calls))
         minted, stored = _minted(root)
@@ -534,12 +526,7 @@ def test_mint_cites_one_revision() -> None:
     parts named different revisions. Here HEAD advances by one empty commit
     as soon as the stub upload returns: all three must still cite the
     pre-store revision, from one lookup."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         before = _head_revision(root)
         real_store = cross_check.store_files
 
