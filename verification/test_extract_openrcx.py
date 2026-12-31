@@ -454,9 +454,11 @@ def main() -> int:
         # 10. A pin file with more matching lines than a pipe buffer holds: the
         # first one is read, and the revision check still runs (issue #1298).
         many_pins = root / "many-pins.sh"
-        for label, first, expected_rc in (("matching", PIN_REV, 0), ("mismatched", "0" * 40, 1)):
-            many_pins.write_text(f'CIEL_SKY130_VERSION="{first}"\n'
-                                 + f'CIEL_SKY130_VERSION="{PIN_REV}"\n' * 100_000, encoding="utf-8")
+        many_pins.write_text(f'CIEL_SKY130_VERSION="{PIN_REV}"\n' * 100_001, encoding="utf-8")
+        for label, first, expected_rc in (("matching", PIN_REV, 0), ("mismatched", "0" * len(PIN_REV), 1)):
+            # Both revisions are the same width: only the first line changes.
+            with many_pins.open("r+", encoding="utf-8") as pins:
+                pins.write(f'CIEL_SKY130_VERSION="{first}"\n')
             fresh()
             rc, _, err = run([str(wrapper), "-version"],
                              env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
