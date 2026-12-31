@@ -419,9 +419,10 @@ for bad in 'libs_ref NUL' 'version NUL' 'libs_ref surrogate' 'version surrogate'
     'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
 done
 # A failed lookup keeps its own message, with klt's diagnosis passing through.
-: > "${GL}/reply-failed.json"
+# The reply is the usable one, so only the exit status can be what stops the
+# runner.
 expect_gate_level_stops "run-gate-level-sim.sh: a failed klt pdk find" \
-  "${GL}/reply-failed.json" 1 "stub klt: no install provides sky130A
+  "${GL}/reply-space.json" 1 "stub klt: no install provides sky130A
 FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
 
 # A usable reply: the decoded path, spaces and newlines included, is what the
