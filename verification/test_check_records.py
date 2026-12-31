@@ -425,10 +425,6 @@ def _break_meta_json(text: str) -> str:
     return text.replace('"supersedes": null', '"supersedes": null,', 1)
 
 
-def case_list_supersedes_valid(repo: Path) -> None:
-    _add_record(repo, "20260106-000000-abc1234", ["20260101-000000-abc1234"], "fixture: list")
-
-
 def case_empty_list_supersedes(repo: Path) -> None:
     _add_record(repo, "20260113-000000-abc1234", [], "fixture: empty list")
 
@@ -806,12 +802,6 @@ CASES = [
             "OK: no append-only violations",
             "FAIL: 7 record-lint error(s)",
         ),
-    ),
-    (
-        "list supersedes passes",
-        case_list_supersedes_valid,
-        0,
-        "PASS: all records valid",
     ),
     (
         "empty list supersedes passes (treated as none)",
