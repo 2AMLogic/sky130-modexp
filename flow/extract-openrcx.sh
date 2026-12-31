@@ -174,13 +174,14 @@ if ! [[ "${IMAGE_REF}" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
 fi
 
 RULES_DIR="${PDK_DIR}/libs.tech/librelane"
-# <corner> <rule file> pairs, flat: the path checked here is the one the
-# generated script reads and the one the summary names and hashes.
-CORNER_RULES=()
+# <corner> <rule file> <output stem> triples, flat: the rule path checked here
+# is the one the generated script reads and the one the summary names and
+# hashes, and the summary names the outputs by the stem they were written under.
+CORNER_ARGS=()
 for corner in "${CORNERS[@]}"; do
   rules="${RULES_DIR}/rules.openrcx.${PDK}.${corner}.${FAMILY}"
   [ -f "${rules}" ] || { echo "FATAL: ${rules} not found (family ${FAMILY}, corner ${corner})." >&2; exit 1; }
-  CORNER_RULES+=("${corner}" "${rules}")
+  CORNER_ARGS+=("${corner}" "${rules}" "${OUT_DIR}/${DESIGN}_openrcx_${corner}")
 done
 
 echo "openroad: ${OPENROAD_VERSION} (${WRAPPER})" >&2
@@ -189,10 +190,10 @@ echo "pdk:      ${PDK_DIR}" >&2
 echo "family:   ${FAMILY}" >&2
 echo "corners:  ${CORNERS[*]}" >&2
 
-for ((i = 0; i < ${#CORNER_RULES[@]}; i += 2)); do
-  corner="${CORNER_RULES[i]}"
-  rules="${CORNER_RULES[i + 1]}"
-  stem="${OUT_DIR}/${DESIGN}_openrcx_${corner}"
+for ((i = 0; i < ${#CORNER_ARGS[@]}; i += 3)); do
+  corner="${CORNER_ARGS[i]}"
+  rules="${CORNER_ARGS[i + 1]}"
+  stem="${CORNER_ARGS[i + 2]}"
   spef="${stem}.spef"
   tcl="${stem}.tcl"
   log="${stem}.log"
@@ -224,7 +225,7 @@ PYEOF
 done
 
 python3 - "${OUT_DIR}" "${DESIGN}" "${REPO_ROOT}" "${PDK}" "${PDK_DIR}" "${FAMILY}" \
-    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${DEF}" "${CORNER_RULES[@]}" <<'PYEOF'
+    "${OPENROAD_VERSION}" "${IMAGE_REF}" "${WRAPPER}" "${DEF}" "${CORNER_ARGS[@]}" <<'PYEOF'
 import hashlib
 import json
 import re
@@ -235,7 +236,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[3]) / "verification"))
 from _repo_utils import sha256_of  # noqa: E402
 
-out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, def_path, *corner_rules = sys.argv[1:]
+out_dir, design, repo_root, pdk, pdk_dir, family, openroad_version, image_ref, wrapper, def_path, *corner_args = sys.argv[1:]
 out_dir = Path(out_dir)
 repo_root = Path(repo_root)
 pdk_dir = Path(pdk_dir)
@@ -277,10 +278,10 @@ summary = {
     "rules_family": family,
     "corners": {},
 }
-for corner, rules_path in zip(corner_rules[::2], corner_rules[1::2]):
+for corner, rules_path, stem in zip(corner_args[::3], corner_args[1::3], corner_args[2::3]):
     rules = Path(rules_path)
-    spef = out_dir / f"{design}_openrcx_{corner}.spef"
-    log = out_dir / f"{design}_openrcx_{corner}.log"
+    spef = Path(f"{stem}.spef")
+    log = Path(f"{stem}.log")
     # One read, so every SPEF field describes the same bytes. The newline
     # translation is the one a text-mode read applies.
     data = spef.read_bytes()
@@ -296,7 +297,7 @@ for corner, rules_path in zip(corner_rules[::2], corner_rules[1::2]):
             "version": (re.search(r'^\*VERSION "([^"]+)"$', text, re.M) or [None, None])[1],
         },
         "rcx": dict(zip(("nets", "rsegs", "caps", "ccs"), map(int, rcx.groups()))) if rcx else None,
-        "tcl": rel(out_dir / f"{design}_openrcx_{corner}.tcl"),
+        "tcl": rel(f"{stem}.tcl"),
         "log": rel(log),
     }
 (out_dir / "openrcx-extract.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
