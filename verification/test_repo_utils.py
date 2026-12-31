@@ -206,27 +206,14 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
         )
 
 
-def _nongit_dir(tmp: Path) -> Path | None:
-    """A directory holding a copy of the module and provably not in a repo."""
-    d = tmp / "loose"
-    d.mkdir()
-    shutil.copyfile(MODULE, d / "_repo_utils.py")
-    probe = subprocess.run(
-        ["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True
-    )
-    return d if probe.returncode != 0 else None
-
-
 def case_strict_modes_outside_a_git_tree() -> None:
     """strict=True exits; strict=False returns None; and importing only
     `find_repo_root` does not resolve anything at all."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        loose = _nongit_dir(Path(tmp))
-        if loose is None:
-            record("temp dir is outside any git work tree (precondition)", False,
-                   "the system temp dir is inside a git repo; cannot test the no-git branch")
-            return
-        record("temp dir is outside any git work tree (precondition)", True)
+        # A bare repository has no work tree, even if `tmp` is inside a checkout.
+        loose = Path(tmp) / "bare"
+        subprocess.run(["git", "init", "-q", "--bare", "--template=", str(loose)], check=True)
+        shutil.copyfile(MODULE, loose / "_repo_utils.py")
 
         rc, out = run_probe(
             loose,
