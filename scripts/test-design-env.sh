@@ -1196,12 +1196,12 @@ fake_pkg() { # $1 = directory to hold a fake yowasp_yosys package, $2 = its __in
 }
 check_probe_rejects() { # $1 = case label, $2 = text the detail line must contain; judges the captured run
   local label="$1" detail
-  detail="$(printf '%s\n' "${RETRY_OUT}" | grep '^  detail: .')"
+  detail="$(grep '^  detail: .' <<<"${RETRY_OUT}")"
   if [ "${RETRY_RC}" -eq 1 ] &&
-     printf '%s' "${RETRY_OUT}" | grep -qF 'FATAL: could not locate the installed YoWASP Yosys' &&
-     printf '%s' "${detail}" | grep -qF -- "$2" &&
-     printf '%s' "${RETRY_OUT}" | grep -qF -- "-> remove ${SETUP_SB}/.venv and re-run" &&
-     ! printf '%s' "${RETRY_OUT}" | grep -qE 'Traceback|\(matches pin\)' &&
+     grep -qF 'FATAL: could not locate the installed YoWASP Yosys' <<<"${RETRY_OUT}" &&
+     grep -qF -- "$2" <<<"${detail}" &&
+     grep -qF -- "-> remove ${SETUP_SB}/.venv and re-run" <<<"${RETRY_OUT}" &&
+     ! grep -qE 'Traceback|\(matches pin\)' <<<"${RETRY_OUT}" &&
      [ ! -e "${SETUP_SB}/.venv/bin/yosys" ] && [ ! -L "${SETUP_SB}/.venv/bin/yosys" ]; then
     ok "setup-env.sh (${label}) rejects the probe and exits 1"
   else
