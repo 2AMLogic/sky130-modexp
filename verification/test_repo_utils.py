@@ -544,27 +544,23 @@ def case_read_transcript_counts_and_completeness() -> None:
         # than counting a short transcript.
         zero_rows = {"total": 0, "mismatches": 0, "examples": [], "widths": []}
         zero_finding = (
-            "no vectors observed (expected 0); a run that compared nothing proves nothing"
+            "no vectors observed (expected {}); a run that compared nothing proves nothing"
         )
-        record("zero rows at expected 0 is incomplete, naming the cause",
-               transcript_completeness_error(zero_rows, 0) == zero_finding,
-               repr(transcript_completeness_error(zero_rows, 0)))
-        record("zero rows against a nonzero count names the cause too",
-               transcript_completeness_error(zero_rows, 5)
-               == "no vectors observed (expected 5); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, 5)))
-        record("zero rows against a negative count names the cause too",
-               transcript_completeness_error(zero_rows, -1)
-               == "no vectors observed (expected -1); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, -1)))
+        for label, expected in (
+            ("zero rows at expected 0 is incomplete, naming the cause", 0),
+            ("zero rows against a nonzero count names the cause too", 5),
+            ("zero rows against a negative count names the cause too", -1),
+        ):
+            finding = transcript_completeness_error(zero_rows, expected)
+            record(label, finding == zero_finding.format(expected), repr(finding))
         for label, content in (("an empty file", ""), ("a blank-lines-only file", "\n\n   \n")):
             t.write_text(content)
             empty = read_transcript(t)
             record(f"{label} reads as zero rows, not None",
                    empty == zero_rows, repr(empty))
+            finding = transcript_completeness_error(empty, 0)
             record(f"{label} is judged like a zero-row transcript",
-                   transcript_completeness_error(empty, 0) == zero_finding,
-                   repr(transcript_completeness_error(empty, 0)))
+                   finding == zero_finding.format(0), repr(finding))
 
 
 def case_transcript_width_error() -> None:
