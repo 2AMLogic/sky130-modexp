@@ -756,16 +756,16 @@ def case_caller_labels(fx: Fixture) -> None:
           (fx.out / "fsm.map").read_text(encoding="utf-8") == STUB_MAP)
 
 
-def _sites(fx: Fixture, sites: object) -> str:
-    path = fx.root / "sites.json"
+def _sites(path: Path, sites: object) -> str:
     path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
     return str(path)
 
 
 def case_caller_control_sites(fx: Fixture) -> None:
     first, second, lib = _caller_files(fx)
-    path = _sites(fx, [{"name": "gate-mine", "netlist": "b",
-                        "find": GATE_FIND, "replace": GATE_REPLACE}])
+    path = _sites(fx.root / "sites.json",
+                  [{"name": "gate-mine", "netlist": "b",
+                    "find": GATE_FIND, "replace": GATE_REPLACE}])
     rc, _, err = fx.run(
         "--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib),
         "--negative-control", "--control-sites", path, STUB_PDK_FORBIDDEN="1")
@@ -817,8 +817,7 @@ def case_refused_inputs(fx: Fixture) -> None:
         ([{**good, "find": ""}], "non-empty strings"),
     ):
         path = fx.root / f"sites{len(bad)}.json"
-        path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
-        bad.append((("--negative-control", "--control-sites", str(path)), word))
+        bad.append((("--negative-control", "--control-sites", _sites(path, sites)), word))
     for flags, word in bad:
         rc, _, err = fx.run(*flags)
         check(f"29 refused ({word}): non-zero, names it, no traceback",
