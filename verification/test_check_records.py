@@ -997,7 +997,8 @@ from pathlib import Path
 
 import check_records as linter
 
-reads, parses, normalizes = [], [], []
+reads, parses = [], []
+normalizes = 0
 read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
 normalize_supersedes = linter.normalize_supersedes
 
@@ -1014,7 +1015,8 @@ def counting_extract_meta_block(text, path):
 
 
 def counting_normalize_supersedes(value):
-    normalizes.append(value)
+    global normalizes
+    normalizes += 1
     return normalize_supersedes(value)
 
 
@@ -1022,9 +1024,9 @@ Path.read_text = counting_read_text
 linter._extract_meta_block = counting_extract_meta_block
 linter.normalize_supersedes = counting_normalize_supersedes
 status = linter.main()
-print("RECORD_READS=" + ",".join(sorted(reads)))
-print("META_PARSES=" + ",".join(sorted(parses)))
-print("SUPERSEDES_NORMALIZES=" + str(len(normalizes)))
+print("RECORD_READS=" + ",".join(reads))
+print("META_PARSES=" + ",".join(parses))
+print("SUPERSEDES_NORMALIZES=" + str(normalizes))
 sys.exit(status)
 """
 
