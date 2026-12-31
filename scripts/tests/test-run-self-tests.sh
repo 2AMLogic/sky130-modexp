@@ -61,8 +61,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
 
 # shellcheck source=runner-assertions.sh
 . "$SCRIPT_DIR/runner-assertions.sh" || {
@@ -70,7 +68,7 @@ RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
     exit 1
 }
 
-require_executable_runner "$RUNNER"
+require_executable_runner run-self-tests.sh
 REAL_GIT="$(command -v git)" || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 
 create_tmproot
