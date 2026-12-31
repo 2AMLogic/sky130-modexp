@@ -85,6 +85,7 @@ EXTRACTOR = REPO_ROOT / "flow" / "extract-openrcx.sh"
 DESIGN_ENV = REPO_ROOT / "scripts" / "design-env.sh"
 TCL_TEMPLATE = REPO_ROOT / "flow" / "extract-openrcx.tcl"
 DIGEST_HELPER = REPO_ROOT / "verification" / "_repo_utils.py"
+SUMMARY_NAME = "openrcx-extract.json"
 
 VERSION = "STUB-26Q3-1260-g06a5a02279"
 PIN_REV = "0123456789abcdef"
@@ -237,6 +238,12 @@ def tripped(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
+def load_summary(out_dir: Path) -> dict:
+    """The extraction summary in <out-dir>; an empty mapping if there is none."""
+    path = out_dir / SUMMARY_NAME
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
 def docker_runs(entries: list[list[str]]) -> list[tuple[str, list[str]]]:
     """(<reference>, <OpenROAD arguments>) for each `docker run` logged."""
     found = []
@@ -324,8 +331,7 @@ def main() -> int:
             rc, _, err = run([str(extractor), str(out_dir)], env([stubs], **overrides), cwd=str(repo))
             check(f"{label}: extractor exit 0", rc == 0, f"rc={rc} {err[-400:]}")
 
-            summary_path = out_dir / "openrcx-extract.json"
-            summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+            summary = load_summary(out_dir)
             check(f"{label}: summary openroad.image@digest is {ref}",
                   [summary.get("openroad", {}).get(k) for k in ("image", "digest")] == [image, digest],
                   json.dumps(summary.get("openroad")))
@@ -477,8 +483,7 @@ def main() -> int:
         reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
         fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
-        summary_path = out_dir / "openrcx-extract.json"
-        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        summary = load_summary(out_dir)
         calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
         check("repeated corners: each runs once, in first-occurrence order",
               rc == 0
@@ -517,8 +522,7 @@ def main() -> int:
         out_dir = repo / "out" / "mixed"
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
                          env([stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
-        summary_path = out_dir / "openrcx-extract.json"
-        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        summary = load_summary(out_dir)
         entry = summary.get("corners", {}).get("nom", {}).get("spef", {})
         check("mixed bytes: raw digest and size, translated net count, replacement-decoded version",
               rc == 0
@@ -534,7 +538,7 @@ def main() -> int:
         out_dir = repo / "out" / "0"
         previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
         check("malformed reference: the previous run it must preserve has a summary",
-              "openrcx-extract.json" in previous, str(sorted(previous)))
+              SUMMARY_NAME in previous, str(sorted(previous)))
         newer_spef = root / "newer.spef"
         newer_spef.write_text(SPEF.replace("*DESIGN", '*DATE "later"\n*DESIGN'), encoding="utf-8")
         for bad in ("openroad/orfs:no-at-sign", "@sha256:only", "openroad/orfs:tag@",
