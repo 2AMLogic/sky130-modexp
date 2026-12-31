@@ -646,9 +646,10 @@ CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base ref])
     # A tuple of substrings must all appear; the optional 5th element is the
     # `--base-ref` value the case runs with (default: `BASE_REF`).
-    # Control: an untouched fixture must pass, or every negative case below
-    # would pass for the wrong reason.
-    ("valid record passes", None, 0, "PASS: all records valid"),
+    # Positive control (an untouched fixture must pass, or every negative case
+    # below would pass for the wrong reason): the nested-copy run in
+    # `check_nested_copy_resolves_toplevel` lints the unchanged seed with the
+    # same flags and requires exit 0 plus the PASS footer.
     (
         "record missing a required prose field fails",
         case_missing_required_field,
