@@ -23,7 +23,8 @@
 
 set -uo pipefail
 
-REPO_ROOT="${REPO_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"
+suite_dir="$(dirname "${BASH_SOURCE[0]}")"
+REPO_ROOT="${REPO_ROOT:-$(git -C "${suite_dir}" rev-parse --show-toplevel)}"
 HELPER="${REPO_ROOT}/scripts/design-env.sh"
 
 PASS=0
@@ -1296,7 +1297,7 @@ if [ -z "${DESIGN_ENV_SUITE_CHILD:-}" ]; then
   printf '#!/bin/sh\nexit 1\n' > "${SANDBOX}/no-mktemp/bin/mktemp"
   chmod +x "${SANDBOX}/no-mktemp/bin/mktemp"
   : > "${SANDBOX}/no-mktemp/cwd/sentinel"
-  child="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
+  child="$(cd "${suite_dir}" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
   ( cd "${SANDBOX}/no-mktemp/cwd" &&
       DESIGN_ENV_SUITE_CHILD=1 REPO_ROOT="${REPO_ROOT}" \
       PATH="${SANDBOX}/no-mktemp/bin:${PATH}" bash "${child}" ) >/dev/null 2>&1
