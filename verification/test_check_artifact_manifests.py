@@ -178,13 +178,13 @@ def run_unmerged_case(label: str) -> None:
         names = ["a conflicted.jsonl", "b.jsonl"]
         for name in names:
             (root / name).write_bytes(BLOB)
-        subprocess.run(git + ["add", "--", names[1]], check=True)
         oid = subprocess.run(
             git + ["hash-object", "-w", "--", names[0]],
             check=True, capture_output=True, text=True,
         ).stdout.strip()
-        stages = "".join(f"100644 {oid} {stage}\t{names[0]}\n" for stage in (1, 2, 3))
-        subprocess.run(git + ["update-index", "--index-info"], input=stages, text=True, check=True)
+        entries = "".join(f"100644 {oid} {stage}\t{names[0]}\n" for stage in (1, 2, 3))
+        entries += f"100644 {oid} 0\t{names[1]}\n"
+        subprocess.run(git + ["update-index", "--index-info"], input=entries, text=True, check=True)
 
         proc = run_checker(root, base_ref="no/such/ref")
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
