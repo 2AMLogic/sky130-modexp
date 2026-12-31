@@ -236,7 +236,6 @@ class Fixture:
         self.scratch = tmp / "scratch"
         self.scratch.mkdir()
         self.stub_bin = tmp / "stub-bin"
-        self.stub_bin.mkdir()
         for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
             write_executable(self.stub_bin / name, text)
         self.log = tmp / "requests.jsonl"
