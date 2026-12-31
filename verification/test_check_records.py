@@ -271,8 +271,7 @@ def case_edited_existing_record(repo: Path) -> None:
 def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
     path = record_path(repo, "demo", "20260101-000000-abc1234")
     path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", msg)
+    _git(repo, "commit", "--quiet", "-m", msg, "--", str(path))
 
 
 def case_committed_edit_drops_meta_block(repo: Path) -> None:
@@ -1181,8 +1180,10 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
             problems.append(f"output missing {substring!r}")
 
     # Commit the edited source alone: the driver stays out of the index.
-    _git(repo, "add", "rtl/dut.v")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
+    _git(
+        repo, "commit", "--quiet", "-m", "fixture: change the shared source again",
+        "--", "rtl/dut.v",
+    )
     exit_code, output = run_linter(repo)
     if exit_code != 1:
         problems.append(
