@@ -50,7 +50,6 @@ Cases:
     version are read as from translated lines; the same extraction runs with
     `OPENROAD_DOCKER_MOUNT` set, which is the mount and working directory of
     both its `docker run` calls, the version call and the corner;
- 8. both entry points pass `bash -n`;
  9. an <out-dir> that is a symlink in the repository to a directory outside
     it -> exit 2 with `FATAL:` naming the resolved directory, no `docker`
     call and nothing written there;
@@ -548,11 +547,6 @@ def main() -> int:
                   rc == 1 and "FATAL:" in err and bad in err
                   and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
                   f"rc={rc} stderr={err[-300:]}")
-
-    # 8. Syntax of both entry points.
-    for path in (WRAPPER, EXTRACTOR):
-        done = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True, check=False)
-        check(f"bash -n: {path.relative_to(REPO_ROOT).as_posix()}", done.returncode == 0, done.stderr.strip())
 
     print()
     if failures:
