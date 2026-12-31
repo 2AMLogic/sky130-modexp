@@ -47,7 +47,6 @@ Exit codes: 0 clean (or no manifests), 1 at least one violation.
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import stat
@@ -55,7 +54,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from _repo_utils import find_repo_root, sha256_of
+from _repo_utils import parse_repo_root_args, repo_root_parser, sha256_of
 
 MANIFEST_GLOB = "manifests/artifacts/*.manifest.json"
 REQUIRED = {"sha256", "size", "kind", "producer", "uri"}
@@ -183,9 +182,7 @@ def committed_blob_collisions(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo-root", type=Path,
-                    help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`")
+    ap = repo_root_parser(__doc__)
     ap.add_argument(
         "--base-ref",
         default="origin/main",
@@ -195,13 +192,8 @@ def main() -> int:
             "resolved, every tracked file is checked instead."
         ),
     )
-    args = ap.parse_args()
+    args = parse_repo_root_args(ap)
     root = args.repo_root
-    if root is None:
-        root = find_repo_root(strict=False)
-    if root is None:
-        ap.error("the following arguments are required: --repo-root")
-    root = root.resolve()
 
     failures = 0
     shas: set[str] = set()

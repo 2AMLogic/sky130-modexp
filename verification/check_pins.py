@@ -71,12 +71,11 @@ missing / unparseable.
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
 
-from _repo_utils import find_repo_root
+from _repo_utils import parse_repo_root_args, repo_root_parser
 
 KLT_PIN_REL = Path("scripts/klt-pin.sh")
 COCOTB_PIN_REL = Path("scripts/cocotb-pin.sh")
@@ -330,20 +329,9 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument(
-        "--repo-root",
-        type=Path,
-        help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
-    )
-    args = ap.parse_args()
-    root = args.repo_root
-    if root is None:
-        root = find_repo_root(strict=False)
-    if root is None:
-        ap.error("the following arguments are required: --repo-root")
+    args = parse_repo_root_args(repo_root_parser(__doc__.splitlines()[0]))
     try:
-        errors, notes = check(root.resolve())
+        errors, notes = check(args.repo_root)
     except ParseError as exc:
         print(f"check_pins: ERROR: {exc}", file=sys.stderr)
         return 2

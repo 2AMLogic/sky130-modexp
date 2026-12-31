@@ -16,9 +16,9 @@ testing anything checker-specific. So the contracts live here, once:
    repo entirely.
 3. `strict=True` (the default) exits when neither resolves; `strict=False`
    returns `None` instead. The two CLIs that offer `--repo-root`
-   (`check_pins.py`, `check_artifact_manifests.py`) depend on the second:
-   importing `find_repo_root` must not kill the process before argparse has
-   seen the flag.
+   (`check_pins.py`, `check_artifact_manifests.py`) depend on the second,
+   through `parse_repo_root_args()`: neither importing it nor looking the
+   root up may kill the process before argparse has seen the flag.
 4. `REPO_ROOT` / `VENV_PYTHON` resolve lazily, so importing only
    `find_repo_root` from outside a git work tree succeeds.
 5. `sha256_of()` hashes file bytes, `sha256:`-prefixed by default and bare
