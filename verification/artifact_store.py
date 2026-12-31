@@ -39,15 +39,20 @@ class ArtifactStoreError(RuntimeError):
     """Storing evidence failed; nothing may be committed in its place."""
 
 
-def _run(cmd: list[str], env: dict) -> subprocess.CompletedProcess:
+def _artifact_put(klt: str, args: list[str], env: dict) -> subprocess.CompletedProcess:
+    """Run `klt artifact put` with `args`."""
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, env=env, timeout=PUT_TIMEOUT_S
+            [klt, "artifact", "put", *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=PUT_TIMEOUT_S,
         )
     except FileNotFoundError:
-        raise ArtifactStoreError(f"`{cmd[0]}` is not on $PATH") from None
+        raise ArtifactStoreError(f"`{klt}` is not on $PATH") from None
     except subprocess.TimeoutExpired:
-        raise ArtifactStoreError(f"`{' '.join(cmd[:3])}` timed out") from None
+        raise ArtifactStoreError(f"`{klt} artifact put` timed out") from None
 
 
 def store_files(
@@ -69,7 +74,7 @@ def store_files(
             f"${BROKER_ENV} is not set -- evidence bytes are not committed "
             "to git as a fallback; run on a fleet worker"
         )
-    if _run([klt, "artifact", "put", "--help"], env).returncode != 0:
+    if _artifact_put(klt, ["--help"], env).returncode != 0:
         raise ArtifactStoreError(
             f"`{klt} artifact put` is unavailable (klt too old?); evidence "
             "bytes are not committed to git as a fallback"
@@ -80,9 +85,8 @@ def store_files(
         if manifest_path.exists():
             shutil.copyfile(manifest_path, work)
         for path, name in files:
-            proc = _run(
-                [klt, "artifact", "put", "--manifest", str(work), "--name", name, str(path)],
-                env,
+            proc = _artifact_put(
+                klt, ["--manifest", str(work), "--name", name, str(path)], env
             )
             if proc.returncode != 0:
                 detail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["no output"]
