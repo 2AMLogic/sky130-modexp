@@ -207,10 +207,6 @@ def parse_pinned_table(text: str) -> list[str]:
     return body
 
 
-def _first_cell(row: str) -> str:
-    return row.strip().strip("|").split("|", 1)[0].strip().strip("`")
-
-
 def _contains_token(haystack: str, value: str) -> bool:
     pattern = (
         r"(?<![0-9A-Za-z_.-])"
@@ -304,7 +300,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
         (COCOTB_SPEC, "cocotb", COCOTB_PIN_REL, "COCOTB_VERSION", cocotb_version),
     )
     for row in rows:
-        component = _first_cell(row)
+        component = row.strip().strip("|").split("|", 1)[0].strip().strip("`")
         if component.startswith(EXTERNALLY_PINNED_ROWS):
             continue
         for tok in sorted(set(HEX_TOKEN.findall(row))):
