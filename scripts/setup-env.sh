@@ -218,6 +218,9 @@ if ! "${VENV_PY}" -m pip install --quiet "${YOWASP_REQUIREMENT}"; then
   exit 1
 fi
 
+# The probe's exit status is its verdict. It prints "<sha256> <path>" on
+# success and only a diagnostic on a handled failure. The fixed-width digest
+# comes first, so the path may contain any whitespace.
 WASM_INFO="$("${VENV_PY}" - <<'PY'
 import hashlib
 import os
@@ -226,38 +229,33 @@ import sys
 try:
     import yowasp_yosys
 except Exception as exc:  # pragma: no cover - reported, never raised at user
-    print(f"ERROR\t{exc}")
-    sys.exit(0)
+    print(exc)
+    sys.exit(1)
 
 path = os.path.join(os.path.dirname(yowasp_yosys.__file__), "yosys.wasm")
 if not os.path.isfile(path):
-    print(f"ERROR\tno yosys.wasm at {path}")
-    sys.exit(0)
+    print(f"no yosys.wasm at {path}")
+    sys.exit(1)
 
 digest = hashlib.sha256()
 with open(path, "rb") as handle:
     for chunk in iter(lambda: handle.read(1 << 20), b""):
         digest.update(chunk)
-print(f"OK\t{path}\t{digest.hexdigest()}")
+print(digest.hexdigest(), path)
 PY
 )"
+WASM_STATUS=$?
 
-case "${WASM_INFO}" in
-  OK*)
-    # The digest follows the last tab; everything between the first and last
-    # tabs is the path, which may itself contain tabs or newlines.
-    WASM_SHA=${WASM_INFO##*$'\t'}
-    WASM_PATH=${WASM_INFO#*$'\t'}
-    WASM_PATH=${WASM_PATH%$'\t'*}
-    ;;
-  *)
-    echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
-    WASM_DETAIL=${WASM_INFO#*$'\t'}
-    echo "  detail: ${WASM_DETAIL}"
-    echo "  -> remove ${VENV_DIR} and re-run this script."
-    exit 1
-    ;;
-esac
+# A zero status alone is not an identity: require both fields too.
+WASM_INFO_FORMAT='^([0-9a-f]{64}) (.+)$'
+if [ "${WASM_STATUS}" -ne 0 ] || ! [[ "${WASM_INFO}" =~ ${WASM_INFO_FORMAT} ]]; then
+  echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
+  echo "  detail: ${WASM_INFO:-the probe printed nothing (exit ${WASM_STATUS})}"
+  echo "  -> remove ${VENV_DIR} and re-run this script."
+  exit 1
+fi
+WASM_SHA=${BASH_REMATCH[1]}
+WASM_PATH=${BASH_REMATCH[2]}
 
 if [ "${WASM_SHA}" != "${YOWASP_YOSYS_WASM_SHA256}" ]; then
   echo "FATAL: pinned Yosys/ABC build identity does NOT match."
