@@ -705,28 +705,6 @@ def test_mint_pins_shared_dut_driver() -> None:
               all((root / rel).read_bytes() == data for rel, data in before.items())
               and record.read_bytes() == record_bytes)
 
-    # The real CLI with nothing patched: the helper it pins is the real one,
-    # the file beside the testbench it hands to the simulator.
-    with tempfile.TemporaryDirectory() as tmp:
-        proc, cli_root, _ = _fresh_repo_cli(
-            Path(tmp), "driver", ["--mint-record", "--author", "cli-test (issue #696)"]
-        )
-        records, _ = _minted(cli_root)
-        check("DUT driver CLI mint: passes and mints one record",
-              proc.returncode == 0 and len(records) == 1,
-              (proc.stdout + proc.stderr)[-400:])
-        if len(records) == 1:
-            cli_recorded = {
-                item["path"]: item["content_hash"]
-                for item in _meta(records[0])["provenance"]["inputs"]
-            }
-            check(
-                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
-                cli_recorded.get(DUT_DRIVER_REL)
-                == expected_sha256(SCRIPT_DIR / "_dut.py"),
-                repr(cli_recorded),
-            )
-
 
 def test_cli_rejects_bad_record_args() -> None:
     """The real CLI, invoked as a subprocess, rejecting bad record arguments
@@ -1303,6 +1281,19 @@ def test_cli_refuses_a_rejected_manifest() -> None:
         check("accepted manifest: passes and mints one record and one manifest",
               proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
               (proc.stdout + proc.stderr)[-400:])
+        # The real CLI with nothing patched (issue #696): the helper it pins is
+        # the real one, the file beside the testbench it hands to the simulator.
+        if len(records) == 1:
+            cli_recorded = {
+                item["path"]: item["content_hash"]
+                for item in _meta(records[0])["provenance"]["inputs"]
+            }
+            check(
+                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
+                cli_recorded.get(DUT_DRIVER_REL)
+                == expected_sha256(SCRIPT_DIR / "_dut.py"),
+                repr(cli_recorded),
+            )
         verified = run_checker(root)
         check("accepted manifest: the real checker passes over the mint",
               verified.returncode == 0 and "check_artifact_manifests: OK" in verified.stdout,

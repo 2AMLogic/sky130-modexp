@@ -162,7 +162,7 @@ def test_rejected_manifest(
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
-        klt = write_executable(tmp_p / "klt", STUB)
+        klt = str(write_executable(tmp_p / "klt", STUB))
         f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")
@@ -170,12 +170,12 @@ def main() -> int:
         files, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
         m = tmp_p / "m1" / "x.manifest.json"
-        expect_rejected("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
-        expect_rejected("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
-        expect_rejected("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
+        expect_rejected("unset broker", m, files, klt, {"PATH": base["PATH"]})
+        expect_rejected("klt without artifact put", m, files, klt, {**base, "STUB_MODE": "noput"})
+        expect_rejected("broker refusal", m, files, klt, {**base, "STUB_MODE": "refuse"})
         expect_rejected("klt missing", m, files, str(tmp_p / "nope"), base)
 
-        entries = store_files(files, m, klt=str(klt), env=base)
+        entries = store_files(files, m, klt=klt, env=base)
         check("store returns one entry", len(entries) == 1)
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
@@ -184,7 +184,7 @@ def main() -> int:
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        merged = store_files(second, m, klt=str(klt), env=base)
+        merged = store_files(second, m, klt=klt, env=base)
         merged_bytes = m.read_bytes()
         doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
@@ -194,18 +194,18 @@ def main() -> int:
         check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
         expect_rejected(
-            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
+            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], klt,
             {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
         )
 
         for mode, eol in (("crlf", b"\r\n"), ("cr", b"\r")):
             out = tmp_p / mode / "x.manifest.json"
-            got = store_files(files, out, klt=str(klt), env={**base, "STUB_MODE": mode})
+            got = store_files(files, out, klt=klt, env={**base, "STUB_MODE": mode})
             doc = {"schema_version": 1, "entries": got}
             want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", eol)
             check(f"{mode}: stored bytes published unchanged", out.read_bytes() == want)
 
-        test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
+        test_rejected_manifest(tmp_p, klt, base, files, second, valid)
     return 1 if failures else 0
 
 

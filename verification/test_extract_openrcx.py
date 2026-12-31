@@ -291,16 +291,13 @@ def main() -> int:
             base.update(overrides)
             return base
 
-        def fresh() -> None:
+        def run(command: list[str], environment: dict[str, str], cwd: str = "/") -> tuple[int, str, str]:
             for path in (docker_log, klt_log, tripwire_log):
                 path.unlink(missing_ok=True)
-
-        def run(command: list[str], environment: dict[str, str], cwd: str = "/") -> tuple[int, str, str]:
             done = subprocess.run(command, env=environment, cwd=cwd, capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
 
         # 3. The query alone, with nothing but tripwires to call.
-        fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire]))
         default_ref = out[:-1] if out.endswith("\n") else out
         check("query: exit 0, the reference is the whole of stdout, nothing on stderr",
@@ -325,7 +322,6 @@ def main() -> int:
         for index, (label, overrides, image, digest) in enumerate(cases):
             ref = f"{image}@{digest}"
             out_dir = repo / "out" / str(index)
-            fresh()
             rc, _, err = run([str(extractor), str(out_dir)], env([stubs], **overrides), cwd=str(repo))
             check(f"{label}: extractor exit 0", rc == 0, f"rc={rc} {err[-400:]}")
 
@@ -382,7 +378,6 @@ def main() -> int:
 
             # The query with neither override set is case 3, above.
             if overrides:
-                fresh()
                 rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire], **overrides))
                 trips = tripped(tripwire_log)
                 check(f"{label}: query alone prints {ref} and calls no Docker",
@@ -411,14 +406,12 @@ def main() -> int:
         check("symlink: openroad on $PATH is the setup symlink",
               shutil.which("openroad", path=environment["PATH"]) == str(symlink),
               str(shutil.which("openroad", path=environment["PATH"])))
-        fresh()
         rc, out, err = run(["openroad", "--print-image-reference"],
                            env([tripwire, symlink.parent], OPENROAD_DOCKER_IMAGE=IMAGE_OVERRIDE))
         trips = tripped(tripwire_log)
         check("symlink: query prints the overridden reference and calls no Docker",
               rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not trips,
               f"rc={rc} stdout={out!r} tripwire={trips}")
-        fresh()
         rc, out, err = run(["openroad", "-version"], environment)
         transcript = read_stub_calls(docker_log, missing_ok=True)
         lines = out.splitlines()
@@ -428,7 +421,6 @@ def main() -> int:
               json.dumps(transcript))
 
         # 5. The query is recognised alone only.
-        fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
         check("narrow: with another argument --print-image-reference is forwarded to OpenROAD",
               docker_runs(read_stub_calls(docker_log, missing_ok=True))
@@ -440,7 +432,6 @@ def main() -> int:
         outside = root / "outside"
         outside.mkdir()
         os.symlink(outside, repo / "escape")
-        fresh()
         rc, _, err = run([str(extractor), str(repo / "escape")], env([stubs]), cwd=str(repo))
         check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
               rc == 2
@@ -456,7 +447,6 @@ def main() -> int:
             # Both revisions are the same width: only the first line changes.
             with many_pins.open("r+", encoding="utf-8") as pins:
                 pins.write(f'CIEL_SKY130_VERSION="{first}"\n')
-            fresh()
             rc, _, err = run([str(wrapper), "-version"],
                              env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
             refs = [ref for ref, _ in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -469,7 +459,6 @@ def main() -> int:
         # which replaces the wrapper.
         out_dir = repo / "out" / "reordered"
         reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
-        fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         summary = load_summary(out_dir)
         calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -486,7 +475,6 @@ def main() -> int:
         missing = sky130 / "libs.tech" / "librelane" / "rules.openrcx.sky130A.min.calibre"
         rules_text = missing.read_bytes()
         missing.unlink()
-        fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         missing.write_bytes(rules_text)
         calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -510,7 +498,6 @@ def main() -> int:
         mixed_spef = root / "mixed.spef"
         mixed_spef.write_bytes(mixed)
         out_dir = repo / "out" / "mixed"
-        fresh()
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
                          env([stubs], STUB_SPEF=str(mixed_spef), OPENROAD_DOCKER_MOUNT=str(root)), cwd=str(repo))
         summary = load_summary(out_dir)

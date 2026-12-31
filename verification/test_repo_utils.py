@@ -123,6 +123,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -894,6 +895,37 @@ sys.exit(int(os.environ["STUB_EXIT"]))
 '''
 
 
+def run_logged_stub(
+    log: Path,
+    helper: Callable,
+    error_type: type[Exception],
+    *args,
+    stdout: str,
+    stderr: str,
+    exit_code: int,
+    env: dict[str, str] | None,
+):
+    """One `helper(*args, env=...)` call against `INVOKE_STUB_KLT`. Returns
+    `(outcome, call)`: the helper's result or the `error_type` it raised, and
+    what the stub logged for that call. `log` is cleared first and decoded as
+    one JSON document, so a missing or a second launch fails here. `env` is an
+    overlay on the test's own environment; `None` leaves it inherited."""
+    with mock.patch.dict(
+        os.environ,
+        STUB_LOG=str(log),
+        STUB_STDOUT=stdout,
+        STUB_EXIT=str(exit_code),
+        STUB_STDERR=stderr,
+        STUB_MARKER="inherited",
+    ):
+        log.unlink(missing_ok=True)
+        try:
+            outcome = helper(*args, env=None if env is None else {**os.environ, **env})
+        except error_type as exc:
+            outcome = exc
+    return outcome, json.loads(log.read_text())
+
+
 def case_run_klt_functional_verification() -> None:
     """`run_klt_functional_verification()` (issue #753) against a stub `klt`:
     the argv shape with and without `extra` arguments, the optional `env`
@@ -929,23 +961,11 @@ def case_run_klt_functional_verification() -> None:
             what the stub logged for that invocation. `env` is given as an
             overlay on the test's own environment, the way the cross-check
             runner passes its `CROSS_CHECK_*` additions."""
-            with mock.patch.dict(
-                os.environ,
-                STUB_LOG=str(log),
-                STUB_STDOUT=stdout,
-                STUB_EXIT=str(exit),
-                STUB_STDERR=stderr,
-                STUB_MARKER="inherited",
-            ):
-                log.unlink(missing_ok=True)
-                try:
-                    outcome = run_klt_functional_verification(
-                        str(stub), request_path, run_dir, *extra,
-                        env=None if env is None else {**os.environ, **env},
-                    )
-                except KltInvocationError as exc:
-                    outcome = exc
-            return outcome, json.loads(log.read_text())
+            return run_logged_stub(
+                log, run_klt_functional_verification, KltInvocationError,
+                str(stub), request_path, run_dir, *extra,
+                stdout=stdout, stderr=stderr, exit_code=exit, env=env,
+            )
 
         # A passing verdict: the argv shape, an inherited environment, and
         # the result as the decoded object plus the raw stderr.
@@ -1069,23 +1089,12 @@ def case_run_klt_pdk_find() -> None:
         ):
             """One helper call. Returns `(outcome, call)`: the report or the
             `KltPdkFindError` raised, and what the stub logged for it."""
-            with mock.patch.dict(
-                os.environ,
-                STUB_LOG=str(log),
-                STUB_EXIT=str(exit),
-                STUB_STDERR=stderr,
-                STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
-                STUB_MARKER="inherited",
-            ):
-                log.unlink(missing_ok=True)
-                try:
-                    outcome = run_klt_pdk_find(
-                        str(stub), variant,
-                        env=None if env is None else {**os.environ, **env},
-                    )
-                except KltPdkFindError as exc:
-                    outcome = exc
-            return outcome, json.loads(log.read_text())
+            return run_logged_stub(
+                log, run_klt_pdk_find, KltPdkFindError,
+                str(stub), variant,
+                stdout=json.dumps(report) if stdout is None else stdout,
+                stderr=stderr, exit_code=exit, env=env,
+            )
 
         def refused(label: str, outcome, returncode: int, detail: str) -> None:
             record(f"{label} raises KltPdkFindError",
