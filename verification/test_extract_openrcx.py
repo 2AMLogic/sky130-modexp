@@ -261,8 +261,6 @@ def main() -> int:
         root = Path(tmp).resolve()
         repo, pdk = build_scratch(root)
         stubs, tripwire = root / "stubs", root / "tripwire"
-        stubs.mkdir()
-        tripwire.mkdir()
         for name, text in (("docker", STUB_DOCKER), ("klt", STUB_KLT)):
             write_executable(stubs / name, text)
         for name in ("docker", "klt"):

@@ -231,7 +231,6 @@ class Fixture:
         (self.root / "flow" / "synthesize-other.json").write_text(json.dumps(
             {**REQUEST, "sources": ["../rtl/bare.v"]}), encoding="utf-8")
         self.bin = tmp / "bin"
-        self.bin.mkdir()
         write_executable(self.bin / "klt", STUB_KLT.replace("@@PY@@", sys.executable))
         write_executable(self.bin / "iverilog", STUB_IVERILOG.replace("@@PY@@", sys.executable))
         write_executable(self.bin / "git", STUB_GIT.replace("@@PY@@", sys.executable))
