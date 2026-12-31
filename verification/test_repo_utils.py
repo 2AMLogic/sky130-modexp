@@ -159,6 +159,17 @@ def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) 
     return res.returncode, res.stdout + res.stderr
 
 
+def repo_utils_imports(tree: ast.Module) -> set[str]:
+    """Original names (not `as` aliases) that `tree`'s top-level
+    `from _repo_utils import ...` statements import."""
+    return {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
+
+
 def case_env_wins_and_is_resolved() -> None:
     """$REPO_ROOT beats the git lookup, and comes back resolved."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
@@ -682,12 +693,7 @@ def case_pinned_constants_and_width_seed() -> None:
     for driver in (MODULE.parent / "cross_check.py",
                    MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
         tree = ast.parse(driver.read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
                shared <= imported, f"imported {sorted(imported)}")
         own_constants = {
@@ -1220,12 +1226,7 @@ def case_pdk_find_callers_query_through_here() -> None:
                 "flow/stage-par-corners-fleet.py"):
         name = Path(rel).name
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{name} imports run_klt_pdk_find from _repo_utils",
                "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
         called = {
