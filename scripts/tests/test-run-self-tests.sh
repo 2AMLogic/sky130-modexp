@@ -264,9 +264,16 @@ esac
 exec "$SHIM_REAL_GIT" "$@"
 SHIM
 chmod +x "$SANDBOX/bin/git"
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=ls-files SHIM_REAL_GIT="$REAL_GIT" \
-    REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
-rc=$?
+# Each launch puts the shim first on $PATH: the first argument is the subcommand
+# it fails, the rest go to `env` to launch the runner.
+run_with_git_fault() {
+    local fault="$1"
+    shift
+    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT="$fault" SHIM_REAL_GIT="$REAL_GIT" \
+        env "$@" 2>&1)"
+    rc=$?
+}
+run_with_git_fault ls-files REPO_ROOT="$SANDBOX" "$RUNNER"
 assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
 assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
 assert_not_contains "(au) ...not as a repo holding no self-test" "no tracked test_*.py" "$out"
@@ -282,16 +289,12 @@ echo "(K) with \$REPO_ROOT unset, Git is not asked for the top level"
 # the run.
 mkdir -p "$SANDBOX/scripts"
 cp "$REPO_ROOT/scripts/run-self-tests.py" "$REPO_ROOT/scripts/run-self-tests.sh" "$SANDBOX/scripts/"
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-    env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-rc=$?
+run_with_git_fault rev-parse -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh"
 assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
 assert_contains "(bb) ...and the self-test ran" "RAN hidden" "$out"
 
 for inherited in "$SANDBOX" ""; do
-    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-        REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-    rc=$?
+    run_with_git_fault rev-parse REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh"
     label="REPO_ROOT='$inherited'"
     assert_eq "(bc) an inherited $label still goes through the top-level lookup: exit 1" 1 "$rc"
     assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
