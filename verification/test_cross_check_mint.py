@@ -220,10 +220,6 @@ def _head_revision(root: Path) -> str:
     ).stdout.strip()
 
 
-def _short_sha(root: Path) -> str:
-    return _head_revision(root)[:7]
-
-
 def _meta(record: Path) -> dict:
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
@@ -380,7 +376,7 @@ def test_mint_refuses_taken_record_id() -> None:
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         log = bin_dir / "calls.log"
-        sha = _short_sha(root)
+        sha = _head_revision(root)[:7]
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
         staging = root / cross_check.ARTIFACT_STAGING_DIR
@@ -1177,7 +1173,7 @@ def test_cli_reports_taken_record_id() -> None:
         root = Path(tmp) / "repo"
         root.mkdir()
         _init_repo(root)
-        sha = _short_sha(root)
+        sha = _head_revision(root)[:7]
         recs = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         recs.mkdir(parents=True)
         t0 = datetime.datetime.now(datetime.timezone.utc)
