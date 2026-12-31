@@ -645,7 +645,7 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
     if archive is None:
         return {}
     with tarfile.open(archive, "r:gz") as tar:
-        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        return {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
 
 
 # The submit command is pasted into a shell as printed (the flow/README.md
