@@ -1277,14 +1277,14 @@ for kind in absent broken; do
 done
 
 # A probe that exits 0 without both fields is not a module identity.
-for output in '' "${PINNED_WASM_SHA}" "${PINNED_WASM_SHA} " 'not-a-digest stub.wasm'; do
-  cat > "${RETRY_PY}" <<EOF
+cat > "${RETRY_PY}" <<'EOF'
 #!/bin/sh
-[ "\${1:-}" = "-" ] || exit 0
+[ "${1:-}" = "-" ] || exit 0
 cat >/dev/null
-printf '%s\n' '${output}'
+printf '%s\n' "$STUB_PROBE_OUTPUT"
 EOF
-  capture_retry_run
+for output in '' "${PINNED_WASM_SHA}" "${PINNED_WASM_SHA} " 'not-a-digest stub.wasm'; do
+  capture_retry_run "STUB_PROBE_OUTPUT=${output}"
   check_probe_rejects "exit-0 probe printing '${output}'" "${output:-printed nothing}"
 done
 
