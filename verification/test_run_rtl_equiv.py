@@ -530,7 +530,7 @@ def case_map_none(fx: Fixture) -> None:
 
 
 def case_map_empty(fx: Fixture) -> None:
-    rc, out, err = fx.run(STUB_MODE_MAP="empty")
+    rc, _, err = fx.run(STUB_MODE_MAP="empty")
     check("4 empty map: exit 1", rc == 1, f"rc={rc}")
     check("4 empty map: FATAL says the map has no .fsm line", "FATAL" in err and ".fsm" in err, err)
     check("4 empty map: no proof script run", fx.scripts()["proof"] == [])
@@ -560,7 +560,7 @@ def case_genuine_crash(fx: Fixture) -> None:
 
 
 def case_genuine_timeout(fx: Fixture) -> None:
-    rc, out, err = fx.run("--timeout-s", "1", STUB_MODE_PROOF="timeout")
+    rc, _, err = fx.run("--timeout-s", "1", STUB_MODE_PROOF="timeout")
     check("8 proof timeout: exit 1", rc == 1, f"rc={rc}")
     check("8 proof timeout: names the timeout", "timed out" in err, err)
     check("8 proof timeout: the summary marks the run timed out",
@@ -598,14 +598,14 @@ def case_control_proven(fx: Fixture) -> None:
 
 
 def case_control_crash(fx: Fixture) -> None:
-    rc, out, err = fx.run("--negative-control", STUB_MODE_PROOF_CONTROL="crash")
+    rc, _, err = fx.run("--negative-control", STUB_MODE_PROOF_CONTROL="crash")
     check("13 control proof crash: exit 1", rc == 1, f"rc={rc}")
     check("13 control proof crash: a crash is not a detection",
           "negative control" in err and "not established" in err, err)
 
 
 def case_control_timeout(fx: Fixture) -> None:
-    rc, out, err = fx.run(
+    rc, _, err = fx.run(
         "--negative-control", "--timeout-s", "1", STUB_MODE_PROOF_CONTROL="timeout")
     check("14 control proof timeout: exit 1", rc == 1, f"rc={rc}")
     check("14 control proof timeout: a timeout is not a detection",
@@ -613,14 +613,14 @@ def case_control_timeout(fx: Fixture) -> None:
 
 
 def case_swapped_reset_passes(fx: Fixture) -> None:
-    rc, out, err = fx.run("--negative-control", STUB_RESET_SWAPPED_PASSES="1")
+    rc, _, err = fx.run("--negative-control", STUB_RESET_SWAPPED_PASSES="1")
     check("15 swapped map passes the reset check: exit 1", rc == 1, f"rc={rc}")
     check("15 swapped map passes the reset check: names the reset check",
           "negative control" in err and "reset" in err, err)
 
 
 def case_no_undef_not_proven(fx: Fixture) -> None:
-    rc, out, err = fx.run("--negative-control", STUB_PROOF_NO_UNDEF="unproven")
+    rc, _, err = fx.run("--negative-control", STUB_PROOF_NO_UNDEF="unproven")
     check("16 no-undef run leaves cells unproven: still exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("16 no-undef run leaves cells unproven: recorded as no false pass",
           read_run_summary(fx.out)["undef_off_check"]["false_pass"] is False)
@@ -649,7 +649,7 @@ def case_reset_asserts_missing(fx: Fixture) -> None:
 
 
 def case_control_no_phrase(fx: Fixture) -> None:
-    rc, out, err = fx.run("--negative-control", STUB_CONTROL_PROOF="proven",
+    rc, _, err = fx.run("--negative-control", STUB_CONTROL_PROOF="proven",
                           STUB_MODE_PROOF_CONTROL="no-phrase")
     check("24 control with 0 unproven and no success phrase: exit 1", rc == 1, f"rc={rc}")
     check("24 control with 0 unproven and no success phrase: not a detection",
@@ -658,7 +658,7 @@ def case_control_no_phrase(fx: Fixture) -> None:
 
 
 def case_control_reset_crash(fx: Fixture) -> None:
-    rc, out, err = fx.run("--negative-control", STUB_MODE_RESET_CONTROL="crash")
+    rc, _, err = fx.run("--negative-control", STUB_MODE_RESET_CONTROL="crash")
     check("25 control reset crash: exit 1", rc == 1, f"rc={rc}")
     check("25 control reset crash: every control is named, must-fail or not",
           all(f"negative control {name}: not established -- the reset check" in err
@@ -666,7 +666,7 @@ def case_control_reset_crash(fx: Fixture) -> None:
 
 
 def case_bad_yosys(fx: Fixture) -> None:
-    rc, out, err = fx.run(yosys=str(fx.bin / "missing-yosys"))
+    rc, _, err = fx.run(yosys=str(fx.bin / "missing-yosys"))
     check("18 $YOSYS names no executable: exit 1", rc == 1, f"rc={rc}")
     check("18 $YOSYS names no executable: FATAL line, no traceback",
           "FATAL" in err and "Traceback" not in err, err)
@@ -707,7 +707,7 @@ def _caller_files(fx: Fixture) -> tuple[Path, Path, Path]:
 def case_caller_inputs(fx: Fixture) -> None:
     first, second, lib = _caller_files(fx)
     flags = ("--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib))
-    rc, out, err = fx.run(*flags, STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run(*flags, STUB_PDK_FORBIDDEN="1")
     check("26 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
     check("26 caller inputs: PDK resolution not called",
@@ -742,7 +742,7 @@ def case_caller_labels(fx: Fixture) -> None:
     labels = ("variant.a", "variant.b", "fsm.map", "run-summary.json")
     flags = [arg for label, path in zip(labels, (first, second, first, second))
              for arg in ("--netlist", f"{label}={path}")]
-    rc, out, err = fx.run(*flags, "--liberty", str(lib), STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run(*flags, "--liberty", str(lib), STUB_PDK_FORBIDDEN="1")
     check("30 caller labels: exit 0", rc == 0, f"rc={rc} err={err!r}")
     pairs = read_run_summary(fx.out)["pairs"]
     check("30 caller labels: every pair recorded", [p["label"] for p in pairs] == list(labels),
@@ -767,7 +767,7 @@ def case_caller_control_sites(fx: Fixture) -> None:
     first, second, lib = _caller_files(fx)
     path = _sites(fx, [{"name": "gate-mine", "netlist": "b",
                         "find": GATE_FIND, "replace": GATE_REPLACE}])
-    rc, out, err = fx.run(
+    rc, _, err = fx.run(
         "--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib),
         "--negative-control", "--control-sites", path, STUB_PDK_FORBIDDEN="1")
     check("27 control sites: exit 0", rc == 0, f"rc={rc} err={err!r}")
@@ -787,7 +787,7 @@ def case_caller_control_sites(fx: Fixture) -> None:
 
 def case_unbuildable_controls(fx: Fixture) -> None:
     first, _, lib = _caller_files(fx)
-    rc, out, err = fx.run("--netlist", f"mine={first}", "--liberty", str(lib),
+    rc, _, err = fx.run("--netlist", f"mine={first}", "--liberty", str(lib),
                           "--negative-control")
     check("28 gate sites with no netlist for them: exit 1", rc == 1, f"rc={rc}")
     check("28 each unbuildable control is named",
