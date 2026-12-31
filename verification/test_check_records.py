@@ -248,8 +248,7 @@ def case_missing_input_reported_per_record(repo: Path) -> None:
     _add_record(
         repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
     )
-    _git(repo, "rm", "--quiet", "rtl/dut.v")
-    _git(repo, "commit", "--quiet", "-m", "fixture: delete a cited input")
+    (repo / "rtl" / "dut.v").unlink()
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
