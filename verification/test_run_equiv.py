@@ -242,6 +242,17 @@ def equiv_runs(calls: list[list[str]]) -> list[list[str]]:
     return [c for c in calls if c[:1] == ["equiv"] and "--check" not in c]
 
 
+def case_crlf_klt_pin() -> None:
+    with tempfile.TemporaryDirectory(prefix="run-equiv-pin-test-") as tmp:
+        pin = Path(tmp) / run_equiv.KLT_PIN_REL
+        pin.parent.mkdir(parents=True)
+        pin.write_bytes(b'KLT_VERSION="9.9"\r\n')
+        with mock.patch.object(run_equiv, "REPO_ROOT", Path(tmp)):
+            entry = run_equiv.compare_pins("9.9", {"wasm_sha256": None}, "")["klt"]
+    check("26 CRLF klt pin: rejected and off-pin",
+          entry["pinned"] is None and entry["match"] is False, repr(entry))
+
+
 def case(name: str, body, **fixture_kwargs) -> None:
     with tempfile.TemporaryDirectory(prefix="run-equiv-test-") as tmp:
         try:
@@ -690,6 +701,7 @@ def main() -> int:
     case("24 --work-dir shared stem", case_work_dir_shared_stem)
     case("25 liberty name with a trailing newline", case_liberty_trailing_newline,
          liberty="pdk-fakelib__tt.lib\n")
+    case_crlf_klt_pin()
 
     print()
     if failures:

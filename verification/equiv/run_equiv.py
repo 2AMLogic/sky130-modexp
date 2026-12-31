@@ -122,7 +122,7 @@ from check_pins import (  # noqa: E402
     SCRIPT_REL,
     ParseError,
     parse_pin_block,
-    parse_pin_file,
+    read_pin_file,
 )
 
 # Inputs of a request beside this script are read in place only from under here.
@@ -617,9 +617,7 @@ def read_pins() -> dict:
     """The klt, Yosys and PDK pins, read with the pin lint's own parsers."""
     pins: dict = {"klt": None, "yowasp_yosys_wasm_sha256": None, "pdk": None}
     try:
-        pins["klt"] = parse_pin_file(
-            (REPO_ROOT / KLT_PIN_REL).read_text(encoding="utf-8"), KLT_PIN_REL, "KLT_VERSION"
-        )
+        pins["klt"] = read_pin_file(REPO_ROOT, KLT_PIN_REL, "KLT_VERSION")
         block = parse_pin_block((REPO_ROOT / SCRIPT_REL).read_text(encoding="utf-8"))
         pins["yowasp_yosys_wasm_sha256"] = block.get("YOWASP_YOSYS_WASM_SHA256") or None
         pins["pdk"] = block.get("CIEL_SKY130_VERSION") or None
