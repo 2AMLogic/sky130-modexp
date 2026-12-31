@@ -41,7 +41,7 @@ from check_pins import (
     KLT_PIN_REL,
     SCRIPT_REL,
     parse_pin_block,
-    parse_pin_file,
+    read_pin_file,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -60,8 +60,8 @@ def _source(rel: Path) -> Path:
 
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
-    # Decode from bytes: a text-mode read would hide carriage returns from the parser.
-    value = parse_pin_file(_source(rel).read_bytes().decode("utf-8"), rel, name)
+    _source(rel)
+    value = read_pin_file(REPO_ROOT, rel, name)
     if value is None:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
     return value
