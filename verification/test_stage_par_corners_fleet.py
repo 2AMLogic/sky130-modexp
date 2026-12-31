@@ -139,7 +139,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from _check import check as report_check, failures
+from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
 from check_pins import ParseError, parse_pin_block, parse_pin_file
 
@@ -671,14 +671,6 @@ if BASH is None:
     raise RuntimeError("no bash on $PATH; self-test fixture cannot be built")
 
 
-def recorded_launches(shell_dir: Path) -> list[list[str]]:
-    """What the stand-in in `shell_dir` was handed: one argument list per launch."""
-    record = shell_dir / LAUNCHES
-    if not record.exists():
-        return []
-    return [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
-
-
 def expected_argv(stage_dir: Path) -> list[str]:
     """The arguments the stager owes the submitter for `stage_dir`, assembled through none of the stager's code from the committed request, the `KLT_VERSION` pin and the staging directory: the staged tarball, the runner the fleet job runs, the worker's `--pip`, the heavy image, the committed corners as `SHARDS` contiguous slices as equal as possible, and the issue, repository, run directory and capacity wait of the runbook (flow/README.md)."""
     size, extra = divmod(len(CORNERS), SHARDS)
@@ -728,13 +720,14 @@ def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     submitter.parent.mkdir(parents=True)
     submitter.write_text(f"#!{sys.executable}\n" + STUB_SUBMITTER, encoding="utf-8")
     submitter.chmod(0o755)
+    record = shell_dir / LAUNCHES
     done = subprocess.run(
         [BASH, "--noprofile", "--norc", "-c", command],
         cwd=shell_dir,
         env={
             "PATH": str(shell_dir / SEALED_PATH),
             "HOME": str(shell_dir / SEALED_HOME),
-            "STUB_SUBMITTER_RECORD": str(shell_dir / LAUNCHES),
+            "STUB_SUBMITTER_RECORD": str(record),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -746,7 +739,7 @@ def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     for stream, text in (("stdout", done.stdout), ("stderr", done.stderr)):
         if text:
             problems.append(f"{stream} carries {decode(text).strip()[-300:]!r}")
-    launches = recorded_launches(shell_dir)
+    launches = read_stub_calls(record) if record.exists() else []
     want = expected_argv(stage_dir)
     if len(launches) != 1:
         problems.append(f"the submitter is launched {len(launches)} times, wanted once")

@@ -75,7 +75,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _check import check, failures
+from _check import check, failures, read_stub_calls
 from _exec_stub import write_executable
 from _repo_utils import sha256_of
 
@@ -233,9 +233,7 @@ def build_scratch(root: Path) -> tuple[Path, Path]:
 
 
 def logged(path: Path) -> list[list[str]]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return read_stub_calls(path) if path.exists() else []
 
 
 def tripped(path: Path) -> list[str]:
