@@ -77,10 +77,10 @@ REAL_GIT="$(command -v git)"
 create_tmproot
 
 write_py() { # <path relative to the sandbox> <source lines...>
-    local rel=$1
+    local path="$SANDBOX/$1"
     shift
-    mkdir -p "$SANDBOX/$(dirname "$rel")"
-    printf '%s\n' "$@" >"$SANDBOX/$rel"
+    mkdir -p "${path%/*}"
+    printf '%s\n' "$@" >"$path"
 }
 
 guarded() { # <path> <name> [exit-code]: a self-test that prints "RAN <name>"
