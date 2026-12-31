@@ -666,21 +666,33 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
 
 def case_edited_unusual_pathnames(repo: Path) -> None:
     """Edits to artifacts whose names could collide or split once decoded and
-    printed: each gets its own one-line, ASCII diagnostic (PR #1457 reviews)."""
-    artifacts = repo / "verification" / "records" / "demo" / "artifacts"
-    artifacts.mkdir(parents=True)
-    names = (b"byte-\xff", b"byte-\\xff", b"end-\r", b"end-\n", "caf\u00e9".encode())
-    paths = [artifacts / os.fsdecode(name) for name in names]
-    for path in paths:
-        path.write_text("before\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
-    _git(repo, "update-ref", BASE_REF, "HEAD")
+    printed: each gets its own one-line, ASCII diagnostic (PR #1457 reviews).
 
-    for path in paths:
-        path.write_text("after\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: edit artifacts")
+    Both commits are built through the index, never the working tree: some
+    filesystems (macOS) refuse a non-UTF-8 filename."""
+    prefix = b"verification/records/demo/artifacts/"
+    names = (b"byte-\xff", b"byte-\\xff", b"end-\r", b"end-\n", "caf\u00e9".encode())
+
+    def commit(content: bytes, message: str) -> None:
+        blob = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repo,
+            input=content,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        subprocess.run(
+            ["git", "update-index", "-z", "--index-info"],
+            cwd=repo,
+            input=b"".join(b"100644 %s\t%s%s\0" % (blob, prefix, name) for name in names),
+            capture_output=True,
+            check=True,
+        )
+        _git(repo, "commit", "--quiet", "-m", message)
+
+    commit(b"before\n", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+    commit(b"after\n", "fixture: edit artifacts")
 
 
 CASES = [
