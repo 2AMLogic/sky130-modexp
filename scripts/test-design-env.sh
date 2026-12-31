@@ -151,7 +151,7 @@ for runner in "${runners[@]}"; do
   out="$(env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nohelper" PATH="/usr/bin:/bin" \
     "${REPO_ROOT}/${runner}" scratch 2>&1)"
   rc=$?
-  if [ "${rc}" -eq 2 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
+  if [ "${rc}" -eq 2 ] && grep -q 'must travel with this script' <<<"${out}"; then
     ok "${runner}: missing helper -> exit 2 and says why"
   else
     no "${runner}: missing helper -> exit 2 and says why" "exit ${rc}: ${out}"
@@ -512,7 +512,7 @@ run_signoff_check() { # run-signoff.sh --check on the pin sandbox; $1 = the vers
 
 out="$(run_signoff_check "${CHECK_VER}" -u KLT_VERSION)"
 rc=$?
-if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'OK: committed tier-report.json matches'; then
+if [ "${rc}" -eq 0 ] && grep -q 'OK: committed tier-report.json matches' <<<"${out}"; then
   ok "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator"
 else
   no "run-signoff.sh --check passes for pinned release ${CHECK_VER} without PDK/simulator" "exit ${rc}: ${out}"
@@ -520,7 +520,7 @@ fi
 
 out="$(run_signoff_check "${CHECK_VER}.dev1+gdeadbeef" -u KLT_VERSION)"
 rc=$?
-if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q "pinned to klayout-tools==${CHECK_VER}"; then
+if [ "${rc}" -eq 1 ] && grep -q "pinned to klayout-tools==${CHECK_VER}" <<<"${out}"; then
   ok "run-signoff.sh --check rejects a dev build"
 else
   no "run-signoff.sh --check rejects a dev build" "exit ${rc}: ${out}"
@@ -755,7 +755,7 @@ pin_bump_case() { # $1 = shared CI installer, $2 = pin (klt|cocotb), $3 = pip pa
   fi
   [ "${pin}" = klt ] || return 0
   signoff_name="run-signoff.sh --check tracks scripts/klt-pin.sh (rejects ${CHECK_VER} after pin bump to ${bumped})"
-  if [ "${signoff_rc}" -eq 1 ] && printf '%s' "${signoff_out}" | grep -q "pinned to klayout-tools==${bumped}"; then
+  if [ "${signoff_rc}" -eq 1 ] && grep -q "pinned to klayout-tools==${bumped}" <<<"${signoff_out}"; then
     ok "${signoff_name}"
   else
     no "${signoff_name}" "exit ${signoff_rc}: ${signoff_out}"
@@ -856,7 +856,7 @@ broken_pin_cases cocotb COCOTB_VERSION "${COCOTB_PIN_CONSUMERS[@]}"
 mv "${PIN_SB}/scripts/pin-env.sh" "${PIN_SB}/scripts/pin-env.sh.away"
 for entry_point in "${PIN_ENTRY_POINTS[@]}"; do
   out="$(run_entry_point "${entry_point}")"; rc=$?
-  if [ "${rc}" -eq 1 ] && printf '%s' "${out}" | grep -q 'must travel with this script'; then
+  if [ "${rc}" -eq 1 ] && grep -q 'must travel with this script' <<<"${out}"; then
     ok "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why"
   else
     no "${entry_point}: missing scripts/pin-env.sh -> exit 1 and says why" "exit ${rc}: $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
@@ -929,10 +929,10 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
   venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
   if [ -z "${want}" ]; then
     [ -z "${venv_calls}" ] &&
-      printf '%s' "${out}" | grep -q 'FATAL: no Python <= 3.13 interpreter found' && good=1
+      grep -q 'FATAL: no Python <= 3.13 interpreter found' <<<"${out}" && good=1
   else
     [ "${venv_calls}" = expected ] &&
-      printf '%s' "${out}" | grep -qF "python3: Python ${picked_version}.0 (${bin}/${want})" && good=1
+      grep -qF "python3: Python ${picked_version}.0 (${bin}/${want})" <<<"${out}" && good=1
   fi
   if [ "${rc}" -eq 1 ] && [ "${good}" -eq 1 ]; then
     ok "setup-env.sh ${label}"
@@ -1159,7 +1159,7 @@ check_pdk_tree() { # $1 = case label, $2 = PDK root name, $3 = text the output m
   capture_retry_run "PDK_ROOT=${root}"
   # The exit status also reflects the later tool probes, so a good tree is
   # judged by its message alone.
-  if printf '%s' "${RETRY_OUT}" | grep -qF -- "${want_text}" &&
+  if grep -qF -- "${want_text}" <<<"${RETRY_OUT}" &&
      { [ "${want_text#sky130A ready}" != "${want_text}" ] || [ "${RETRY_RC}" -eq 1 ]; }; then
     ok "setup-env.sh (${label}) is reported after a successful fetch"
   else
@@ -1249,8 +1249,8 @@ fake_pkg "${raw_pkg}" ''
 for io in utf-8:surrogateescape utf-8:strict; do
   capture_retry_run "FAKE_PKG=${raw_pkg}" LC_ALL=C.UTF-8 "PYTHONIOENCODING=${io}"
   if [ "${RETRY_RC}" -eq 1 ] &&
-     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qxF "  module:   ${raw_pkg}/yowasp_yosys/yosys.wasm" &&
-     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qF "actual:   sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; then
+     LC_ALL=C grep -qxF "  module:   ${raw_pkg}/yowasp_yosys/yosys.wasm" <<<"${RETRY_OUT}" &&
+     LC_ALL=C grep -qF "actual:   sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" <<<"${RETRY_OUT}"; then
     ok "setup-env.sh (${io}) reports a non-UTF-8 module path intact"
   else
     no "setup-env.sh (${io}) reports a non-UTF-8 module path intact" \
