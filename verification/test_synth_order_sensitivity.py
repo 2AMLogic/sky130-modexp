@@ -535,14 +535,13 @@ def cli_cases() -> None:
                 "--variants", "1", "--work-dir", ".klt/bare")
         refusal("cli: a missing RTL file is refused", "not found",
                 "--rtl", "rtl/none.v", "--variants", "1", "--work-dir", ".klt/none")
-        (fx.bin / "klt").unlink()
+        parked_klt = (fx.bin / "klt").rename(tmp / "klt.parked")
         refusal("cli: no klt anywhere is a FATAL that points at setup-env.sh", "./scripts/setup-env.sh",
                 "--variants", "1", "--work-dir", ".klt/no-klt")
-        write_executable(fx.bin / "klt", STUB_KLT.replace("@@PY@@", sys.executable))
+        parked_klt.rename(fx.bin / "klt")
         (fx.bin / "iverilog").unlink()
         refusal("cli: no iverilog on PATH is a FATAL that names it", "iverilog",
                 "--variants", "1", "--work-dir", ".klt/no-iverilog")
-        write_executable(fx.bin / "iverilog", STUB_IVERILOG.replace("@@PY@@", sys.executable))
         check("cli: a pre-flight refusal creates no work dir",
               not any((fx.root / ".klt" / d).exists() for d in
                       ["other", "bare", "none", "no-klt", "no-iverilog"]))
