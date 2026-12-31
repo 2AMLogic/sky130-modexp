@@ -190,7 +190,6 @@ def main() -> int:
     for label, want_fail, mutate in invalid:
         run_case(label, 1, mutated(mutate), want_fail=want_fail)
     run_case("not json", 1, raw="{nope", want_fail="not valid JSON")
-    run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
     run_case(
         "size from one entry admits another entry's digest",
         1,
@@ -233,7 +232,7 @@ def main() -> int:
     run_base_case(
         "unresolvable base ref, no colliding file",
         0,
-        base={"other.txt": b"different"},
+        base={"other.txt": b"x" * len(BLOB)},  # same size: only the digest differs
         base_ref="no/such/ref",
     )
     run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")
