@@ -93,8 +93,7 @@ run_runner() { # sets $out and $rc
 
 new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1"; its index is the runner's view
     SANDBOX="$TMPROOT/$1"
-    mkdir -p "$SANDBOX"
-    git -C "$SANDBOX" init -q
+    git init -q "$SANDBOX"
 }
 
 # ---------------------------------------------------------------------------
