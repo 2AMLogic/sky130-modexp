@@ -306,38 +306,33 @@ assert_eq "(e) dry-run classification is byte-identical to a real run" "$real_cl
 # ---------------------------------------------------------------------------
 echo "(H) argument validation"
 # ---------------------------------------------------------------------------
-out=$("$RUNNER" --label x --missing-manifest-note x --skip-note x --empty-note x 2>&1)
-rc=$?
-assert_eq "(a) a missing --glob exits 2" "2" "$rc"
-assert_contains "(b) ...naming the flag" "--glob is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --missing-manifest-note x --skip-note x --empty-note x 2>&1)
-assert_contains "(c) a missing --label is reported" "--label is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --skip-note x --empty-note x 2>&1)
-assert_contains "(d) a missing --missing-manifest-note is reported" \
-    "--missing-manifest-note is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --missing-manifest-note x --empty-note x 2>&1)
-assert_contains "(e) a missing --skip-note is reported" "--skip-note is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --missing-manifest-note x --skip-note x 2>&1)
-assert_contains "(f) a missing --empty-note is reported" "--empty-note is required" "$out"
+# One run per required flag: omit it and give every other one a dummy value.
+required_flags=(--glob --label --missing-manifest-note --skip-note --empty-note)
+for omitted in "${required_flags[@]}"; do
+    args=()
+    for flag in "${required_flags[@]}"; do
+        [[ "$flag" == "$omitted" ]] || args+=("$flag" x)
+    done
+    out=$("$RUNNER" "${args[@]}" 2>&1)
+    rc=$?
+    assert_eq "(a) a missing $omitted exits 2" "2" "$rc"
+    assert_contains "(b) ...naming $omitted" "$omitted is required" "$out"
+done
 
 out=$("$RUNNER" --nonsense 2>&1)
 rc=$?
-assert_eq "(g) an unknown flag exits 2" "2" "$rc"
-assert_contains "(h) ...naming it" "unknown argument: --nonsense" "$out"
+assert_eq "(c) an unknown flag exits 2" "2" "$rc"
+assert_contains "(d) ...naming it" "unknown argument: --nonsense" "$out"
 
 out=$("$RUNNER" --glob 2>&1)
 rc=$?
-assert_eq "(i) a flag with no value exits 2" "2" "$rc"
-assert_contains "(j) ...saying so" "--glob requires a value" "$out"
+assert_eq "(e) a flag with no value exits 2" "2" "$rc"
+assert_contains "(f) ...saying so" "--glob requires a value" "$out"
 
 out=$("$RUNNER" --help 2>&1)
 rc=$?
-assert_eq "(k) --help exits 0" "0" "$rc"
-assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
+assert_eq "(g) --help exits 0" "0" "$rc"
+assert_contains "(h) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks
