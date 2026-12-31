@@ -237,11 +237,9 @@ def main() -> int:
     src.mkdir(parents=True)
     marker.write_text(f"Written by {Path(__file__).name}.\n")
 
-    for rel in (REQUEST, RUNNER):
+    for rel in (REQUEST, RUNNER, netlist_rel):
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, src / rel)
-    (src / netlist_rel).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(netlist, src / netlist_rel)
 
     deck = src / "pdk" / PDK_VARIANT
     deck.mkdir(parents=True)
