@@ -32,8 +32,9 @@ verdict:
 2. different bytes, same gate-level transcript (only the reference bytes
    change) -> `transcript DIFFERS from the RTL transcript <absolute path>`
    on stderr, `RESULT: FAIL`, exit 1;
-3. control: a repo-relative reference (a recorded `width-16.jsonl`) keeps
-   the repository-relative spelling in the message;
+3. control: a repo-relative reference keeps the repository-relative
+   spelling in the message (the one-row reference of legs 1-2, with the
+   driver's `REPO_ROOT` and `NETLIST` patched into the temporary directory);
 4. control: a missing external reference still prints the existing
    file-not-found diagnostic on stderr and finishes `RESULT: FAIL`, exit 1.
 
@@ -243,37 +244,34 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     check("differs / absolute: no traceback", "Traceback" not in out + err, err[-400:])
 
     # 3. Control: a repo-relative reference keeps its repository-relative spelling.
-    records = sorted(
-        (gl.REPO_ROOT / "verification" / "records" / "width-cross-check" / "artifacts")
-        .glob("*/width-16.jsonl")
-    )
-    check("a recorded width-16 transcript exists for the repo-relative control", bool(records))
-    if records:
-        record = records[0]
-        rel = record.relative_to(gl.REPO_ROOT)
-        rows = sum(1 for line in record.read_text(encoding="utf-8").splitlines() if line.strip())
+    # The checkout root is scoped to `tmp` for this leg only, so the one-row
+    # reference sits inside it; legs 1, 2 and 4 need it outside the real one.
+    netlist = tmp / "modexp.nl.v"
+    netlist.write_text("// stub\n", encoding="utf-8")
+    rel = same.relative_to(tmp)
+    with mock.patch.multiple(gl, REPO_ROOT=tmp, NETLIST=netlist):
         rc, out, err = _drive_main(
-            ["--cases", str(rows), "--transcript-dir", str(gl_dir), "--compare-rtl", str(rel)],
-            stub, stub_bin, record,
+            ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(rel)],
+            stub, stub_bin, same,
         )
-        check("repo-relative control: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
-        check(
-            "repo-relative control: the message keeps the repository-relative spelling",
-            _comparison_line(out, "BYTE-IDENTICAL")
-            == f"transcript is BYTE-IDENTICAL to the RTL transcript {rel}",
-            out[-400:],
-        )
-        check(
-            "repo-relative control: the message does not spell out the checkout root",
-            str(gl.REPO_ROOT) not in _comparison_line(out, "BYTE-IDENTICAL"),
-            _comparison_line(out, "BYTE-IDENTICAL"),
-        )
-        check("repo-relative control: stderr is empty", err == "", err[-400:])
-        check(
-            "repo-relative control: RESULT: PASS, no traceback",
-            "RESULT: PASS" in out and "RESULT: FAIL" not in out and "Traceback" not in out + err,
-            out[-400:],
-        )
+    check("repo-relative control: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
+    check(
+        "repo-relative control: the message keeps the repository-relative spelling",
+        _comparison_line(out, "BYTE-IDENTICAL")
+        == f"transcript is BYTE-IDENTICAL to the RTL transcript {rel}",
+        out[-400:],
+    )
+    check(
+        "repo-relative control: the message does not spell out the checkout root",
+        str(tmp) not in _comparison_line(out, "BYTE-IDENTICAL"),
+        _comparison_line(out, "BYTE-IDENTICAL"),
+    )
+    check("repo-relative control: stderr is empty", err == "", err[-400:])
+    check(
+        "repo-relative control: RESULT: PASS, no traceback",
+        "RESULT: PASS" in out and "RESULT: FAIL" not in out and "Traceback" not in out + err,
+        out[-400:],
+    )
 
     # 4. Control: a missing external reference keeps the existing diagnostic.
     rc, out, err = _drive_main(
