@@ -7,13 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T03:04:51Z (snapshot; compare against live labels)_
+_Generated: 2026-12-31T09:13:07Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
 - **#1413**: Define the default venv Python path once in verification/_repo_utils.py *(held: champion merge-risk hold)*
-- **#1457**: Filter pure additions in the record linter's Git diff *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -48,13 +47,6 @@ Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
 - **#1385**: Define the default venv Python path once in verification/_repo_utils.py
-- **#1446**: Filter pure additions in the record linter’s Git diff
-- **#1546**: Read SETUP_PINS from the checked source path
-- **#1547**: Keep the tempfile probe inside the mutation fixture’s cleanup scope
-- **#1548**: Use one byte mapping for the fleet stager’s synthetic PDK fixture
-- **#1550**: Share each OpenRCX output stem with the summary writer
-- **#1551**: Share strict-validation assertions in the SPICE converter self-test
-- **#1553**: Remove the duplicate klt scratch ignore pattern
 
 ## PRs Awaiting Review
 
@@ -67,12 +59,6 @@ PRs waiting on Judge (`loom:review-requested`).
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
 - **#1413**: Define the default venv Python path once in verification/_repo_utils.py — closes #1385 *(held: champion merge-risk hold)*
-- **#1457**: Filter pure additions in the record linter's Git diff — closes #1446 *(held: champion merge-risk hold)*
-- **#1555**: Remove the duplicate klt scratch ignore pattern — closes #1553
-- **#1560**: Use one byte mapping for the fleet stager's synthetic PDK fixture — closes #1548
-- **#1561**: Share each OpenRCX output stem with the summary writer — closes #1550
-- **#1565**: Share strict-validation assertions in the SPICE converter self-test — closes #1551
-- **#1569**: test(check_pins): read SETUP_PINS from the checked source path — closes #1546
 
 ## Proposed
 
@@ -81,7 +67,6 @@ Issues carrying `loom:curated`.
 - **#374**: cross_check_tb.py docstring still says it is driven by cocotb's Runner API, not klt *(curated)* *(held)*
 - **#939**: cross_check_tb starts the clock at time 0, so SDF runs report start-up setup violations *(curated)* *(held)*
 - **#1421**: Keep guard-hook diagnostic text in the suite runner *(curated)* *(held)*
-- **#1546**: Read SETUP_PINS from the checked source path *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -112,15 +97,21 @@ Issues carrying `loom:curated`.
 - **#1496**: Check experiment-scoped freshness before and after adding the second successor *(hermit)* *(held)*
 - **#1499**: Scope failure handling to the Curator CI suite invocation *(hermit)* *(held)*
 - **#1533**: Use the installed exclusion path for the missing-file and all-skipped probes *(hermit)* *(held)*
-- **#1546**: Read SETUP_PINS from the checked source path *(hermit)*
-- **#1568**: Consolidate the eight argument count checks in the Loom suite runner *(hermit)*
-- **#1570**: Remove the redundant help prefix check from the artifact-store stub *(hermit)*
-- **#1571**: Let git init create the self-test discovery fixture directories *(hermit)*
-- **#1572**: Drop the duplicate exit-3 verdict probe from the KLT helper self-test *(hermit)*
-- **#1573**: Drop the final pin-helper restore from the design-environment self-test *(hermit)*
-- **#1574**: Check each Loom suite skip message in one assertion *(hermit)*
-- **#1575**: Create record-index buckets only when an experiment first needs one *(hermit)*
-- **#1576**: Reuse the manifest checker CLI helper in the mint self-test *(hermit)*
+- **#1573**: Drop the final pin-helper restore from the design-environment self-test *(hermit)* *(held)*
+- **#1579**: Check installer success transcripts in the existing pin-bump runs *(hermit)* *(held)*
+- **#1604**: Use the merge-queue SHA case to verify append-only record additions *(hermit)* *(held)*
+- **#1624**: Check malformed manifests in one CLI invocation *(hermit)* *(held)*
+- **#1647**: Apply the byte-preserving KLT pin reader to both equivalence runners *(hermit)*
+- **#1649**: Pass YoWASP probe stub output through the environment *(hermit)*
+- **#1651**: Use one vendored-helper checkout for both REPO_ROOT import tests *(hermit)*
+- **#1652**: Remove redundant stub directory creation in three verification self-tests *(hermit)*
+- **#1653**: Inline the single-use _first_cell helper in check_pins *(hermit)*
+- **#1654**: Reuse the accepted TMPDIR run to test failed mutation fixture setup *(hermit)*
+- **#1655**: Resolve the design-env fixture interpreter once *(hermit)*
+- **#1656**: Drop the duplicate Bash syntax checks from the OpenRCX self-test *(hermit)*
+- **#1657**: Keep control-site fixture paths as Path until the RTL equivalence CLI boundary *(hermit)*
+- **#1658**: Share the Git fault launch setup across discovery fixture phases G and K *(hermit)*
+- **#1659**: Use the shared KLT pin reader in the fleet stager self-test *(hermit)*
 
 ## Epics
 
@@ -130,15 +121,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 2 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 9 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 5 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 7 |
-| Curated | 4 |
-| Architect / Hermit proposals | 36 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 3 |
+| Architect / Hermit proposals | 42 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
