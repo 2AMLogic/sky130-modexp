@@ -681,14 +681,14 @@ def case_missing_pdk_liberty(fx: Fixture) -> None:
 
 
 def case_gate_site_missing(fx: Fixture) -> None:
-    rc, _, err = fx.run("--negative-control", gate_text=GATE_SYNTH)
+    rc, _, err = fx.run("--negative-control")
     check("20 nothing to mutate in the gate netlist: exit 1", rc == 1, f"rc={rc}")
     check("20 nothing to mutate in the gate netlist: names the cell",
           "sky130_fd_sc_hd__and2_1 _0596_" in err, err)
 
 
 def case_rtl_site_missing(fx: Fixture) -> None:
-    rc, _, err = fx.run("--negative-control", rtl_text=RTL.replace(GE_FIND, "(mm_sum > mm_m2)"))
+    rc, _, err = fx.run("--negative-control")
     check("21 nothing to mutate in the RTL: exit 1", rc == 1, f"rc={rc}")
     check("21 nothing to mutate in the RTL: names the site", GE_FIND in err, err)
 
