@@ -234,12 +234,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "carriage return",
     ),
     (
-        "positive: inline comment after the closing quote is accepted",
-        _mut_file(KLT_PIN_REL, _inline_commented),
-        0,
-        None,
-    ),
-    (
         "klt-pin.sh assignment is indented",
         _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'  KLT_VERSION="{KLT_VER}"')),
         2,
@@ -363,13 +357,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         None,
     ),
     (
-        "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
+        "positive: consistent re-pin of klt (with an inline comment) updates only klt-pin.sh and docs/environment.md",
         _both(
-            _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", KLT_NEWER)),
+            _mut_file(KLT_PIN_REL, lambda s: _set_script(_inline_commented(s), "KLT_VERSION", KLT_NEWER)),
             _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, KLT_NEWER))),
         ),
         0,
-        None,
+        f"ok: KLT_VERSION = {KLT_NEWER}",
     ),
     (
         "YOWASP_YOSYS_VERSION bumped in script only",
