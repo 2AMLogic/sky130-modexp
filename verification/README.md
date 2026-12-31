@@ -86,7 +86,9 @@ need a concrete schema to be checkable rather than aspirational:
 - `_check.py` — the `check()` helper and `failures` list the offline
   self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
   line and records a failing check's label, where each suite once carried
-  its own copy. Each suite keeps its own final summary and exit code.
+  its own copy. `summarize_checks()` prints the stock final summary and
+  returns the exit status for the suites whose footer is exactly that one
+  (issue #1429); the others keep their own.
   `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
   runs; `test_interface_check.py` keeps a private copy, and the module
   docstring says why. It also holds
@@ -1005,8 +1007,10 @@ same `klayout-tools==0.10.15` / `cocotb==2.1.0` pins as the local environment
 (`docs/environment.md` → "Pinned versions"; one klt release for every leg
 since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
 
-- **`records`** — `npm run lint:checks` (`package.json`): the pin-sync and
-  artifact-manifest checkers, the design-env suite, and every self-test
+- **`records`** — `npm run lint:checks` (`package.json`): first the Loom
+  suite-runner's hermetic self-test (`scripts/tests/test-run-loom-suites.sh`,
+  #338) — the runner that decides whether `guard-hooks` ran anything; then
+  the pin-sync and artifact-manifest checkers, the design-env suite, and every self-test
   under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
   runs every tracked `test_*.py` under `verification/` carrying a module-level
   `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
@@ -1017,9 +1021,7 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   unresolvable one fails) and `origin/main` for every other event — one
   full record scan carries the strict append-only check against the
   event's base, not two; plus `compileall` / `bash -n` over the
-  verification, `flow/` and `scripts/` scripts, and the Loom suite-runner's
-  hermetic self-test (`scripts/tests/test-run-loom-suites.sh`, #338) — the
-  runner that decides whether `guard-hooks` ran anything.
+  verification, `flow/` and `scripts/` scripts.
 - **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
   PDK; then a reduced-case re-run with `--transcript-dir`, asserting the

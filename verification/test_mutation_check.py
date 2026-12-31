@@ -88,6 +88,7 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -235,7 +236,6 @@ class Fixture:
         self.scratch = tmp / "scratch"
         self.scratch.mkdir()
         self.stub_bin = tmp / "stub-bin"
-        self.stub_bin.mkdir()
         for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
             write_executable(self.stub_bin / name, text)
         self.log = tmp / "requests.jsonl"
@@ -259,34 +259,32 @@ class Fixture:
         pick a directory (which it does by creating a file in a candidate).
         """
         self.log.write_text("")
-        saved_env = dict(os.environ)
-        saved_tempdir = tempfile.tempdir
-        os.environ.update({
+        overrides = {
             # `$KLT` pins the stub: `resolve_klt()` otherwise prefers a klt
             # beside the running interpreter (an in-checkout `.venv`).
             "KLT": str(self.stub_bin / "klt"),
-            "PATH": f"{self.stub_bin}{os.pathsep}{saved_env.get('PATH', '')}",
+            "PATH": f"{self.stub_bin}{os.pathsep}{os.environ.get('PATH', '')}",
             "STUB_REQUEST_LOG": str(self.log),
-        })
-        if temp_env is None:
-            tempfile.tempdir = str(self.scratch if tempdir is None else tempdir)
-        else:
-            for var in mutation_check.TEMP_DIR_VARS:
-                os.environ.pop(var, None)
-            os.environ.update(temp_env)
-            tempfile.tempdir = None
+        }
         out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                try:
-                    rc = mutation_check.main(argv, mutants=mutants, rtl_source=self.rtl)
-                except SystemExit as exc:  # argparse / FATAL exits
-                    rc = exc.code if isinstance(exc.code, int) else 1
-        finally:
-            self.tempfile_asked = temp_env is not None and tempfile.tempdir is not None
-            tempfile.tempdir = saved_tempdir
-            os.environ.clear()
-            os.environ.update(saved_env)
+        with mock.patch.object(tempfile, "tempdir", None), \
+                mock.patch.dict(os.environ, overrides):
+            try:
+                if temp_env is None:
+                    tempfile.tempdir = str(self.scratch if tempdir is None else tempdir)
+                else:
+                    for var in mutation_check.TEMP_DIR_VARS:
+                        os.environ.pop(var, None)
+                    # Applied inside the active patch: `patch.dict` does not
+                    # unwind a mapping that fails while it is being entered.
+                    os.environ.update(temp_env)
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    try:
+                        rc = mutation_check.main(argv, mutants=mutants, rtl_source=self.rtl)
+                    except SystemExit as exc:  # argparse / FATAL exits
+                        rc = exc.code if isinstance(exc.code, int) else 1
+            finally:
+                self.tempfile_asked = temp_env is not None and tempfile.tempdir is not None
         return rc, out.getvalue()
 
     def requests(self) -> list[dict]:
@@ -847,6 +845,15 @@ def test_write_locations_inside_the_design_are_refused() -> None:
               all(fx.rtl_dir not in Path(r["source"]).parents for r in reqs), str(reqs))
         check("$TMPDIR contains the design: the design's directory gained no file",
               sorted(p.name for p in fx.rtl_dir.iterdir()) == ["modexp.v"])
+        check("fixture run under $TMPDIR: tempfile was asked", fx.tempfile_asked)
+        try:
+            fx.run(ARGS, (KILL_BOTH,), temp_env={"TEMP": "a\0b"})
+            raised = False
+        except ValueError:
+            raised = True
+        check("fixture run with a NUL in $TEMP: setup raises ValueError", raised)
+        check("fixture run that failed in setup: the previous probe is not reported",
+              not fx.tempfile_asked)
 
     # Each copy is written to `<work dir>/<name>/modexp.v`. A work dir that
     # contains the design is fine until one of those entries *is* the

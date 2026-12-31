@@ -29,7 +29,6 @@ flow/sta-corner-sweep-results.json
 # `klt functional-verification` / `klt synthesize` runs) -- never committed;
 # deliberate evidence lands under verification/records/ via --mint-record.
 .klt/
-**/.klt/
 sim_build*/
 results.xml
 results_icarus.xml

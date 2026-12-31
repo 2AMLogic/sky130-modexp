@@ -148,6 +148,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -307,13 +308,13 @@ def run_shard(
     env = {
         "PYTHONPATH": str(source_root),
         "PDK_ROOT_SHIPPED": "pdk",
-        "STUB_PDK_ROOT": str((source_root / "pdk").resolve()),
         "STUB_STATUS": status,
         "PATH": str(source_root / EMPTY_BIN),
     }
     if runs is not None:
         env["STUB_CORNER_RUNS"] = json.dumps(runs)
     env.update(extra_env or {})
+    env["STUB_PDK_ROOT"] = str((source_root / env["PDK_ROOT_SHIPPED"]).resolve())
     return subprocess.run(
         [sys.executable, str(RUNNER), *corners],
         cwd=source_root,
@@ -325,13 +326,12 @@ def run_shard(
     )
 
 
-def snapshot_env(source_root: Path, probe_log: Path, failed: str) -> dict[str, str]:
-    """The environment of a run whose snapshot the probe fails to `read` or `write`: `$PDK_ROOT` carries CRLF, a lone CR and a non-ASCII character, `$PDK_ROOT_SHIPPED` ends in CRLF (the stub `klt` is told the root it resolves to, so it still answers the routing request), and the probe is armed on the snapshot."""
+def snapshot_env(probe_log: Path, failed: str) -> dict[str, str]:
+    """The environment of a run whose snapshot the probe fails to `read` or `write`: `$PDK_ROOT` carries CRLF, a lone CR and a non-ASCII character, `$PDK_ROOT_SHIPPED` ends in CRLF, and the probe is armed on the snapshot."""
     return {
         "STUB_PROBE_LOG": str(probe_log),
         "PDK_ROOT": RAW_PDK_ROOT,
         "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
-        "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
         f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
     }
 
@@ -373,26 +373,20 @@ def copied(source_root: Path, corner: str) -> dict[str, bytes] | None:
     }
 
 
-def success_problems(done: subprocess.CompletedProcess[str]) -> list[str]:
-    """Problems in the verdict of a run that must succeed: it must exit 0 with the verdict and no traceback."""
-    problems: list[str] = []
-    if done.returncode != 0 or OK_LINE not in done.stdout:
-        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
-    if "Traceback" in done.stderr:
-        problems.append("traceback on stderr")
-    return problems
-
-
 def check_collection(
     source_root: Path,
-    probe_log: Path,
+    calls: list[str],
     done: subprocess.CompletedProcess[str],
     shard: list[str],
     staged: dict[str, dict[str, str]],
     failure: tuple[str, str] | None,
 ) -> list[str]:
     """Problems in a collected run. `staged` maps each corner to the stage files the stub was given. `failure` is the probe's kind of failure (`walk`, `read`, `copy`) and the path, relative to the first shard corner's directory, it was aimed at (the directory itself for `walk`)."""
-    problems = success_problems(done)
+    problems: list[str] = []
+    if done.returncode != 0 or OK_LINE not in done.stdout:
+        problems.append(f"exit {done.returncode}, wanted 0 with {OK_LINE!r}")
+    if "Traceback" in done.stderr:
+        problems.append("traceback on stderr")
     first, second = shard
     wanted_index: dict[str, dict] = {}
     wanted_metrics: dict[str, list[str]] = {}
@@ -428,7 +422,6 @@ def check_collection(
             problems.append(f"copied {sorted(found)} for {corner}, wanted {wanted_metrics[corner]}")
         elif any(found[rel] != staged[corner][rel].encode("utf-8") for rel in found):
             problems.append(f"copied bytes differ from the stage files for {corner}")
-    calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     walks = [call for call in calls if call.startswith("rglob ")]
     wanted_walks = [f"rglob {STAGE_ROOT / corner}" for corner in shard]
     if walks != wanted_walks:
@@ -472,7 +465,7 @@ def refusal_problems(source_root: Path, done: subprocess.CompletedProcess[str], 
     return problems
 
 
-def environment_problems(source_root: Path, probe_log: Path, done: subprocess.CompletedProcess[str]) -> list[str]:
+def environment_problems(source_root: Path, calls: list[str], done: subprocess.CompletedProcess[str]) -> list[str]:
     """Problems in a run that reached routing with `$PDK_ROOT` holding CRLF, a lone CR and a non-ASCII character and `$PDK_ROOT_SHIPPED` ending in CRLF: the snapshot must hold both raw, so that it ends in CRLF plus LF; stdout and `run.log` must carry the file as a universal newline read gives it (what the runner owes is derived here from the file it wrote, never from the runner's code), ended by exactly one newline; and the runner must have opened the snapshot exactly once, to write."""
     problems: list[str] = []
     snapshot = source_root / ENVIRONMENT
@@ -488,12 +481,11 @@ def environment_problems(source_root: Path, probe_log: Path, done: subprocess.Co
     for wanted, label in wanted_raw:
         if wanted.encode("utf-8") not in raw:
             problems.append(f"the snapshot does not hold {label} raw: {raw[-200:]!r}")
-    logged = snapshot.read_text(encoding="utf-8").rstrip("\n") + "\n"
+    logged = io.StringIO(raw.decode("utf-8"), newline=None).read().rstrip("\n") + "\n"
     for name, text in (("stdout", done.stdout), ("run.log", log.decode("utf-8"))):
         _, found, after = text.partition(logged)
         if not found or after.startswith("\n"):
             problems.append(f"{name} does not carry the snapshot as a universal newline read gives it, ended by one newline")
-    calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
     opens = [call for call in calls if call.endswith(f" {ENVIRONMENT}")]
     wanted = [f"open w {ENVIRONMENT}"]
     if opens != wanted:
@@ -600,16 +592,17 @@ def main() -> int:
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
             reversed_subset = corners != shard
-            env = snapshot_env(source_root, probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
+            env = snapshot_env(probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
             env["STUB_STAGE_FILES"] = tree
             env["STUB_FAIL_STAT"] = str(STAGE_ROOT / first / "modexp.odb")
             if failure:
                 kind, relative = failure
                 env[f"STUB_FAIL_{kind.upper()}"] = str(STAGE_ROOT / first / relative)
             done = run_shard(source_root, corners, runs, "ok", env)
-            problems = check_collection(source_root, probe_log, done, shard, staged, failure)
+            calls = probe_log.read_text(encoding="utf-8").splitlines() if probe_log.exists() else []
+            problems = check_collection(source_root, calls, done, shard, staged, failure)
             if reversed_subset:
-                problems += request_problems(source_root, shard, original) + environment_problems(source_root, probe_log, done) + stream_problems(source_root, routing_stdout("ok", runs))
+                problems += request_problems(source_root, shard, original) + environment_problems(source_root, calls, done) + stream_problems(source_root, routing_stdout("ok", runs))
             problems += sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         refusal_cases = [
@@ -624,7 +617,7 @@ def main() -> int:
         total = len(cases) + len(collection_cases) + len(refusal_cases) + 1
         source_root = stage(Path(tmp) / f"case-{total}", probe=True)
         probe_log = Path(tmp) / f"case-{total}.probe"
-        done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, "write"))
+        done = run_shard(source_root, shard, routed, "ok", snapshot_env(probe_log, "write"))
         problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
         check(f"case {total}: a write failure on the snapshot stops the shard before the probes", not problems, "; ".join(problems))
     print(f"{total - len(failures)}/{total} cases passed")

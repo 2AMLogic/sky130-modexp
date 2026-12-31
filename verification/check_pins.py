@@ -96,13 +96,11 @@ REQUIRED_SETUP_PINS = (
 )
 
 # Pin files that each hold the one executable declaration of their value,
-# shared by the consumers that install or gate on it: (path, variable, must be
-# an exact PyPI release). cocotb is not release-gated: a pre-release pin is a
-# deliberate choice, not a refusal.
-SHARED_PINS = (
-    (KLT_PIN_REL, "KLT_VERSION", True),
-    (COCOTB_PIN_REL, "COCOTB_VERSION", False),
-)
+# shared by the consumers that install or gate on it: path -> variable.
+SHARED_PINS = {
+    KLT_PIN_REL: "KLT_VERSION",
+    COCOTB_PIN_REL: "COCOTB_VERSION",
+}
 
 # Table rows (matched by a prefix of the first cell) whose hex tokens are
 # pinned outside the shell pin files, so check 4 does not apply to them.
@@ -126,7 +124,7 @@ ASSIGNMENT = re.compile(r'^([A-Z][A-Z0-9_]*)="([^"$`\\]*)"\s*(?:#.*)?$')
 PIN_ASSIGNMENT = r'({name})="([^"$`\\\s]*)"[ \t]*(?:[ \t]#.*)?$'
 SHARED_NAME_ANY = re.compile(
     r"^(?:(?:export|readonly|declare(?:\s+-\w+)*|typeset)\s+)?"
-    r"(" + "|".join(name for _, name, _ in SHARED_PINS) + r")\+?="
+    r"(" + "|".join(SHARED_PINS.values()) + r")\+?="
 )
 KLT_RELEASE = re.compile(r"^[0-9]+(?:\.[0-9]+)+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$")
 TABLE_HEADING = re.compile(r"^##\s+Pinned versions\s*$")
@@ -165,6 +163,22 @@ def parse_pin_file(text: str, rel: Path, name: str) -> str | None:
     return found
 
 
+def read_pin_file(root: Path, rel: Path, name: str) -> str | None:
+    """Read `name` from the pin file at `root / rel`."""
+    # Decode from bytes: a text-mode read would hide carriage returns from the parser.
+    return parse_pin_file((root / rel).read_bytes().decode("utf-8"), rel, name)
+
+
+def read_pin(root: Path, rel: Path, name: str) -> str | None:
+    """The raw `name` value at `root / rel`, by the reader `rel`'s format takes.
+
+    A file in `SHARED_PINS` goes to `read_pin_file()`; any other is read for
+    its pinned-versions block. Errors propagate: the caller words them."""
+    if rel in SHARED_PINS:
+        return read_pin_file(root, rel, name)
+    return parse_pin_block((root / rel).read_bytes().decode("utf-8")).get(name)
+
+
 def parse_pin_block(text: str) -> dict[str, str]:
     lines = iter(text.splitlines())
     if not any(PIN_BLOCK_START.match(ln) for ln in lines):
@@ -186,25 +200,21 @@ def parse_pin_block(text: str) -> dict[str, str]:
 
 
 def parse_pinned_table(text: str) -> list[str]:
-    lines = text.splitlines()
-    heading = next((i for i, ln in enumerate(lines) if TABLE_HEADING.match(ln)), None)
-    if heading is None:
+    lines = iter(text.splitlines())
+    if not any(TABLE_HEADING.match(ln) for ln in lines):
         raise ParseError(f"{DOC_REL}: no '## Pinned versions' section")
-    rows: list[str] = []
-    for ln in lines[heading + 1 :]:
-        if ln.startswith("|"):
-            rows.append(ln)
-        elif rows or ln.startswith("#"):
-            break
-    # Drop the header row and the |---| separator.
-    body = [r for r in rows[1:] if not re.match(r"^\|\s*:?-{3,}", r)]
+    # The first pipe row is the header; a heading before it ends the section.
+    header = next((ln for ln in lines if ln.startswith(("|", "#"))), "")
+    body: list[str] = []
+    if header.startswith("|"):
+        for ln in lines:
+            if not ln.startswith("|"):
+                break
+            if not re.match(r"^\|\s*:?-{3,}", ln):
+                body.append(ln)
     if not body:
         raise ParseError(f"{DOC_REL}: '## Pinned versions' has no table rows")
     return body
-
-
-def _first_cell(row: str) -> str:
-    return row.strip().strip("|").split("|", 1)[0].strip().strip("`")
 
 
 def _contains_token(haystack: str, value: str) -> bool:
@@ -221,7 +231,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     script_path = repo_root / SCRIPT_REL
     doc_path = repo_root / DOC_REL
     ci_path = repo_root / CI_REL
-    for p in (script_path, doc_path, ci_path, *(repo_root / rel for rel, _, _ in SHARED_PINS)):
+    for p in (script_path, doc_path, ci_path, *(repo_root / rel for rel in SHARED_PINS)):
         if not p.is_file():
             raise ParseError(f"missing file: {p.relative_to(repo_root)}")
 
@@ -243,12 +253,14 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
             notes.append(f"ok: {name} = {value}")
 
     shared: dict[str, str | None] = {}
-    for rel, name, exact_release in SHARED_PINS:
-        value = parse_pin_file((repo_root / rel).read_bytes().decode("utf-8"), rel, name)
+    for rel, name in SHARED_PINS.items():
+        value = read_pin_file(repo_root, rel, name)
         shared[name] = value
         if value is None:
             errors.append(f"{rel}: required pin {name} is not defined")
-        elif exact_release and not KLT_RELEASE.match(value):
+        # Only klt must be an exact PyPI release: a cocotb pre-release pin is
+        # a deliberate choice, not a refusal.
+        elif rel == KLT_PIN_REL and not KLT_RELEASE.match(value):
             errors.append(f"{rel}: {name}={value!r} is not an exact PyPI release version")
         else:
             check_table_pin(rel, name, value)
@@ -298,7 +310,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
         (COCOTB_SPEC, "cocotb", COCOTB_PIN_REL, "COCOTB_VERSION", cocotb_version),
     )
     for row in rows:
-        component = _first_cell(row)
+        component = row.strip().strip("|").split("|", 1)[0].strip().strip("`")
         if component.startswith(EXTERNALLY_PINNED_ROWS):
             continue
         for tok in sorted(set(HEX_TOKEN.findall(row))):
@@ -317,14 +329,14 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
     return errors, notes
 
 
-def main(argv: list[str] | None = None) -> int:
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--repo-root",
         type=Path,
         help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
     )
-    args = ap.parse_args(argv)
+    args = ap.parse_args()
     root = args.repo_root
     if root is None:
         root = find_repo_root(strict=False)
@@ -343,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(
         f"check_pins: PASS ({len(notes)} pins consistent across "
-        + ", ".join(str(rel) for rel, _, _ in SHARED_PINS)
+        + ", ".join(str(rel) for rel in SHARED_PINS)
         + f", {SCRIPT_REL}, and {DOC_REL})"
     )
     return 0

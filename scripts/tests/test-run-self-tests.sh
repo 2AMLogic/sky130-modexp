@@ -48,20 +48,19 @@
 #      not module-level; the negative shapes sit in D's sandbox, where one
 #      run names them all, and a file that does not parse is run, so the
 #      interpreter's own SyntaxError fails the step
-#   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
-#      that is not a git work tree, a repo with no tracked test_*.py, and a
-#      `git ls-files` that fails -- reported as that failure, never read as
-#      an empty index, and nothing it listed before failing is run
+#   G. the fail-closed exits a green build can never exercise: a repo with
+#      no tracked test_*.py, and a `git ls-files` that fails -- reported as
+#      that failure, never read as an empty index, and nothing it listed
+#      before failing is run
 #   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
-#      inherited one, exported empty included, still does (issue #842)
+#      inherited one, exported empty included, still does (issue #842), and a
+#      failed lookup exits 1 as not a git work tree with nothing run
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
 
 # shellcheck source=runner-assertions.sh
 . "$SCRIPT_DIR/runner-assertions.sh" || {
@@ -69,18 +68,16 @@ RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
     exit 1
 }
 
-require_executable_runner "$RUNNER"
-command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
-REAL_GIT="$(command -v git)"
+require_executable_runner run-self-tests.sh
+REAL_GIT="$(command -v git)" || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+create_tmproot
 
 write_py() { # <path relative to the sandbox> <source lines...>
-    local rel=$1
+    local path="$SANDBOX/$1"
     shift
-    mkdir -p "$SANDBOX/$(dirname "$rel")"
-    printf '%s\n' "$@" >"$SANDBOX/$rel"
+    mkdir -p "${path%/*}"
+    printf '%s\n' "$@" >"$path"
 }
 
 guarded() { # <path> <name> [exit-code]: a self-test that prints "RAN <name>"
@@ -94,8 +91,7 @@ run_runner() { # sets $out and $rc
 
 new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1"; its index is the runner's view
     SANDBOX="$TMPROOT/$1"
-    mkdir -p "$SANDBOX"
-    git -C "$SANDBOX" init -q
+    git init -q "$SANDBOX"
 }
 
 # ---------------------------------------------------------------------------
@@ -109,11 +105,9 @@ write_py verification/test_both.py \
     '    import cocotb' \
     'if __name__ == "__main__":' \
     '    print("RAN both")'
-write_py verification/test_cocotb_module.py \
+write_py verification/test_multi_import.py \
     'raise SystemExit("the cocotb testbench module must not run here")' \
-    'import cocotb' \
-    'from cocotb.clock import Clock'
-write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
+    'import sys, cocotb'
 write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
 write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
 write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
@@ -147,7 +141,6 @@ RAN mid
 RAN alpha
 == python3 verification/test_both.py
 RAN both
--- skip verification/test_cocotb_module.py (cocotb testbench module)
 -- skip verification/test_from_sub.py (cocotb testbench module)
 -- skip verification/test_multi_import.py (cocotb testbench module)
 == python3 verification/test_reversed.py
@@ -198,7 +191,7 @@ assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1
 # The last line whole: naming the file is not enough, since the unclassified
 # failure names it too and also exits 1.
 assert_eq "(al) ...reported as the child's own failure" \
-    "FAIL: verification/test_bbb_broken.py exited 1" "$(printf '%s\n' "$out" | tail -n 1)"
+    "FAIL: verification/test_bbb_broken.py exited 1" "${out##*$'\n'}"
 
 # ---------------------------------------------------------------------------
 echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
@@ -240,11 +233,6 @@ FAIL: verification/test_nested_guard.py $why" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
-SANDBOX="$TMPROOT/not-a-repo"
-mkdir -p "$SANDBOX/verification"
-run_runner
-assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
-
 new_sandbox hidden
 guarded verification/test_hidden.py hidden
 run_runner
@@ -276,9 +264,16 @@ esac
 exec "$SHIM_REAL_GIT" "$@"
 SHIM
 chmod +x "$SANDBOX/bin/git"
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=ls-files SHIM_REAL_GIT="$REAL_GIT" \
-    REPO_ROOT="$SANDBOX" "$RUNNER" 2>&1)"
-rc=$?
+# Each launch puts the shim first on $PATH: the first argument is the subcommand
+# it fails, the rest go to `env` to launch the runner.
+run_with_git_fault() {
+    local fault="$1"
+    shift
+    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT="$fault" SHIM_REAL_GIT="$REAL_GIT" \
+        env "$@" 2>&1)"
+    rc=$?
+}
+run_with_git_fault ls-files REPO_ROOT="$SANDBOX" "$RUNNER"
 assert_eq "(as) a failing git ls-files exits 1" 1 "$rc"
 assert_contains "(at) ...and is reported as the Git failure it is" "FAIL: git ls-files exited 128" "$out"
 assert_not_contains "(au) ...not as a repo holding no self-test" "no tracked test_*.py" "$out"
@@ -294,16 +289,12 @@ echo "(K) with \$REPO_ROOT unset, Git is not asked for the top level"
 # the run.
 mkdir -p "$SANDBOX/scripts"
 cp "$REPO_ROOT/scripts/run-self-tests.py" "$REPO_ROOT/scripts/run-self-tests.sh" "$SANDBOX/scripts/"
-out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-    env -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-rc=$?
+run_with_git_fault rev-parse -u REPO_ROOT "$SANDBOX/scripts/run-self-tests.sh"
 assert_eq "(ba) with \$REPO_ROOT unset the run does without the top level: exit 0" 0 "$rc"
 assert_contains "(bb) ...and the self-test ran" "RAN hidden" "$out"
 
 for inherited in "$SANDBOX" ""; do
-    out="$(PATH="$SANDBOX/bin:$PATH" SHIM_FAULT=rev-parse SHIM_REAL_GIT="$REAL_GIT" \
-        REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh" 2>&1)"
-    rc=$?
+    run_with_git_fault rev-parse REPO_ROOT="$inherited" "$SANDBOX/scripts/run-self-tests.sh"
     label="REPO_ROOT='$inherited'"
     assert_eq "(bc) an inherited $label still goes through the top-level lookup: exit 1" 1 "$rc"
     assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"

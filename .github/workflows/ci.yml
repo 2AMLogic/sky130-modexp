@@ -64,15 +64,11 @@ jobs:
           git ls-files -z -- '*.py' "${excludes[@]}" | xargs -0 -r python3 -m compileall -q -f --
           git ls-files -z -- '*.sh' "${excludes[@]}" | xargs -0 -r -n 1 bash -n --
 
-      - name: Loom suite-runner self-test (scripts/tests/test-run-loom-suites.sh)
-        # scripts/run-loom-suites.sh decides whether the guard-hooks job
-        # below actually ran anything, so it is held to
-        # the same standard as verification/check_*.py: a self-test, run in
-        # CI (#338). It is hermetic -- synthetic suites and manifests in a
-        # mktemp -d sandbox, no vendored Loom suite executed.
-        run: ./scripts/tests/test-run-loom-suites.sh
-
-      - name: Pin-sync checker, artifact-manifest checker, design-env suite, self-tests (npm run lint:checks)
+      # The first link is the Loom suite-runner's hermetic self-test (#338):
+      # scripts/run-loom-suites.sh decides whether the guard-hooks job
+      # below actually ran anything, so it is held to the same standard as
+      # verification/check_*.py.
+      - name: Loom suite-runner self-test, pin-sync and artifact-manifest checkers, design-env suite, self-tests (npm run lint:checks)
         run: npm run lint:checks
 
       - name: Record linter, strict append-only against the event base (npm run lint:records)

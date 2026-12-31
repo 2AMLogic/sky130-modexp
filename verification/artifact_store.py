@@ -23,6 +23,7 @@ anywhere by this module.
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
@@ -89,7 +90,10 @@ def store_files(
                 raise ArtifactStoreError(
                     f"`klt artifact put` failed for {name} (exit {proc.returncode}): {detail[0]}"
                 )
-        text = work.read_text(encoding="utf-8")
+        # One read: the bytes checked are the bytes published. The checker
+        # gets them as text mode would read them (universal newlines).
+        payload = work.read_bytes()
+        text = io.TextIOWrapper(io.BytesIO(payload), encoding="utf-8").read()
         errors, stored = check_manifest(text)
         if errors:
             raise ArtifactStoreError(
@@ -101,5 +105,5 @@ def store_files(
         if len(entries) < len(wanted):
             raise ArtifactStoreError("manifest is missing entries for stored files")
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(work, manifest_path)
+        manifest_path.write_bytes(payload)
     return entries

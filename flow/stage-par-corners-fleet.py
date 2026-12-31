@@ -59,10 +59,8 @@ from _repo_utils import KltPdkFindError, resolve_klt, run_klt_pdk_find, sha256_o
 from check_pins import (  # noqa: E402
     KLT_PIN_REL,
     SCRIPT_REL,
-    SHARED_PINS,
     ParseError,
-    parse_pin_block,
-    parse_pin_file,
+    read_pin,
 )
 
 REQUEST = Path("flow/par-modexp-corners.json")
@@ -134,14 +132,9 @@ def pinned(name: str, pin_file: Path = SCRIPT_REL) -> str:
     missing and empty pins each die with their own message, before anything
     is staged."""
     try:
-        text = (REPO_ROOT / pin_file).read_bytes().decode("utf-8")
+        value = read_pin(REPO_ROOT, pin_file, name)
     except (OSError, UnicodeDecodeError) as exc:
         die(f"cannot read the pin file {pin_file}: {exc}")
-    try:
-        if any(rel == pin_file for rel, _, _ in SHARED_PINS):
-            value = parse_pin_file(text, pin_file, name)
-        else:
-            value = parse_pin_block(text).get(name)
     except ParseError as exc:
         die(f"{exc}; python3 verification/check_pins.py reports the same defect")
     if value is None:
@@ -238,11 +231,9 @@ def main() -> int:
     src.mkdir(parents=True)
     marker.write_text(f"Written by {Path(__file__).name}.\n")
 
-    for rel in (REQUEST, RUNNER):
+    for rel in (REQUEST, RUNNER, netlist_rel):
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, src / rel)
-    (src / netlist_rel).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(netlist, src / netlist_rel)
 
     deck = src / "pdk" / PDK_VARIANT
     deck.mkdir(parents=True)

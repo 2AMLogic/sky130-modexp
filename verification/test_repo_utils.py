@@ -159,40 +159,45 @@ def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) 
     return res.returncode, res.stdout + res.stderr
 
 
-def case_env_wins_and_is_resolved() -> None:
-    """$REPO_ROOT beats the git lookup, and comes back resolved."""
-    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        target = Path(tmp) / "elsewhere"
-        (target / "sub").mkdir(parents=True)
-        # Deliberately unresolved: a trailing `sub/..` must collapse.
-        rc, out = run_probe(
-            MODULE.parent,
-            "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
-            cwd=Path(tmp),
-            repo_root=str(target / "sub" / ".."),
-        )
-        ok = rc == 0 and out.strip() == str(target.resolve())
-        record("$REPO_ROOT wins over git and is returned resolved", ok, f"exit {rc}: {out}")
+def repo_utils_imports(tree: ast.Module) -> set[str]:
+    """Original names (not `as` aliases) that `tree`'s top-level
+    `from _repo_utils import ...` statements import."""
+    return {
+        alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
+        for alias in node.names
+    }
 
 
-def case_nested_copy_uses_its_own_git_toplevel() -> None:
-    """The module copied one directory deeper, imported from outside the
-    fixture repo, still resolves that repo's toplevel."""
+def case_env_override_and_git_fallback() -> None:
+    """Both probes import one fixture repo's copy of the module (one
+    directory deeper) from outside that repo: $REPO_ROOT beats the git
+    lookup and comes back resolved; unset, that repo's toplevel wins."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
         (repo / "common").mkdir(parents=True)
         subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
         shutil.copyfile(MODULE, repo / "common" / "_repo_utils.py")
-        rc, out = run_probe(
-            repo / "common",
-            "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
-            cwd=Path(tmp),  # outside the fixture repo on purpose
-            repo_root=None,
-        )
-        want = str(Path(subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()))
+        target = Path(tmp) / "elsewhere"
+        (target / "sub").mkdir(parents=True)
+
+        def probe(repo_root: str | None) -> tuple[int, str]:
+            return run_probe(
+                repo / "common",
+                "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
+                cwd=Path(tmp),  # outside the fixture repo on purpose
+                repo_root=repo_root,
+            )
+
+        # Deliberately unresolved: a trailing `sub/..` must collapse.
+        rc, out = probe(str(target / "sub" / ".."))
+        ok = rc == 0 and out.strip() == str(target.resolve())
+        record("$REPO_ROOT wins over git and is returned resolved", ok, f"exit {rc}: {out}")
+
+        rc, out = probe(None)
+        # Known from the fixture itself, so a consistently wrong git answer fails.
+        want = str(repo.resolve())
         ok = rc == 0 and out.strip() == want
         record(
             "nested copy resolves the enclosing repo, not its parent dir or the cwd",
@@ -203,32 +208,19 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
         # assertion above would be vacuous.
         record(
             "fixture is shaped so the parent-dir answer would differ",
-            want != str(repo / "common") and want != str(Path(tmp)),
+            want != str((repo / "common").resolve()) and want != str(Path(tmp).resolve()),
             f"toplevel {want}",
         )
-
-
-def _nongit_dir(tmp: Path) -> Path | None:
-    """A directory holding a copy of the module and provably not in a repo."""
-    d = tmp / "loose"
-    d.mkdir()
-    shutil.copyfile(MODULE, d / "_repo_utils.py")
-    probe = subprocess.run(
-        ["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True
-    )
-    return d if probe.returncode != 0 else None
 
 
 def case_strict_modes_outside_a_git_tree() -> None:
     """strict=True exits; strict=False returns None; and importing only
     `find_repo_root` does not resolve anything at all."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        loose = _nongit_dir(Path(tmp))
-        if loose is None:
-            record("temp dir is outside any git work tree (precondition)", False,
-                   "the system temp dir is inside a git repo; cannot test the no-git branch")
-            return
-        record("temp dir is outside any git work tree (precondition)", True)
+        # A bare repository has no work tree, even if `tmp` is inside a checkout.
+        loose = Path(tmp) / "bare"
+        subprocess.run(["git", "init", "-q", "--bare", "--template=", str(loose)], check=True)
+        shutil.copyfile(MODULE, loose / "_repo_utils.py")
 
         rc, out = run_probe(
             loose,
@@ -321,14 +313,6 @@ def case_patching_repo_root_redirects_run_git() -> None:
                rc2 == 0 and out2.strip() == real, f"exit {rc2}, want {real}: {out2}")
 
 
-def _rejects_positional(fn, arg) -> bool:
-    try:
-        fn(arg, False)
-    except TypeError:
-        return True
-    return False
-
-
 # A file several chunks long, with a partial tail: about 8 MiB. Long enough
 # that a whole-file read and a chunked one peak at clearly different
 # allocations whatever the chunk size, small enough to write in a self-test.
@@ -369,8 +353,14 @@ def case_sha256_contract() -> None:
                    bare == hexdigest, bare)
 
         big = Path(tmp) / "multi-chunk.bin"
+        try:
+            sha256_of(big, False)
+        except TypeError:
+            rejected = True
+        else:
+            rejected = False
         record("prefix is keyword-only (a positional second arg is rejected)",
-               _rejects_positional(sha256_of, big))
+               rejected)
 
         # Measure only this hash's own allocations, and leave a caller's
         # tracing session (`python -X tracemalloc`) running afterwards.
@@ -413,17 +403,14 @@ def case_resolve_klt_precedence() -> None:
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
-        saved_executable = sys.executable
         with mock.patch.dict(os.environ, PATH=path_env):
-            try:
-                if klt is None:
-                    os.environ.pop("KLT", None)
-                else:
-                    os.environ["KLT"] = klt
-                sys.executable = str(fake_root / ".venv" / "bin" / "python")
+            if klt is None:
+                os.environ.pop("KLT", None)
+            else:
+                os.environ["KLT"] = klt
+            interpreter = str(fake_root / ".venv" / "bin" / "python")
+            with mock.patch.object(sys, "executable", interpreter):
                 return resolve_klt(preferred=preferred)
-            finally:
-                sys.executable = saved_executable
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-resolve-klt-") as td:
         tmp = Path(td)
@@ -552,32 +539,35 @@ def case_read_transcript_counts_and_completeness() -> None:
         record("short is incomplete", transcript_completeness_error(got, 4) is not None)
         record("overlong is incomplete", transcript_completeness_error(got, 2) is not None)
 
+        many = [{"case": i, "got": "b", "want": "a"} for i in range(6)]
+        t.write_text("".join(json.dumps(r) + "\n" for r in many))
+        got = read_transcript(t)
+        record("counts every mismatch, retains the first five",
+               got is not None and got["mismatches"] == 6
+               and got["examples"] == many[:5], repr(got))
+
         # A run that drew no vectors compared nothing, so `0 == 0` must not
         # read as complete (issue #693): the finding names the cause rather
         # than counting a short transcript.
         zero_rows = {"total": 0, "mismatches": 0, "examples": [], "widths": []}
         zero_finding = (
-            "no vectors observed (expected 0); a run that compared nothing proves nothing"
+            "no vectors observed (expected {}); a run that compared nothing proves nothing"
         )
-        record("zero rows at expected 0 is incomplete, naming the cause",
-               transcript_completeness_error(zero_rows, 0) == zero_finding,
-               repr(transcript_completeness_error(zero_rows, 0)))
-        record("zero rows against a nonzero count names the cause too",
-               transcript_completeness_error(zero_rows, 5)
-               == "no vectors observed (expected 5); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, 5)))
-        record("zero rows against a negative count names the cause too",
-               transcript_completeness_error(zero_rows, -1)
-               == "no vectors observed (expected -1); a run that compared nothing proves nothing",
-               repr(transcript_completeness_error(zero_rows, -1)))
+        for label, expected in (
+            ("zero rows at expected 0 is incomplete, naming the cause", 0),
+            ("zero rows against a nonzero count names the cause too", 5),
+            ("zero rows against a negative count names the cause too", -1),
+        ):
+            finding = transcript_completeness_error(zero_rows, expected)
+            record(label, finding == zero_finding.format(expected), repr(finding))
         for label, content in (("an empty file", ""), ("a blank-lines-only file", "\n\n   \n")):
             t.write_text(content)
             empty = read_transcript(t)
             record(f"{label} reads as zero rows, not None",
                    empty == zero_rows, repr(empty))
+            finding = transcript_completeness_error(empty, 0)
             record(f"{label} is judged like a zero-row transcript",
-                   transcript_completeness_error(empty, 0) == zero_finding,
-                   repr(transcript_completeness_error(empty, 0)))
+                   finding == zero_finding.format(0), repr(finding))
 
 
 def case_transcript_width_error() -> None:
@@ -695,12 +685,7 @@ def case_pinned_constants_and_width_seed() -> None:
     for driver in (MODULE.parent / "cross_check.py",
                    MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
         tree = ast.parse(driver.read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
                shared <= imported, f"imported {sorted(imported)}")
         own_constants = {
@@ -980,24 +965,20 @@ def case_run_klt_functional_verification() -> None:
                call["marker"] == "inherited", repr(call))
 
         # klt exits 3 on a *failing* regression with the envelope on stdout:
-        # a verdict, so it comes back as a result -- never as an error.
-        outcome, _ = invoke(stdout=failing, exit=3)
-        record("[fail] exit 3 with an envelope is a result, not KltInvocationError",
-               isinstance(outcome, tuple) and outcome[0]["status"] == "fail",
-               repr(outcome))
-
-        # The mutant leg's extra arguments follow the request, ahead of the
-        # output flags the helper itself appends; a given env is what the
-        # child runs under.
+        # a verdict, so it comes back as a result -- never as an error. The
+        # same call carries the mutant leg's extra arguments, which follow the
+        # request, ahead of the output flags the helper itself appends.
         outcome, call = invoke("--mutations", str(proposals_path), stdout=failing, exit=3)
         record("[extra] extra arguments follow the request path, ahead of --format json -o",
                call["argv"] == ["functional-verification", str(request_path),
                                 "--mutations", str(proposals_path),
                                 "--format", "json", "-o", str(run_dir)],
                repr(call["argv"]))
-        record("[extra] the envelope still comes back decoded",
+        record("[fail] exit 3 with an envelope is a result, not KltInvocationError",
                isinstance(outcome, tuple) and outcome[0]["status"] == "fail",
                repr(outcome))
+
+        # A given env is what the child runs under.
         outcome, call = invoke(env={"STUB_MARKER": "overlaid"})
         record("[env] a given env is what the child runs under",
                call["marker"] == "overlaid", repr(call))
@@ -1237,12 +1218,7 @@ def case_pdk_find_callers_query_through_here() -> None:
                 "flow/stage-par-corners-fleet.py"):
         name = Path(rel).name
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
-        imported = {
-            alias.name
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom) and node.module == "_repo_utils"
-            for alias in node.names
-        }
+        imported = repo_utils_imports(tree)
         record(f"{name} imports run_klt_pdk_find from _repo_utils",
                "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
         called = {
@@ -1294,8 +1270,7 @@ def main() -> int:
     if not MODULE.exists():
         print(f"FATAL: {MODULE} not found", file=sys.stderr)
         return 1
-    case_env_wins_and_is_resolved()
-    case_nested_copy_uses_its_own_git_toplevel()
+    case_env_override_and_git_fallback()
     case_strict_modes_outside_a_git_tree()
     case_patching_repo_root_redirects_run_git()
     case_sha256_contract()

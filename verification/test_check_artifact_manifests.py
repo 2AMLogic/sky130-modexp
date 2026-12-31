@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """Self-test for `verification/check_artifact_manifests.py`.
 
-Builds a throwaway git repo per case, runs the real checker against it with
-`--repo-root`, and asserts the exit code: a clean manifest and an empty repo
+Builds a throwaway directory per case, runs the real checker against it with
+`--repo-root`, and asserts the exit code: a clean manifest and an empty root
 pass; bad schema, non-`artifact:` uri, bucket / URL strings, and a committed
-blob matching an entry's sha256 all fail.
+blob matching an entry's sha256 all fail. The directory is made a git repo only
+for cases that exercise the collision scan; the empty-root and invalid-manifest
+cases never reach git. A failing `run_case` must also print its expected
+diagnostic: outside git a wrongly accepted manifest crashes the collision scan,
+which exits 1 too.
 
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
-A blob already present *unchanged* at the base does not collide; one added,
-modified, or copied to a new path after the base still does; and an
-unresolvable base ref falls back to checking every tracked file.
+A blob already present *unchanged* at the base does not collide; one
+modified to match after the base does. A newly added file is covered by
+`run_symlink_case` with `HEAD^` as the base: it has the same bytes as a file in
+the base commit, so this also rejects a copy of legacy bytes to a new path. Its
+fallback run shows that an unresolvable base ref checks every tracked file,
+including a blob unchanged since the base.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -42,61 +49,79 @@ GOOD = {
 IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
 
 
-def run_case(label: str, want_rc: int, manifest=None, raw=None, tracked: dict | None = None) -> None:
+def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run the checker CLI against `root`, capturing both streams as text."""
+    argv = [sys.executable, str(CHECKER), "--repo-root", str(root)]
+    if base_ref is not None:
+        argv += ["--base-ref", base_ref]
+    return subprocess.run(argv, capture_output=True, text=True)
+
+
+def run_case(
+    label: str,
+    want_rc: int,
+    manifest=None,
+    raw=None,
+    tracked: dict | None = None,
+    want_fail: str | None = None,
+    base_ref: str | None = None,
+) -> None:
+    """Run one case in its own directory. `tracked=None` leaves it a plain
+    directory; a mapping (possibly empty) makes it a git repo with those files
+    and the manifest staged, for cases that reach the collision scan.
+    `want_fail` must appear in one of the checker's `FAIL` lines; `base_ref`,
+    when given, is passed as `--base-ref`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
         if manifest is not None or raw is not None:
             d = root / "manifests" / "artifacts"
             d.mkdir(parents=True)
             (d / "t.manifest.json").write_text(raw if raw is not None else json.dumps(manifest))
-        for rel, data in (tracked or {}).items():
-            (root / rel).write_bytes(data)
-        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-        rc = subprocess.run(
-            [sys.executable, str(CHECKER), "--repo-root", str(root)], capture_output=True
-        ).returncode
-    check(f"{label} (rc={rc}, want {want_rc})", rc == want_rc)
+        if tracked is not None:
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for rel, data in tracked.items():
+                (root / rel).write_bytes(data)
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        proc = run_checker(root, base_ref=base_ref)
+    rc = proc.returncode
+    ok = rc == want_rc and (
+        want_fail is None
+        or any(line.startswith("FAIL ") and want_fail in line for line in proc.stdout.splitlines())
+    )
+    check(f"{label} (rc={rc}, want {want_rc})", ok)
+    if not ok:
+        print(proc.stdout + proc.stderr)
 
 
 def run_base_case(
     label: str,
     want_rc: int,
-    *,
-    base: dict[str, bytes],
-    after: dict[str, bytes] | None = None,
-    base_ref: str = "HEAD^",
+    rel: str,
+    base: bytes,
+    replacement: bytes | None = None,
 ) -> None:
-    """Commit `base`, commit `after` + the `GOOD` manifest on top (so `HEAD^` is
-    the base), then run the checker with `--base-ref base_ref`."""
+    """Commit `base` at `rel`, then commit the `GOOD` manifest on top (so `HEAD^`
+    is the base), with `rel` overwritten by `replacement` if given, and run the
+    checker with `--base-ref HEAD^`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        for rel, data in base.items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_bytes(data)
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base)
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
-        for rel, data in (after or {}).items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_bytes(data)
+        if replacement is not None:
+            path.write_bytes(replacement)
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True, exist_ok=True)
         (d / "t.manifest.json").write_text(json.dumps(GOOD))
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
-        proc = subprocess.run(
-            [
-                sys.executable, str(CHECKER),
-                "--repo-root", str(root),
-                "--base-ref", base_ref,
-            ],
-            capture_output=True,
-            text=True,
-        )
+        proc = run_checker(root, base_ref="HEAD^")
         rc = proc.returncode
     ok = rc == want_rc
     check(f"{label} (rc={rc}, want {want_rc})", ok)
@@ -105,13 +130,17 @@ def run_base_case(
 
 
 def run_symlink_case(label: str, *, base_ref: str) -> None:
-    """A tracked symlink to matching but untracked bytes, beside a tracked
-    regular match: only the regular file is reported."""
+    """A tracked symlink to matching but untracked bytes, beside two tracked
+    regular matches, one unchanged since the base and a copy of its bytes added
+    after it. A `HEAD^` base reports only the added copy; any other ref must
+    fall back and report both regular files. The symlink is never reported."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        (root / "legacy.jsonl").write_bytes(BLOB)
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True)
@@ -122,19 +151,13 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
         (root / "untracked.jsonl").write_bytes(BLOB)
 
-        proc = subprocess.run(
-            [
-                sys.executable, str(CHECKER),
-                "--repo-root", str(root),
-                "--base-ref", base_ref,
-            ],
-            capture_output=True,
-            text=True,
-        )
+        proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
-    want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
+    scoped = base_ref == "HEAD^"
+    names = ["genuine.jsonl"] if scoped else ["genuine.jsonl", "legacy.jsonl"]
+    want = [f"FAIL {name} is committed but its bytes belong in the artifact store" for name in names]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
-    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "HEAD^")
+    ok = proc.returncode == 1 and hits == want and fell_back != scoped
     check(f"{label} (rc={proc.returncode}, want 1)", ok)
     if not ok:
         print(proc.stdout + proc.stderr)
@@ -160,23 +183,29 @@ def split_size_from_digest(m: dict) -> None:
 
 def main() -> int:
     run_case("no manifests", 0)
-    run_case("good manifest", 0, GOOD)
-    run_case("non-artifact uri", 1, mutated(lambda m: m["entries"][0].update(uri="file:///x")))
-    run_case("s3 uri", 1, mutated(lambda m: m["entries"][0].update(uri="s3://b/k")))
-    run_case("broker url in name", 1, mutated(lambda m: m["entries"][0].update(name="https://broker/x")))
-    run_case("arn in name", 1, mutated(lambda m: m["entries"][0].update(name="arn:aws:s3:::b")))
-    run_case("unknown field", 1, mutated(lambda m: m["entries"][0].update(extra=1)))
-    run_case("missing field", 1, mutated(lambda m: m["entries"][0].pop("size")))
-    run_case("bad sha256", 1, mutated(lambda m: m["entries"][0].update(sha256="zz")))
-    run_case("bad schema_version", 1, mutated(lambda m: m.update(schema_version=2)))
-    run_case("not json", 1, raw="{nope")
-    run_case("committed blob matches entry", 1, GOOD, tracked={"leak.jsonl": BLOB})
-    run_case("committed unrelated file ok", 0, GOOD, tracked={"other.txt": b"different"})
+    run_case("good manifest", 0, GOOD, tracked={})
+    leak = "contains a storage/broker location"
+    schema = "do not match the v1 schema"
+    collision = "leak.jsonl is committed"
+    invalid = [
+        ("non-artifact uri", "uri must start with 'artifact:'", lambda m: m["entries"][0].update(uri="file:///x")),
+        ("s3 uri", leak, lambda m: m["entries"][0].update(uri="s3://b/k")),
+        ("broker url in name", leak, lambda m: m["entries"][0].update(name="https://broker/x")),
+        ("arn in name", leak, lambda m: m["entries"][0].update(name="arn:aws:s3:::b")),
+        ("unknown field", schema, lambda m: m["entries"][0].update(extra=1)),
+        ("missing field", schema, lambda m: m["entries"][0].pop("size")),
+        ("bad sha256", "sha256 is not 64 lowercase hex digits", lambda m: m["entries"][0].update(sha256="zz")),
+        ("bad schema_version", "schema_version must be 1", lambda m: m.update(schema_version=2)),
+    ]
+    for label, want_fail, mutate in invalid:
+        run_case(label, 1, mutated(mutate), want_fail=want_fail)
+    run_case("not json", 1, raw="{nope", want_fail="not valid JSON")
     run_case(
         "size from one entry admits another entry's digest",
         1,
         mutated(split_size_from_digest),
         tracked={"leak.jsonl": BLOB},
+        want_fail=collision,
     )
 
     # Merge-base scoping of the collision check (issue #315).
@@ -184,36 +213,21 @@ def main() -> int:
     run_base_case(
         "legacy blob unchanged at base, manifest added after",
         0,
-        base={legacy: BLOB},
-    )
-    run_base_case(
-        "blob added after the base",
-        1,
-        base={"README.md": b"base\n"},
-        after={"leak.jsonl": BLOB},
-    )
-    run_base_case(
-        "legacy blob copied to a new path after the base",
-        1,
-        base={legacy: BLOB},
-        after={"copy.jsonl": BLOB},
+        legacy,
+        BLOB,
     )
     run_base_case(
         "tracked file modified after the base to match an entry",
         1,
-        base={"drifts.jsonl": b"something else entirely\n"},
-        after={"drifts.jsonl": BLOB},
+        "drifts.jsonl",
+        b"something else entirely\n",
+        BLOB,
     )
-    run_base_case(
-        "unresolvable base ref falls back to every tracked file",
-        1,
-        base={legacy: BLOB},
-        base_ref="no/such/ref",
-    )
-    run_base_case(
+    run_case(
         "unresolvable base ref, no colliding file",
         0,
-        base={"other.txt": b"different"},
+        GOOD,
+        tracked={"other.txt": b"x" * len(BLOB)},  # same size: only the digest differs
         base_ref="no/such/ref",
     )
     run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")

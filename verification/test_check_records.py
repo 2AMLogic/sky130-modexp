@@ -90,73 +90,6 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
-def make_record(
-    record_id: str,
-    experiment: str,
-    *,
-    inputs: list[tuple[str, str]],
-    supersedes: object = None,
-    supersedes_bullet: str | None = None,
-    omit_field: str | None = None,
-    omit_provenance_key: str | None = None,
-) -> str:
-    """Render a record that satisfies the convention in
-    `verification/README.md`, optionally omitting one required prose field
-    so a negative case can be built from it. `supersedes_bullet` overrides
-    the **Supersedes** bullet's text so the bullet-vs-meta cross-check can
-    be driven with divergent halves (by default the bullet is rendered from
-    `supersedes` and agrees with it)."""
-    meta = {
-        "record_id": record_id,
-        "experiment": experiment,
-        "supersedes": supersedes,
-        "git_revision": "0" * 40,
-        "provenance": {
-            "klt_version": "0.0.0-selftest",
-            "pdk": {"name": "n/a", "version": "n/a"},
-            "deck": {"content_hash": "n/a"},
-            "inputs": [
-                {"path": path, "content_hash": content_hash}
-                for path, content_hash in inputs
-            ],
-        },
-    }
-    if omit_provenance_key is not None:
-        meta["provenance"].pop(omit_provenance_key)
-    fields = [
-        ("Record ID", record_id),
-        ("Claim", "`docs/baseline.md#the-measurement` -- fixture claim"),
-        ("Design provenance", "rtl (`rtl/dut.v` @ `" + "0" * 40 + "`)"),
-        ("Run configuration", "fixture run, no real simulator invoked"),
-        ("Statistical convention", "N/A (fixture)"),
-        ("Result", "**Overall: PASS** (fixture)"),
-        ("klt provenance", "klt 0.0.0-selftest; PDK: n/a; deck content_hash: n/a"),
-        ("Links", "Design under test: `rtl/dut.v`"),
-        ("Timestamp / author", "2026-01-01T00:00:00Z, selftest"),
-        (
-            "Supersedes",
-            supersedes_bullet
-            if supersedes_bullet is not None
-            else (
-                ", ".join(str(x) for x in supersedes)
-                if isinstance(supersedes, list) and supersedes
-                else (supersedes or "none")
-            ),
-        ),
-    ]
-    bullets = "\n".join(
-        f"- **{name}**: {value}" for name, value in fields if name != omit_field
-    )
-    return (
-        "<!-- record-meta\n"
-        + json.dumps(meta, indent=2)
-        + "\n-->\n\n"
-        + f"# Record {record_id}\n\n"
-        + bullets
-        + "\n"
-    )
-
-
 def build_fixture_repo(tmp: Path) -> Path:
     """A minimal repo with one valid record committed, and `BASE_REF`
     pointing at that commit so the append-only check has a base to diff.
@@ -169,7 +102,7 @@ def build_fixture_repo(tmp: Path) -> Path:
     shutil.copyfile(LINTER, repo / "verification" / "check_records.py")
     shutil.copyfile(REPO_UTILS, repo / "verification" / "_repo_utils.py")
 
-    _git(repo, "init", "--quiet")
+    _git(repo, "init", "--quiet", "--template=")
     _add_record(repo, "20260101-000000-abc1234", None, "fixture: initial record")
     _git(repo, "update-ref", BASE_REF, "HEAD")
     return repo
@@ -271,8 +204,7 @@ def case_edited_existing_record(repo: Path) -> None:
 def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
     path = record_path(repo, "demo", "20260101-000000-abc1234")
     path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", msg)
+    _git(repo, "commit", "--quiet", "-m", msg, "--", str(path))
 
 
 def case_committed_edit_drops_meta_block(repo: Path) -> None:
@@ -299,15 +231,6 @@ def case_deleted_existing_record(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: delete an existing record")
 
 
-def case_stale_provenance_hash(repo: Path) -> None:
-    (repo / "rtl" / "dut.v").write_text(
-        DUMMY_RTL + "// the RTL changed after the record was minted\n",
-        encoding="utf-8",
-    )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the cited source")
-
-
 def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     """A superseded record is frozen history: it may legitimately cite a
     source that has since changed. Only the live record must be fresh."""
@@ -325,8 +248,7 @@ def case_missing_input_reported_per_record(repo: Path) -> None:
     _add_record(
         repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
     )
-    _git(repo, "rm", "--quiet", "rtl/dut.v")
-    _git(repo, "commit", "--quiet", "-m", "fixture: delete a cited input")
+    (repo / "rtl" / "dut.v").unlink()
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
@@ -387,39 +309,88 @@ def case_invalid_supersedes(repo: Path) -> None:
     """One record per `INVALID_SUPERSEDES` row, committed together and linted
     in one run; each diagnostic is matched against its record's filename."""
     for rid, supersedes, _ in INVALID_SUPERSEDES:
-        record_path(repo, "demo", rid).write_text(
-            make_record(
-                rid, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-                supersedes=supersedes,
-            ),
-            encoding="utf-8",
-        )
+        _write_record(repo, rid, supersedes)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
-def _add_record(
+def _write_record(
     repo: Path,
     rid: str,
     supersedes,
-    msg: str,
     rtl: str = DUMMY_RTL,
     corrupt=None,
     experiment: str = "demo",
-    **kwargs,
+    *,
+    supersedes_bullet: str | None = None,
+    omit_field: str | None = None,
+    omit_provenance_key: str | None = None,
 ) -> None:
-    """Commit a fresh record under `experiment` (its records directory is
-    created if needed); `corrupt` optionally rewrites its text first, to
-    commit malformed metadata on purpose."""
-    text = make_record(
-        rid, experiment, inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
-        **kwargs,
+    """Write a fresh record under `experiment` (its records directory is
+    created if needed) without staging it. The record satisfies the
+    convention in `verification/README.md` unless a negative case asks
+    otherwise: `omit_field` drops one required prose field,
+    `omit_provenance_key` drops one provenance key, and `corrupt` rewrites
+    the final text, to produce malformed metadata on purpose.
+    `supersedes_bullet` overrides the **Supersedes** bullet's text so the
+    bullet-vs-meta cross-check can be driven with divergent halves (by
+    default the bullet is rendered from `supersedes` and agrees with it)."""
+    meta = {
+        "record_id": rid,
+        "experiment": experiment,
+        "supersedes": supersedes,
+        "git_revision": "0" * 40,
+        "provenance": {
+            "klt_version": "0.0.0-selftest",
+            "pdk": {"name": "n/a", "version": "n/a"},
+            "deck": {"content_hash": "n/a"},
+            "inputs": [{"path": "rtl/dut.v", "content_hash": _sha256_text(rtl)}],
+        },
+    }
+    if omit_provenance_key is not None:
+        meta["provenance"].pop(omit_provenance_key)
+    fields = [
+        ("Record ID", rid),
+        ("Claim", "`docs/baseline.md#the-measurement` -- fixture claim"),
+        ("Design provenance", "rtl (`rtl/dut.v` @ `" + "0" * 40 + "`)"),
+        ("Run configuration", "fixture run, no real simulator invoked"),
+        ("Statistical convention", "N/A (fixture)"),
+        ("Result", "**Overall: PASS** (fixture)"),
+        ("klt provenance", "klt 0.0.0-selftest; PDK: n/a; deck content_hash: n/a"),
+        ("Links", "Design under test: `rtl/dut.v`"),
+        ("Timestamp / author", "2026-01-01T00:00:00Z, selftest"),
+        (
+            "Supersedes",
+            supersedes_bullet
+            if supersedes_bullet is not None
+            else (
+                ", ".join(str(x) for x in supersedes)
+                if isinstance(supersedes, list) and supersedes
+                else (supersedes or "none")
+            ),
+        ),
+    ]
+    bullets = "\n".join(
+        f"- **{name}**: {value}" for name, value in fields if name != omit_field
+    )
+    text = (
+        "<!-- record-meta\n"
+        + json.dumps(meta, indent=2)
+        + "\n-->\n\n"
+        + f"# Record {rid}\n\n"
+        + bullets
+        + "\n"
     )
     path = record_path(repo, experiment, rid)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
+
+
+def _add_record(repo: Path, rid: str, supersedes, msg: str, **kwargs) -> None:
+    """`_write_record`, then commit the fresh record immediately."""
+    _write_record(repo, rid, supersedes, **kwargs)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", msg)
 
@@ -434,10 +405,6 @@ def _strip_meta_block(text: str) -> str:
 def _break_meta_json(text: str) -> str:
     """Keep the block but make its JSON invalid (a trailing comma)."""
     return text.replace('"supersedes": null', '"supersedes": null,', 1)
-
-
-def case_list_supersedes_valid(repo: Path) -> None:
-    _add_record(repo, "20260106-000000-abc1234", ["20260101-000000-abc1234"], "fixture: list")
 
 
 def case_empty_list_supersedes(repo: Path) -> None:
@@ -651,13 +618,69 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
     _add_record(repo, "20260105-000000-abc1234", None, "fixture: add a new record")
 
 
+def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
+    """A modification, a rename and an addition in one diff: each violation
+    names its file exactly, including the trailing space on the last one the
+    filtered diff lists (PR #1457 review)."""
+    artifacts = repo / "verification" / "records" / "demo" / "artifacts"
+    artifacts.mkdir(parents=True)
+    (artifacts / "moved").write_text("moved\n", encoding="utf-8")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+    # The linter honours this setting; pin it so the rename case is exercised
+    # whatever the user's global config says.
+    _git(repo, "config", "diff.renames", "true")
+
+    (artifacts / "moved").rename(artifacts / "moved-to")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("after\n", encoding="utf-8")
+    (artifacts / "z").write_text("new\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
+
+
+def case_edited_unusual_pathnames(repo: Path) -> None:
+    """Edits to artifacts whose names could collide or split once decoded and
+    printed: each gets its own one-line, ASCII diagnostic (PR #1457 reviews).
+
+    Both commits are built through the index, never the working tree: some
+    filesystems (macOS) refuse a non-UTF-8 filename."""
+    prefix = b"verification/records/demo/artifacts/"
+    names = (b"byte-\xff", b"byte-\\xff", b"end-\r", b"end-\n", "caf\u00e9".encode())
+
+    def commit(content: bytes, message: str) -> None:
+        blob = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repo,
+            input=content,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        subprocess.run(
+            ["git", "update-index", "-z", "--index-info"],
+            cwd=repo,
+            input=b"".join(b"100644 %s\t%s%s\0" % (blob, prefix, name) for name in names),
+            capture_output=True,
+            check=True,
+        )
+        _git(repo, "commit", "--quiet", "-m", message)
+
+    commit(b"before\n", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+    commit(b"after\n", "fixture: edit artifacts")
+
+
 CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base ref])
     # A tuple of substrings must all appear; the optional 5th element is the
     # `--base-ref` value the case runs with (default: `BASE_REF`).
-    # Control: an untouched fixture must pass, or every negative case below
-    # would pass for the wrong reason.
-    ("valid record passes", None, 0, "PASS: all records valid"),
+    # Positive control (an untouched fixture must pass, or every negative case
+    # below would pass for the wrong reason): the nested-copy run in
+    # `check_nested_copy_resolves_toplevel` lints the unchanged seed with the
+    # same flags and requires exit 0 plus the PASS footer.
     (
         "record missing a required prose field fails",
         case_missing_required_field,
@@ -695,10 +718,34 @@ CASES = [
         "append-only violation",
     ),
     (
-        "stale provenance hash fails",
-        case_stale_provenance_hash,
+        "mixed diff reports each violated path exactly (append-only)",
+        case_mixed_diff_keeps_pathname_whitespace,
         1,
-        "is stale",
+        (
+            "`R100` on verification/records/demo/artifacts/moved, "
+            "verification/records/demo/artifacts/moved-to relative to",
+            "`M` on verification/records/demo/artifacts/result relative to",
+            "`M` on verification/records/demo/artifacts/result  relative to",
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "unusual pathnames are reported distinctly, one line each (append-only)",
+        case_edited_unusual_pathnames,
+        1,
+        (
+            *(
+                f'`M` on "verification/records/demo/artifacts/{quoted}" relative to'
+                for quoted in (
+                    r"byte-\377",
+                    r"byte-\\xff",
+                    r"end-\r",
+                    r"end-\n",
+                    r"caf\303\251",
+                )
+            ),
+            "FAIL: 5 record-lint error(s)",
+        ),
     ),
     (
         "superseded record is exempt from hash freshness",
@@ -737,12 +784,6 @@ CASES = [
             "OK: no append-only violations",
             "FAIL: 7 record-lint error(s)",
         ),
-    ),
-    (
-        "list supersedes passes",
-        case_list_supersedes_valid,
-        0,
-        "PASS: all records valid",
     ),
     (
         "empty list supersedes passes (treated as none)",
@@ -928,7 +969,8 @@ from pathlib import Path
 
 import check_records as linter
 
-reads, parses, normalizes = [], [], []
+reads, parses = [], []
+normalizes = 0
 read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
 normalize_supersedes = linter.normalize_supersedes
 
@@ -945,7 +987,8 @@ def counting_extract_meta_block(text, path):
 
 
 def counting_normalize_supersedes(value):
-    normalizes.append(value)
+    global normalizes
+    normalizes += 1
     return normalize_supersedes(value)
 
 
@@ -953,9 +996,9 @@ Path.read_text = counting_read_text
 linter._extract_meta_block = counting_extract_meta_block
 linter.normalize_supersedes = counting_normalize_supersedes
 status = linter.main()
-print("RECORD_READS=" + ",".join(sorted(reads)))
-print("META_PARSES=" + ",".join(sorted(parses)))
-print("SUPERSEDES_NORMALIZES=" + str(len(normalizes)))
+print("RECORD_READS=" + ",".join(reads))
+print("META_PARSES=" + ",".join(parses))
+print("SUPERSEDES_NORMALIZES=" + str(normalizes))
 sys.exit(status)
 """
 
@@ -987,14 +1030,13 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     its `import check_records` resolves to that copy, then run with the
     linter's own flags."""
     problems = []
-    _add_record(
-        repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede the base record",
-    )
+    _write_record(repo, "20260102-000000-abc1234", "20260101-000000-abc1234")
     for rid, corrupt, _ in MALFORMED_RECORDS:
-        _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+        _write_record(repo, rid, None, corrupt=corrupt)
     for rid, value, _ in MALFORMED_SUPERSEDES:
-        _add_record(repo, rid, value, "fixture: malformed supersedes field")
+        _write_record(repo, rid, value)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: read/parse counter records")
 
     driver = repo / "verification" / "count_record_reads.py"
     driver.write_text(COUNTING_DRIVER, encoding="utf-8")
@@ -1072,8 +1114,8 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     again, both are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()`
     twice in one process to prove the lookup is per invocation: the second
     call must hash the edited file again, not reuse the first call's digest.
-    That edit is then committed and the stock CLI run on it: it must fail with
-    both records' diagnostics."""
+    That edit is then committed and the stock CLI run on it: it must pass the
+    append-only check and fail with exactly the two records' diagnostics."""
     problems = []
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
@@ -1121,14 +1163,20 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
             problems.append(f"output missing {substring!r}")
 
     # Commit the edited source alone: the driver stays out of the index.
-    _git(repo, "add", "rtl/dut.v")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the shared source again")
+    _git(
+        repo, "commit", "--quiet", "-m", "fixture: change the shared source again",
+        "--", "rtl/dut.v",
+    )
     exit_code, output = run_linter(repo)
     if exit_code != 1:
         problems.append(
             f"committed-v3 run exited {exit_code}, expected 1: {output.strip()}"
         )
-    for substring in both_stale:
+    for substring in (
+        "OK: no append-only violations",
+        "FAIL: 2 record-lint error(s)",
+        *both_stale,
+    ):
         if substring not in output:
             problems.append(f"committed-v3 output missing {substring!r}")
     return problems

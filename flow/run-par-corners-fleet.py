@@ -97,8 +97,9 @@ def environment(pdk_root: Path) -> str:
         image_conf = Path("/etc/eda-batch-runner/image.conf").read_text().replace("\n", ";")
     except OSError:
         pass
+    uname = os.uname()
     lines = [
-        f"host_uname={os.uname().sysname} {os.uname().release} {os.uname().machine}",
+        f"host_uname={uname.sysname} {uname.release} {uname.machine}",
         f"nproc={nproc}",
         f"python={sys.version.split()[0]} ({sys.executable})",
         f"klt={first_line(klt_argv('--version'))}",

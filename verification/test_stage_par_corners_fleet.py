@@ -13,7 +13,7 @@ reads.
 
 Method: lay out a throwaway checkout -- the real stager, runner, checker and
 `_repo_utils.py`, the committed corner request with the frozen netlist it
-names, the pin files, the doc table and the CI workflow -- and a stub `klt`
+names and the two pin files the stager reads -- and a stub `klt`
 that answers exactly `pdk find --pdk sky130A --format json` and hard-errors on
 anything else, so no real `klt` is ever invoked. The synthetic `sky130A`
 install is laid out once for the whole run and every case stages from it: the
@@ -21,11 +21,13 @@ stager only reads it, into its `--out`. Each case mutates the checkout, says
 how the stager is given the stub, runs the real stager CLI there as a
 subprocess, and asserts the exit status, the diagnostic, and whether an
 archive was written. The real
-pin lint runs there with `--repo-root` only in the cases that ask for it:
+pin lint runs there with `--repo-root`, and its other inputs (the cocotb
+pin, the doc table and the CI workflow) are copied in, only in the cases
+that ask for it:
 the baseline, the indented setup pin and the malformed or missing pin
 fixtures, where the checker and the stager are compared on the changed pin
-inputs. The host deck and `klt` layout cases carry the baseline's pin,
-documentation and CI files, so they do not launch the checker again:
+inputs. The host deck and `klt` layout cases leave the baseline's pin inputs
+as committed, so they do not launch the checker again:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
@@ -39,7 +41,8 @@ documentation and CI files, so they do not launch the checker again:
 6. an indented `KLT_VERSION` fails naming the non-canonical line, without a
    traceback, before an archive;
 7. a missing `scripts/klt-pin.sh` fails naming the file, without a
-   traceback, before an archive;
+   traceback, before an archive, and one with a missing or an empty
+   `KLT_VERSION` fails naming the pin, before an archive;
 8. a host deck at another open_pdks revision fails naming both revisions,
    before an archive;
 9. a bumped `KLT_VERSION` moves the worker's `--pip` argument.
@@ -136,10 +139,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from unittest.mock import patch
 
-from _check import check as report_check, failures
+from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
-from check_pins import ParseError, parse_pin_block, parse_pin_file
+from check_pins import ParseError, read_pin
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -173,6 +177,10 @@ CHECKOUT_FILES = (
     Path("verification/_repo_utils.py"),
     SETUP_REL,
     KLT_PIN_REL,
+)
+
+# What only the pin lint reads: copied for the cases that launch it.
+LINT_FILES = (
     Path("scripts/cocotb-pin.sh"),
     Path("docs/environment.md"),
     Path(".github/workflows/ci.yml"),
@@ -228,11 +236,10 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def _pin(name: str, rel: Path) -> str:
-    """The committed pin, read with the lint's own parsers so an indented or
+    """The committed pin, read with the lint's own readers so an indented or
     commented assignment the lint accepts is a fixture this test can build."""
-    text = (REPO_ROOT / rel).read_text(encoding="utf-8")
     try:
-        value = parse_pin_file(text, rel, name) if rel == KLT_PIN_REL else parse_pin_block(text).get(name)
+        value = read_pin(REPO_ROOT, rel, name)
     except ParseError as exc:
         raise RuntimeError(f"{exc}; self-test fixture cannot be built") from exc
     if not value:
@@ -299,6 +306,9 @@ class Case:
     # The message of the error document the stub answers `pdk find` with
     # (exit 1, nothing on stdout); empty for a stub that resolves the deck.
     find_error: str = ""
+    # For a case whose staging directory needs shell quoting: what its name
+    # carries, and the name. Its printed command is then held to the arguments.
+    quoted_dir: tuple[str, str] | None = None
 
 
 CASES = [
@@ -309,6 +319,7 @@ CASES = [
         f'--pip "klayout-tools=={KLT_VER}"',
         _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
         lints=True,
+        quoted_dir=("a space", "corner run"),
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
@@ -336,6 +347,20 @@ CASES = [
         False,
         f"{KLT_PIN_REL}: unexpected or non-canonical line",
         _edit(KLT_PIN_REL, _indent("KLT_VERSION")),
+        lints=False,
+    ),
+    Case(
+        "a missing KLT_VERSION fails before an archive",
+        False,
+        f"no KLT_VERSION pin in {KLT_PIN_REL}",
+        _edit(KLT_PIN_REL, lambda s: re.sub(_line("KLT_VERSION"), "", s, count=1, flags=re.MULTILINE)),
+        lints=False,
+    ),
+    Case(
+        "an empty KLT_VERSION fails before an archive",
+        False,
+        f"{KLT_PIN_REL}: pin KLT_VERSION is empty",
+        _edit(KLT_PIN_REL, _empty("KLT_VERSION")),
         lints=False,
     ),
     Case(
@@ -386,24 +411,28 @@ CASES = [
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-abs",
+        quoted_dir=("a single quote and a $", "corner 'run' $HOME"),
     ),
     Case(
         "a bare $KLT found through a $PATH entry with a symlink and `..` launches the file the OS resolves",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-bare",
+        quoted_dir=("a newline", "corner\nrun"),
     ),
     Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="venv",
+        quoted_dir=("a backslash before a newline", "corner\\\nrun"),
     ),
     Case(
         "an unset $KLT stages through the klt on $PATH when the checkout .venv's lacks its execute bit",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="path",
+        quoted_dir=("a carriage return", "corner\rrun"),
     ),
     Case(
         "an unset $KLT beside a checkout .venv klt without its execute bit and no klt on $PATH fails before an archive",
@@ -436,8 +465,6 @@ class Staged:
     second_ran: bool = False
     out_created: bool = False
     selected_ran: bool = False
-    # Whether the sentinel `klt` on the parent `$PATH` was launched.
-    sentinel_ran: bool = False
 
 
 def decode(data: bytes) -> str:
@@ -458,19 +485,23 @@ def make_pdk(root: Path) -> dict[str, bytes]:
     files = ["SOURCES", ".config/options.json", tech]
     files += [f"{lib}/{view}/{CELL_LIBRARY}.{view}" for view in ("lef", "techlef", "gds")]
     files += [f"{lib}/lib/{CELL_LIBRARY}__{corner}.lib" for corner in CORNERS]
-    for rel in files:
+    deck = {rel: f"stub {rel}\n".encode() for rel in files}
+    for rel, content in deck.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"stub {rel}\n", encoding="utf-8")
+        path.write_bytes(content)
     (root / links[0]).symlink_to(Path(tech).name)
     os.link(root / tech, root / links[1])
-    return {rel: f"stub {rel}\n".encode() for rel in files} | {rel: f"stub {tech}\n".encode() for rel in links}
+    return deck | {rel: deck[tech] for rel in links}
 
 
-def install_klt(path: Path, *, executable: bool = True) -> Path:
-    """Write the stub `klt` at `path`: mode 755, or 644 without its execute bit."""
+def install_klt(path: Path, *, executable: bool = True, marker: Path | None = None) -> Path:
+    """Write the stub `klt` at `path`: mode 755, or 644 without its execute bit.
+
+    With `marker`, the stub ends by creating that file, recording that it ran."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"#!{sys.executable}\n" + STUB_KLT, encoding="utf-8")
+    record = "" if marker is None else f"\nopen({str(marker)!r}, 'w').close()\n"
+    path.write_text(f"#!{sys.executable}\n" + STUB_KLT + record, encoding="utf-8")
     path.chmod(0o755 if executable else 0o644)
     return path
 
@@ -514,7 +545,7 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     checkout's `.venv/bin/klt`; `none` is the same without the stub on
     `$PATH`, so nothing resolves."""
     checkout = case_dir / "checkout"
-    for rel in CHECKOUT_FILES:
+    for rel in CHECKOUT_FILES + (LINT_FILES if case.lints is not None else ()):
         (checkout / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, checkout / rel)
     if case.mutation:
@@ -543,34 +574,25 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
     elif case.klt == "none":
         install_klt(venv_klt, executable=False)
     elif case.klt in ("stale-abs", "stale-bare", "stale-empty"):
-        stale = case_dir / "stale" / "klt"
+        # An empty `$PATH` entry selects the working directory, the checkout.
+        stale = (checkout if case.klt == "stale-empty" else case_dir / "stale") / "klt"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("#!/no/such/interpreter\n", encoding="utf-8")
         stale.chmod(0o755)
-        good = install_klt(case_dir / "good" / "klt")
-        marker = case_dir / "second-candidate-ran"
-        good.write_text(good.read_text(encoding="utf-8") + f"\nopen({str(marker)!r}, 'w').close()\n", encoding="utf-8")
         if case.klt == "stale-abs":
             override = str(stale)
         else:
+            good = install_klt(case_dir / "good" / "klt", marker=case_dir / "second-candidate-ran")
             override = "klt"
-            if case.klt == "stale-bare":
-                env["PATH"] = f"{stale.parent}{os.pathsep}{good.parent}"
-            else:
-                # `.` selects the working directory (the checkout), where the stale launcher sits.
-                shutil.copy2(stale, checkout / "klt")
-                env["PATH"] = f"{os.pathsep}{good.parent}"
+            first = "" if case.klt == "stale-empty" else str(stale.parent)
+            env["PATH"] = f"{first}{os.pathsep}{good.parent}"
     elif case.klt in ("symlink-abs", "symlink-bare"):
         # `tools/current` -> `../versions/selected/bin`, so `tools/current/..` is
         # `versions/selected` to the OS but `tools` once `..` is collapsed
         # lexically. Each stub records that it ran; only `selected` may.
         tree = case_dir / "sym"
         for rel, marker in (("versions/selected/klt", "selected-ran"), ("tools/klt", "second-candidate-ran")):
-            stub_path = install_klt(tree / rel)
-            stub_path.write_text(
-                stub_path.read_text(encoding="utf-8") + f"\nopen({str(case_dir / marker)!r}, 'w').close()\n",
-                encoding="utf-8",
-            )
+            install_klt(tree / rel, marker=case_dir / marker)
         (tree / "versions" / "selected" / "bin").mkdir()
         (tree / "tools" / "current").symlink_to("../versions/selected/bin")
         if case.klt == "symlink-abs":
@@ -637,7 +659,7 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
     if archive is None:
         return {}
     with tarfile.open(archive, "r:gz") as tar:
-        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        return {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
 
 
 # The submit command is pasted into a shell as printed (the flow/README.md
@@ -647,15 +669,6 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
 # and runs the command, from a sealed directory and against a stand-in
 # for the submitter, and the arguments the stand-in is handed are compared
 # to the ones the stager owes it.
-
-# Directories the command must quote its two paths for, by what they carry.
-QUOTED_DIRS = {
-    "a space": "corner run",
-    "a single quote and a $": "corner 'run' $HOME",
-    "a newline": "corner\nrun",
-    "a backslash before a newline": "corner\\\nrun",
-    "a carriage return": "corner\rrun",
-}
 
 # What the sealed directory holds besides the stand-in: a `$PATH` that
 # names no existing directory, a `$HOME` inside the directory, and the
@@ -668,14 +681,6 @@ LAUNCHES = Path("launches.jsonl")
 BASH = shutil.which("bash")
 if BASH is None:
     raise RuntimeError("no bash on $PATH; self-test fixture cannot be built")
-
-
-def recorded_launches(shell_dir: Path) -> list[list[str]]:
-    """What the stand-in in `shell_dir` was handed: one argument list per launch."""
-    record = shell_dir / LAUNCHES
-    if not record.exists():
-        return []
-    return [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
 
 
 def expected_argv(stage_dir: Path) -> list[str]:
@@ -727,13 +732,14 @@ def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     submitter.parent.mkdir(parents=True)
     submitter.write_text(f"#!{sys.executable}\n" + STUB_SUBMITTER, encoding="utf-8")
     submitter.chmod(0o755)
+    record = shell_dir / LAUNCHES
     done = subprocess.run(
         [BASH, "--noprofile", "--norc", "-c", command],
         cwd=shell_dir,
         env={
             "PATH": str(shell_dir / SEALED_PATH),
             "HOME": str(shell_dir / SEALED_HOME),
-            "STUB_SUBMITTER_RECORD": str(shell_dir / LAUNCHES),
+            "STUB_SUBMITTER_RECORD": str(record),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -745,7 +751,7 @@ def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     for stream, text in (("stdout", done.stdout), ("stderr", done.stderr)):
         if text:
             problems.append(f"{stream} carries {decode(text).strip()[-300:]!r}")
-    launches = recorded_launches(shell_dir)
+    launches = read_stub_calls(record, missing_ok=True)
     want = expected_argv(stage_dir)
     if len(launches) != 1:
         problems.append(f"the submitter is launched {len(launches)} times, wanted once")
@@ -800,31 +806,22 @@ def plain_base() -> Iterator[Path]:
     be small."""
     for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
-            base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
+            # Strict: a symlink loop or a missing component must fall back.
+            parent = Path(os.path.realpath(candidate, strict=True))
+            if shlex.quote(str(parent)) != str(parent):
+                continue
+            scratch = tempfile.TemporaryDirectory(prefix="par-corners-plain-", dir=parent, ignore_cleanup_errors=True)
         except OSError:
             continue
-        if shlex.quote(str(base)) == str(base):
-            try:
-                yield base
-            finally:
-                shutil.rmtree(base, ignore_errors=True)
-            return
-        shutil.rmtree(base, ignore_errors=True)
+        with scratch as base:
+            yield Path(base)
+        return
     raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
     klt_labels = {case.klt: case.label for case in CASES}
-    # The successful cases that stage into a directory needing quoting, each
-    # with one of `QUOTED_DIRS`: what it carries, and its name.
-    quoted = dict(
-        zip(
-            (indented.label, *(klt_labels[klt] for klt in ("symlink-abs", "symlink-bare", "venv", "path"))),
-            QUOTED_DIRS.items(),
-            strict=True,
-        )
-    )
     results: dict[str, Staged] = {}
     with (
         tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp,
@@ -838,13 +835,12 @@ def main() -> int:
             # so the text Bash runs carries no shell character the fixture did
             # not put there itself, whatever `TMPDIR` is named.
             stage_dir = plain_root / f"case-{number}"
-            if case.label in quoted:
-                stage_dir /= quoted[case.label][1]
+            if case.quoted_dir:
+                stage_dir /= case.quoted_dir[1]
             staged = stage(Path(tmp) / f"case-{number}", case, pdk, stage_dir)
-            staged.sentinel_ran = bool(launches(sentinel_log))
             results[case.label] = staged
             problems = []
-            if staged.sentinel_ran:
+            if launches(sentinel_log):
                 problems.append("the sentinel klt on the parent $PATH was launched")
             if (staged.rc == 0) != case.stages:
                 problems.append(f"exit {staged.rc}, wanted {'0' if case.stages else 'nonzero'}")
@@ -941,12 +937,13 @@ def main() -> int:
             Path(tmp),
             plain=True,
         )
-        for label, (carries, _) in quoted.items():
-            check_submit_command(
-                f"the submit command for a staging directory with {carries} hands the submitter its arguments",
-                results[label],
-                Path(tmp),
-            )
+        for case in CASES:
+            if case.quoted_dir:
+                check_submit_command(
+                    f"the submit command for a staging directory with {case.quoted_dir[0]} hands the submitter its arguments",
+                    results[case.label],
+                    Path(tmp),
+                )
         # The check is shown able to fail, on hand-written commands built
         # from the arguments owed for a directory that is only named, never
         # created: no stager runs for it. Spelled another way, on one line,
@@ -974,6 +971,16 @@ def main() -> int:
                 )
             else:
                 check(f"a hand-written command that {defect} is accepted", not found, " / ".join(found))
+
+        # `plain_base()` passes over a first candidate the OS cannot traverse,
+        # even where lexical resolution would name a usable directory.
+        valid = plain_root / "valid"
+        valid.mkdir()
+        for name, target in (("loop", "loop"), ("broken", "absent/../valid")):
+            link = plain_root / name
+            link.symlink_to(target)
+            with patch(f"{__name__}.REPO_ROOT", link), plain_base() as base:
+                check(f"the scratch directory falls back past a {name} symlink", base.parent not in (link, valid), str(base))
     total = checks_run
     print(f"test_stage_par_corners_fleet: {total - len(failures)}/{total} checks behave as specified")
     return 1 if failures else 0

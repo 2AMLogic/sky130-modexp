@@ -1,14 +1,15 @@
 # shellcheck shell=bash
 #
 # scripts/tests/runner-assertions.sh -- the one implementation of the
-# pass/fail counters, the colours, the assertion helpers, the runner preflight
-# and the final results check shared by this directory's two runner self-tests,
+# pass/fail counters, the colours, the assertion helpers, the runner and scratch
+# directory preflights and the final results check shared by this directory's two runner self-tests,
 # `test-run-loom-suites.sh` and `test-run-self-tests.sh` (issue #912).
 #
 # Both suites carried this block as byte-identical copies, so a change to a
 # diagnostic meant two edits. It is moved here verbatim; each suite keeps its
 # own fixture setup and its own runner-specific checks. The executable preflight
-# is the same in both, so it lives here too and each suite passes its runner.
+# is the same in both, so it lives here too and each suite passes its runner's
+# filename, and so does the checked scratch directory allocation (issue #1437).
 #
 # SOURCED, NEVER EXECUTED (no shebang, mode 644), like `scripts/pin-env.sh`.
 # The suites run under `set -uo pipefail` without `-e`, so a failed `source`
@@ -43,10 +44,24 @@ assert_not_contains() { # <label> <needle> <haystack>
     if [[ "$3" != *"$2"* ]]; then ok "$1"; else bad "$1" "expected NOT to contain [$2], got [$3]"; fi
 }
 
-# Exits 1, before the caller builds any fixture, unless the runner under test is
-# present and executable. Not counted as a pass or a failure.
-require_executable_runner() { # <runner-path>
-    [[ -x "$1" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$1"; exit 1; }
+# Sets two globals from the caller's $SCRIPT_DIR: REPO_ROOT, the root of the
+# checkout holding the suite, and RUNNER, the runner under test at
+# $REPO_ROOT/scripts/<runner-filename>. Exits 1, before the caller builds any
+# fixture, unless RUNNER is present and executable. Not counted as a pass or a
+# failure. Call it directly, never in a subshell.
+require_executable_runner() { # <runner-filename>
+    REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+    RUNNER="$REPO_ROOT/scripts/$1"
+    [[ -x "$RUNNER" ]] || { printf "${RED}FATAL${NC}: %s is missing or not executable\n" "$RUNNER"; exit 1; }
+}
+
+# Sets the global TMPROOT to a new `mktemp -d` directory and removes it on EXIT.
+# Exits 1 if the allocation fails: without `-e` an empty TMPROOT would put the
+# caller's fixtures under the filesystem root. Call it directly, never in a
+# subshell, and before building any fixture.
+create_tmproot() {
+    TMPROOT="$(mktemp -d)" || { printf "${RED}FATAL${NC}: mktemp -d failed\n" >&2; exit 1; }
+    trap 'rm -rf "$TMPROOT"' EXIT
 }
 
 # Prints the totals, then exits 1 if anything failed and 0 otherwise. Each

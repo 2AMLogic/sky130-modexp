@@ -93,8 +93,6 @@ for arg in "$@"; do
   esac
 done
 
-status=0
-
 echo "== 1/4 python venv =="
 # cocotb (COCOTB_VERSION, from scripts/cocotb-pin.sh) refuses to build on
 # Python > 3.13 with a RuntimeError, not a graceful skip -- pick a compatible
@@ -102,10 +100,7 @@ echo "== 1/4 python venv =="
 # message, rather than as a pip build-backend traceback in step 2.
 PYTHON_BIN=""
 for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
-  found="$(command -v "${candidate}" || true)"
-  if [ -z "${found}" ]; then
-    continue
-  fi
+  found="$(command -v "${candidate}")" || continue
   # Exit status is the verdict: 0 for Python 3.6 through 3.13 inclusive.
   if "${found}" -c 'import sys; sys.exit(not (3, 6) <= sys.version_info[:2] <= (3, 13))' 2>/dev/null; then
     PYTHON_BIN="${found}"
@@ -221,46 +216,52 @@ if ! "${VENV_PY}" -m pip install --quiet "${YOWASP_REQUIREMENT}"; then
   exit 1
 fi
 
+# The probe's exit status is its verdict. It prints "<sha256> <path>" on
+# success and only a diagnostic on a handled failure. The fixed-width digest
+# comes first, so the path may contain any whitespace.
 WASM_INFO="$("${VENV_PY}" - <<'PY'
 import hashlib
 import os
 import sys
 
+# Output goes out as filesystem bytes: print() raises on a path that is not
+# valid UTF-8 when stdout's error handler is strict.
+def emit(line):
+    sys.stdout.buffer.write(os.fsencode(f"{line}\n"))
+
 try:
     import yowasp_yosys
 except Exception as exc:  # pragma: no cover - reported, never raised at user
-    print(f"ERROR\t{exc}")
-    sys.exit(0)
+    emit(exc)
+    sys.exit(1)
 
 path = os.path.join(os.path.dirname(yowasp_yosys.__file__), "yosys.wasm")
 if not os.path.isfile(path):
-    print(f"ERROR\tno yosys.wasm at {path}")
-    sys.exit(0)
+    emit(f"no yosys.wasm at {path}")
+    sys.exit(1)
 
 digest = hashlib.sha256()
 with open(path, "rb") as handle:
     for chunk in iter(lambda: handle.read(1 << 20), b""):
         digest.update(chunk)
-print(f"OK\t{path}\t{digest.hexdigest()}")
+emit(f"{digest.hexdigest()} {path}")
 PY
 )"
+WASM_STATUS=$?
 
-case "${WASM_INFO}" in
-  OK*)
-    # The digest follows the last tab; everything between the first and last
-    # tabs is the path, which may itself contain tabs or newlines.
-    WASM_SHA=${WASM_INFO##*$'\t'}
-    WASM_PATH=${WASM_INFO#*$'\t'}
-    WASM_PATH=${WASM_PATH%$'\t'*}
-    ;;
-  *)
-    echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
-    WASM_DETAIL=${WASM_INFO#*$'\t'}
-    echo "  detail: ${WASM_DETAIL}"
-    echo "  -> remove ${VENV_DIR} and re-run this script."
-    exit 1
-    ;;
-esac
+# A zero status alone is not an identity: require both fields too. Only the
+# digest is matched against a regex: in a UTF-8 locale `.` does not match a
+# byte that is not valid UTF-8, and a path may hold any byte.
+WASM_SHA=${WASM_INFO%% *}
+WASM_PATH=${WASM_INFO#"${WASM_SHA}"}
+WASM_PATH=${WASM_PATH# }
+if [ "${WASM_STATUS}" -ne 0 ] || ! [[ "${WASM_SHA}" =~ ^[0-9a-f]{64}$ ]] ||
+   [ -z "${WASM_PATH}" ]; then
+  echo "FATAL: could not locate the installed YoWASP Yosys WebAssembly module."
+  echo "  detail: ${WASM_INFO:-the probe printed nothing (exit ${WASM_STATUS})}"
+  echo "  -> remove ${VENV_DIR} and re-run this script."
+  exit 1
+fi
 
 if [ "${WASM_SHA}" != "${YOWASP_YOSYS_WASM_SHA256}" ]; then
   echo "FATAL: pinned Yosys/ABC build identity does NOT match."
@@ -307,6 +308,8 @@ ciel_enable_cmd=(
   --pdk-root "${PDK_ROOT}" --pdk-family "${CIEL_PDK_FAMILY}"
   -l sky130_fd_pr -l sky130_fd_sc_hd "${CIEL_SKY130_VERSION}"
 )
+# Failed until the fetched tree passes every check below.
+status=1
 if "${ciel_enable_cmd[@]}"; then
   # Verify the tree we will actually use IS the pinned open_pdks revision: its
   # SOURCES file names the revision it was built from. A missing or different
@@ -315,21 +318,19 @@ if "${ciel_enable_cmd[@]}"; then
   SOURCES_FILE="${PDK_ROOT}/sky130A/SOURCES"
   if [ ! -f "${SOURCES_FILE}" ]; then
     echo "FATAL: ${SOURCES_FILE} not found; cannot verify the open_pdks revision."
-    status=1
   elif ! grep -q "${CIEL_SKY130_VERSION}" "${SOURCES_FILE}"; then
     echo "FATAL: PDK revision mismatch under ${PDK_ROOT}: ${SOURCES_FILE} does not"
     echo "  name the pinned open_pdks ${CIEL_SKY130_VERSION}. It says:"
     sed 's/^/    /' "${SOURCES_FILE}"
-    status=1
   elif [ ! -d "${PDK_ROOT}/sky130A/libs.ref/sky130_fd_sc_hd" ]; then
     # 'ciel enable -l' fetches only the named libraries; without the standard
     # cells the tree verifies via SOURCES but 'klt synthesize' cannot find a
     # liberty file. Fail here rather than at the first synthesis run.
     echo "FATAL: ${PDK_ROOT}/sky130A/libs.ref/sky130_fd_sc_hd not found after"
     echo "  'ciel enable'; the standard-cell library is required by 'klt synthesize'."
-    status=1
   else
     echo "sky130A ready under ${PDK_ROOT} (open_pdks ${CIEL_SKY130_VERSION:0:12} verified via SOURCES)"
+    status=0
   fi
 else
   echo "FATAL: 'ciel enable' failed to fetch sky130 ${CIEL_SKY130_VERSION:0:12}."
@@ -337,7 +338,6 @@ else
   echo "     limit on unauthenticated GitHub API requests -- set GITHUB_TOKEN"
   echo "     and re-run, or run manually:"
   print_retry_command "${ciel_enable_cmd[@]}"
-  status=1
 fi
 
 echo

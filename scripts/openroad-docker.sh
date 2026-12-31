@@ -107,7 +107,8 @@ MOUNT_DIR="${OPENROAD_DOCKER_MOUNT:-$(pwd)}"
 # effort throughout: if nothing resolves, no extra mount is added and a
 # downstream `openroad` "cannot read file" error will point at the same gap
 # this comment describes.
-PDK_MOUNT_DIR="$(klt pdk find --pdk "${PDK:-sky130A}" --format json 2>/dev/null \
+pdk_variant="${PDK:-sky130A}"
+PDK_MOUNT_DIR="$(klt pdk find --pdk "${pdk_variant}" --format json 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["root"])' 2>/dev/null || true)"
 if [ -z "${PDK_MOUNT_DIR}" ]; then
   if [ -n "${PDK_ROOT:-}" ] && [ -d "${PDK_ROOT}" ]; then
@@ -134,11 +135,14 @@ if [ -n "${PIN_FILE}" ]; then
     echo "FATAL: OPENROAD_PIN_FILE=${PIN_FILE} is not a readable file." >&2
     exit 1
   fi
-elif [ -r "$(dirname "${BASH_SOURCE[0]}")/setup-env.sh" ]; then
-  PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
 else
-  echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
-       "this script); skipping the PDK revision check." >&2
+  DEFAULT_PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
+  if [ -r "${DEFAULT_PIN_FILE}" ]; then
+    PIN_FILE="${DEFAULT_PIN_FILE}"
+  else
+    echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
+         "this script); skipping the PDK revision check." >&2
+  fi
 fi
 PIN_REV=""
 if [ -n "${PIN_FILE}" ]; then
@@ -149,7 +153,7 @@ if [ -n "${PIN_FILE}" ]; then
   fi
 fi
 if [ -n "${PDK_MOUNT_DIR}" ] && [ -n "${PIN_REV}" ]; then
-  SOURCES_FILE="${PDK_MOUNT_DIR}/${PDK:-sky130A}/SOURCES"
+  SOURCES_FILE="${PDK_MOUNT_DIR}/${pdk_variant}/SOURCES"
   if [ ! -f "${SOURCES_FILE}" ]; then
     echo "WARNING: ${SOURCES_FILE} not found; cannot verify the PDK revision" \
          "against the pin ${PIN_REV}." >&2
@@ -173,11 +177,9 @@ fi
 # can set to point at the image's bundled sky130hd platform data. `docker
 # run -e VAR` with VAR unset in the calling shell is a harmless no-op, not
 # an error.
-ENV_ARGS=(-e PLATFORM_DIR -e PDK_ROOT)
-
 exec docker run --rm --platform linux/amd64 \
   "${VOLUME_ARGS[@]}" \
   -w "${MOUNT_DIR}" \
-  "${ENV_ARGS[@]}" \
+  -e PLATFORM_DIR -e PDK_ROOT \
   "${IMAGE_REF}" \
   bash -lc 'source /OpenROAD-flow-scripts/env.sh >/dev/null 2>&1 && exec openroad "$@"' bash "$@"
