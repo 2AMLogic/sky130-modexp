@@ -270,15 +270,15 @@ class Fixture:
         out = io.StringIO()
         with mock.patch.object(tempfile, "tempdir", None), \
                 mock.patch.dict(os.environ, overrides):
-            if temp_env is None:
-                tempfile.tempdir = str(self.scratch if tempdir is None else tempdir)
-            else:
-                for var in mutation_check.TEMP_DIR_VARS:
-                    os.environ.pop(var, None)
-                # Applied inside the active patch: `patch.dict` does not
-                # unwind a mapping that fails while it is being entered.
-                os.environ.update(temp_env)
             try:
+                if temp_env is None:
+                    tempfile.tempdir = str(self.scratch if tempdir is None else tempdir)
+                else:
+                    for var in mutation_check.TEMP_DIR_VARS:
+                        os.environ.pop(var, None)
+                    # Applied inside the active patch: `patch.dict` does not
+                    # unwind a mapping that fails while it is being entered.
+                    os.environ.update(temp_env)
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                     try:
                         rc = mutation_check.main(argv, mutants=mutants, rtl_source=self.rtl)
@@ -913,6 +913,20 @@ def test_nonpositive_case_count_is_refused() -> None:
               f"WIDTH=4 exhaustive: {DOMAIN_4}/{DOMAIN_4} match" in out, out[-900:])
 
 
+def test_failed_setup_does_not_keep_the_previous_probe() -> None:
+    with fixture() as fx:
+        fx.run(ARGS, (KILL_BOTH,), temp_env={"TMPDIR": str(fx.tmp)})
+        check("fixture run under $TMPDIR: tempfile was asked", fx.tempfile_asked)
+        try:
+            fx.run(ARGS, (KILL_BOTH,), temp_env={"TEMP": "a\0b"})
+            raised = False
+        except ValueError:
+            raised = True
+        check("fixture run with a NUL in $TEMP: setup raises ValueError", raised)
+        check("fixture run that failed in setup: the previous probe is not reported",
+              not fx.tempfile_asked)
+
+
 def test_runner_has_no_transcript_reader() -> None:
     tree = ast.parse(Path(mutation_check.__file__).read_text(encoding="utf-8"))
     from_repo_utils = {
@@ -948,6 +962,7 @@ def main() -> int:
     test_only_list_and_work_dir()
     test_write_locations_inside_the_design_are_refused()
     test_nonpositive_case_count_is_refused()
+    test_failed_setup_does_not_keep_the_previous_probe()
     test_runner_has_no_transcript_reader()
     if failures:
         print(f"\n{len(failures)} check(s) failed")
