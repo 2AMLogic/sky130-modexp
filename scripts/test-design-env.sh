@@ -1258,6 +1258,23 @@ for io in utf-8:surrogateescape utf-8:strict; do
   fi
 done
 
+# The same holds for the two failure diagnostics, which also name the path.
+for kind in absent broken; do
+  bad_pkg="${SANDBOX}/pkg-raw-${kind}-"$'\xff'
+  case "${kind}" in
+    absent)
+      fake_pkg "${bad_pkg}" ''
+      want="no yosys.wasm at ${bad_pkg}/yowasp_yosys/yosys.wasm"
+      ;;
+    broken)
+      fake_pkg "${bad_pkg}" 'raise ImportError(__file__)'
+      want="${bad_pkg}/yowasp_yosys/__init__.py"
+      ;;
+  esac
+  capture_retry_run "FAKE_PKG=${bad_pkg}" LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8:strict
+  LC_ALL=C check_probe_rejects "${kind} module, non-UTF-8 path" "${want}"
+done
+
 # A probe that exits 0 without both fields is not a module identity.
 for output in '' "${PINNED_WASM_SHA}" "${PINNED_WASM_SHA} " 'not-a-digest stub.wasm'; do
   cat > "${RETRY_PY}" <<EOF

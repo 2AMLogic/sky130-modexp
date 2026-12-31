@@ -226,24 +226,27 @@ import hashlib
 import os
 import sys
 
+# Output goes out as filesystem bytes: print() raises on a path that is not
+# valid UTF-8 when stdout's error handler is strict.
+def emit(line):
+    sys.stdout.buffer.write(os.fsencode(f"{line}\n"))
+
 try:
     import yowasp_yosys
 except Exception as exc:  # pragma: no cover - reported, never raised at user
-    print(exc)
+    emit(exc)
     sys.exit(1)
 
 path = os.path.join(os.path.dirname(yowasp_yosys.__file__), "yosys.wasm")
 if not os.path.isfile(path):
-    print(f"no yosys.wasm at {path}")
+    emit(f"no yosys.wasm at {path}")
     sys.exit(1)
 
 digest = hashlib.sha256()
 with open(path, "rb") as handle:
     for chunk in iter(lambda: handle.read(1 << 20), b""):
         digest.update(chunk)
-# The path goes out as its filesystem bytes: print() raises on a name that is
-# not valid UTF-8 when stdout's error handler is strict.
-sys.stdout.buffer.write(os.fsencode(f"{digest.hexdigest()} {path}\n"))
+emit(f"{digest.hexdigest()} {path}")
 PY
 )"
 WASM_STATUS=$?
