@@ -1112,7 +1112,7 @@ cat > "${RETRY_PY}" <<EOF
 #!/bin/sh
 if [ "\${1:-}" = "-" ]; then
   cat >/dev/null
-  printf 'OK\tstub.wasm\t%s\n' '${PINNED_WASM_SHA}'
+  printf '%s stub.wasm\n' '${PINNED_WASM_SHA}'
 fi
 exit 0
 EOF
@@ -1174,6 +1174,118 @@ check_pdk_tree "wrong PDK revision" pdk-wrong-rev 'PDK revision mismatch' "${mak
 check_pdk_tree "no standard cells" pdk-no-cells 'standard-cell library is required' \
   'mkdir -p "$3/sky130A"' "${write_pin}"
 check_pdk_tree "pinned tree" pdk-good 'sky130A ready under' "${make_cells}" "${write_pin}"
+
+echo "-- setup-env.sh Yosys identity probe --"
+
+# Every case below must stop the script, or reach its digest comparison, before
+# the yosys link; the link the runs above made is removed so that shows.
+rm -f "${SETUP_SB}/.venv/bin/yosys"
+
+# The venv's interpreter now runs setup-env.sh's real probe, against the fake
+# yowasp_yosys package under $FAKE_PKG. The alarm survives the exec and kills a
+# probe that blocks opening a FIFO, so that regression fails instead of hanging.
+REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
+cat > "${RETRY_PY}" <<EOF
+#!/bin/sh
+[ "\${1:-}" = "-" ] || exit 0
+PYTHONPATH="\${FAKE_PKG}" PYTHONDONTWRITEBYTECODE=1 exec "${REAL_PY}" -c 'import os, signal, sys
+signal.alarm(30)
+os.execv(sys.executable, [sys.executable, "-"])'
+EOF
+fake_pkg() { # $1 = directory to hold a fake yowasp_yosys package, $2 = its __init__.py source
+  mkdir -p "$1/yowasp_yosys"
+  printf '%s\n' "$2" > "$1/yowasp_yosys/__init__.py"
+}
+check_probe_rejects() { # $1 = case label, $2 = text the detail line must contain; judges the captured run
+  local label="$1" detail
+  detail="$(printf '%s\n' "${RETRY_OUT}" | grep '^  detail: .')"
+  if [ "${RETRY_RC}" -eq 1 ] &&
+     printf '%s' "${RETRY_OUT}" | grep -qF 'FATAL: could not locate the installed YoWASP Yosys' &&
+     printf '%s' "${detail}" | grep -qF -- "$2" &&
+     printf '%s' "${RETRY_OUT}" | grep -qF -- "-> remove ${SETUP_SB}/.venv and re-run" &&
+     ! printf '%s' "${RETRY_OUT}" | grep -qE 'Traceback|\(matches pin\)' &&
+     [ ! -e "${SETUP_SB}/.venv/bin/yosys" ] && [ ! -L "${SETUP_SB}/.venv/bin/yosys" ]; then
+    ok "setup-env.sh (${label}) rejects the probe and exits 1"
+  else
+    no "setup-env.sh (${label}) rejects the probe and exits 1" \
+      "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -6 | tr '\n' '|')"
+  fi
+}
+
+fake_pkg "${SANDBOX}/pkg-broken" 'raise ImportError("broken-fake-package")'
+capture_retry_run "FAKE_PKG=${SANDBOX}/pkg-broken"
+check_probe_rejects "failing import" 'broken-fake-package'
+
+for kind in absent directory fifo; do
+  fake_pkg "${SANDBOX}/pkg-${kind}" ''
+  case "${kind}" in
+    directory) mkdir "${SANDBOX}/pkg-${kind}/yowasp_yosys/yosys.wasm" ;;
+    fifo) mkfifo "${SANDBOX}/pkg-${kind}/yowasp_yosys/yosys.wasm" ;;
+  esac
+  capture_retry_run "FAKE_PKG=${SANDBOX}/pkg-${kind}"
+  check_probe_rejects "${kind} module" "no yosys.wasm at ${SANDBOX}/pkg-${kind}/yowasp_yosys/yosys.wasm"
+done
+
+# A real (empty) module under a path holding a space, a tab and a newline: the
+# digest mismatch names it intact, with the empty input's sha256.
+odd_pkg="${SANDBOX}/pkg odd"$'\t'"tab"$'\n'"line"
+fake_pkg "${odd_pkg}" ''
+: > "${odd_pkg}/yowasp_yosys/yosys.wasm"
+capture_retry_run "FAKE_PKG=${odd_pkg}"
+if [ "${RETRY_RC}" -eq 1 ] &&
+   [[ "${RETRY_OUT}" == *"  module:   ${odd_pkg}/yowasp_yosys/yosys.wasm"$'\n'* ]] &&
+   [[ "${RETRY_OUT}" == *"actual:   sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"$'\n'* ]]; then
+  ok "setup-env.sh reports an unpinned module's digest and whitespace path intact"
+else
+  no "setup-env.sh reports an unpinned module's digest and whitespace path intact" \
+    "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -14 | tr '\n' '|')"
+fi
+
+# A path need not be valid UTF-8. C.UTF-8 is where a regex over it would fail;
+# the strict handler is what stdout gets in locales such as en_US.UTF-8.
+raw_pkg="${SANDBOX}/pkg-raw-"$'\xff'
+fake_pkg "${raw_pkg}" ''
+: > "${raw_pkg}/yowasp_yosys/yosys.wasm"
+for io in utf-8:surrogateescape utf-8:strict; do
+  capture_retry_run "FAKE_PKG=${raw_pkg}" LC_ALL=C.UTF-8 "PYTHONIOENCODING=${io}"
+  if [ "${RETRY_RC}" -eq 1 ] &&
+     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qxF "  module:   ${raw_pkg}/yowasp_yosys/yosys.wasm" &&
+     printf '%s' "${RETRY_OUT}" | LC_ALL=C grep -qF "actual:   sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; then
+    ok "setup-env.sh (${io}) reports a non-UTF-8 module path intact"
+  else
+    no "setup-env.sh (${io}) reports a non-UTF-8 module path intact" \
+      "exit ${RETRY_RC}: $(printf '%s' "${RETRY_OUT}" | tail -14 | tr '\n' '|')"
+  fi
+done
+
+# The same holds for the two failure diagnostics, which also name the path.
+for kind in absent broken; do
+  bad_pkg="${SANDBOX}/pkg-raw-${kind}-"$'\xff'
+  case "${kind}" in
+    absent)
+      fake_pkg "${bad_pkg}" ''
+      want="no yosys.wasm at ${bad_pkg}/yowasp_yosys/yosys.wasm"
+      ;;
+    broken)
+      fake_pkg "${bad_pkg}" 'raise ImportError(__file__)'
+      want="${bad_pkg}/yowasp_yosys/__init__.py"
+      ;;
+  esac
+  capture_retry_run "FAKE_PKG=${bad_pkg}" LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8:strict
+  LC_ALL=C check_probe_rejects "${kind} module, non-UTF-8 path" "${want}"
+done
+
+# A probe that exits 0 without both fields is not a module identity.
+for output in '' "${PINNED_WASM_SHA}" "${PINNED_WASM_SHA} " 'not-a-digest stub.wasm'; do
+  cat > "${RETRY_PY}" <<EOF
+#!/bin/sh
+[ "\${1:-}" = "-" ] || exit 0
+cat >/dev/null
+printf '%s\n' '${output}'
+EOF
+  capture_retry_run
+  check_probe_rejects "exit-0 probe printing '${output}'" "${output:-printed nothing}"
+done
 
 echo "-- this suite's own sandbox --"
 
