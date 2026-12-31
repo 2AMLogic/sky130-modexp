@@ -170,36 +170,32 @@ def repo_utils_imports(tree: ast.Module) -> set[str]:
     }
 
 
-def case_env_wins_and_is_resolved() -> None:
-    """$REPO_ROOT beats the git lookup, and comes back resolved."""
-    with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        target = Path(tmp) / "elsewhere"
-        (target / "sub").mkdir(parents=True)
-        # Deliberately unresolved: a trailing `sub/..` must collapse.
-        rc, out = run_probe(
-            MODULE.parent,
-            "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
-            cwd=Path(tmp),
-            repo_root=str(target / "sub" / ".."),
-        )
-        ok = rc == 0 and out.strip() == str(target.resolve())
-        record("$REPO_ROOT wins over git and is returned resolved", ok, f"exit {rc}: {out}")
-
-
-def case_nested_copy_uses_its_own_git_toplevel() -> None:
-    """The module copied one directory deeper, imported from outside the
-    fixture repo, still resolves that repo's toplevel."""
+def case_env_override_and_git_fallback() -> None:
+    """Both probes import one fixture repo's copy of the module (one
+    directory deeper) from outside that repo: $REPO_ROOT beats the git
+    lookup and comes back resolved; unset, that repo's toplevel wins."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
         (repo / "common").mkdir(parents=True)
         subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
         shutil.copyfile(MODULE, repo / "common" / "_repo_utils.py")
-        rc, out = run_probe(
-            repo / "common",
-            "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
-            cwd=Path(tmp),  # outside the fixture repo on purpose
-            repo_root=None,
-        )
+        target = Path(tmp) / "elsewhere"
+        (target / "sub").mkdir(parents=True)
+
+        def probe(repo_root: str | None) -> tuple[int, str]:
+            return run_probe(
+                repo / "common",
+                "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
+                cwd=Path(tmp),  # outside the fixture repo on purpose
+                repo_root=repo_root,
+            )
+
+        # Deliberately unresolved: a trailing `sub/..` must collapse.
+        rc, out = probe(str(target / "sub" / ".."))
+        ok = rc == 0 and out.strip() == str(target.resolve())
+        record("$REPO_ROOT wins over git and is returned resolved", ok, f"exit {rc}: {out}")
+
+        rc, out = probe(None)
         # Known from the fixture itself, so a consistently wrong git answer fails.
         want = str(repo.resolve())
         ok = rc == 0 and out.strip() == want
@@ -1274,8 +1270,7 @@ def main() -> int:
     if not MODULE.exists():
         print(f"FATAL: {MODULE} not found", file=sys.stderr)
         return 1
-    case_env_wins_and_is_resolved()
-    case_nested_copy_uses_its_own_git_toplevel()
+    case_env_override_and_git_fallback()
     case_strict_modes_outside_a_git_tree()
     case_patching_repo_root_redirects_run_git()
     case_sha256_contract()
