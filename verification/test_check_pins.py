@@ -75,6 +75,9 @@ KLT_OLDER = f"0.{KLT_VER}"
 KLT_NEWER = f"99.{KLT_VER}"
 COCOTB_OLDER = f"0.{COCOTB_VER}"
 COCOTB_NEWER = f"99.{COCOTB_VER}"
+# A development release that differs from the active pin, so re-pinning to it
+# is always a real edit.
+COCOTB_DEV = "2.2.0.dev4" if COCOTB_VER != "2.2.0.dev4" else "2.2.0.dev5"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
@@ -331,11 +334,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     (
         "positive: consistent re-pin of cocotb to a development release updates only cocotb-pin.sh and docs/environment.md",
         _both(
-            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, "2.2.0.dev4"))),
+            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_DEV)),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_DEV))),
         ),
         0,
-        "ok: COCOTB_VERSION = 2.2.0.dev4",
+        f"ok: COCOTB_VERSION = {COCOTB_DEV}",
     ),
     (
         "positive: old cocotb named without '==' in ci.yml prose and in a TOOL_VERSIONS-shaped stub is not flagged",
