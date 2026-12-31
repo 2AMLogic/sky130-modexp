@@ -345,13 +345,22 @@ ${GLV}/spice_to_verilog.py"
     no "${label}: the path reaches the links and the simulator intact, after one decode (exit 7)" "${why}"
   fi
 }
-# expect_gate_level_stops <label> <reply file> <klt pdk find exit> <stderr>: the runner stops
-# after the lookup with exit 1 and exactly that stderr -- one diagnostic, klt's own line ahead of
-# the FATAL for a failed query -- before the PDK file checks, the links, the regeneration and
-# the simulator
+# expect_gate_level_stops <label> <reply file> <klt pdk find exit> [reason]: the runner stops
+# after the lookup with exit 1 and exactly one diagnostic on stderr, before the PDK file checks,
+# the links, the regeneration and the simulator. A lookup that exits 0 is decoded, and the
+# diagnostic names <reason>; a failed query is never decoded and takes no reason, and its
+# diagnostic is klt's own line ahead of the FATAL
 expect_gate_level_stops() {
-  local label="$1" reply="$2" pdk_rc="$3" want_err="$4" want_py="-c" rc why
-  [ "${pdk_rc}" -eq 0 ] || want_py=""
+  local label="$1" reply="$2" pdk_rc="$3" reason="${4:-}" want_err want_py rc why
+  local advice=' -- run ./scripts/setup-env.sh.'
+  if [ "${pdk_rc}" -eq 0 ]; then
+    want_py="-c"
+    want_err='FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: '"${reason}${advice}"
+  else
+    want_py=""
+    want_err="stub klt: no install provides sky130A
+FATAL: 'klt pdk find --pdk sky130A' failed${advice}"
+  fi
   run_gate_level "${reply}" "${pdk_rc}"; rc=$?
   why=""
   [ "${rc}" -eq 1 ] || why="exit ${rc}, wanted 1"
@@ -404,15 +413,15 @@ PY
 # tree exists, so only the reply can be what stops the runner.
 expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
   "${GL}/reply-no-version.json" 0 \
-  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has no `version` key -- run ./scripts/setup-env.sh.'
+  'the report has no `version` key'
 printf '{not json' > "${GL}/reply-not-json.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply that is not JSON" \
   "${GL}/reply-not-json.json" 0 \
-  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: klt exited 0 without a JSON report on stdout -- run ./scripts/setup-env.sh.'
+  'klt exited 0 without a JSON report on stdout'
 printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-ref-not-a-path.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
   "${GL}/reply-libs-ref-not-a-path.json" 0 \
-  'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report names no `assets.libs_ref` -- run ./scripts/setup-env.sh.'
+  'the report names no `assets.libs_ref`'
 # A field Bash cannot be handed intact.
 for bad in 'libs_ref NUL' 'version NUL' 'libs_ref surrogate' 'version surrogate'; do
   read -r field kind <<< "${bad}"
@@ -420,14 +429,13 @@ for bad in 'libs_ref NUL' 'version NUL' 'libs_ref surrogate' 'version surrogate'
   [ "${field}" = version ] || name="assets.${field}"
   expect_gate_level_stops "run-gate-level-sim.sh: a reply with a ${kind} in ${name}" \
     "${GL}/reply-${field}-${kind}.json" 0 \
-    'FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK: the report has a `'"${name}"'` the shell cannot be handed intact -- run ./scripts/setup-env.sh.'
+    'the report has a `'"${name}"'` the shell cannot be handed intact'
 done
 # A failed lookup keeps its own message, with klt's diagnosis passing through.
 # The reply is the usable one, so only the exit status can be what stops the
 # runner.
 expect_gate_level_stops "run-gate-level-sim.sh: a failed klt pdk find" \
-  "${GL}/reply-space.json" 1 "stub klt: no install provides sky130A
-FATAL: 'klt pdk find --pdk sky130A' failed -- run ./scripts/setup-env.sh."
+  "${GL}/reply-space.json" 1
 
 # A usable reply: the decoded path, spaces and newlines included, is what the
 # file checks, the links and the regeneration use, and the run ends with the
