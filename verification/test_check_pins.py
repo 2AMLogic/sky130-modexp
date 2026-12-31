@@ -336,14 +336,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "ok: COCOTB_VERSION = 2.2.0.dev4",
     ),
     (
-        "positive: ci.yml prose naming an old cocotb without '==' is not matched",
-        _mut_file(CI_REL, lambda s: s + f"\n# cocotb {COCOTB_OLDER} was the previous pin; the spec floor cocotb>={COCOTB_VER},<2.2 is a doc concern\n"),
-        0,
-        None,
-    ),
-    (
-        "positive: a TOOL_VERSIONS-shaped stub naming cocotb without '==' is not scanned",
-        _mint_stub,
+        "positive: old cocotb named without '==' in ci.yml prose and in a TOOL_VERSIONS-shaped stub is not flagged",
+        _both(
+            _mut_file(CI_REL, lambda s: s + f"\n# cocotb {COCOTB_OLDER} was the previous pin; the spec floor cocotb>={COCOTB_VER},<2.2 is a doc concern\n"),
+            _mint_stub,
+        ),
         0,
         None,
     ),
