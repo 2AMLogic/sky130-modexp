@@ -244,6 +244,10 @@ def load_summary(out_dir: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def snapshot(out_dir: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in out_dir.iterdir()}
+
+
 def docker_runs(entries: list[list[str]]) -> list[tuple[str, list[str]]]:
     """(<reference>, <OpenROAD arguments>) for each `docker run` logged."""
     found = []
@@ -471,7 +475,7 @@ def main() -> int:
               f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 12. Every selected rule file is checked before any corner runs.
-        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        previous = snapshot(out_dir)
         missing = sky130 / "libs.tech" / "librelane" / "rules.openrcx.sky130A.min.calibre"
         rules_text = missing.read_bytes()
         missing.unlink()
@@ -482,7 +486,7 @@ def main() -> int:
               rc == 1
               and f"FATAL: {missing} not found" in err
               and calls == [["-version"]]
-              and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+              and snapshot(out_dir) == previous,
               f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 7. Raw bytes for digest and size, translated text for the fields.
@@ -519,7 +523,7 @@ def main() -> int:
         wrapper.rename(wrapper.with_name("openroad-docker-real.sh"))
         write_executable(wrapper, STUB_WRAPPER)
         out_dir = repo / "out" / "0"
-        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        previous = snapshot(out_dir)
         check("malformed reference: the previous run it must preserve has a summary",
               SUMMARY_NAME in previous, str(sorted(previous)))
         newer_spef = root / "newer.spef"
@@ -532,7 +536,7 @@ def main() -> int:
                              cwd=str(repo))
             check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, previous artifacts unchanged",
                   rc == 1 and "FATAL:" in err and bad in err
-                  and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+                  and snapshot(out_dir) == previous,
                   f"rc={rc} stderr={err[-300:]}")
 
     print()
