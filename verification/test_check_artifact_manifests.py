@@ -93,6 +93,12 @@ def run_case(
         print(proc.stdout + proc.stderr)
 
 
+def commit_all(git: list[str], message: str) -> None:
+    """Stage everything with `git add -A` and commit it under `IDENTITY`."""
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + IDENTITY + ["commit", "-qm", message], check=True)
+
+
 def run_base_case(
     label: str,
     want_rc: int,
@@ -110,16 +116,14 @@ def run_base_case(
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(base)
-        subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
+        commit_all(git, "base")
 
         if replacement is not None:
             path.write_bytes(replacement)
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True, exist_ok=True)
         (d / "t.manifest.json").write_text(json.dumps(GOOD))
-        subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
+        commit_all(git, "branch work")
 
         proc = run_checker(root, base_ref="HEAD^")
         rc = proc.returncode
@@ -139,16 +143,14 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
         (root / "legacy.jsonl").write_bytes(BLOB)
-        subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
+        commit_all(git, "base")
 
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True)
         (d / "t.manifest.json").write_text(json.dumps(GOOD))
         (root / "genuine.jsonl").write_bytes(BLOB)
         (root / "link.jsonl").symlink_to("untracked.jsonl")
-        subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
+        commit_all(git, "branch work")
         (root / "untracked.jsonl").write_bytes(BLOB)
 
         proc = run_checker(root, base_ref=base_ref)
