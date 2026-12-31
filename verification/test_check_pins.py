@@ -438,15 +438,24 @@ def _fixture_root() -> Iterator[Path]:
         yield root
 
 
+def _run_checker(
+    script: Path, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None
+) -> tuple[int, str]:
+    """Run a checker script in a fresh interpreter; return (rc, stdout + stderr)."""
+    res = subprocess.run(
+        [sys.executable, str(script), *args],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=env,
+    )
+    return res.returncode, res.stdout + res.stderr
+
+
 def run_case(mutation: Mutation) -> tuple[int, str]:
     with _fixture_root() as root:
         mutation(root)
-        res = subprocess.run(
-            [sys.executable, str(CHECKER), "--repo-root", str(root)],
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode, res.stdout + res.stderr
+        return _run_checker(CHECKER, "--repo-root", str(root))
 
 
 def run_nested_copy_case() -> tuple[bool, str]:
@@ -466,17 +475,16 @@ def run_nested_copy_case() -> tuple[bool, str]:
         shutil.copyfile(REPO_UTILS, root / "common" / "_repo_utils.py")
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
-        out = res.stdout + res.stderr
-        if res.returncode != 0 or "PASS" not in out:
-            return False, f"nested copy did not check the enclosing repo (exit {res.returncode}): {out.strip()}"
+        rc, out = _run_checker(nested, cwd=root, env=env)
+        if rc != 0 or "PASS" not in out:
+            return False, f"nested copy did not check the enclosing repo (exit {rc}): {out.strip()}"
         # Override beats git: an empty root has no setup-env.sh -> exit 2.
         empty = root / "empty"
         empty.mkdir()
         env["REPO_ROOT"] = str(empty)
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
-        if res.returncode != 2:
-            return False, f"REPO_ROOT override ignored (exit {res.returncode}, want 2)"
+        rc, _ = _run_checker(nested, cwd=root, env=env)
+        if rc != 2:
+            return False, f"REPO_ROOT override ignored (exit {rc}, want 2)"
     return True, ""
 
 
