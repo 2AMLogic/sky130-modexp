@@ -967,8 +967,7 @@ RETRY_PY="${RETRY_SB}/.venv/bin/python3"
 # The five pins the fixtures below expect, read with the pin lint's own parser,
 # so an assignment the lint accepts (with an inline comment, say) reads here as
 # the same value. One value per line comes back, in the order named.
-read_setup_pins() {
-  python3 - "${REPO_ROOT}" <<'PY'
+setup_pins="$(python3 - "${REPO_ROOT}" <<'PY'
 import sys
 from pathlib import Path
 
@@ -992,8 +991,7 @@ if missing:
     sys.exit(f"FATAL: {SCRIPT_REL}: no value for pin {', '.join(missing)}")
 print(*(pins[name] for name in names), sep="\n")
 PY
-}
-setup_pins="$(read_setup_pins)" || exit 1
+)" || exit 1
 {
   IFS= read -r PINNED_CIEL_VER
   IFS= read -r PINNED_YOWASP_VER
