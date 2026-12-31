@@ -12,9 +12,10 @@ which exits 1 too.
 
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
-A blob already present *unchanged* at the base does not collide; one added,
-modified, or copied to a new path after the base still does; and an
-unresolvable base ref falls back to checking every tracked file.
+A blob already present *unchanged* at the base does not collide; one
+modified or copied to a new path after the base still does; and an
+unresolvable base ref falls back to checking every tracked file. A newly added
+file is covered by `run_symlink_case` with `HEAD^` as the base.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -204,12 +205,6 @@ def main() -> int:
         "legacy blob unchanged at base, manifest added after",
         0,
         base={legacy: BLOB},
-    )
-    run_base_case(
-        "blob added after the base",
-        1,
-        base={"README.md": b"base\n"},
-        after={"leak.jsonl": BLOB},
     )
     run_base_case(
         "legacy blob copied to a new path after the base",
