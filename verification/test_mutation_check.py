@@ -402,7 +402,8 @@ def test_all_killed_exits_0() -> None:
         check("its exhaustive kill count is reported, no leg skipped",
               f"WIDTH=4 exhaustive: {DOMAIN_4 - 2}/{DOMAIN_4} wrong" in out
               and "not run" not in out, out[-1500:])
-        check("green run removes its work dir", fx.work_roots() == [], str(fx.work_roots()))
+        roots = fx.work_roots()
+        check("green run removes its work dir", roots == [], str(roots))
         check("pinned seed, gate widths, <= 500 cases: randomized legs are the gate's own vectors",
               "a kill here is a kill by `npm run test`" in out and "EXPLORATORY" not in out,
               out[:1200])
@@ -561,7 +562,8 @@ def test_exhaustive_legs() -> None:
               "the exhaustive leg included",
               len(sources) == 3 and len(set(sources)) == 1 and "/xkill/" in sources[0],
               str(sources))
-        check("a green run leaves no work dir", fx.work_roots() == [], str(fx.work_roots()))
+        roots = fx.work_roots()
+        check("a green run leaves no work dir", roots == [], str(roots))
 
     # Separate artifacts: the two WIDTH=4 legs of one copy each write their own
     # request, run dir and transcript under that copy.
@@ -709,7 +711,8 @@ def test_exhaustive_legs() -> None:
             check(f"{label}: a usage error", rc == 2 and "usage:" in out, out[-400:])
             reqs = fx.requests()
             check(f"{label}: nothing simulated", reqs == [], str(reqs))
-            check(f"{label}: no work dir created", fx.work_roots() == [], str(fx.work_roots()))
+            roots = fx.work_roots()
+            check(f"{label}: no work dir created", roots == [], str(roots))
 
 
 def test_stale_table_fails_before_simulating() -> None:
@@ -911,8 +914,8 @@ def test_nonpositive_case_count_is_refused() -> None:
             check(f"--cases {count}: no verdict printed",
                   "RESULT" not in out and "EQUIVALENT" not in out and "CLEAN" not in out,
                   out[-400:])
-            check(f"--cases {count}: no work dir created", fx.work_roots() == [],
-                  str(fx.work_roots()))
+            roots = fx.work_roots()
+            check(f"--cases {count}: no work dir created", roots == [], str(roots))
         rc, out = fx.run(["--widths", "4", "6", "--cases", "1"], (EQUIVALENT,))
         check("--cases 1: the smallest count runs and reports what it observed",
               rc == 0 and "WIDTH=4 randomized: 1/1 match" in out and len(fx.requests()) == 6,
