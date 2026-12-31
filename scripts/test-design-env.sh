@@ -597,7 +597,6 @@ wiring_failures() { # $1 = workflow file, $2 = installer, $3... = required jobs;
   out="$(awk -v inst="$2" -v jobs="${*:3}" '
     function indent(s) { match(s, /^[[:space:]]*/); return RLENGTH }
     function emit(line) {
-      sub(/[[:space:]]#.*$/, "", line)
       if (!index(line, inst)) return
       gsub(/["\x27]/, "", line)
       sub(/^[[:space:]]+/, "", line)
@@ -611,12 +610,13 @@ wiring_failures() { # $1 = workflow file, $2 = installer, $3... = required jobs;
     {
       if (blk) {
         if ($0 ~ /^[[:space:]]*$/) next
-        if (indent($0) > blkcol) { if (blkrun && $0 !~ /^[[:space:]]*#/) emit($0); next }
-        blk = 0
+        if (indent($0) <= blkcol) blk = 0
+        else if (!blkrun) next
       }
       if ($0 ~ /^[[:space:]]*#/) next
       line = $0
       sub(/[[:space:]]#.*$/, "", line)
+      if (blk) { emit(line); next }
       rest = line; kc = indent(line)
       if (rest ~ /^[[:space:]]*-[[:space:]]+/) { sub(/^[[:space:]]*-[[:space:]]+/, "", rest); kc = length(line) - length(rest) }
       else sub(/^[[:space:]]*/, "", rest)
