@@ -378,30 +378,23 @@ def case_invalid_supersedes(repo: Path) -> None:
     """One record per `INVALID_SUPERSEDES` row, committed together and linted
     in one run; each diagnostic is matched against its record's filename."""
     for rid, supersedes, _ in INVALID_SUPERSEDES:
-        record_path(repo, "demo", rid).write_text(
-            make_record(
-                rid, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-                supersedes=supersedes,
-            ),
-            encoding="utf-8",
-        )
+        _write_record(repo, rid, supersedes)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
-def _add_record(
+def _write_record(
     repo: Path,
     rid: str,
     supersedes,
-    msg: str,
     rtl: str = DUMMY_RTL,
     corrupt=None,
     experiment: str = "demo",
     **kwargs,
 ) -> None:
-    """Commit a fresh record under `experiment` (its records directory is
-    created if needed); `corrupt` optionally rewrites its text first, to
-    commit malformed metadata on purpose."""
+    """Write a fresh record under `experiment` (its records directory is
+    created if needed) without staging it; `corrupt` optionally rewrites its
+    text first, to produce malformed metadata on purpose."""
     text = make_record(
         rid, experiment, inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
         **kwargs,
@@ -411,6 +404,11 @@ def _add_record(
     path.write_text(
         corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
+
+
+def _add_record(repo: Path, rid: str, supersedes, msg: str, **kwargs) -> None:
+    """`_write_record`, then commit the fresh record immediately."""
+    _write_record(repo, rid, supersedes, **kwargs)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", msg)
 
@@ -973,14 +971,13 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     its `import check_records` resolves to that copy, then run with the
     linter's own flags."""
     problems = []
-    _add_record(
-        repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede the base record",
-    )
+    _write_record(repo, "20260102-000000-abc1234", "20260101-000000-abc1234")
     for rid, corrupt, _ in MALFORMED_RECORDS:
-        _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+        _write_record(repo, rid, None, corrupt=corrupt)
     for rid, value, _ in MALFORMED_SUPERSEDES:
-        _add_record(repo, rid, value, "fixture: malformed supersedes field")
+        _write_record(repo, rid, value)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: read/parse counter records")
 
     driver = repo / "verification" / "count_record_reads.py"
     driver.write_text(COUNTING_DRIVER, encoding="utf-8")
