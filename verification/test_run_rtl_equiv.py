@@ -91,7 +91,7 @@ import run_rtl_equiv  # noqa: E402
 from _check import capture_main, check, failures, read_run_summary, read_stub_calls  # noqa: E402
 from _check import expected_sha256 as _sha  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
-from check_pins import KLT_PIN_REL, parse_pin_file  # noqa: E402
+from check_pins import KLT_PIN_REL, read_pin_file  # noqa: E402
 
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -359,8 +359,7 @@ def case_default(fx: Fixture) -> None:
     check("1 default: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("1 default: RESULT: PASS", "RESULT: PASS" in out, out)
     summary = read_run_summary(fx.out)
-    pin_text = (SCRIPT_DIR.parent / KLT_PIN_REL).read_bytes().decode("utf-8")
-    klt_pin = parse_pin_file(pin_text, KLT_PIN_REL, "KLT_VERSION")
+    klt_pin = read_pin_file(SCRIPT_DIR.parent, KLT_PIN_REL, "KLT_VERSION")
     check("17 without --require-pins: passes and records off-pin",
           rc == 0 and summary["on_pins"] is False and bool(klt_pin)
           and summary["pins"]["klt"] == {"pinned": klt_pin, "observed": "9.9-stub", "match": False},

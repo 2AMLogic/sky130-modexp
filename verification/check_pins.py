@@ -163,6 +163,12 @@ def parse_pin_file(text: str, rel: Path, name: str) -> str | None:
     return found
 
 
+def read_pin_file(root: Path, rel: Path, name: str) -> str | None:
+    """Read `name` from the pin file at `root / rel`."""
+    # Decode from bytes: a text-mode read would hide carriage returns from the parser.
+    return parse_pin_file((root / rel).read_bytes().decode("utf-8"), rel, name)
+
+
 def parse_pin_block(text: str) -> dict[str, str]:
     lines = iter(text.splitlines())
     if not any(PIN_BLOCK_START.match(ln) for ln in lines):
@@ -242,7 +248,7 @@ def check(repo_root: Path) -> tuple[list[str], list[str]]:
 
     shared: dict[str, str | None] = {}
     for rel, name in SHARED_PINS.items():
-        value = parse_pin_file((repo_root / rel).read_bytes().decode("utf-8"), rel, name)
+        value = read_pin_file(repo_root, rel, name)
         shared[name] = value
         if value is None:
             errors.append(f"{rel}: required pin {name} is not defined")
