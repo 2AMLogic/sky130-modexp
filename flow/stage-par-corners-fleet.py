@@ -62,7 +62,7 @@ from check_pins import (  # noqa: E402
     SHARED_PINS,
     ParseError,
     parse_pin_block,
-    parse_pin_file,
+    read_pin_file,
 )
 
 REQUEST = Path("flow/par-modexp-corners.json")
@@ -134,14 +134,13 @@ def pinned(name: str, pin_file: Path = SCRIPT_REL) -> str:
     missing and empty pins each die with their own message, before anything
     is staged."""
     try:
-        text = (REPO_ROOT / pin_file).read_bytes().decode("utf-8")
+        if pin_file in SHARED_PINS:
+            value = read_pin_file(REPO_ROOT, pin_file, name)
+        else:
+            text = (REPO_ROOT / pin_file).read_bytes().decode("utf-8")
+            value = parse_pin_block(text).get(name)
     except (OSError, UnicodeDecodeError) as exc:
         die(f"cannot read the pin file {pin_file}: {exc}")
-    try:
-        if pin_file in SHARED_PINS:
-            value = parse_pin_file(text, pin_file, name)
-        else:
-            value = parse_pin_block(text).get(name)
     except ParseError as exc:
         die(f"{exc}; python3 verification/check_pins.py reports the same defect")
     if value is None:
