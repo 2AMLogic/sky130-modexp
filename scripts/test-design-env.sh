@@ -654,9 +654,6 @@ pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) namin
   printf '%s\n' "$2" | awk -v package="$1" '
     /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }'
 }
-ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
-  printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
-}
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
 for installer in "${CI_INSTALLERS[@]}"; do
@@ -779,7 +776,7 @@ pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER
 for entry in "${COCOTB_INSTALLER} cocotb==${PINNED_COCOTB_VER}" \
              "${KLT_INSTALLER} klayout-tools==${PINNED_KLT_VER}"; do
   read -r installer requirement <<< "${entry}"
-  pip_line="$(ci_pip_cmd "${requirement}")"
+  pip_line="python3 -m pip install --disable-pip-version-check ${requirement}"
   transcript="${pip_line}"
   [ "${installer}" != "${KLT_INSTALLER}" ] || transcript+=$'\nklt 0.0.0-stub'
   out="$(run_installer "${installer}")"; rc=$?
