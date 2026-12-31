@@ -90,6 +90,8 @@ def _setup_pin(name: str) -> str:
 CIEL_REV = _setup_pin("CIEL_SKY130_VERSION")
 YW_VER = _setup_pin("YOWASP_YOSYS_VERSION")
 YW_SHA = _setup_pin("YOWASP_YOSYS_WASM_SHA256")
+# Never equal to the active pin, so editing one doc cell to it is never a no-op.
+YW_OTHER_SPEC = f"yowasp-yosys==99.{YW_VER}"
 FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
@@ -359,11 +361,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
             DOC_REL,
             lambda d: _edit_table(
                 d,
-                lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', 'pip install "yowasp-yosys==0.67.0.0.post9"'),
+                lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', f'pip install "{YW_OTHER_SPEC}"'),
             )
         ),
         1,
-        "yowasp-yosys==0.67.0.0.post9",
+        f"names {YW_OTHER_SPEC}, but",
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in script only",
