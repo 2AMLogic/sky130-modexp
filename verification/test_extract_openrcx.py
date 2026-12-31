@@ -32,9 +32,8 @@ Cases:
     reads;
  2. the version call's `docker run` argv, taken from the first extraction
     and pinned whole (platform, both mounts, working directory, forwarded
-    env allowlist, reference, script, arguments), one `docker info` before
-    each of that extraction's `docker run` calls, and
-    `OPENROAD_DOCKER_MOUNT` as the mount and working directory;
+    env allowlist, reference, script, arguments), and one `docker info` before
+    each of that extraction's `docker run` calls;
  3. the query alone, from a directory of its own, against tripwire `docker`
     and `klt` executables that are never called (this is also case 1's query
     with neither override set);
@@ -48,7 +47,9 @@ Cases:
     case 1's extraction with neither override set unchanged byte for byte;
  7. a SPEF with CRLF and lone-CR line ends and invalid UTF-8 keeps the digest
     and size of its raw bytes, while the net count and the replacement-decoded
-    version are read as from translated lines;
+    version are read as from translated lines; the same extraction runs with
+    `OPENROAD_DOCKER_MOUNT` set, which is the mount and working directory of
+    both its `docker run` calls, the version call and the corner;
  8. both entry points pass `bash -n`;
  9. an <out-dir> that is a symlink in the repository to a directory outside
     it -> exit 2 with `FATAL:` naming the resolved directory, no `docker`
@@ -408,18 +409,6 @@ def main() -> int:
                       and [argv[0] for argv in transcript[1::2]] == ["run"] * len(wanted),
                       json.dumps([argv[:1] for argv in transcript]))
 
-                fresh()
-                mount = root / "elsewhere"
-                mount.mkdir()
-                rc, out, err = run([str(wrapper), "-version"],
-                                   env([stubs], OPENROAD_DOCKER_MOUNT=str(mount)))
-                argv = [a for a in read_stub_calls(docker_log, missing_ok=True) if a[0] == "run"]
-                check("mount: OPENROAD_DOCKER_MOUNT is the mount and the working directory",
-                      rc == 0 and len(argv) == 1
-                      and argv[0][4:6] == ["-v", f"{mount}:{mount}"]
-                      and argv[0][argv[0].index("-w") + 1] == str(mount),
-                      json.dumps(argv))
-
         # 4. Through the symlink scripts/setup-env.sh installs.
         environment = env([stubs, symlink.parent])
         check("symlink: openroad on $PATH is the setup symlink",
@@ -513,6 +502,8 @@ def main() -> int:
         # Run before case 6, which replaces the wrapper.
         # A marker counts only at a line start and with its trailing space: the
         # first line counts, an embedded token and a tabbed one do not.
+        # The mount override is the scratch root: it holds the checkout but is
+        # not the run's working directory, so a fallback to `pwd` shows.
         mixed = ((b"*D_NET first\n" + SPEF.encode("utf-8") + b"// *D_NET embedded\n*D_NET\ttab\n")
                  .replace(VERSION.encode() + b'"\n', VERSION.encode() + b'\xff"\r\n')
                  .replace(b"\n*D_NET a", b"\r*D_NET a")
@@ -520,8 +511,9 @@ def main() -> int:
         mixed_spef = root / "mixed.spef"
         mixed_spef.write_bytes(mixed)
         out_dir = repo / "out" / "mixed"
+        fresh()
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
-                         env([stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
+                         env([stubs], STUB_SPEF=str(mixed_spef), OPENROAD_DOCKER_MOUNT=str(root)), cwd=str(repo))
         summary = load_summary(out_dir)
         entry = summary.get("corners", {}).get("nom", {}).get("spef", {})
         check("mixed bytes: raw digest and size, translated net count, replacement-decoded version",
@@ -529,6 +521,11 @@ def main() -> int:
               and [entry.get(k) for k in ("sha256", "size", "d_nets", "version")]
               == [hashlib.sha256(mixed).hexdigest(), len(mixed), 3, VERSION + "\ufffd"],
               f"rc={rc} spef={entry} stderr={err[-300:]}")
+        argv = [a for a in read_stub_calls(docker_log, missing_ok=True) if a[0] == "run"]
+        check("mount: OPENROAD_DOCKER_MOUNT is the mount and the working directory",
+              rc == 0 and len(argv) == 2
+              and all(a[4:6] == ["-v", f"{root}:{root}"] and a[a.index("-w") + 1] == str(root) for a in argv),
+              json.dumps(argv))
 
         # 6. A malformed reply is refused before a previous run's artifacts in
         # the same directory are touched. That previous run is case 1's with
