@@ -736,7 +736,7 @@ def submitter_problems(command: str, stage_dir: Path, tmp: Path) -> list[str]:
     for stream, text in (("stdout", done.stdout), ("stderr", done.stderr)):
         if text:
             problems.append(f"{stream} carries {decode(text).strip()[-300:]!r}")
-    launches = read_stub_calls(record) if record.exists() else []
+    launches = read_stub_calls(record, missing_ok=True)
     want = expected_argv(stage_dir)
     if len(launches) != 1:
         problems.append(f"the submitter is launched {len(launches)} times, wanted once")

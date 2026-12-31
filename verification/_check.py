@@ -68,7 +68,11 @@ same reason when comparing the file digests in a minted record.
 same two suites each used to define as identical `Fixture` methods (issue
 #1427): the stub log, one JSON argument list per line in call order, and the
 runner's `run-summary.json` under its output directory. Both read the file
-afresh on every call and let a missing or malformed file raise. The summary's
+afresh on every call and, by default, let a missing or malformed file raise.
+The one exception is opt-in: `read_stub_calls(log, missing_ok=True)` returns
+an empty list for a log that does not exist, for a caller whose stub may never
+have launched (`test_extract_openrcx.py` and `test_stage_par_corners_fleet.py`,
+issue #1549). A malformed line raises in either mode. The summary's
 filename is spelled out here rather than taken from a runner, so a runner that
 stopped writing that file is still caught.
 
@@ -133,8 +137,14 @@ def expected_sha256(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def read_stub_calls(log: Path) -> list[list[str]]:
-    """The argument lists a stub appended to `log`, one JSON line each, in order."""
+def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
+    """The argument lists a stub appended to `log`, one JSON line each, in order.
+
+    A missing `log` raises `FileNotFoundError` unless `missing_ok`, which reads
+    it as no calls (the stub never launched).
+    """
+    if missing_ok and not log.exists():
+        return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
 

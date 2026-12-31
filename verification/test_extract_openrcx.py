@@ -232,10 +232,6 @@ def build_scratch(root: Path) -> tuple[Path, Path]:
     return repo, pdk
 
 
-def logged(path: Path) -> list[list[str]]:
-    return read_stub_calls(path) if path.exists() else []
-
-
 def tripped(path: Path) -> list[str]:
     """The tripwire log is plain text: one `executable argv...` line per call."""
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -334,13 +330,13 @@ def main() -> int:
                   [summary.get("openroad", {}).get(k) for k in ("image", "digest")] == [image, digest],
                   json.dumps(summary.get("openroad")))
 
-            transcript = logged(docker_log)
+            transcript = read_stub_calls(docker_log, missing_ok=True)
             calls = docker_runs(transcript)
             wanted = [["-version"]] + [["-no_init", "-exit", str(out_dir / f"widget_openrcx_{c}.tcl")]
                                        for c in CORNERS]
             check(f"{label}: every docker run named {ref} -- the version call and one per corner",
                   calls == [(ref, args) for args in wanted], json.dumps(calls))
-            klt_calls = logged(klt_log)
+            klt_calls = read_stub_calls(klt_log, missing_ok=True)
             check(f"{label}: the stub klt was asked only for pdk find",
                   all(argv == KLT_FIND for argv in klt_calls), json.dumps(klt_calls))
 
@@ -406,7 +402,7 @@ def main() -> int:
                 mount.mkdir()
                 rc, out, err = run([str(wrapper), "-version"],
                                    env([stubs], OPENROAD_DOCKER_MOUNT=str(mount)))
-                argv = [a for a in logged(docker_log) if a[0] == "run"]
+                argv = [a for a in read_stub_calls(docker_log, missing_ok=True) if a[0] == "run"]
                 check("mount: OPENROAD_DOCKER_MOUNT is the mount and the working directory",
                       rc == 0 and len(argv) == 1
                       and argv[0][4:6] == ["-v", f"{mount}:{mount}"]
@@ -427,7 +423,7 @@ def main() -> int:
               f"rc={rc} stdout={out!r} tripwire={trips}")
         fresh()
         rc, out, err = run(["openroad", "-version"], environment)
-        transcript = logged(docker_log)
+        transcript = read_stub_calls(docker_log, missing_ok=True)
         lines = out.splitlines()
         check("symlink: the version call reaches Docker with the default reference",
               rc == 0 and bool(lines) and lines[-1] == VERSION
@@ -438,7 +434,8 @@ def main() -> int:
         fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
         check("narrow: with another argument --print-image-reference is forwarded to OpenROAD",
-              docker_runs(logged(docker_log)) == [(default_ref, ["--print-image-reference", "-version"])]
+              docker_runs(read_stub_calls(docker_log, missing_ok=True))
+              == [(default_ref, ["--print-image-reference", "-version"])]
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
 
@@ -451,7 +448,7 @@ def main() -> int:
         check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
               rc == 2
               and err == f"FATAL: <out-dir> must be under the repository root {repo}: {outside}\n"
-              and not logged(docker_log) and not list(outside.iterdir()),
+              and not read_stub_calls(docker_log, missing_ok=True) and not list(outside.iterdir()),
               f"rc={rc} stderr={err[-300:]}")
 
         # 10. A pin file with more matching lines than a pipe buffer holds: the
@@ -463,7 +460,7 @@ def main() -> int:
             fresh()
             rc, _, err = run([str(wrapper), "-version"],
                              env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
-            refs = [ref for ref, _ in docker_runs(logged(docker_log))]
+            refs = [ref for ref, _ in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
             check(f"long pin file, {label} first pin: exit {expected_rc}, Docker run only on a match",
                   rc == expected_rc and refs == ([] if expected_rc else [default_ref])
                   and ("PDK revision mismatch" in err) == bool(expected_rc),
@@ -477,7 +474,7 @@ def main() -> int:
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         summary_path = out_dir / "openrcx-extract.json"
         summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
-        calls = [args for _, args in docker_runs(logged(docker_log))]
+        calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
         check("repeated corners: each runs once, in first-occurrence order",
               rc == 0
               and "corners:  max min" in err.splitlines()
@@ -494,7 +491,7 @@ def main() -> int:
         fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         missing.write_bytes(rules_text)
-        calls = [args for _, args in docker_runs(logged(docker_log))]
+        calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
         check("missing last rule file: exit 1 with FATAL, no corner run, previous artifacts unchanged",
               rc == 1
               and f"FATAL: {missing} not found" in err
