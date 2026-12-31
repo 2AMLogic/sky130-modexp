@@ -73,6 +73,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 GATE_LEVEL_DIR = SCRIPT_DIR / "gate-level"
@@ -142,20 +143,14 @@ def _drive_main(
     controls for one drive. `capture_main()` renders an exception escaping
     `main()` into the returned stderr with exit code 1, as the real CLI
     would, rather than aborting the test -- the legs assert on it."""
-    saved_env = dict(os.environ)
-    os.environ.update(
-        {
-            "KLT": str(stub),
-            "PATH": f"{stub_bin}{os.pathsep}{saved_env['PATH']}",
-            "STUB_TRANSCRIPT_SOURCE": str(source),
-            **(extra_env or {}),
-        }
-    )
-    try:
+    env = {
+        "KLT": str(stub),
+        "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
+        "STUB_TRANSCRIPT_SOURCE": str(source),
+        **(extra_env or {}),
+    }
+    with mock.patch.dict(os.environ, env):
         return capture_main(gl.main, argv)
-    finally:
-        os.environ.clear()
-        os.environ.update(saved_env)
 
 
 def _row(base: int, exp: int, mod: int) -> str:
@@ -387,10 +382,8 @@ def main() -> int:
             ),
         )
 
-        saved_env = dict(os.environ)
-        try:
-            # The documented pin-check recipe: `$KLT` names the binary.
-            os.environ["KLT"] = str(stub)
+        # The documented pin-check recipe: `$KLT` names the binary.
+        with mock.patch.dict(os.environ, KLT=str(stub)):
             resolved = gl.resolve_klt()
             check(
                 "the shared resolver returns the $KLT pin verbatim",
@@ -398,9 +391,6 @@ def main() -> int:
                 f"got {resolved!r}",
             )
             prim, cells, ver = gl.resolve_pdk_verilog(resolved)
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_env)
 
         check(
             "resolve_pdk_verilog drives the pinned stub (sentinel version)",
