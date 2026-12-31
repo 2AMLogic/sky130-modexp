@@ -422,7 +422,7 @@ def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
 
 def case_caller_inputs(fx: Fixture) -> None:
     request = _caller_request(fx)
-    rc, out, err = fx.run("--negative-control", request=request,
+    rc, _, err = fx.run("--negative-control", request=request,
                           STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
@@ -495,7 +495,7 @@ def case_unreadable_inputs(fx: Fixture) -> None:
 
 
 def case_pdk_option(fx: Fixture) -> None:
-    rc, out, err = fx.run("--pdk", "otherpdk", STUB_PDK="otherpdk")
+    rc, _, err = fx.run("--pdk", "otherpdk", STUB_PDK="otherpdk")
     summary = read_run_summary(fx.out)
     check("20 --pdk: exit 0, resolves and reports that PDK",
           rc == 0 and summary["toolchain"]["pdk"] == {"name": "otherpdk",
