@@ -64,11 +64,13 @@ def run_case(
     raw=None,
     tracked: dict | None = None,
     want_fail: str | None = None,
+    base_ref: str | None = None,
 ) -> None:
     """Run one case in its own directory. `tracked=None` leaves it a plain
     directory; a mapping (possibly empty) makes it a git repo with those files
     and the manifest staged, for cases that reach the collision scan.
-    `want_fail` must appear in one of the checker's `FAIL` lines."""
+    `want_fail` must appear in one of the checker's `FAIL` lines; `base_ref`,
+    when given, is passed as `--base-ref`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         if manifest is not None or raw is not None:
@@ -80,7 +82,7 @@ def run_case(
             for rel, data in tracked.items():
                 (root / rel).write_bytes(data)
             subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-        proc = run_checker(root)
+        proc = run_checker(root, base_ref=base_ref)
     rc = proc.returncode
     ok = rc == want_rc and (
         want_fail is None
@@ -97,10 +99,9 @@ def run_base_case(
     *,
     base: dict[str, bytes],
     after: dict[str, bytes] | None = None,
-    base_ref: str = "HEAD^",
 ) -> None:
     """Commit `base`, commit `after` + the `GOOD` manifest on top (so `HEAD^` is
-    the base), then run the checker with `--base-ref base_ref`."""
+    the base), then run the checker with `--base-ref HEAD^`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
@@ -120,7 +121,7 @@ def run_base_case(
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
-        proc = run_checker(root, base_ref=base_ref)
+        proc = run_checker(root, base_ref="HEAD^")
         rc = proc.returncode
     ok = rc == want_rc
     check(f"{label} (rc={rc}, want {want_rc})", ok)
@@ -220,10 +221,11 @@ def main() -> int:
         base={"drifts.jsonl": b"something else entirely\n"},
         after={"drifts.jsonl": BLOB},
     )
-    run_base_case(
+    run_case(
         "unresolvable base ref, no colliding file",
         0,
-        base={"other.txt": b"x" * len(BLOB)},  # same size: only the digest differs
+        GOOD,
+        tracked={"other.txt": b"x" * len(BLOB)},  # same size: only the digest differs
         base_ref="no/such/ref",
     )
     run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")
