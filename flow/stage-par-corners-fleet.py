@@ -243,16 +243,16 @@ def main() -> int:
             shutil.copytree(meta, deck / name)
         elif meta.exists():
             shutil.copy2(meta, deck / name)
-    shutil.copytree(Path(variant_root / "libs.tech" / "klayout"), deck / "libs.tech" / "klayout")
-    for view in VIEWS:
-        shutil.copytree(variant_root / "libs.ref" / cell_library / view, deck / "libs.ref" / cell_library / view)
-    lib_dir = deck / "libs.ref" / cell_library / "lib"
-    lib_dir.mkdir(parents=True)
+    cell_rel = Path("libs.ref") / cell_library
+    for rel in (Path("libs.tech") / "klayout", *(cell_rel / view for view in VIEWS)):
+        shutil.copytree(variant_root / rel, deck / rel)
+    lib_rel = cell_rel / "lib"
+    (deck / lib_rel).mkdir(parents=True)
     for corner in corners:
-        lib = variant_root / "libs.ref" / cell_library / "lib" / f"{cell_library}__{corner}.lib"
+        lib = variant_root / lib_rel / f"{cell_library}__{corner}.lib"
         if not lib.is_file():
             die(f"no liberty for corner {corner}: {lib}")
-        shutil.copy2(lib, lib_dir / lib.name)
+        shutil.copy2(lib, deck / lib_rel / lib.name)
 
     with tarfile.open(tarball, "w:gz") as archive:
         archive.add(src, arcname=".")
