@@ -71,8 +71,7 @@ RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
 }
 
 require_executable_runner "$RUNNER"
-command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
-REAL_GIT="$(command -v git)"
+REAL_GIT="$(command -v git)" || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 
 create_tmproot
 
