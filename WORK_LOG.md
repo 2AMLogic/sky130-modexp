@@ -13,6 +13,47 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-31
 
+- **Issue #1789** (closed): Assemble expected klt pdk find diagnostics in expect_gate_level_stops
+- **PR #1795**: test: assemble gate-level stop diagnostics in the fixture
+- **Issue #1791** (closed): Inline the fleet stager's single-use KLT override helper
+- **PR #1794**: Inline the fleet stager's single-use KLT override helper
+- **Issue #1790** (closed): Make the manifest linter’s conflict test independent of Git ignores
+- **PR #1793**: test: make the manifest linter's conflict fixture independent of Git ignores
+- **Issue #1779** (closed): Build the unmerged self-test fixture directly at conflict stages
+- **PR #1786**: Build the unmerged self-test fixture directly at conflict stages
+- **Issue #1780** (closed): Lint each evidence record once when the Git index is unmerged
+- **PR #1788**: Lint each evidence record once when the Git index is unmerged
+- **Issue #1778** (closed): Keep parsed prose fields in the record linter cache
+- **PR #1787**: Keep parsed prose fields in the record linter cache
+- **Issue #1782** (closed): Feed the remaining design-env transcript checks directly to grep
+- **PR #1785**: test: feed remaining design-env transcript checks directly to grep
+- **Issue #1777** (closed): Check each tracked path once in the artifact manifest fallback
+- **PR #1783**: Check each tracked path once in the artifact manifest fallback
+- **Issue #1781** (closed): Have the mint self-test copy its seed into fresh destinations
+- **PR #1784**: Have the mint self-test copy its seed into fresh destinations
+- **Issue #1763** (closed): Build the artifact put command in its subprocess helper
+- **PR #1776**: Build the artifact put command in its subprocess helper
+- **Issue #1761** (closed): Remove the unused optional diagnostic branch in runner assertions
+- **PR #1770**: test: remove the unused optional diagnostic branch in runner assertions
+- **Issue #1764** (closed): Build the OpenRCX scratch checkout from one input list
+- **PR #1775**: Build the OpenRCX scratch checkout from one input list
+- **Issue #1754** (closed): Share --repo-root parsing between check_pins.py and check_artifact_manifests.py
+- **PR #1769**: Share --repo-root parsing between check_pins.py and check_artifact_manifests.py
+- **Issue #1760** (closed): Stage both records together within each Supersedes bullet fixture
+- **PR #1774**: test: stage both records together in Supersedes bullet fixtures
+- **Issue #1765** (closed): Reuse the design-env suite directory for Git discovery and the mktemp child
+- **PR #1772**: test: reuse the design-env suite directory for Git discovery and the mktemp child
+- **Issue #1756** (closed): Run each tracked Python self-test once when its Git index is unmerged
+- **PR #1771**: Run each tracked Python self-test once when its Git index is unmerged
+- **Issue #1757** (closed): Share the checkout and store stub setup in the offline mint self-test
+- **PR #1767**: test: share checkout and store-stub setup in the offline mint self-test
+- **Issue #1759** (closed): Reuse the resolved Python interpreter in the gate-level shell fixture
+- **PR #1773**: test: reuse the resolved Python interpreter in the gate-level fixture
+- **Issue #1755** (closed): Remove the second opening read of RTL in the mutation checker
+- **PR #1768**: Hash the RTL snapshot for the mutation checker's starting digest
+- **Issue #1734** (closed): Use one distinct development release in the cocotb pin fixture
+- **PR #1746**: test: use a distinct development release in the cocotb pin fixture
+- **PR #1762**: docs: Guide document maintenance update
 - **PR #1717**: test: centralize t.manifest.json writer in artifact checker self-test
 - **PR #1722**: test: reuse the one-row transcript for the gate-level relative-path control
 - **PR #1716**: Convert the artifact-store test stub path once
