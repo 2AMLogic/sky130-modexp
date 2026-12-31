@@ -1185,7 +1185,6 @@ rm -f "${SETUP_SB}/.venv/bin/yosys"
 # The venv's interpreter now runs setup-env.sh's real probe, against the fake
 # yowasp_yosys package under $FAKE_PKG. The alarm survives the exec and kills a
 # probe that blocks opening a FIFO, so that regression fails instead of hanging.
-REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
 cat > "${RETRY_PY}" <<EOF
 #!/bin/sh
 [ "\${1:-}" = "-" ] || exit 0
