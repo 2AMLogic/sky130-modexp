@@ -308,13 +308,13 @@ def run_shard(
     env = {
         "PYTHONPATH": str(source_root),
         "PDK_ROOT_SHIPPED": "pdk",
-        "STUB_PDK_ROOT": str((source_root / "pdk").resolve()),
         "STUB_STATUS": status,
         "PATH": str(source_root / EMPTY_BIN),
     }
     if runs is not None:
         env["STUB_CORNER_RUNS"] = json.dumps(runs)
     env.update(extra_env or {})
+    env["STUB_PDK_ROOT"] = str((source_root / env["PDK_ROOT_SHIPPED"]).resolve())
     return subprocess.run(
         [sys.executable, str(RUNNER), *corners],
         cwd=source_root,
@@ -326,13 +326,12 @@ def run_shard(
     )
 
 
-def snapshot_env(source_root: Path, probe_log: Path, failed: str) -> dict[str, str]:
-    """The environment of a run whose snapshot the probe fails to `read` or `write`: `$PDK_ROOT` carries CRLF, a lone CR and a non-ASCII character, `$PDK_ROOT_SHIPPED` ends in CRLF (the stub `klt` is told the root it resolves to, so it still answers the routing request), and the probe is armed on the snapshot."""
+def snapshot_env(probe_log: Path, failed: str) -> dict[str, str]:
+    """The environment of a run whose snapshot the probe fails to `read` or `write`: `$PDK_ROOT` carries CRLF, a lone CR and a non-ASCII character, `$PDK_ROOT_SHIPPED` ends in CRLF, and the probe is armed on the snapshot."""
     return {
         "STUB_PROBE_LOG": str(probe_log),
         "PDK_ROOT": RAW_PDK_ROOT,
         "PDK_ROOT_SHIPPED": RAW_SHIPPED_ROOT,
-        "STUB_PDK_ROOT": str((source_root / RAW_SHIPPED_ROOT).resolve()),
         f"STUB_FAIL_{failed.upper()}": str(ENVIRONMENT),
     }
 
@@ -593,7 +592,7 @@ def main() -> int:
             source_root = stage(Path(tmp) / f"case-{number}", probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
             reversed_subset = corners != shard
-            env = snapshot_env(source_root, probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
+            env = snapshot_env(probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
             env["STUB_STAGE_FILES"] = tree
             env["STUB_FAIL_STAT"] = str(STAGE_ROOT / first / "modexp.odb")
             if failure:
@@ -618,7 +617,7 @@ def main() -> int:
         total = len(cases) + len(collection_cases) + len(refusal_cases) + 1
         source_root = stage(Path(tmp) / f"case-{total}", probe=True)
         probe_log = Path(tmp) / f"case-{total}.probe"
-        done = run_shard(source_root, shard, routed, "ok", snapshot_env(source_root, probe_log, "write"))
+        done = run_shard(source_root, shard, routed, "ok", snapshot_env(probe_log, "write"))
         problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)
         check(f"case {total}: a write failure on the snapshot stops the shard before the probes", not problems, "; ".join(problems))
     print(f"{total - len(failures)}/{total} cases passed")
