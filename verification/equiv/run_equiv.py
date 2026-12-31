@@ -432,9 +432,7 @@ def write_json(path: Path, doc: dict) -> None:
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
-def build_mutant(
-    request: dict, prepared: Prepared, cells: tuple[str, str]
-) -> tuple[Path, dict]:
+def build_mutant(prepared: Prepared, cells: tuple[str, str]) -> tuple[Path, dict]:
     """Stage the negative control: a one-cell mutant of the gate netlist and
     the request that names it. Returns (mutant request path, summary block).
 
@@ -443,6 +441,7 @@ def build_mutant(
     directory. The gate netlist itself is only read.
     """
     mutate_from, mutate_to = cells
+    request = prepared.request
     request_path = prepared.run_path
     pattern = re.compile(r"(?<![\w$])" + re.escape(mutate_from) + r"\s+([^\s(]+)")
     request_dir = request_path.parent
@@ -490,11 +489,11 @@ def build_mutant(
 
 
 def run_negative_control(
-    klt: str, request: dict, prepared: Prepared, env: dict, out_dir: Path, label: str,
+    klt: str, prepared: Prepared, env: dict, out_dir: Path, label: str,
     cells: tuple[str, str],
 ) -> tuple[dict, str | None]:
     """Run the one-cell mutant. Returns (summary block, failure or None)."""
-    mutant_request_path, block = build_mutant(request, prepared, cells)
+    mutant_request_path, block = build_mutant(prepared, cells)
     envelope, exit_code, error = klt_equiv(klt, mutant_request_path, env)
     block["exit_code"] = exit_code
     if envelope is None:
@@ -577,7 +576,7 @@ def run_request(
     if control:
         try:
             run["negative_control"], failure = run_negative_control(
-                klt, prepared.request, prepared, env, out_dir, label, control
+                klt, prepared, env, out_dir, label, control
             )
         except EquivRunError as exc:
             run["negative_control"], failure = None, f"negative control: {exc}"
