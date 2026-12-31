@@ -306,20 +306,17 @@ done
 # ---------------------------------------------------------------------------
 echo "(L) an unmerged path runs once"
 new_sandbox unmerged
-guarded verification/test_aaa_first.py first
-guarded "verification/test_bbb un merged.py" unmerged
-guarded verification/test_ccc_last.py last
-git -C "$SANDBOX" add -f -- verification
-# Replace the middle path's stage-0 entry with stages 1, 2 and 3. The all-zero
-# mode line drops stage 0; the working-tree file is left as it is.
 middle="verification/test_bbb un merged.py"
+guarded verification/test_aaa_first.py first
+guarded "$middle" unmerged
+guarded verification/test_ccc_last.py last
+git -C "$SANDBOX" add -f -- verification/test_aaa_first.py verification/test_ccc_last.py
+# The middle path goes into the index at stages 1, 2 and 3 only; the
+# working-tree file is left as it is.
 blob="$(git -C "$SANDBOX" hash-object -w -- "$middle")"
-{
-    printf '0 %040d\t%s\n' 0 "$middle"
-    for stage in 1 2 3; do
-        printf '100644 %s %s\t%s\n' "$blob" "$stage" "$middle"
-    done
-} | git -C "$SANDBOX" update-index --index-info
+for stage in 1 2 3; do
+    printf '100644 %s %s\t%s\n' "$blob" "$stage" "$middle"
+done | git -C "$SANDBOX" update-index --index-info
 assert_eq "(bf) the fixture's index lists the unmerged path three times" 3 \
     "$(git -C "$SANDBOX" ls-files -- "$middle" | wc -l | tr -d ' ')"
 run_runner
