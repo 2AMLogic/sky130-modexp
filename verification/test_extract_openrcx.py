@@ -80,11 +80,16 @@ from _exec_stub import write_executable
 from _repo_utils import sha256_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
-EXTRACTOR = REPO_ROOT / "flow" / "extract-openrcx.sh"
-DESIGN_ENV = REPO_ROOT / "scripts" / "design-env.sh"
-TCL_TEMPLATE = REPO_ROOT / "flow" / "extract-openrcx.tcl"
-DIGEST_HELPER = REPO_ROOT / "verification" / "_repo_utils.py"
+# Relative to the checkout: each is copied to the same path in the scratch one.
+WRAPPER = Path("scripts/openroad-docker.sh")
+EXTRACTOR = Path("flow/extract-openrcx.sh")
+INPUTS = (
+    WRAPPER,
+    EXTRACTOR,
+    Path("scripts/design-env.sh"),
+    Path("flow/extract-openrcx.tcl"),
+    Path("verification/_repo_utils.py"),
+)
 SUMMARY_NAME = "openrcx-extract.json"
 
 VERSION = "STUB-26Q3-1260-g06a5a02279"
@@ -206,14 +211,8 @@ def build_scratch(root: Path) -> tuple[Path, Path]:
     repo, pdk = root / "repo", root / "pdk"
     for directory in ("scripts", "flow", "rtl", "layout", "verification", "venv/bin"):
         (repo / directory).mkdir(parents=True)
-    for source, target in (
-        (WRAPPER, repo / "scripts" / "openroad-docker.sh"),
-        (EXTRACTOR, repo / "flow" / "extract-openrcx.sh"),
-        (DESIGN_ENV, repo / "scripts" / "design-env.sh"),
-        (TCL_TEMPLATE, repo / "flow" / "extract-openrcx.tcl"),
-        (DIGEST_HELPER, repo / "verification" / "_repo_utils.py"),
-    ):
-        shutil.copy(source, target)
+    for relative in INPUTS:
+        shutil.copy(REPO_ROOT / relative, repo / relative)
     (repo / "scripts" / "setup-env.sh").write_text(f'CIEL_SKY130_VERSION="{PIN_REV}"\n', encoding="utf-8")
     (repo / "rtl" / "widget.v").write_text("module widget(); endmodule\n", encoding="utf-8")
     (repo / "layout" / "widget.def").write_text("DEF-STUB\n", encoding="utf-8")
@@ -271,8 +270,8 @@ def main() -> int:
         spef = root / "stub.spef"
         spef.write_text(SPEF, encoding="utf-8")
         docker_log, klt_log, tripwire_log = (root / name for name in ("docker.log", "klt.log", "tripwire.log"))
-        wrapper = repo / "scripts" / "openroad-docker.sh"
-        extractor = repo / "flow" / "extract-openrcx.sh"
+        wrapper = repo / WRAPPER
+        extractor = repo / EXTRACTOR
         symlink = repo / "venv" / "bin" / "openroad"
 
         # The fixture's inputs are the same in every environment; their digests
