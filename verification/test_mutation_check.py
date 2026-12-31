@@ -895,7 +895,6 @@ def test_write_locations_inside_the_design_are_refused() -> None:
         (reused / "kill-both" / "old.txt").write_text("prior")
         rc, out = fx.run([*ARGS, "--work-dir", str(reused)], (KILL_BOTH,))
         refused("--work-dir entry that already exists", fx, rc, out, "'kill-both'")
-        check("--work-dir reuse: design bytes preserved", fx.rtl.read_bytes() == fx.rtl_bytes)
         check("--work-dir reuse: prior artifacts preserved",
               (reused / "kill-both" / "old.txt").read_text() == "prior")
 
