@@ -143,9 +143,13 @@ def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
     A missing `log` raises `FileNotFoundError` unless `missing_ok`, which reads
     it as no calls (the stub never launched).
     """
-    if missing_ok and not log.exists():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    try:
+        text = log.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if missing_ok:
+            return []
+        raise
+    return [json.loads(line) for line in text.splitlines()]
 
 
 def read_run_summary(out_dir: Path) -> dict:
