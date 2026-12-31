@@ -158,16 +158,17 @@ def _extract_meta_block(text: str, path: Path) -> dict:
 
 
 class _LoadedRecord(NamedTuple):
-    """One tracked record, read and metadata-parsed once: its text plus
-    either the parsed record-meta (`meta`) or, when that block is missing or
-    malformed, the diagnostic (`meta_error`) in its place; and, given parsed
-    metadata, either the normalized `supersedes` ids (`supersedes`) or, when
-    that field is malformed, the diagnostic (`supersedes_error`) in its
-    place. Every later pass reuses these results rather than reading,
-    parsing and normalizing the file again."""
+    """One tracked record, read and parsed once: either the parsed
+    record-meta (`meta`) or, when that block is missing or malformed, the
+    diagnostic (`meta_error`) in its place; and, given parsed metadata, the
+    prose bullet fields (`prose`) and either the normalized `supersedes`
+    ids (`supersedes`) or, when that field is malformed, the diagnostic
+    (`supersedes_error`) in its place. Every later pass reuses these results
+    rather than reading, parsing and normalizing the file again. The file's
+    text is not kept."""
 
     path: Path
-    text: str
+    prose: dict[str, str] | None
     meta: dict | None
     meta_error: str | None
     supersedes: list[str] | None
@@ -186,14 +187,15 @@ def _load_record(path: Path) -> _LoadedRecord:
     try:
         meta = _extract_meta_block(text, path)
     except LintError as exc:
-        return _LoadedRecord(path, text, None, str(exc), None, None)
+        return _LoadedRecord(path, None, None, str(exc), None, None)
+    prose = _extract_prose_fields(text)
     try:
         supersedes = normalize_supersedes(meta.get("supersedes"))
     except ValueError as exc:
         return _LoadedRecord(
-            path, text, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
+            path, prose, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
         )
-    return _LoadedRecord(path, text, meta, None, supersedes, None)
+    return _LoadedRecord(path, prose, meta, None, supersedes, None)
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -338,7 +340,7 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
                 f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
             )
 
-    prose = _extract_prose_fields(record.text)
+    prose = record.prose
     for field in REQUIRED_PROSE_FIELDS:
         value = prose.get(field)
         if value is None:
