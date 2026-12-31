@@ -194,8 +194,8 @@ fi
 out="$(env -u KLT PATH="/usr/bin:/bin" \
   "${REPO_ROOT}/verification/gate-level/run-gate-level-sim.sh" --help 2>&1)"
 rc=$?
-if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'run-gate-level-sim.sh' \
-  && printf '%s' "${out}" | grep -q 'current evidence'; then
+if [ "${rc}" -eq 0 ] && grep -qF 'run-gate-level-sim.sh' <<<"${out}" \
+  && grep -qF 'current evidence' <<<"${out}"; then
   ok "run-gate-level-sim.sh --help prints its full header with no klt present"
 else
   no "run-gate-level-sim.sh --help prints its full header with no klt present" "exit ${rc}"
@@ -208,9 +208,9 @@ fi
 # pointer is its final sentence.
 out="$(env -u KLT PATH="/usr/bin:/bin" "${REPO_ROOT}/scripts/setup-env.sh" --help 2>&1)"
 rc=$?
-if [ "${rc}" -eq 0 ] && printf '%s' "${out}" | grep -q 'setup-env.sh' \
-  && printf '%s' "${out}" | grep -q 'update both together if you re-pin' \
-  && ! printf '%s' "${out}" | grep -q '^set -uo pipefail'; then
+if [ "${rc}" -eq 0 ] && grep -qF 'setup-env.sh' <<<"${out}" \
+  && grep -qF 'update both together if you re-pin' <<<"${out}" \
+  && ! grep -q '^set -uo pipefail' <<<"${out}"; then
   ok "setup-env.sh --help prints its full header, without the set -uo line"
 else
   no "setup-env.sh --help prints its full header, without the set -uo line" "exit ${rc}"
