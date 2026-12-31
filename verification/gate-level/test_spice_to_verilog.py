@@ -261,6 +261,23 @@ def run_converter(spice: str, report: dict | None, extra=(), top="tiny", lef=FIX
     return proc.returncode, proc.stdout + proc.stderr, verilog
 
 
+def check_strict_rejection(result, *expected):
+    """The shared verdict of a strict-validation negative control.
+
+    `result` is `run_converter`'s return value for a `--check` run; `expected`
+    is ordered `(required_text, failure_description)` pairs. Returns the list
+    of problems: a zero exit, then each diagnostic missing from the output.
+    """
+    rc, out, _verilog = result
+    problems = []
+    if rc == 0:
+        problems.append("exit 0 with --check, expected nonzero")
+    for text, description in expected:
+        if text not in out:
+            problems.append(f"{description} -- output:\n{out}")
+    return problems
+
+
 # --------------------------------------------------------------------------
 # Synthetic cases
 # --------------------------------------------------------------------------
@@ -310,13 +327,11 @@ def case_multi_driver():
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 \\$10",
     )
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "has 2 drivers" not in out:
-        problems.append(f"did not name the two-driver short -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        ("has 2 drivers", "did not name the two-driver short"),
+    )
 
 
 def case_floating_input():
@@ -325,13 +340,11 @@ def case_floating_input():
         "Xdff1 clk \\$10 q_out[0] rst_n",
         "Xdff1 clk \\$77 q_out[0] rst_n",
     )
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "is undriven but read by" not in out:
-        problems.append(f"did not name the floating net -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        ("is undriven but read by", "did not name the floating net"),
+    )
 
 
 def case_report_mismatch():
@@ -340,26 +353,22 @@ def case_report_mismatch():
     dropped instance impossible to miss."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["abstracted_cells"][0]["instance_count"] = 3
-    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "instance count for sky130_fd_sc_hd__dfrtp_1" not in out:
-        problems.append(f"did not name the count disagreement -- output:\n{out}")
-    return problems
+    result = run_converter(FIXTURE_SPICE, report, ["--check"])
+    return check_strict_rejection(
+        result,
+        ("instance count for sky130_fd_sc_hd__dfrtp_1", "did not name the count disagreement"),
+    )
 
 
 def case_pin_count_mismatch():
     """A top-level pin count disagreeing with the report must be reported."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["pin_count"] = 7
-    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "top-level pin count" not in out:
-        problems.append(f"did not name the pin-count disagreement -- output:\n{out}")
-    return problems
+    result = run_converter(FIXTURE_SPICE, report, ["--check"])
+    return check_strict_rejection(
+        result,
+        ("top-level pin count", "did not name the pin-count disagreement"),
+    )
 
 
 def case_report_net_missing():
@@ -369,13 +378,14 @@ def case_report_net_missing():
     diagnostic can only come from the nets[] membership check."""
     report = json.loads(json.dumps(FIXTURE_REPORT))
     report["nets"] = [n for n in report["nets"] if n["name"] != "clk"]
-    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "1 net(s) in the netlist are absent from the extract report's nets[]: clk" not in out:
-        problems.append(f"did not name the net missing from nets[] -- output:\n{out}")
-    return problems
+    result = run_converter(FIXTURE_SPICE, report, ["--check"])
+    return check_strict_rejection(
+        result,
+        (
+            "1 net(s) in the netlist are absent from the extract report's nets[]: clk",
+            "did not name the net missing from nets[]",
+        ),
+    )
 
 
 def case_report_net_escaping():
@@ -389,13 +399,14 @@ def case_report_net_escaping():
     for n in report["nets"]:
         if n["name"] == "\\$10":
             n["name"] = "$10"
-    rc, out, _v = run_converter(FIXTURE_SPICE, report, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "1 net(s) in the netlist are absent from the extract report's nets[]: $10" not in out:
-        problems.append(f"did not name the unescaped net -- output:\n{out}")
-    return problems
+    result = run_converter(FIXTURE_SPICE, report, ["--check"])
+    return check_strict_rejection(
+        result,
+        (
+            "1 net(s) in the netlist are absent from the extract report's nets[]: $10",
+            "did not name the unescaped net",
+        ),
+    )
 
 
 def case_pin_arity_mismatch():
@@ -422,15 +433,15 @@ def case_power_signal_overlap():
     (A top-level VDD/VSS port overlapping is the *expected* PDN case, which
     `case_pdn_power_ports` covers in the positive direction.)"""
     spice = FIXTURE_SPICE.replace("\\$10", "\\$99")
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "net $99 is used as both a power pin and a signal pin" not in out:
-        problems.append(f"did not name the power/signal overlap -- output:\n{out}")
-    if "1 validation problem(s)" not in out:
-        problems.append(f"expected the overlap to be the only problem -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        (
+            "net $99 is used as both a power pin and a signal pin",
+            "did not name the power/signal overlap",
+        ),
+        ("1 validation problem(s)", "expected the overlap to be the only problem"),
+    )
 
 
 def case_unconnected_top_pin():
@@ -441,15 +452,15 @@ def case_unconnected_top_pin():
         "Xinv0 d_in[1] \\$99 \\$98 \\$98 q_out[1]",
         "Xinv0 \\$10 \\$99 \\$98 \\$98 q_out[1]",
     )
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "top-level pin d_in[1] is connected to no cell pin" not in out:
-        problems.append(f"did not name the unconnected top pin -- output:\n{out}")
-    if "1 validation problem(s)" not in out:
-        problems.append(f"expected the unconnected pin to be the only problem -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        (
+            "top-level pin d_in[1] is connected to no cell pin",
+            "did not name the unconnected top pin",
+        ),
+        ("1 validation problem(s)", "expected the unconnected pin to be the only problem"),
+    )
 
 
 def case_mixed_bus_directions():
@@ -458,13 +469,14 @@ def case_mixed_bus_directions():
     The handoff net is renamed onto the `d_in[1]` port bit, so a cell output
     drives one bit of an otherwise-input bus."""
     spice = FIXTURE_SPICE.replace("\\$10", "d_in[1]")
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "bus d_in has mixed pin directions (input and output)" not in out:
-        problems.append(f"did not name the mixed-direction bus -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        (
+            "bus d_in has mixed pin directions (input and output)",
+            "did not name the mixed-direction bus",
+        ),
+    )
 
 
 def case_noncontiguous_port_bus():
@@ -473,13 +485,11 @@ def case_noncontiguous_port_bus():
     `d_in[2]` everywhere (top `.SUBCKT` and the `X` card alike), so the
     port bus is `[0, 2]` and nothing else changes."""
     spice = FIXTURE_SPICE.replace("d_in[1]", "d_in[2]")
-    rc, out, _v = run_converter(spice, None, ["--check"])
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "bus d_in has non-contiguous bit indices" not in out:
-        problems.append(f"did not name the non-contiguous port bus -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"])
+    return check_strict_rejection(
+        result,
+        ("bus d_in has non-contiguous bit indices", "did not name the non-contiguous port bus"),
+    )
 
 
 def case_noncontiguous_internal_bus():
@@ -488,13 +498,14 @@ def case_noncontiguous_internal_bus():
     DEF-net-named bus is `[0, 2]`. The port-bus guard cannot see this bus
     (it is not a port), so this path needs its own control."""
     spice = FIXTURE_SPICE_INTERNAL_BUS.replace("ibus[1]", "ibus[2]")
-    rc, out, _v = run_converter(spice, None, ["--check"], top="tiny_ibus")
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "bus ibus has non-contiguous bit indices" not in out:
-        problems.append(f"did not name the non-contiguous internal bus -- output:\n{out}")
-    return problems
+    result = run_converter(spice, None, ["--check"], top="tiny_ibus")
+    return check_strict_rejection(
+        result,
+        (
+            "bus ibus has non-contiguous bit indices",
+            "did not name the non-contiguous internal bus",
+        ),
+    )
 
 
 def case_pin_missing_lef_direction():
@@ -507,18 +518,16 @@ def case_pin_missing_lef_direction():
     lef = FIXTURE_LEF.replace("  PIN Q\n    DIRECTION OUTPUT ;\n  END Q\n", "")
     if "PIN Q" in lef:
         return ["fixture mutation failed: the dfrtp Q PIN entry is still in the LEF"]
-    rc, out, _v = run_converter(FIXTURE_SPICE, None, ["--check"], lef=lef)
-    problems = []
-    if rc == 0:
-        problems.append("exit 0 with --check, expected nonzero")
-    if "pin Q has no LEF DIRECTION" not in out:
-        problems.append(f"did not name the directionless pin -- output:\n{out}")
-    if (
-        "sky130_fd_sc_hd__dfrtp_1: extracted signal pins ['CLK', 'D', 'Q', 'RESET_B'] "
-        "!= LEF signal pins ['CLK', 'D', 'RESET_B']"
-    ) not in out:
-        problems.append(f"did not name the SPICE/LEF pin-set mismatch -- output:\n{out}")
-    return problems
+    result = run_converter(FIXTURE_SPICE, None, ["--check"], lef=lef)
+    return check_strict_rejection(
+        result,
+        ("pin Q has no LEF DIRECTION", "did not name the directionless pin"),
+        (
+            "sky130_fd_sc_hd__dfrtp_1: extracted signal pins ['CLK', 'D', 'Q', 'RESET_B'] "
+            "!= LEF signal pins ['CLK', 'D', 'RESET_B']",
+            "did not name the SPICE/LEF pin-set mismatch",
+        ),
+    )
 
 
 def case_pdn_power_ports():
