@@ -169,6 +169,9 @@ assert_not_contains "(e) a passing suite is not reported FAILED" \
 assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
     $'unterminated tail\n::endgroup::\n' "$out"
 make_suite b 1   # from here on an ordinary mid-list failure
+# Added from here on: a basename holding a backslash escape, skipped by the
+# consumer supplement to check that it is looked up literally (#1470).
+make_suite '\057' 0
 
 # From here on both manifests carry entries.
 cat >"$SANDBOX/$UPSTREAM_MANIFEST" <<'EOF'
@@ -184,6 +187,7 @@ cat >"$SANDBOX/consumer.txt" <<'EOF'
 # Repo-owned consumer carve-out supplement (synthetic, #185).
 
 test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
+test-\057.sh  Literal basename reason (#1470).
 EOF
 
 # ---------------------------------------------------------------------------
@@ -199,8 +203,8 @@ assert_contains "(b) bare-basename entry skips the suite" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh --" "$unprefixed_out"
 assert_eq "(c) a skipped suite is NOT executed, by either manifest" \
     "ran-a ran-b " "$(marker_list)"
-assert_contains "(d) summary counts 2 ran / 2 skipped" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$unprefixed_out"
+assert_contains "(d) summary counts 2 ran / 3 skipped" \
+    "Summary: ran 2 suite(s), skipped 3 suite(s)" "$unprefixed_out"
 assert_contains "(e) skip-note is rendered in the trailing list" \
     "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
@@ -223,6 +227,8 @@ echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
     "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
+assert_contains "(b) a backslash basename is looked up literally, with its exact reason" \
+    'SKIPPED (listed in consumer.txt): test-\057.sh -- Literal basename reason (#1470).' "$unprefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(E) reasons are printed verbatim from the manifest"
@@ -237,15 +243,6 @@ assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping
 echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-b.sh -- <no reason given>" "$prefixed_out"
-
-echo "(E3) a consumer basename is looked up literally"
-# Its own directory, so the other phases' suite counts are unaffected.
-mkdir "$SANDBOX/literal" || exit 1
-: >"$SANDBOX/literal/test-\\057.sh"
-printf '%s\n' 'test-\057.sh  Literal basename reason (#1470).' >"$SANDBOX/literal.txt"
-out=$(run_runner --glob 'literal/test-*.sh' --consumer-skips literal.txt --dry-run)
-assert_contains "(a) the exact reason is printed for a backslash basename" \
-    'SKIPPED (listed in literal.txt): test-\057.sh -- Literal basename reason (#1470).' "$out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
@@ -281,8 +278,8 @@ rc=$?
 assert_eq "(a) exits 1 with nothing run" "1" "$rc"
 assert_contains "(b) ::error:: names the label and the empty-note" \
     "::error::no suites/test-*.sh suite was run -- every one is in a skip list" "$out"
-assert_contains "(c) the summary still reports 0 ran / 4 skipped first" \
-    "Summary: ran 0 suite(s), skipped 4 suite(s)" "$out"
+assert_contains "(c) the summary still reports 0 ran / 5 skipped first" \
+    "Summary: ran 0 suite(s), skipped 5 suite(s)" "$out"
 assert_eq "(d) no suite was executed" "" "$(marker_list)"
 
 # ---------------------------------------------------------------------------
@@ -294,7 +291,7 @@ dry_rc=$?
 assert_eq "(a) exit 0 -- no suite ran, so no suite could fail" "0" "$dry_rc"
 assert_eq "(b) no suite was executed" "" "$(marker_list)"
 assert_contains "(c) the same summary counts as a real run" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$dry"
+    "Summary: ran 2 suite(s), skipped 3 suite(s)" "$dry"
 assert_not_contains "(d) no suite output is relayed" "output of test-a.sh" "$dry"
 # The classification half must match a real run line-for-line -- that property
 # is what makes --dry-run usable as a before/after comparison against the old
