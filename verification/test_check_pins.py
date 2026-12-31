@@ -58,10 +58,6 @@ def _source(rel: Path) -> Path:
     return path
 
 
-def _read(rel: Path) -> str:
-    return _source(rel).read_text(encoding="utf-8")
-
-
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
     # Decode from bytes: a text-mode read would hide carriage returns from the parser.
@@ -82,7 +78,7 @@ COCOTB_NEWER = f"99.{COCOTB_VER}"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-SETUP_PINS = parse_pin_block(_read(SCRIPT_REL))
+SETUP_PINS = parse_pin_block(_source(SCRIPT_REL).read_text(encoding="utf-8"))
 
 
 def _setup_pin(name: str) -> str:
