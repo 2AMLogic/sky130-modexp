@@ -148,7 +148,8 @@ def candidate_paths(root: Path, base_ref: str) -> list[str]:
     print(f"NOTICE: {failure} -- checking every tracked file for collisions")
     tracked = _git(root, "ls-files", "-z")
     tracked.check_returncode()
-    return _split_z(tracked.stdout)
+    # An unmerged path is listed once per index stage; keep the first of each.
+    return list(dict.fromkeys(_split_z(tracked.stdout)))
 
 
 def _split_z(raw: bytes) -> list[str]:
