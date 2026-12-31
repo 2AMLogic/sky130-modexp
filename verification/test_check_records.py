@@ -144,13 +144,6 @@ def run_linter(
     return result.returncode, result.stdout + result.stderr
 
 
-def base_commit_sha(repo: Path) -> str:
-    """The fixture base as an explicit full sha -- the shape a merge_group
-    event hands the workflow via `github.event.merge_group.base_sha` and
-    `ci.yml` forwards to `--base-ref` (issue #390)."""
-    return _git(repo, "rev-parse", BASE_REF).strip()
-
-
 def record_path(repo: Path, experiment: str, record_id: str) -> Path:
     return (
         repo / "verification" / "records" / experiment / "records" / f"{record_id}.md"
@@ -1253,7 +1246,8 @@ def main() -> int:
     failures = 0
     with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as basedir:
         base_repo = build_fixture_repo(Path(basedir))
-        cases = CASES + merge_queue_cases(base_commit_sha(base_repo))
+        seed_sha = _git(base_repo, "rev-parse", BASE_REF).strip()
+        cases = CASES + merge_queue_cases(seed_sha)
         print(f"== check_records.py self-test ({len(cases)} cases) ==")
         for name, mutate, expected_exit, expected_substring, *override in cases:
             with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:
