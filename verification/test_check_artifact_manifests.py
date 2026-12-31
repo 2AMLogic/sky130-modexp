@@ -13,9 +13,10 @@ which exits 1 too.
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
 A blob already present *unchanged* at the base does not collide; one
-modified or copied to a new path after the base still does; and an
-unresolvable base ref falls back to checking every tracked file. A newly added
-file is covered by `run_symlink_case` with `HEAD^` as the base.
+modified or copied to a new path after the base still does. A newly added
+file is covered by `run_symlink_case` with `HEAD^` as the base; its fallback
+run shows that an unresolvable base ref checks every tracked file, including a
+blob unchanged since the base.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -127,13 +128,17 @@ def run_base_case(
 
 
 def run_symlink_case(label: str, *, base_ref: str) -> None:
-    """A tracked symlink to matching but untracked bytes, beside a tracked
-    regular match: only the regular file is reported."""
+    """A tracked symlink to matching but untracked bytes, beside two tracked
+    regular matches, one added after the base and one unchanged since it. A
+    `HEAD^` base reports only the added file; any other ref must fall back and
+    report both regular files. The symlink is never reported."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        subprocess.run(git + IDENTITY + ["commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        (root / "legacy.jsonl").write_bytes(BLOB)
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True)
@@ -146,9 +151,11 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
 
         proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
-    want = ["FAIL genuine.jsonl is committed but its bytes belong in the artifact store"]
+    scoped = base_ref == "HEAD^"
+    names = ["genuine.jsonl"] if scoped else ["genuine.jsonl", "legacy.jsonl"]
+    want = [f"FAIL {name} is committed but its bytes belong in the artifact store" for name in names]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
-    ok = proc.returncode == 1 and hits == want and fell_back == (base_ref != "HEAD^")
+    ok = proc.returncode == 1 and hits == want and fell_back != scoped
     check(f"{label} (rc={proc.returncode}, want 1)", ok)
     if not ok:
         print(proc.stdout + proc.stderr)
@@ -217,12 +224,6 @@ def main() -> int:
         1,
         base={"drifts.jsonl": b"something else entirely\n"},
         after={"drifts.jsonl": BLOB},
-    )
-    run_base_case(
-        "unresolvable base ref falls back to every tracked file",
-        1,
-        base={legacy: BLOB},
-        base_ref="no/such/ref",
     )
     run_base_case(
         "unresolvable base ref, no colliding file",
