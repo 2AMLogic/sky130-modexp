@@ -801,16 +801,15 @@ def plain_base() -> Iterator[Path]:
     be small."""
     for candidate in (str(REPO_ROOT), tempfile.gettempdir(), "/var/tmp", "/dev/shm"):
         try:
-            base = Path(tempfile.mkdtemp(prefix="par-corners-plain-", dir=candidate)).resolve()
+            parent = Path(candidate).resolve()
+            if shlex.quote(str(parent)) != str(parent):
+                continue
+            scratch = tempfile.TemporaryDirectory(prefix="par-corners-plain-", dir=parent, ignore_cleanup_errors=True)
         except OSError:
             continue
-        if shlex.quote(str(base)) == str(base):
-            try:
-                yield base
-            finally:
-                shutil.rmtree(base, ignore_errors=True)
-            return
-        shutil.rmtree(base, ignore_errors=True)
+        with scratch as base:
+            yield Path(base)
+        return
     raise RuntimeError("no shell-safe directory for the plain-path case; self-test fixture cannot be built")
 
 
