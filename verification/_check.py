@@ -1,5 +1,5 @@
-"""The per-check line, failure list and in-process CLI capture and expected
-file digest the offline self-tests share.
+"""The per-check line, failure list, in-process CLI capture, expected file
+digest and output readers the offline self-tests share.
 
 `failures` and `check()` are what thirteen suites under `verification/` each
 used to carry a byte-identical copy of: print one `PASS <label>` line per
@@ -8,8 +8,13 @@ and record a failing check's label in the suite's `failures` list. A change
 to that line's format took thirteen edits and could drift between them
 (issue #895).
 
-Each suite keeps its own final summary and exit code, since those differ in
-wording. The shared list is only ever read through `len(failures)`,
+`summarize_checks()` is the stock footer (issue #1429): a blank line, then
+`all checks passed` and status 0, or `N check(s) FAILED` and status 1. Only
+suites whose wording and exit codes are exactly these call it; a suite with a
+bespoke footer keeps its own. It returns the status and leaves exiting to the
+caller.
+
+The shared list is only ever read through `len(failures)`,
 `if failures:` and iteration over its labels, and nothing rebinds it:
 `check()` appends in place, so the name a suite imports and the name this
 module appends to are one list.
@@ -59,6 +64,18 @@ the values under test, so a regression in it would also move the
 expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
 same reason when comparing the file digests in a minted record.
 
+`read_stub_calls()` and `read_run_summary()` are the two output readers the
+same two suites each used to define as identical `Fixture` methods (issue
+#1427): the stub log, one JSON argument list per line in call order, and the
+runner's `run-summary.json` under its output directory. Both read the file
+afresh on every call and, by default, let a missing or malformed file raise.
+The one exception is opt-in: `read_stub_calls(log, missing_ok=True)` returns
+an empty list for a log that does not exist, for a caller whose stub may never
+have launched (`test_extract_openrcx.py` and `test_stage_par_corners_fleet.py`,
+issue #1549). A malformed line raises in either mode. The summary's
+filename is spelled out here rather than taken from a runner, so a runner that
+stopped writing that file is still caught.
+
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
 script's module-level path overrides and their restoration in a `finally` stay
 in each fixture, since those differ per script, and the `finally` runs whether
@@ -75,6 +92,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import traceback
 from pathlib import Path
 from typing import Callable
@@ -86,6 +104,16 @@ def check(label: str, ok: bool, detail: str = "") -> None:
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
+
+
+def summarize_checks() -> int:
+    """Print the stock result footer for `failures`; return the exit status."""
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) FAILED")
+        return 1
+    print("all checks passed")
+    return 0
 
 
 def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int, str, str]:
@@ -107,3 +135,19 @@ def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int
 def expected_sha256(path: Path) -> str:
     """The `sha256:<hex>` digest of `path`, computed independently of the code under test."""
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
+    """The argument lists a stub appended to `log`, one JSON line each, in order.
+
+    A missing `log` raises `FileNotFoundError` unless `missing_ok`, which reads
+    it as no calls (the stub never launched).
+    """
+    if missing_ok and not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def read_run_summary(out_dir: Path) -> dict:
+    """The parsed `run-summary.json` a runner wrote under `out_dir`."""
+    return json.loads((out_dir / "run-summary.json").read_text(encoding="utf-8"))

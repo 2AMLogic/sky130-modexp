@@ -220,10 +220,6 @@ def _head_revision(root: Path) -> str:
     ).stdout.strip()
 
 
-def _short_sha(root: Path) -> str:
-    return _head_revision(root)[:7]
-
-
 def _meta(record: Path) -> dict:
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
@@ -336,17 +332,6 @@ def test_mint_with_supersedes() -> None:
         check("one-element list mints the legacy scalar",
               single["supersedes"] == prior_id, repr(single["supersedes"]))
 
-        # resolve_supersedes is what main() calls; exercise both answers.
-        with mock.patch.object(cross_check, "REPO_ROOT", root):
-            ok = cross_check.resolve_supersedes(prior_id) == record
-            check("resolve_supersedes returns the record path", ok)
-            try:
-                cross_check.resolve_supersedes("20991231-235959-0000000")
-            except ValueError:
-                check("resolve_supersedes rejects an unknown id", True)
-            else:
-                check("resolve_supersedes rejects an unknown id", False)
-
 
 def _refused(
     label: str, root: Path, klt: Path, summaries: list[dict], *,
@@ -380,7 +365,7 @@ def test_mint_refuses_taken_record_id() -> None:
         bin_dir = root / "stub-bin"
         klt = write_executable(bin_dir / "klt", LOGGING_STUB)
         log = bin_dir / "calls.log"
-        sha = _short_sha(root)
+        sha = _head_revision(root)[:7]
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
         staging = root / cross_check.ARTIFACT_STAGING_DIR
@@ -499,16 +484,15 @@ def test_overlapping_mints_claim_one_id() -> None:
                 if len(outcomes) >= writers - 1:
                     others_done.set()
 
-        with _offline_checkout(root, klt, _tick(0)):
-            cross_check.store_files = held_store
-            try:
-                threads = [threading.Thread(target=writer, args=(n,)) for n in range(writers)]
-                for t in threads:
-                    t.start()
-                for t in threads:
-                    t.join(timeout=60)
-            finally:
-                cross_check.store_files = real_store
+        with (
+            _offline_checkout(root, klt, _tick(0)),
+            mock.patch.object(cross_check, "store_files", held_store),
+        ):
+            threads = [threading.Thread(target=writer, args=(n,)) for n in range(writers)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=60)
 
         won = {n: o for n, o in outcomes.items() if isinstance(o, Path)}
         lost = [o for o in outcomes.values() if isinstance(o, Exception)]
@@ -556,8 +540,7 @@ def test_mint_cites_one_revision() -> None:
         klt = write_executable(bin_dir / "klt", STUB)
 
         before = _head_revision(root)
-        real_store, real_revision = cross_check.store_files, cross_check._git_revision
-        lookups = []
+        real_store = cross_check.store_files
 
         def advancing_store(*args, **kwargs):
             entries = real_store(*args, **kwargs)
@@ -568,22 +551,17 @@ def test_mint_cites_one_revision() -> None:
             )
             return entries
 
-        def counting_revision() -> str:
-            lookups.append(1)
-            return real_revision()
-
-        with _offline_checkout(root, klt, _tick(0)):
-            cross_check.store_files = advancing_store
-            cross_check._git_revision = counting_revision
-            try:
-                record = cross_check.mint_record(
-                    _summaries(root), TOOL_VERSIONS, klt=str(klt),
-                    author="one-revision (issue #728)",
-                )
-            finally:
-                cross_check.store_files, cross_check._git_revision = (
-                    real_store, real_revision,
-                )
+        with (
+            _offline_checkout(root, klt, _tick(0)),
+            mock.patch.object(cross_check, "store_files", advancing_store),
+            mock.patch.object(
+                cross_check, "_git_revision", wraps=cross_check._git_revision
+            ) as revision_lookup,
+        ):
+            record = cross_check.mint_record(
+                _summaries(root), TOOL_VERSIONS, klt=str(klt),
+                author="one-revision (issue #728)",
+            )
 
         meta = _meta(record)
         text = record.read_text(encoding="utf-8")
@@ -598,7 +576,8 @@ def test_mint_cites_one_revision() -> None:
         check("one revision: the Design provenance bullet cites the pre-store revision",
               provenance == before, provenance)
         check("one revision: the mint looked the revision up once",
-              len(lookups) == 1, f"{len(lookups)} lookups")
+              revision_lookup.call_count == 1,
+              f"{revision_lookup.call_count} lookups")
 
 
 RECORD_LINTER = SCRIPT_DIR / "check_records.py"
@@ -1183,7 +1162,7 @@ def test_cli_reports_taken_record_id() -> None:
         root = Path(tmp) / "repo"
         root.mkdir()
         _init_repo(root)
-        sha = _short_sha(root)
+        sha = _head_revision(root)[:7]
         recs = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         recs.mkdir(parents=True)
         t0 = datetime.datetime.now(datetime.timezone.utc)

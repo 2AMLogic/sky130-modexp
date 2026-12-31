@@ -189,10 +189,8 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
             cwd=Path(tmp),  # outside the fixture repo on purpose
             repo_root=None,
         )
-        want = str(Path(subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()))
+        # Known from the fixture itself, so a consistently wrong git answer fails.
+        want = str(repo.resolve())
         ok = rc == 0 and out.strip() == want
         record(
             "nested copy resolves the enclosing repo, not its parent dir or the cwd",
@@ -203,32 +201,19 @@ def case_nested_copy_uses_its_own_git_toplevel() -> None:
         # assertion above would be vacuous.
         record(
             "fixture is shaped so the parent-dir answer would differ",
-            want != str(repo / "common") and want != str(Path(tmp)),
+            want != str((repo / "common").resolve()) and want != str(Path(tmp).resolve()),
             f"toplevel {want}",
         )
-
-
-def _nongit_dir(tmp: Path) -> Path | None:
-    """A directory holding a copy of the module and provably not in a repo."""
-    d = tmp / "loose"
-    d.mkdir()
-    shutil.copyfile(MODULE, d / "_repo_utils.py")
-    probe = subprocess.run(
-        ["git", "-C", str(d), "rev-parse", "--show-toplevel"], capture_output=True, text=True
-    )
-    return d if probe.returncode != 0 else None
 
 
 def case_strict_modes_outside_a_git_tree() -> None:
     """strict=True exits; strict=False returns None; and importing only
     `find_repo_root` does not resolve anything at all."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
-        loose = _nongit_dir(Path(tmp))
-        if loose is None:
-            record("temp dir is outside any git work tree (precondition)", False,
-                   "the system temp dir is inside a git repo; cannot test the no-git branch")
-            return
-        record("temp dir is outside any git work tree (precondition)", True)
+        # A bare repository has no work tree, even if `tmp` is inside a checkout.
+        loose = Path(tmp) / "bare"
+        subprocess.run(["git", "init", "-q", "--bare", "--template=", str(loose)], check=True)
+        shutil.copyfile(MODULE, loose / "_repo_utils.py")
 
         rc, out = run_probe(
             loose,
@@ -413,17 +398,14 @@ def case_resolve_klt_precedence() -> None:
     def _resolve(
         klt: str | None, fake_root: Path, path_env: str, preferred: Path | None = None
     ) -> str | None:
-        saved_executable = sys.executable
         with mock.patch.dict(os.environ, PATH=path_env):
-            try:
-                if klt is None:
-                    os.environ.pop("KLT", None)
-                else:
-                    os.environ["KLT"] = klt
-                sys.executable = str(fake_root / ".venv" / "bin" / "python")
+            if klt is None:
+                os.environ.pop("KLT", None)
+            else:
+                os.environ["KLT"] = klt
+            interpreter = str(fake_root / ".venv" / "bin" / "python")
+            with mock.patch.object(sys, "executable", interpreter):
                 return resolve_klt(preferred=preferred)
-            finally:
-                sys.executable = saved_executable
 
     with tempfile.TemporaryDirectory(prefix="repo-utils-resolve-klt-") as td:
         tmp = Path(td)

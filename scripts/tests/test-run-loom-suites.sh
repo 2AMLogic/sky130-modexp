@@ -49,20 +49,23 @@ RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
 
 require_executable_runner "$RUNNER"
 
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+create_tmproot
 
 # ---------------------------------------------------------------------------
 # Sandbox: a fake consumer repo with a fake suite directory and both manifests.
 # ---------------------------------------------------------------------------
 SANDBOX="$TMPROOT/repo"
-mkdir -p "$SANDBOX/suites"
+mkdir -p "$SANDBOX/suites" "$SANDBOX/.loom/scripts/tests"
+
+# The upstream manifest sits at the runner's DEFAULT path, and ordinary runs do
+# not override it: the guard-hooks job relies on that default.
+UPSTREAM_MANIFEST=.loom/scripts/tests/ci-excluded.txt
 
 make_suite() { # <suffix> <exit-code>
-    local suffix=$1 rc=$2 name="test-$1.sh"
+    local rc=$2 name="test-$1.sh"
     cat >"$SANDBOX/suites/$name" <<EOF
 echo "output of $name"
-touch "\$MARKER_DIR/ran-$suffix"
+touch "\$MARKER_DIR/ran-$1"
 exit $rc
 EOF
 }
@@ -78,7 +81,7 @@ make_suite d 0
 
 # Phases A and B need both manifests present with no entries. Phase C fills in
 # the same two files.
-printf '# empty\n' >"$SANDBOX/excluded.txt"
+printf '# empty\n' >"$SANDBOX/$UPSTREAM_MANIFEST"
 printf '# empty\n' >"$SANDBOX/consumer.txt"
 
 # Shared invocation. Runs from inside the sandbox so the glob is relative, the
@@ -92,7 +95,6 @@ run_runner() { # [extra args...]
             --missing-manifest-note 'cannot tell which suites are daemon-backed' \
             --skip-note 'daemon-backed or consumer carve-out, see #185' \
             --empty-note 'every one is in a skip list' \
-            --excluded-manifest excluded.txt \
             --consumer-skips consumer.txt \
             "$@" 2>&1
     )
@@ -132,9 +134,7 @@ assert_contains "(d) ::endgroup:: framing is emitted" "::endgroup::" "$out"
 assert_contains "(e) suite stdout is relayed" "output of test-a.sh" "$out"
 assert_not_contains "(f) no SKIPPED line" "SKIPPED" "$out"
 assert_not_contains "(g) no ::error:: line" "::error::" "$out"
-for m in ran-a ran-b ran-c ran-d; do
-    if [[ -f "$MARKER_DIR/$m" ]]; then ok "(h) $m executed"; else bad "(h) $m executed" "marker absent"; fi
-done
+assert_eq "(h) every suite executed" "ran-a ran-b ran-c ran-d " "$(marker_list)"
 # For phase B the mid-list suite inspects the runner's log WHILE it is still
 # running, so no sleeps are needed: a runner that buffers the transcript has
 # written neither line yet.
@@ -159,12 +159,9 @@ assert_eq "(a) exit 1 when a suite fails" "1" "$rc"
 # The mid-list suite exits 7 only if it saw both lines in the log, else 3.
 assert_contains "(b) the failing suite is named with its rc; both streams were live" \
     "FAILED: suites/test-b.sh (exit 7)" "$out"
-if [[ -f "$MARKER_DIR/ran-c" && -f "$MARKER_DIR/ran-d" ]]; then
-    ok "(c) suites AFTER the failing one still ran (set +e override holds)"
-else
-    bad "(c) suites AFTER the failing one still ran (set +e override holds)" \
-        "ran-c/ran-d markers: $(marker_list)"
-fi
+# The failing suite writes no marker of its own.
+assert_eq "(c) suites AFTER the failing one still ran (set +e override holds)" \
+    "ran-a ran-c ran-d " "$(marker_list)"
 assert_contains "(d) they are still counted as ran, not silently dropped" \
     "Summary: ran 4 suite(s), skipped 0 suite(s)" "$out"
 assert_not_contains "(e) a passing suite is not reported FAILED" \
@@ -172,9 +169,12 @@ assert_not_contains "(e) a passing suite is not reported FAILED" \
 assert_contains "(f) ::endgroup:: starts its own line after unterminated output" \
     $'unterminated tail\n::endgroup::\n' "$out"
 make_suite b 1   # from here on an ordinary mid-list failure
+# Added from here on: a basename holding a backslash escape, skipped by the
+# consumer supplement to check that it is looked up literally (#1470).
+make_suite '\057' 0
 
 # From here on both manifests carry entries.
-cat >"$SANDBOX/excluded.txt" <<'EOF'
+cat >"$SANDBOX/$UPSTREAM_MANIFEST" <<'EOF'
 # Upstream exclusion manifest (synthetic). Comment lines and blanks are ignored.
 
 test-c.sh  Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).
@@ -187,24 +187,24 @@ cat >"$SANDBOX/consumer.txt" <<'EOF'
 # Repo-owned consumer carve-out supplement (synthetic, #185).
 
 test-d.sh  Consumer hook/suite version skew (#185); retire when a resync fixes it.
+test-\057.sh  Literal basename reason (#1470).
 EOF
 
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
 # This one unprefixed run also serves D, E and G's real-run comparison, so its
-# transcript and marker directory are saved under their own names.
+# transcript is saved under its own name.
 fresh_markers unprefixed
-unprefixed_markers=$MARKER_DIR
 unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
-    "SKIPPED (listed in excluded.txt): test-c.sh --" "$unprefixed_out"
-if [[ ! -f "$MARKER_DIR/ran-c" ]]; then ok "(c) a skipped suite is NOT executed"; else
-    bad "(c) a skipped suite is NOT executed" "marker ran-c exists"; fi
-assert_contains "(d) summary counts 2 ran / 2 skipped" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$unprefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh --" "$unprefixed_out"
+assert_eq "(c) a skipped suite is NOT executed, by either manifest" \
+    "ran-a ran-b " "$(marker_list)"
+assert_contains "(d) summary counts 2 ran / 3 skipped" \
+    "Summary: ran 2 suite(s), skipped 3 suite(s)" "$unprefixed_out"
 assert_contains "(e) skip-note is rendered in the trailing list" \
     "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
@@ -215,21 +215,20 @@ echo "(C2) --manifest-prefix confines which manifest entries can match"
 fresh_markers prefixed
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 assert_contains "(a) a prefixed entry skips by basename" \
-    "SKIPPED (listed in excluded.txt): test-a.sh --" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-a.sh --" "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
-    "SKIPPED (listed in excluded.txt): test-c.sh" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
-    "SKIPPED (listed in excluded.txt): test-d.sh" "$prefixed_out"
-if [[ -f "$MARKER_DIR/ran-c" ]]; then ok "(d) the unprefixed suite therefore runs"; else
-    bad "(d) the unprefixed suite therefore runs" "marker ran-c absent"; fi
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-d.sh" "$prefixed_out"
+assert_eq "(d) the unprefixed suite therefore runs" "ran-c " "$(marker_list)"
 
 # ---------------------------------------------------------------------------
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
     "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
-if [[ ! -f "$unprefixed_markers/ran-d" ]]; then ok "(b) it is not executed"; else
-    bad "(b) it is not executed" "marker ran-d exists"; fi
+assert_contains "(b) a backslash basename is looked up literally, with its exact reason" \
+    'SKIPPED (listed in consumer.txt): test-\057.sh -- Literal basename reason (#1470).' "$unprefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(E) reasons are printed verbatim from the manifest"
@@ -243,7 +242,7 @@ assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping
 
 echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
-    "SKIPPED (listed in excluded.txt): test-b.sh -- <no reason given>" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-b.sh -- <no reason given>" "$prefixed_out"
 
 # ---------------------------------------------------------------------------
 echo "(F) fail-closed paths a green build can never exercise"
@@ -279,8 +278,8 @@ rc=$?
 assert_eq "(a) exits 1 with nothing run" "1" "$rc"
 assert_contains "(b) ::error:: names the label and the empty-note" \
     "::error::no suites/test-*.sh suite was run -- every one is in a skip list" "$out"
-assert_contains "(c) the summary still reports 0 ran / 4 skipped first" \
-    "Summary: ran 0 suite(s), skipped 4 suite(s)" "$out"
+assert_contains "(c) the summary still reports 0 ran / 5 skipped first" \
+    "Summary: ran 0 suite(s), skipped 5 suite(s)" "$out"
 assert_eq "(d) no suite was executed" "" "$(marker_list)"
 
 # ---------------------------------------------------------------------------
@@ -292,7 +291,7 @@ dry_rc=$?
 assert_eq "(a) exit 0 -- no suite ran, so no suite could fail" "0" "$dry_rc"
 assert_eq "(b) no suite was executed" "" "$(marker_list)"
 assert_contains "(c) the same summary counts as a real run" \
-    "Summary: ran 2 suite(s), skipped 2 suite(s)" "$dry"
+    "Summary: ran 2 suite(s), skipped 3 suite(s)" "$dry"
 assert_not_contains "(d) no suite output is relayed" "output of test-a.sh" "$dry"
 # The classification half must match a real run line-for-line -- that property
 # is what makes --dry-run usable as a before/after comparison against the old
@@ -304,38 +303,33 @@ assert_eq "(e) dry-run classification is byte-identical to a real run" "$real_cl
 # ---------------------------------------------------------------------------
 echo "(H) argument validation"
 # ---------------------------------------------------------------------------
-out=$("$RUNNER" --label x --missing-manifest-note x --skip-note x --empty-note x 2>&1)
-rc=$?
-assert_eq "(a) a missing --glob exits 2" "2" "$rc"
-assert_contains "(b) ...naming the flag" "--glob is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --missing-manifest-note x --skip-note x --empty-note x 2>&1)
-assert_contains "(c) a missing --label is reported" "--label is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --skip-note x --empty-note x 2>&1)
-assert_contains "(d) a missing --missing-manifest-note is reported" \
-    "--missing-manifest-note is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --missing-manifest-note x --empty-note x 2>&1)
-assert_contains "(e) a missing --skip-note is reported" "--skip-note is required" "$out"
-
-out=$("$RUNNER" --glob 'x' --label x --missing-manifest-note x --skip-note x 2>&1)
-assert_contains "(f) a missing --empty-note is reported" "--empty-note is required" "$out"
+# One run per required flag: omit it and give every other one a dummy value.
+required_flags=(--glob --label --missing-manifest-note --skip-note --empty-note)
+for omitted in "${required_flags[@]}"; do
+    args=()
+    for flag in "${required_flags[@]}"; do
+        [[ "$flag" == "$omitted" ]] || args+=("$flag" x)
+    done
+    out=$("$RUNNER" "${args[@]}" 2>&1)
+    rc=$?
+    assert_eq "(a) a missing $omitted exits 2" "2" "$rc"
+    assert_contains "(b) ...naming $omitted" "$omitted is required" "$out"
+done
 
 out=$("$RUNNER" --nonsense 2>&1)
 rc=$?
-assert_eq "(g) an unknown flag exits 2" "2" "$rc"
-assert_contains "(h) ...naming it" "unknown argument: --nonsense" "$out"
+assert_eq "(c) an unknown flag exits 2" "2" "$rc"
+assert_contains "(d) ...naming it" "unknown argument: --nonsense" "$out"
 
 out=$("$RUNNER" --glob 2>&1)
 rc=$?
-assert_eq "(i) a flag with no value exits 2" "2" "$rc"
-assert_contains "(j) ...saying so" "--glob requires a value" "$out"
+assert_eq "(e) a flag with no value exits 2" "2" "$rc"
+assert_contains "(f) ...saying so" "--glob requires a value" "$out"
 
 out=$("$RUNNER" --help 2>&1)
 rc=$?
-assert_eq "(k) --help exits 0" "0" "$rc"
-assert_contains "(l) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
+assert_eq "(g) --help exits 0" "0" "$rc"
+assert_contains "(h) --help prints usage" "Usage: scripts/run-loom-suites.sh" "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks

@@ -102,10 +102,7 @@ echo "== 1/4 python venv =="
 # message, rather than as a pip build-backend traceback in step 2.
 PYTHON_BIN=""
 for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
-  found="$(command -v "${candidate}" || true)"
-  if [ -z "${found}" ]; then
-    continue
-  fi
+  found="$(command -v "${candidate}")" || continue
   # Exit status is the verdict: 0 for Python 3.6 through 3.13 inclusive.
   if "${found}" -c 'import sys; sys.exit(not (3, 6) <= sys.version_info[:2] <= (3, 13))' 2>/dev/null; then
     PYTHON_BIN="${found}"

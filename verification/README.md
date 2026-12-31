@@ -86,7 +86,9 @@ need a concrete schema to be checkable rather than aspirational:
 - `_check.py` — the `check()` helper and `failures` list the offline
   self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
   line and records a failing check's label, where each suite once carried
-  its own copy. Each suite keeps its own final summary and exit code.
+  its own copy. `summarize_checks()` prints the stock final summary and
+  returns the exit status for the suites whose footer is exactly that one
+  (issue #1429); the others keep their own.
   `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
   runs; `test_interface_check.py` keeps a private copy, and the module
   docstring says why. It also holds

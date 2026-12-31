@@ -52,7 +52,12 @@ Cases:
  8. both entry points pass `bash -n`;
  9. an <out-dir> that is a symlink in the repository to a directory outside
     it -> exit 2 with `FATAL:` naming the resolved directory, no `docker`
-    call and nothing written there.
+    call and nothing written there;
+11. repeated, reordered `--corner` flags run each corner once, in
+    first-occurrence order, which the `corners:` line, the `docker run`
+    calls and the summary all follow;
+12. a missing rule file for the last selected corner -> exit 1 with `FATAL:`
+    naming it, no corner run, and case 11's artifacts unchanged.
 
 Usage: python3 verification/test_extract_openrcx.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -70,7 +75,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _check import check, failures
+from _check import check, failures, read_stub_calls
 from _exec_stub import write_executable
 from _repo_utils import sha256_of
 
@@ -227,12 +232,6 @@ def build_scratch(root: Path) -> tuple[Path, Path]:
     return repo, pdk
 
 
-def logged(path: Path) -> list[list[str]]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-
-
 def tripped(path: Path) -> list[str]:
     """The tripwire log is plain text: one `executable argv...` line per call."""
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -277,7 +276,7 @@ def main() -> int:
         rules_sha256 = {c: hashlib.sha256((sky130 / "libs.tech" / "librelane" / f"rules.openrcx.sky130A.{c}.calibre").read_bytes()).hexdigest()
                         for c in CORNERS}
 
-        def env(overrides: dict[str, str], path: list[Path], **more: str) -> dict[str, str]:
+        def env(path: list[Path], **overrides: str) -> dict[str, str]:
             base = {k: v for k, v in os.environ.items()
                     if not k.startswith("OPENROAD_") and k not in INHERITED}
             base["PATH"] = os.pathsep.join(map(str, path)) + os.pathsep + base.get("PATH", os.defpath)
@@ -285,7 +284,6 @@ def main() -> int:
                         STUB_TRIPWIRE_LOG=str(tripwire_log), STUB_SPEF=str(spef), STUB_PDK_ROOT=str(pdk),
                         REPO_ROOT=str(repo), PDK_ROOT=str(pdk))
             base.update(overrides)
-            base.update(more)
             return base
 
         def fresh() -> None:
@@ -296,12 +294,9 @@ def main() -> int:
             done = subprocess.run(command, env=environment, cwd=cwd, capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
 
-        def last_line(text: str) -> str:
-            return text.splitlines()[-1] if text.splitlines() else ""
-
         # 3. The query alone, with nothing but tripwires to call.
         fresh()
-        rc, out, err = run([str(wrapper), "--print-image-reference"], env({}, [tripwire]))
+        rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire]))
         default_ref = out[:-1] if out.endswith("\n") else out
         check("query: exit 0, the reference is the whole of stdout, nothing on stderr",
               rc == 0 and out.endswith("\n") and "\n" not in default_ref and not err,
@@ -326,7 +321,7 @@ def main() -> int:
             ref = f"{image}@{digest}"
             out_dir = repo / "out" / str(index)
             fresh()
-            rc, _, err = run([str(extractor), str(out_dir)], env(overrides, [stubs]), cwd=str(repo))
+            rc, _, err = run([str(extractor), str(out_dir)], env([stubs], **overrides), cwd=str(repo))
             check(f"{label}: extractor exit 0", rc == 0, f"rc={rc} {err[-400:]}")
 
             summary_path = out_dir / "openrcx-extract.json"
@@ -335,18 +330,18 @@ def main() -> int:
                   [summary.get("openroad", {}).get(k) for k in ("image", "digest")] == [image, digest],
                   json.dumps(summary.get("openroad")))
 
-            transcript = logged(docker_log)
+            transcript = read_stub_calls(docker_log, missing_ok=True)
             calls = docker_runs(transcript)
             wanted = [["-version"]] + [["-no_init", "-exit", str(out_dir / f"widget_openrcx_{c}.tcl")]
                                        for c in CORNERS]
             check(f"{label}: every docker run named {ref} -- the version call and one per corner",
                   calls == [(ref, args) for args in wanted], json.dumps(calls))
-            klt_calls = logged(klt_log)
+            klt_calls = read_stub_calls(klt_log, missing_ok=True)
             check(f"{label}: the stub klt was asked only for pdk find",
                   all(argv == KLT_FIND for argv in klt_calls), json.dumps(klt_calls))
 
             corners = summary.get("corners", {})
-            check(f"{label}: schema, keys, version, hashes and per-corner results are as before",
+            check(f"{label}: schema, keys, version, hashes, output paths and per-corner results are as before",
                   list(summary) == EXPECTED_SUMMARY_KEYS
                   and list(summary.get("openroad", {})) == EXPECTED_OPENROAD_KEYS
                   and summary.get("schema") == "flow.openrcx-extract/1"
@@ -364,6 +359,11 @@ def main() -> int:
                       and corners[c]["spef"]["d_nets"] == 2
                       and corners[c]["spef"]["version"] == VERSION
                       and corners[c]["rcx"] == RCX
+                      and [corners[c]["spef"]["path"], corners[c]["tcl"], corners[c]["log"]]
+                      == [(out_dir / f"widget_openrcx_{c}.{kind}").relative_to(repo).as_posix()
+                          for kind in ("spef", "tcl", "log")]
+                      and all((repo / path).is_file()
+                              for path in (corners[c]["spef"]["path"], corners[c]["tcl"], corners[c]["log"]))
                       for c in CORNERS),
                   json.dumps(summary)[:600])
 
@@ -379,7 +379,7 @@ def main() -> int:
             # The query with neither override set is case 3, above.
             if overrides:
                 fresh()
-                rc, out, err = run([str(wrapper), "--print-image-reference"], env(overrides, [tripwire]))
+                rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire], **overrides))
                 trips = tripped(tripwire_log)
                 check(f"{label}: query alone prints {ref} and calls no Docker",
                       rc == 0 and out == ref + "\n" and not err and not trips,
@@ -406,8 +406,8 @@ def main() -> int:
                 mount = root / "elsewhere"
                 mount.mkdir()
                 rc, out, err = run([str(wrapper), "-version"],
-                                   env({"OPENROAD_DOCKER_MOUNT": str(mount)}, [stubs]))
-                argv = [a for a in logged(docker_log) if a[0] == "run"]
+                                   env([stubs], OPENROAD_DOCKER_MOUNT=str(mount)))
+                argv = [a for a in read_stub_calls(docker_log, missing_ok=True) if a[0] == "run"]
                 check("mount: OPENROAD_DOCKER_MOUNT is the mount and the working directory",
                       rc == 0 and len(argv) == 1
                       and argv[0][4:6] == ["-v", f"{mount}:{mount}"]
@@ -415,30 +415,32 @@ def main() -> int:
                       json.dumps(argv))
 
         # 4. Through the symlink scripts/setup-env.sh installs.
-        environment = env({}, [stubs, symlink.parent])
+        environment = env([stubs, symlink.parent])
         check("symlink: openroad on $PATH is the setup symlink",
               shutil.which("openroad", path=environment["PATH"]) == str(symlink),
               str(shutil.which("openroad", path=environment["PATH"])))
         fresh()
         rc, out, err = run(["openroad", "--print-image-reference"],
-                           env({"OPENROAD_DOCKER_IMAGE": IMAGE_OVERRIDE}, [tripwire, symlink.parent]))
+                           env([tripwire, symlink.parent], OPENROAD_DOCKER_IMAGE=IMAGE_OVERRIDE))
         trips = tripped(tripwire_log)
         check("symlink: query prints the overridden reference and calls no Docker",
               rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not trips,
               f"rc={rc} stdout={out!r} tripwire={trips}")
         fresh()
         rc, out, err = run(["openroad", "-version"], environment)
-        transcript = logged(docker_log)
+        transcript = read_stub_calls(docker_log, missing_ok=True)
+        lines = out.splitlines()
         check("symlink: the version call reaches Docker with the default reference",
-              rc == 0 and last_line(out) == VERSION
+              rc == 0 and bool(lines) and lines[-1] == VERSION
               and docker_runs(transcript) == [(default_ref, ["-version"])],
               json.dumps(transcript))
 
         # 5. The query is recognised alone only.
         fresh()
-        rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env({}, [stubs]))
+        rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
         check("narrow: with another argument --print-image-reference is forwarded to OpenROAD",
-              docker_runs(logged(docker_log)) == [(default_ref, ["--print-image-reference", "-version"])]
+              docker_runs(read_stub_calls(docker_log, missing_ok=True))
+              == [(default_ref, ["--print-image-reference", "-version"])]
               and default_ref not in out and "stub docker: unexpected openroad argv" in err,
               f"rc={rc} stdout={out!r} stderr={err!r}")
 
@@ -447,11 +449,11 @@ def main() -> int:
         outside.mkdir()
         os.symlink(outside, repo / "escape")
         fresh()
-        rc, _, err = run([str(extractor), str(repo / "escape")], env({}, [stubs]), cwd=str(repo))
+        rc, _, err = run([str(extractor), str(repo / "escape")], env([stubs]), cwd=str(repo))
         check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
               rc == 2
               and err == f"FATAL: <out-dir> must be under the repository root {repo}: {outside}\n"
-              and not logged(docker_log) and not list(outside.iterdir()),
+              and not read_stub_calls(docker_log, missing_ok=True) and not list(outside.iterdir()),
               f"rc={rc} stderr={err[-300:]}")
 
         # 10. A pin file with more matching lines than a pipe buffer holds: the
@@ -462,16 +464,51 @@ def main() -> int:
                                  + f'CIEL_SKY130_VERSION="{PIN_REV}"\n' * 100_000, encoding="utf-8")
             fresh()
             rc, _, err = run([str(wrapper), "-version"],
-                             env({}, [stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
-            refs = [ref for ref, _ in docker_runs(logged(docker_log))]
+                             env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
+            refs = [ref for ref, _ in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
             check(f"long pin file, {label} first pin: exit {expected_rc}, Docker run only on a match",
                   rc == expected_rc and refs == ([] if expected_rc else [default_ref])
                   and ("PDK revision mismatch" in err) == bool(expected_rc),
                   f"rc={rc} refs={refs} stderr={err[-300:]}")
 
+        # 11. A repeated corner keeps its first position. Run before case 6,
+        # which replaces the wrapper.
+        out_dir = repo / "out" / "reordered"
+        reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
+        fresh()
+        rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
+        summary_path = out_dir / "openrcx-extract.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+        calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
+        check("repeated corners: each runs once, in first-occurrence order",
+              rc == 0
+              and "corners:  max min" in err.splitlines()
+              and calls == [["-version"]] + [["-no_init", "-exit", str(out_dir / f"widget_openrcx_{c}.tcl")]
+                                             for c in ("max", "min")]
+              and list(summary.get("corners", {})) == ["max", "min"],
+              f"rc={rc} calls={calls} stderr={err[-300:]}")
+
+        # 12. Every selected rule file is checked before any corner runs.
+        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        missing = sky130 / "libs.tech" / "librelane" / "rules.openrcx.sky130A.min.calibre"
+        rules_text = missing.read_bytes()
+        missing.unlink()
+        fresh()
+        rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
+        missing.write_bytes(rules_text)
+        calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
+        check("missing last rule file: exit 1 with FATAL, no corner run, previous artifacts unchanged",
+              rc == 1
+              and f"FATAL: {missing} not found" in err
+              and calls == [["-version"]]
+              and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+              f"rc={rc} calls={calls} stderr={err[-300:]}")
+
         # 7. Raw bytes for digest and size, translated text for the fields.
         # Run before case 6, which replaces the wrapper.
-        mixed = (SPEF.encode("utf-8")
+        # A marker counts only at a line start and with its trailing space: the
+        # first line counts, an embedded token and a tabbed one do not.
+        mixed = ((b"*D_NET first\n" + SPEF.encode("utf-8") + b"// *D_NET embedded\n*D_NET\ttab\n")
                  .replace(VERSION.encode() + b'"\n', VERSION.encode() + b'\xff"\r\n')
                  .replace(b"\n*D_NET a", b"\r*D_NET a")
                  .replace(b"\n*D_NET b", b"\r\n*D_NET b"))
@@ -479,14 +516,14 @@ def main() -> int:
         mixed_spef.write_bytes(mixed)
         out_dir = repo / "out" / "mixed"
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
-                         env({}, [stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
+                         env([stubs], STUB_SPEF=str(mixed_spef)), cwd=str(repo))
         summary_path = out_dir / "openrcx-extract.json"
         summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
         entry = summary.get("corners", {}).get("nom", {}).get("spef", {})
         check("mixed bytes: raw digest and size, translated net count, replacement-decoded version",
               rc == 0
               and [entry.get(k) for k in ("sha256", "size", "d_nets", "version")]
-              == [hashlib.sha256(mixed).hexdigest(), len(mixed), 2, VERSION + "\ufffd"],
+              == [hashlib.sha256(mixed).hexdigest(), len(mixed), 3, VERSION + "\ufffd"],
               f"rc={rc} spef={entry} stderr={err[-300:]}")
 
         # 6. A malformed reply is refused before a previous run's artifacts in
@@ -504,7 +541,7 @@ def main() -> int:
                     "openroad/orfs:tag@sha256:a@b", "openroad/orfs:tag@sha256:a b",
                     f"Loaded EDA environment\n{default_ref}"):
             rc, _, err = run([str(extractor), str(out_dir)],
-                             env({}, [stubs], STUB_IMAGE_REF=bad, STUB_SPEF=str(newer_spef)),
+                             env([stubs], STUB_IMAGE_REF=bad, STUB_SPEF=str(newer_spef)),
                              cwd=str(repo))
             check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, previous artifacts unchanged",
                   rc == 1 and "FATAL:" in err and bad in err

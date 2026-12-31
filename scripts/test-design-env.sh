@@ -654,9 +654,6 @@ pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) namin
   printf '%s\n' "$2" | awk -v package="$1" '
     /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }'
 }
-ci_pip_cmd() { # $1 = requirement; the one command pin_env_ci_install (scripts/pin-env.sh) hands to python3, as the stub records it, each argument a token of its own
-  printf 'python3 -m pip install --disable-pip-version-check %s' "$1"
-}
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
 for installer in "${CI_INSTALLERS[@]}"; do
@@ -779,7 +776,7 @@ pin_bump_case "${KLT_INSTALLER}" klt klayout-tools KLT_VERSION "${PINNED_KLT_VER
 for entry in "${COCOTB_INSTALLER} cocotb==${PINNED_COCOTB_VER}" \
              "${KLT_INSTALLER} klayout-tools==${PINNED_KLT_VER}"; do
   read -r installer requirement <<< "${entry}"
-  pip_line="$(ci_pip_cmd "${requirement}")"
+  pip_line="python3 -m pip install --disable-pip-version-check ${requirement}"
   transcript="${pip_line}"
   [ "${installer}" != "${KLT_INSTALLER}" ] || transcript+=$'\nklt 0.0.0-stub'
   out="$(run_installer "${installer}")"; rc=$?
@@ -866,22 +863,31 @@ mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 echo "-- setup-env.sh launcher selection --"
 
 # The probe's exit status picks the interpreter: Python 3.6 through 3.13
-# (issue #1274). PATH holds only the case's launcher stubs and `dirname`, so no
-# host interpreter can be picked up. Each stub runs the probe it is handed on
+# (issue #1274). PATH holds only the case's launcher stubs and a shared directory
+# containing just `dirname`, so no host interpreter can be picked up. Each stub runs the probe it is handed on
 # the real python3 with sys.version_info replaced by the stub's own version, so
 # the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
 # the first provisioning step (pip follows it): the stub records it and fails,
-# which stops the script there. The sandbox path contains a space, so an
-# unquoted expansion of the selected interpreter cannot pass, and a backslash,
-# so neither can a stub that records the venv call with an `echo` that expands
-# it. REAL_PY is the interpreter itself, not `command -v python3`: that can be a
-# shim whose shebang needs tools the stripped PATH does not have.
+# which stops the script there. The record goes to fd 3, which check_launcher
+# joins to the captured output, so a call setup-env.sh silences with its own
+# redirections is still counted, and opens with a newline, so output left on an
+# unterminated line cannot hide it. The stub compares the call with the expected
+# one itself, argument by argument, so a split path cannot pass and the record's
+# first line carries the verdict even when a path holds a newline. The sandbox
+# path contains a space, so an unquoted expansion of the selected interpreter
+# cannot pass, and a backslash, so neither can a mismatch report that expands
+# it. REAL_PY is the interpreter itself, not
+# `command -v python3`: that can be a shim whose shebang needs tools the
+# stripped PATH does not have.
 LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
-LAUNCH_VENV_LOG="${LAUNCH_SB}/venv-log"
+LAUNCH_TRACE="launcher-stub-provision: "
 REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
 mkdir -p "${LAUNCH_SB}/scripts"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
   "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${LAUNCH_SB}/scripts/"
+LAUNCH_TOOLS="${LAUNCH_SB}/tools"
+mkdir "${LAUNCH_TOOLS}"
+ln -s "$(command -v dirname)" "${LAUNCH_TOOLS}/dirname"
 launcher_stub() { # $1 = path, $2 = version it reports (major.minor), or `broken` for a probe that always fails
   local probe
   if [ "$2" = broken ]; then
@@ -895,35 +901,39 @@ case "\${1:-}" in
   --version) echo "Python $2.0"; exit 0 ;;
   -c) ${probe} ;;
 esac
-printf '%s\\n' "\$0 \$*" >> "${LAUNCH_VENV_LOG}"
+if [ "\$#" -eq 3 ] && [ "\$0" = "\${LAUNCH_EXPECT_BIN}" ] && [ "\$1 \$2" = "-m venv" ] &&
+  [ "\$3" = "\${LAUNCH_EXPECT_DIR}" ]; then
+  printf '\\n%sexpected\\n' "${LAUNCH_TRACE}" >&3
+else
+  { printf '\\n%sunexpected:' "${LAUNCH_TRACE}"; printf ' [%s]' "\$0" "\$@"; printf '\\n'; } >&3
+fi
 exit 1
 EOF
   chmod +x "$1"
 }
 check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: none), $3... = name=version stubs, the only interpreters on PATH
-  local label="$1" want="$2" bin spec out rc venv_log picked_version="" good=0
+  local label="$1" want="$2" bin spec out rc venv_calls picked_version="" good=0
   shift 2
   bin="$(mktemp -d "${LAUNCH_SB}/bin.XXXXXX")" || exit 1
-  : > "${LAUNCH_VENV_LOG}"
-  ln -s "$(command -v dirname)" "${bin}/dirname"
   for spec in "$@"; do
     launcher_stub "${bin}/${spec%%=*}" "${spec#*=}"
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
-  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}" HOME="${LAUNCH_SB}" \
-    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1)"; rc=$?
-  venv_log="$(cat "${LAUNCH_VENV_LOG}")"
+  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${LAUNCH_SB}" \
+    LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${LAUNCH_SB}/.venv" \
+    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
+  venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
   if [ -z "${want}" ]; then
-    [ -z "${venv_log}" ] &&
+    [ -z "${venv_calls}" ] &&
       printf '%s' "${out}" | grep -q 'FATAL: no Python <= 3.13 interpreter found' && good=1
   else
-    [ "${venv_log}" = "${bin}/${want} -m venv ${LAUNCH_SB}/.venv" ] &&
+    [ "${venv_calls}" = expected ] &&
       printf '%s' "${out}" | grep -qF "python3: Python ${picked_version}.0 (${bin}/${want})" && good=1
   fi
   if [ "${rc}" -eq 1 ] && [ "${good}" -eq 1 ]; then
     ok "setup-env.sh ${label}"
   else
-    no "setup-env.sh ${label}" "exit ${rc}, venv: ${venv_log:-<none>} | $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
+    no "setup-env.sh ${label}" "exit ${rc}, venv: ${venv_calls:-<none>} | $(printf '%s' "${out}" | tail -3 | tr '\n' '|')"
   fi
 }
 for version in 2.7 3.0 3.5 3.14 4.0; do
@@ -956,8 +966,7 @@ RETRY_PY="${RETRY_SB}/.venv/bin/python3"
 # The five pins the fixtures below expect, read with the pin lint's own parser,
 # so an assignment the lint accepts (with an inline comment, say) reads here as
 # the same value. One value per line comes back, in the order named.
-read_setup_pins() {
-  python3 - "${REPO_ROOT}" <<'PY'
+setup_pins="$(python3 - "${REPO_ROOT}" <<'PY'
 import sys
 from pathlib import Path
 
@@ -981,8 +990,7 @@ if missing:
     sys.exit(f"FATAL: {SCRIPT_REL}: no value for pin {', '.join(missing)}")
 print(*(pins[name] for name in names), sep="\n")
 PY
-}
-setup_pins="$(read_setup_pins)" || exit 1
+)" || exit 1
 {
   IFS= read -r PINNED_CIEL_VER
   IFS= read -r PINNED_YOWASP_VER
@@ -1019,6 +1027,9 @@ venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of th
 capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the retry sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
   RETRY_OUT="$(run_setup_env "${RETRY_SB}" "$@")"; RETRY_RC=$?
 }
+printed_retry() { # $1 = literal text of the pointer line; prints the line RETRY_OUT shows right after its first occurrence
+  awk -v marker="$1" 'hint { print; exit } index($0, marker) { hint = 1 }' <<< "${RETRY_OUT}"
+}
 capture_pip_run() { # $1 = the package whose install the sandbox stub refuses (the install under test), $2... = as for capture_retry_run; also leaves that package in RETRY_REFUSED and the run's venv interpreter lines in RETRY_CALLS
   RETRY_REFUSED="$1"; shift
   capture_retry_run "STUB_PIP_REFUSE=${RETRY_REFUSED}" "$@"
@@ -1050,7 +1061,7 @@ check_retry_hint() { # $1 = case label, $2... = the refused install's exact requ
       "exit ${RETRY_RC}, install: ${install_line:-<none>}"
   fi
   # The command is the line the script prints right after its "re-run" pointer.
-  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /re-run with the venv/ { hint = 1 }')"
+  retry_cmd="$(printed_retry 're-run with the venv')"
   retry_out="$(cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" STUB_PIP_REFUSE="${RETRY_REFUSED}" bash -c "${retry_cmd}" 2>&1)"; retry_rc=$?
   if [ -n "${retry_cmd}" ] && [ "${retry_rc}" -eq 1 ] && [ "${retry_out}" = "${retry_line}" ]; then
     ok "setup-env.sh (${label}) prints a retry command that re-runs that install with the venv's Python and the same requirements, minus --quiet"
@@ -1126,7 +1137,7 @@ for xpg in off on; do
   : > "${CIEL_LOG}"
   if [ "${xpg}" = on ]; then capture_retry_run bash -O xpg_echo; else capture_retry_run; fi
   first_argv="$(cat "${CIEL_LOG}")"
-  retry_cmd="$(printf '%s\n' "${RETRY_OUT}" | awk 'hint { print; exit } /or run manually:/ { hint = 1 }')"
+  retry_cmd="$(printed_retry 'or run manually:')"
   : > "${CIEL_LOG}"
   ( cd "${SANDBOX}" && env -i PATH="/usr/bin:/bin" bash -c "${retry_cmd}" ) >/dev/null 2>&1; retry_rc=$?
   retry_argv="$(cat "${CIEL_LOG}")"

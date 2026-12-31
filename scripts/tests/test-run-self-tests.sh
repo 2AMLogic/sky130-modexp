@@ -48,12 +48,13 @@
 #      not module-level; the negative shapes sit in D's sandbox, where one
 #      run names them all, and a file that does not parse is run, so the
 #      interpreter's own SyntaxError fails the step
-#   G. the fail-closed exits a green build can never exercise: a $REPO_ROOT
-#      that is not a git work tree, a repo with no tracked test_*.py, and a
-#      `git ls-files` that fails -- reported as that failure, never read as
-#      an empty index, and nothing it listed before failing is run
+#   G. the fail-closed exits a green build can never exercise: a repo with
+#      no tracked test_*.py, and a `git ls-files` that fails -- reported as
+#      that failure, never read as an empty index, and nothing it listed
+#      before failing is run
 #   K. with $REPO_ROOT unset the runner never asks Git for the top level; an
-#      inherited one, exported empty included, still does (issue #842)
+#      inherited one, exported empty included, still does (issue #842), and a
+#      failed lookup exits 1 as not a git work tree with nothing run
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -70,17 +71,15 @@ RUNNER="$REPO_ROOT/scripts/run-self-tests.sh"
 }
 
 require_executable_runner "$RUNNER"
-command -v git >/dev/null || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
-REAL_GIT="$(command -v git)"
+REAL_GIT="$(command -v git)" || { printf '%sFATAL%s: git is required\n' "$RED" "$NC"; exit 1; }
 
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "$TMPROOT"' EXIT
+create_tmproot
 
 write_py() { # <path relative to the sandbox> <source lines...>
-    local rel=$1
+    local path="$SANDBOX/$1"
     shift
-    mkdir -p "$SANDBOX/$(dirname "$rel")"
-    printf '%s\n' "$@" >"$SANDBOX/$rel"
+    mkdir -p "${path%/*}"
+    printf '%s\n' "$@" >"$path"
 }
 
 guarded() { # <path> <name> [exit-code]: a self-test that prints "RAN <name>"
@@ -109,11 +108,9 @@ write_py verification/test_both.py \
     '    import cocotb' \
     'if __name__ == "__main__":' \
     '    print("RAN both")'
-write_py verification/test_cocotb_module.py \
+write_py verification/test_multi_import.py \
     'raise SystemExit("the cocotb testbench module must not run here")' \
-    'import cocotb' \
-    'from cocotb.clock import Clock'
-write_py verification/test_multi_import.py 'import cocotb, sys' 'def test_x():' '    pass'
+    'import sys, cocotb'
 write_py verification/test_from_sub.py 'from cocotb.triggers import Timer'
 write_py verification/test_single_quote.py "if __name__ == '__main__':" "    print('RAN single')"
 write_py verification/test_reversed.py "if '__main__' == __name__:" "    print('RAN reversed')"
@@ -147,7 +144,6 @@ RAN mid
 RAN alpha
 == python3 verification/test_both.py
 RAN both
--- skip verification/test_cocotb_module.py (cocotb testbench module)
 -- skip verification/test_from_sub.py (cocotb testbench module)
 -- skip verification/test_multi_import.py (cocotb testbench module)
 == python3 verification/test_reversed.py
@@ -240,11 +236,6 @@ FAIL: verification/test_nested_guard.py $why" "$out"
 
 # ---------------------------------------------------------------------------
 echo "(G) fail-closed exits"
-SANDBOX="$TMPROOT/not-a-repo"
-mkdir -p "$SANDBOX/verification"
-run_runner
-assert_eq '(u) a $REPO_ROOT outside any git work tree exits 1' 1 "$rc"
-
 new_sandbox hidden
 guarded verification/test_hidden.py hidden
 run_runner

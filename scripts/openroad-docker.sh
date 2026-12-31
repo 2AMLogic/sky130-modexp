@@ -134,11 +134,14 @@ if [ -n "${PIN_FILE}" ]; then
     echo "FATAL: OPENROAD_PIN_FILE=${PIN_FILE} is not a readable file." >&2
     exit 1
   fi
-elif [ -r "$(dirname "${BASH_SOURCE[0]}")/setup-env.sh" ]; then
-  PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
 else
-  echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
-       "this script); skipping the PDK revision check." >&2
+  DEFAULT_PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
+  if [ -r "${DEFAULT_PIN_FILE}" ]; then
+    PIN_FILE="${DEFAULT_PIN_FILE}"
+  else
+    echo "NOTICE: no PDK pin file (set OPENROAD_PIN_FILE; no setup-env.sh next to" \
+         "this script); skipping the PDK revision check." >&2
+  fi
 fi
 PIN_REV=""
 if [ -n "${PIN_FILE}" ]; then
@@ -173,11 +176,9 @@ fi
 # can set to point at the image's bundled sky130hd platform data. `docker
 # run -e VAR` with VAR unset in the calling shell is a harmless no-op, not
 # an error.
-ENV_ARGS=(-e PLATFORM_DIR -e PDK_ROOT)
-
 exec docker run --rm --platform linux/amd64 \
   "${VOLUME_ARGS[@]}" \
   -w "${MOUNT_DIR}" \
-  "${ENV_ARGS[@]}" \
+  -e PLATFORM_DIR -e PDK_ROOT \
   "${IMAGE_REF}" \
   bash -lc 'source /OpenROAD-flow-scripts/env.sh >/dev/null 2>&1 && exec openroad "$@"' bash "$@"

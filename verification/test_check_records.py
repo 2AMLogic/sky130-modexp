@@ -299,15 +299,6 @@ def case_deleted_existing_record(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: delete an existing record")
 
 
-def case_stale_provenance_hash(repo: Path) -> None:
-    (repo / "rtl" / "dut.v").write_text(
-        DUMMY_RTL + "// the RTL changed after the record was minted\n",
-        encoding="utf-8",
-    )
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: change the cited source")
-
-
 def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     """A superseded record is frozen history: it may legitimately cite a
     source that has since changed. Only the live record must be fresh."""
@@ -387,30 +378,23 @@ def case_invalid_supersedes(repo: Path) -> None:
     """One record per `INVALID_SUPERSEDES` row, committed together and linted
     in one run; each diagnostic is matched against its record's filename."""
     for rid, supersedes, _ in INVALID_SUPERSEDES:
-        record_path(repo, "demo", rid).write_text(
-            make_record(
-                rid, "demo", inputs=[("rtl/dut.v", _sha256_text(DUMMY_RTL))],
-                supersedes=supersedes,
-            ),
-            encoding="utf-8",
-        )
+        _write_record(repo, rid, supersedes)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
-def _add_record(
+def _write_record(
     repo: Path,
     rid: str,
     supersedes,
-    msg: str,
     rtl: str = DUMMY_RTL,
     corrupt=None,
     experiment: str = "demo",
     **kwargs,
 ) -> None:
-    """Commit a fresh record under `experiment` (its records directory is
-    created if needed); `corrupt` optionally rewrites its text first, to
-    commit malformed metadata on purpose."""
+    """Write a fresh record under `experiment` (its records directory is
+    created if needed) without staging it; `corrupt` optionally rewrites its
+    text first, to produce malformed metadata on purpose."""
     text = make_record(
         rid, experiment, inputs=[("rtl/dut.v", _sha256_text(rtl))], supersedes=supersedes,
         **kwargs,
@@ -420,6 +404,11 @@ def _add_record(
     path.write_text(
         corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
+
+
+def _add_record(repo: Path, rid: str, supersedes, msg: str, **kwargs) -> None:
+    """`_write_record`, then commit the fresh record immediately."""
+    _write_record(repo, rid, supersedes, **kwargs)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", msg)
 
@@ -672,13 +661,30 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
 
 
+def case_edited_non_utf8_pathname(repo: Path) -> None:
+    """An edit to an artifact whose name is not valid UTF-8 still produces the
+    violation diagnostic (PR #1457 merge-risk hold)."""
+    artifacts = repo / "verification" / "records" / "demo" / "artifacts"
+    artifacts.mkdir(parents=True)
+    artifact = artifacts / os.fsdecode(b"result-\xff")
+    artifact.write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifact")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+
+    artifact.write_text("after\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: edit artifact")
+
+
 CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base ref])
     # A tuple of substrings must all appear; the optional 5th element is the
     # `--base-ref` value the case runs with (default: `BASE_REF`).
-    # Control: an untouched fixture must pass, or every negative case below
-    # would pass for the wrong reason.
-    ("valid record passes", None, 0, "PASS: all records valid"),
+    # Positive control (an untouched fixture must pass, or every negative case
+    # below would pass for the wrong reason): the nested-copy run in
+    # `check_nested_copy_resolves_toplevel` lints the unchanged seed with the
+    # same flags and requires exit 0 plus the PASS footer.
     (
         "record missing a required prose field fails",
         case_missing_required_field,
@@ -728,10 +734,13 @@ CASES = [
         ),
     ),
     (
-        "stale provenance hash fails",
-        case_stale_provenance_hash,
+        "non-UTF-8 pathname is reported, not a decode crash (append-only)",
+        case_edited_non_utf8_pathname,
         1,
-        "is stale",
+        (
+            "`M` on verification/records/demo/artifacts/result-\\xff relative to",
+            "FAIL: 1 record-lint error(s)",
+        ),
     ),
     (
         "superseded record is exempt from hash freshness",
@@ -1020,14 +1029,13 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     its `import check_records` resolves to that copy, then run with the
     linter's own flags."""
     problems = []
-    _add_record(
-        repo, "20260102-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede the base record",
-    )
+    _write_record(repo, "20260102-000000-abc1234", "20260101-000000-abc1234")
     for rid, corrupt, _ in MALFORMED_RECORDS:
-        _add_record(repo, rid, None, "fixture: malformed record", corrupt=corrupt)
+        _write_record(repo, rid, None, corrupt=corrupt)
     for rid, value, _ in MALFORMED_SUPERSEDES:
-        _add_record(repo, rid, value, "fixture: malformed supersedes field")
+        _write_record(repo, rid, value)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: read/parse counter records")
 
     driver = repo / "verification" / "count_record_reads.py"
     driver.write_text(COUNTING_DRIVER, encoding="utf-8")
@@ -1105,8 +1113,8 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     again, both are stale. `HASH_COUNTING_DRIVER` calls the shipped `main()`
     twice in one process to prove the lookup is per invocation: the second
     call must hash the edited file again, not reuse the first call's digest.
-    That edit is then committed and the stock CLI run on it: it must fail with
-    both records' diagnostics."""
+    That edit is then committed and the stock CLI run on it: it must pass the
+    append-only check and fail with exactly the two records' diagnostics."""
     problems = []
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
@@ -1161,7 +1169,11 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
         problems.append(
             f"committed-v3 run exited {exit_code}, expected 1: {output.strip()}"
         )
-    for substring in both_stale:
+    for substring in (
+        "OK: no append-only violations",
+        "FAIL: 2 record-lint error(s)",
+        *both_stale,
+    ):
         if substring not in output:
             problems.append(f"committed-v3 output missing {substring!r}")
     return problems

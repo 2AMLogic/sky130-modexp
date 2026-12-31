@@ -11,9 +11,11 @@ rows) do not trip it.
 Method: copy the *real* `scripts/klt-pin.sh`, `scripts/cocotb-pin.sh`,
 `scripts/setup-env.sh`, `docs/environment.md`, and `.github/workflows/ci.yml`
 into a temp fixture root, apply one mutation, and run the real checker as a
-subprocess with `--repo-root` pointing at the fixture -- exactly the entry
-point `npm run lint` uses. Starting from the real files means the baseline
-positive control is also a check of the committed repo.
+subprocess with `--repo-root` pointing at the fixture, so the checker reads
+only the fixture (`npm run lint` passes no `--repo-root` and uses the default
+root). The positive check of unchanged pins is the nested-copy run: the
+checker, copied into a fixture that is its own git repo and run with no
+`--repo-root`, must PASS on the unmutated copies of the committed files.
 
 Usage:
     python3 verification/test_check_pins.py
@@ -56,10 +58,6 @@ def _source(rel: Path) -> Path:
     return path
 
 
-def _read(rel: Path) -> str:
-    return _source(rel).read_text(encoding="utf-8")
-
-
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
     # Decode from bytes: a text-mode read would hide carriage returns from the parser.
@@ -70,16 +68,17 @@ def _pin(name: str, rel: Path) -> str:
 
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
-FAKE_VER = "0.9.9"
 COCOTB_VER = _pin("COCOTB_VERSION", COCOTB_PIN_REL)
 # Mutation values derive from the active pin so a legitimate re-pin (pin file +
 # docs table) can never make a negative fixture equal the current version.
+KLT_OLDER = f"0.{KLT_VER}"
+KLT_NEWER = f"99.{KLT_VER}"
 COCOTB_OLDER = f"0.{COCOTB_VER}"
 COCOTB_NEWER = f"99.{COCOTB_VER}"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-SETUP_PINS = parse_pin_block(_read(SCRIPT_REL))
+SETUP_PINS = parse_pin_block(_source(SCRIPT_REL).read_text(encoding="utf-8"))
 
 
 def _setup_pin(name: str) -> str:
@@ -95,16 +94,11 @@ FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
 
-def _table_span(doc: str) -> tuple[int, int]:
+def _edit_table(doc: str, fn: Callable[[str], str]) -> str:
     start = doc.index("## Pinned versions")
     table = doc.index("\n|", start)
     end = doc.index("\n\n", table)
-    return start, end
-
-
-def _edit_table(doc: str, fn: Callable[[str], str]) -> str:
-    s, e = _table_span(doc)
-    return doc[:s] + fn(doc[s:e]) + doc[e:]
+    return doc[:start] + fn(doc[start:end]) + doc[end:]
 
 
 def _edit_row(doc: str, row_prefix: str, fn: Callable[[str], str]) -> str:
@@ -174,10 +168,9 @@ def _mint_stub(root: Path) -> None:
 
 # (name, mutation, expected exit code, substring expected in output or None)
 CASES: list[tuple[str, Mutation, int, str | None]] = [
-    ("baseline: committed files are consistent", lambda r: None, 0, None),
     (
         "KLT_VERSION bumped in klt-pin.sh only",
-        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
+        _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", KLT_NEWER)),
         1,
         "KLT_VERSION=",
     ),
@@ -189,9 +182,9 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt install spec stale in the doc table row",
-        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", "klayout-tools==0.7.0"))),
+        _mut_file(DOC_REL, lambda d: _edit_row(d, "| `klayout-tools` (`klt`) |", lambda ln: ln.replace(f"klayout-tools=={KLT_VER}", f"klayout-tools=={KLT_OLDER}"))),
         1,
-        "klayout-tools==0.7.0",
+        f"klayout-tools=={KLT_OLDER}",
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
@@ -232,12 +225,6 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "carriage return",
     ),
     (
-        "positive: inline comment after the closing quote is accepted",
-        _mut_file(KLT_PIN_REL, _inline_commented),
-        0,
-        None,
-    ),
-    (
         "klt-pin.sh assignment is indented",
         _mut_file(KLT_PIN_REL, lambda s: s.replace(f'KLT_VERSION="{KLT_VER}"', f'  KLT_VERSION="{KLT_VER}"')),
         2,
@@ -251,7 +238,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "klt-pin.sh declares KLT_VERSION twice (first ends inside a comment at EOF)",
-        _mut_file(KLT_PIN_REL, lambda s: _append(_inline_commented(s).rstrip("\n"), f'KLT_VERSION="{FAKE_VER}"\n')),
+        _mut_file(KLT_PIN_REL, lambda s: _append(_inline_commented(s).rstrip("\n"), f'KLT_VERSION="{KLT_NEWER}"\n')),
         2,
         "duplicate",
     ),
@@ -361,13 +348,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         None,
     ),
     (
-        "positive: consistent re-pin of klt updates only klt-pin.sh and docs/environment.md",
+        "positive: consistent re-pin of klt (with an inline comment) updates only klt-pin.sh and docs/environment.md",
         _both(
-            _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", FAKE_VER)),
-            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, FAKE_VER))),
+            _mut_file(KLT_PIN_REL, lambda s: _set_script(_inline_commented(s), "KLT_VERSION", KLT_NEWER)),
+            _mut_file(DOC_REL, lambda d: _edit_table(d, lambda t: t.replace(KLT_VER, KLT_NEWER))),
         ),
         0,
-        None,
+        f"ok: KLT_VERSION = {KLT_NEWER}",
     ),
     (
         "YOWASP_YOSYS_VERSION bumped in script only",
@@ -424,19 +411,16 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
         "Pinned versions",
     ),
     (
-        "positive: externally pinned row (T1 tier checklist) is exempt from the reverse check",
-        _mut_file(
-            DOC_REL,
-            lambda d: _edit_row(
-                d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{40}", "a" * 40, ln)
-            )
+        "positive: externally pinned row (T1 tier checklist) and rationale prose are exempt from the reverse check",
+        _both(
+            _mut_file(
+                DOC_REL,
+                lambda d: _edit_row(
+                    d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{64}", "a" * 64, ln)
+                ),
+            ),
+            _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
         ),
-        0,
-        None,
-    ),
-    (
-        "positive: rationale prose naming an old pin is out of scope",
-        _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
         0,
         None,
     ),

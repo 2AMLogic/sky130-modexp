@@ -172,6 +172,13 @@ class _LoadedRecord(NamedTuple):
     supersedes: list[str] | None
     supersedes_error: str | None
 
+    @property
+    def experiment(self) -> str:
+        """The experiment directory name (`<experiment>/records/<id>.md`),
+        which scopes supersedes targets and the freshness exemption. Taken
+        from the path, whatever the metadata says."""
+        return self.path.parent.parent.name
+
 
 def _load_record(path: Path) -> _LoadedRecord:
     text = path.read_text(encoding="utf-8")
@@ -291,7 +298,7 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
 def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> list[str]:
     errors = []
     path = record.path
-    experiment = path.parent.parent.name  # .../<experiment>/records/<id>.md
+    experiment = record.experiment
     stem = path.stem
 
     if not RECORD_ID_RE.match(stem):
@@ -390,7 +397,7 @@ def check_hash_freshness(
         return errors  # already reported by lint_record
     meta = record.meta
 
-    experiment = path.parent.parent.name  # .../<experiment>/records/<id>.md
+    experiment = record.experiment
     record_id = meta.get("record_id")
     if record_id in superseded_ids_by_experiment.get(experiment, set()):
         return errors  # frozen history, exempt from freshness
@@ -423,18 +430,26 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         failure = f"could not resolve base ref `{base_ref}`"
         merge_base = run_git("merge-base", base_ref, "HEAD")
         failure = "`git diff` failed"
-        diff = run_git(
-            "diff",
-            "--name-status",
-            # NUL-terminated, so `run_git`'s strip() cannot eat whitespace
-            # that belongs to the last pathname.
-            "-z",
-            "--diff-filter=a",  # lowercase excludes pure additions -- allowed
-            merge_base,
-            "HEAD",
-            "--",
-            "verification/records/",
-        )
+        # Not `run_git`: with `-z`, pathnames are raw bytes, which need not be
+        # UTF-8, and nothing may be stripped from the last one.
+        diff = subprocess.run(
+            [
+                "git",
+                "diff",
+                "--name-status",
+                "-z",
+                "--diff-filter=a",  # lowercase excludes pure additions -- allowed
+                merge_base,
+                "HEAD",
+                "--",
+                "verification/records/",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            check=True,
+            encoding="utf-8",
+            errors="backslashreplace",  # keeps the diagnostic printable
+        ).stdout
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
         msg = f"append-only check: {failure} ({detail})"
@@ -505,10 +520,11 @@ def main() -> int:
     all_ids_by_experiment: dict[str, set] = {}
     superseded_ids_by_experiment: dict[str, set[str]] = {}
     for record in records:
-        experiment = record.path.parent.parent.name
-        all_ids_by_experiment.setdefault(experiment, set()).add(record.path.stem)
+        all_ids_by_experiment.setdefault(record.experiment, set()).add(record.path.stem)
         if record.supersedes:
-            superseded_ids_by_experiment.setdefault(experiment, set()).update(record.supersedes)
+            superseded_ids_by_experiment.setdefault(record.experiment, set()).update(
+                record.supersedes
+            )
 
     # Created inside main() so every invocation -- including a second call
     # in one process -- hashes the tree it actually sees (issue #591).
