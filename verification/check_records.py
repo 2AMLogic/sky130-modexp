@@ -144,7 +144,9 @@ class LintError(Exception):
 
 def _tracked_record_files() -> list[Path]:
     out = run_git("ls-files", "--", "verification/records/**/records/*.md")
-    return sorted(REPO_ROOT / line for line in out.splitlines() if line.strip())
+    # An unmerged path is listed once per index stage; keep one of each.
+    paths = dict.fromkeys(out.splitlines())
+    return sorted(REPO_ROOT / line for line in paths if line.strip())
 
 
 def _extract_meta_block(text: str, path: Path) -> dict:
