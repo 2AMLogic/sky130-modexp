@@ -151,11 +151,12 @@ class EquivRunError(Exception):
 
 
 class Prepared(NamedTuple):
-    """One request, ready to run: the file `klt` is given, and the netlists
-    and liberties the summary reports for it."""
+    """One request, ready to run: the file `klt` is given, the document in
+    it, and the netlists and liberties the summary reports for it."""
 
     source: Path
     run_path: Path
+    request: dict
     inputs: dict
     path_liberty: bool
 
@@ -349,7 +350,7 @@ def prepare_request(
             {"path": p.name if work_dir is not None else display(p), "sha256": sha256_of(p)}
             for p in stage_liberties(staged, run_path, libs_ref, pdk)
         ]
-    return Prepared(request_path, run_path, inputs, path_liberty)
+    return Prepared(request_path, run_path, staged, inputs, path_liberty)
 
 
 def klt_equiv(klt: str, request_path: Path, env: dict) -> tuple[dict | None, int, str]:
@@ -529,7 +530,6 @@ def run_request(
     """Run one request (and its control, given the cell pair to swap).
     Returns (summary, failures)."""
     request_path = prepared.run_path
-    request = load_request(request_path)
     label = prepared.source.stem.removeprefix("request-")
     run: dict = {
         "request": display(prepared.source),
@@ -577,7 +577,7 @@ def run_request(
     if control:
         try:
             run["negative_control"], failure = run_negative_control(
-                klt, request, prepared, env, out_dir, label, control
+                klt, prepared.request, prepared, env, out_dir, label, control
             )
         except EquivRunError as exc:
             run["negative_control"], failure = None, f"negative control: {exc}"
