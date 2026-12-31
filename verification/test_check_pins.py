@@ -11,9 +11,11 @@ rows) do not trip it.
 Method: copy the *real* `scripts/klt-pin.sh`, `scripts/cocotb-pin.sh`,
 `scripts/setup-env.sh`, `docs/environment.md`, and `.github/workflows/ci.yml`
 into a temp fixture root, apply one mutation, and run the real checker as a
-subprocess with `--repo-root` pointing at the fixture -- exactly the entry
-point `npm run lint` uses. Starting from the real files means the baseline
-positive control is also a check of the committed repo.
+subprocess with `--repo-root` pointing at the fixture, so the checker reads
+only the fixture (`npm run lint` passes no `--repo-root` and uses the default
+root). The positive check of unchanged pins is the nested-copy run: the
+checker, copied into a fixture that is its own git repo and run with no
+`--repo-root`, must PASS on the unmutated copies of the committed files.
 
 Usage:
     python3 verification/test_check_pins.py
@@ -175,7 +177,6 @@ def _mint_stub(root: Path) -> None:
 
 # (name, mutation, expected exit code, substring expected in output or None)
 CASES: list[tuple[str, Mutation, int, str | None]] = [
-    ("baseline: committed files are consistent", lambda r: None, 0, None),
     (
         "KLT_VERSION bumped in klt-pin.sh only",
         _mut_file(KLT_PIN_REL, lambda s: _set_script(s, "KLT_VERSION", KLT_NEWER)),
