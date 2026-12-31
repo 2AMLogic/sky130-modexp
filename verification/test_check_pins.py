@@ -412,14 +412,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "positive: externally pinned row (T1 tier checklist) and rationale prose are exempt from the reverse check",
-        _both(
-            _mut_file(
-                DOC_REL,
-                lambda d: _edit_row(
-                    d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{64}", "a" * 64, ln)
-                ),
-            ),
-            _mut_file(DOC_REL, lambda d: d.replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1)),
+        _mut_file(
+            DOC_REL,
+            lambda d: _edit_row(
+                d, "| T1 tier checklist", lambda ln: re.sub(r"[0-9a-f]{64}", "a" * 64, ln)
+            ).replace("**Pin rationale", f"Old pin `{'b' * 40}`.\n\n**Pin rationale", 1),
         ),
         0,
         None,
