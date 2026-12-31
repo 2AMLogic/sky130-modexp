@@ -57,6 +57,13 @@ def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.Comple
     return subprocess.run(argv, capture_output=True, text=True)
 
 
+def write_manifest(root: Path, text: str) -> None:
+    """Write `text` as the manifest file the checker discovers under `root`."""
+    d = root / "manifests" / "artifacts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "t.manifest.json").write_text(text)
+
+
 def run_case(
     label: str,
     want_rc: int,
@@ -74,9 +81,7 @@ def run_case(
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         if manifest is not None or raw is not None:
-            d = root / "manifests" / "artifacts"
-            d.mkdir(parents=True)
-            (d / "t.manifest.json").write_text(raw if raw is not None else json.dumps(manifest))
+            write_manifest(root, raw if raw is not None else json.dumps(manifest))
         if tracked is not None:
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             for rel, data in tracked.items():
@@ -115,9 +120,7 @@ def run_base_case(
 
         if replacement is not None:
             path.write_bytes(replacement)
-        d = root / "manifests" / "artifacts"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "t.manifest.json").write_text(json.dumps(GOOD))
+        write_manifest(root, json.dumps(GOOD))
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "branch work"], check=True)
 
@@ -142,9 +145,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
-        d = root / "manifests" / "artifacts"
-        d.mkdir(parents=True)
-        (d / "t.manifest.json").write_text(json.dumps(GOOD))
+        write_manifest(root, json.dumps(GOOD))
         (root / "genuine.jsonl").write_bytes(BLOB)
         (root / "link.jsonl").symlink_to("untracked.jsonl")
         subprocess.run(git + ["add", "-A"], check=True)
