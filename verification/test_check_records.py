@@ -640,6 +640,61 @@ def case_new_record_is_a_pure_addition(repo: Path) -> None:
     _add_record(repo, "20260105-000000-abc1234", None, "fixture: add a new record")
 
 
+def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
+    """A modification, a rename and an addition in one diff: each violation
+    names its file exactly, including the trailing space on the last one the
+    filtered diff lists (PR #1457 review)."""
+    artifacts = repo / "verification" / "records" / "demo" / "artifacts"
+    artifacts.mkdir(parents=True)
+    (artifacts / "moved").write_text("moved\n", encoding="utf-8")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+    # The linter honours this setting; pin it so the rename case is exercised
+    # whatever the user's global config says.
+    _git(repo, "config", "diff.renames", "true")
+
+    (artifacts / "moved").rename(artifacts / "moved-to")
+    for name in ("result", "result "):
+        (artifacts / name).write_text("after\n", encoding="utf-8")
+    (artifacts / "z").write_text("new\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
+
+
+def case_edited_unusual_pathnames(repo: Path) -> None:
+    """Edits to artifacts whose names could collide or split once decoded and
+    printed: each gets its own one-line, ASCII diagnostic (PR #1457 reviews).
+
+    Both commits are built through the index, never the working tree: some
+    filesystems (macOS) refuse a non-UTF-8 filename."""
+    prefix = b"verification/records/demo/artifacts/"
+    names = (b"byte-\xff", b"byte-\\xff", b"end-\r", b"end-\n", "caf\u00e9".encode())
+
+    def commit(content: bytes, message: str) -> None:
+        blob = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repo,
+            input=content,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        subprocess.run(
+            ["git", "update-index", "-z", "--index-info"],
+            cwd=repo,
+            input=b"".join(b"100644 %s\t%s%s\0" % (blob, prefix, name) for name in names),
+            capture_output=True,
+            check=True,
+        )
+        _git(repo, "commit", "--quiet", "-m", message)
+
+    commit(b"before\n", "fixture: commit artifacts")
+    _git(repo, "update-ref", BASE_REF, "HEAD")
+    commit(b"after\n", "fixture: edit artifacts")
+
+
 CASES = [
     # (name, mutation, expected_exit, expected_substring(s), [base ref])
     # A tuple of substrings must all appear; the optional 5th element is the
@@ -683,6 +738,36 @@ CASES = [
         case_deleted_existing_record,
         1,
         "append-only violation",
+    ),
+    (
+        "mixed diff reports each violated path exactly (append-only)",
+        case_mixed_diff_keeps_pathname_whitespace,
+        1,
+        (
+            "`R100` on verification/records/demo/artifacts/moved, "
+            "verification/records/demo/artifacts/moved-to relative to",
+            "`M` on verification/records/demo/artifacts/result relative to",
+            "`M` on verification/records/demo/artifacts/result  relative to",
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "unusual pathnames are reported distinctly, one line each (append-only)",
+        case_edited_unusual_pathnames,
+        1,
+        (
+            *(
+                f'`M` on "verification/records/demo/artifacts/{quoted}" relative to'
+                for quoted in (
+                    r"byte-\377",
+                    r"byte-\\xff",
+                    r"end-\r",
+                    r"end-\n",
+                    r"caf\303\251",
+                )
+            ),
+            "FAIL: 5 record-lint error(s)",
+        ),
     ),
     (
         "superseded record is exempt from hash freshness",

@@ -430,9 +430,27 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
         failure = f"could not resolve base ref `{base_ref}`"
         merge_base = run_git("merge-base", base_ref, "HEAD")
         failure = "`git diff` failed"
-        diff = run_git(
-            "diff", "--name-status", merge_base, "HEAD", "--", "verification/records/"
-        )
+        # Not `run_git`: its `strip()` would eat a last pathname's trailing
+        # spaces. Git's own quoting keeps each path on one ASCII line and
+        # distinct names distinct (newlines, non-UTF-8 bytes, ...).
+        diff = subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.quotePath=true",
+                "diff",
+                "--name-status",
+                "--diff-filter=a",  # lowercase excludes pure additions -- allowed
+                merge_base,
+                "HEAD",
+                "--",
+                "verification/records/",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or str(exc)).strip()
         msg = f"append-only check: {failure} ({detail})"
@@ -443,13 +461,7 @@ def check_append_only(base_ref: str, require: bool) -> list[str]:
 
     errors = []
     for line in diff.splitlines():
-        if not line.strip():
-            continue
-        parts = line.split("\t")
-        status = parts[0]
-        if status.startswith("A"):
-            continue  # pure addition -- allowed
-        paths = parts[1:]
+        status, *paths = line.split("\t")
         errors.append(
             f"append-only violation: `{status}` on {', '.join(paths)} "
             f"relative to {base_ref} -- records/artifacts must only be added"
