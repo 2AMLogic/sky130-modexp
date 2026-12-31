@@ -39,7 +39,7 @@ no() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n       %s\n' "$1" "$2" >&2; }
 expect_helper() {
   local name="$1" want_rc="$2" want_out="$3" fn="$4"; shift 4
   local out rc
-  out="$(env -u DESIGN -u KLT "$@" bash -c '
+  out="$(env -u DESIGN -u KLT "$@" /bin/bash -c '
     set -uo pipefail
     . "$1"
     "$2"
@@ -106,19 +106,19 @@ echo "-- design_env_require_klt --"
 
 expect_helper "\$KLT wins over .venv/bin/klt and PATH" \
   0 "DESIGN= KLT=${R}/bin/klt-pinned" design_env_require_klt \
-  REPO_ROOT="${R}" KLT="${R}/bin/klt-pinned" PATH="${R}/bin:/usr/bin:/bin"
+  REPO_ROOT="${R}" KLT="${R}/bin/klt-pinned" PATH="${R}/bin"
 
 expect_helper ".venv/bin/klt wins over PATH when \$KLT is unset" \
   0 "DESIGN= KLT=${R}/.venv/bin/klt" design_env_require_klt \
-  REPO_ROOT="${R}" PATH="${R}/bin:/usr/bin:/bin"
+  REPO_ROOT="${R}" PATH="${R}/bin"
 
 expect_helper "PATH klt is the last resort" \
   0 "DESIGN= KLT=${R}/bin/klt" design_env_require_klt \
-  REPO_ROOT="${SANDBOX}/nodesign" PATH="${R}/bin:/usr/bin:/bin"
+  REPO_ROOT="${SANDBOX}/nodesign" PATH="${R}/bin"
 
 expect_helper "no klt anywhere is fatal with exit 1" \
   1 "" design_env_require_klt \
-  REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin"
+  REPO_ROOT="${SANDBOX}/nodesign" PATH="${SANDBOX}/nodesign/rtl"
 
 echo "-- the runners agree (the drift issue #337 found) --"
 
