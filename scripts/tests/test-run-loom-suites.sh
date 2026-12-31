@@ -62,10 +62,10 @@ mkdir -p "$SANDBOX/suites" "$SANDBOX/.loom/scripts/tests"
 UPSTREAM_MANIFEST=.loom/scripts/tests/ci-excluded.txt
 
 make_suite() { # <suffix> <exit-code>
-    local suffix=$1 rc=$2 name="test-$1.sh"
+    local rc=$2 name="test-$1.sh"
     cat >"$SANDBOX/suites/$name" <<EOF
 echo "output of $name"
-touch "\$MARKER_DIR/ran-$suffix"
+touch "\$MARKER_DIR/ran-$1"
 exit $rc
 EOF
 }
