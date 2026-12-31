@@ -176,11 +176,9 @@ fi
 # can set to point at the image's bundled sky130hd platform data. `docker
 # run -e VAR` with VAR unset in the calling shell is a harmless no-op, not
 # an error.
-ENV_ARGS=(-e PLATFORM_DIR -e PDK_ROOT)
-
 exec docker run --rm --platform linux/amd64 \
   "${VOLUME_ARGS[@]}" \
   -w "${MOUNT_DIR}" \
-  "${ENV_ARGS[@]}" \
+  -e PLATFORM_DIR -e PDK_ROOT \
   "${IMAGE_REF}" \
   bash -lc 'source /OpenROAD-flow-scripts/env.sh >/dev/null 2>&1 && exec openroad "$@"' bash "$@"
