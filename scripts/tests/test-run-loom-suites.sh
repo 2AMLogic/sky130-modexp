@@ -27,8 +27,9 @@
 #   C. skip classification by the upstream manifest, with and without
 #      --manifest-prefix, including that a prefix confines matching
 #   D. skip classification by the repo-owned consumer supplement (#185)
-#   E. reasons printed verbatim, including `#NNNN` in the reason text, and the
-#      `<no reason given>` fallback
+#   E. reasons printed verbatim, including `#NNNN` in the reason text (asserted
+#      as part of the C and D skip messages), and the `<no reason given>`
+#      fallback
 #   F. the four fail-closed exits a green build can never exercise: either
 #      manifest missing, the glob matching nothing, and every suite skipped
 #   G. argument validation
@@ -193,14 +194,14 @@ EOF
 # ---------------------------------------------------------------------------
 echo "(C) skip classification via the upstream exclusion manifest"
 # ---------------------------------------------------------------------------
-# This one unprefixed run also serves D, E and G's real-run comparison, so its
+# This one unprefixed run also serves D and G's real-run comparison, so its
 # transcript is saved under its own name.
 fresh_markers unprefixed
 unprefixed_out=$(run_runner)
 rc=$?
 assert_eq "(a) exit 1 (test-b still fails) with skips applied" "1" "$rc"
 assert_contains "(b) bare-basename entry skips the suite" \
-    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh --" "$unprefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh -- "'Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$unprefixed_out"
 assert_eq "(c) a skipped suite is NOT executed, by either manifest" \
     "ran-a ran-b " "$(marker_list)"
 assert_contains "(d) summary counts 2 ran / 3 skipped" \
@@ -209,13 +210,13 @@ assert_contains "(e) skip-note is rendered in the trailing list" \
     "  not run (daemon-backed or consumer carve-out, see #185): test-c.sh" "$unprefixed_out"
 
 echo "(C2) --manifest-prefix confines which manifest entries can match"
-# One prefixed run serves C2, E(c) and E2. Its no-reason entry for E2 skips
+# One prefixed run serves C2 and E. Its no-reason entry for E2 skips
 # test-b, which the unprefixed run ignores.
 # The prefix is literal: decoding its backslash escape would read `v/s/`.
 fresh_markers prefixed
 prefixed_out=$(run_runner --manifest-prefix 'v\057s/')
 assert_contains "(a) a prefixed entry skips by basename" \
-    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-a.sh --" "$prefixed_out"
+    "SKIPPED (listed in $UPSTREAM_MANIFEST): test-a.sh -- Prefixed entry, reason mentions #4455 and #185." "$prefixed_out"
 assert_not_contains "(b) a bare-basename entry does NOT match under a prefix" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-c.sh" "$prefixed_out"
 assert_not_contains "(c) an entry under a different prefix does NOT match" \
@@ -226,21 +227,13 @@ assert_eq "(d) the unprefixed suite therefore runs" "ran-c " "$(marker_list)"
 echo "(D) skip classification via the repo-owned consumer supplement (#185)"
 # ---------------------------------------------------------------------------
 assert_contains "(a) consumer-skips entry skips the suite, naming that file" \
-    "SKIPPED (listed in consumer.txt): test-d.sh --" "$unprefixed_out"
+    "SKIPPED (listed in consumer.txt): test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it." "$unprefixed_out"
 assert_contains "(b) a backslash basename is looked up literally, with its exact reason" \
     'SKIPPED (listed in consumer.txt): test-\057.sh -- Literal basename reason (#1470).' "$unprefixed_out"
 
 # ---------------------------------------------------------------------------
-echo "(E) reasons are printed verbatim from the manifest"
+echo "(E) an entry with no reason falls back to <no reason given>"
 # ---------------------------------------------------------------------------
-assert_contains "(a) upstream reason kept verbatim, including its #NNNN" \
-    'test-c.sh -- Needs a built loom-daemon; wired in the "Native Port Suites" job (#7952).' "$unprefixed_out"
-assert_contains "(b) consumer reason kept verbatim, including its #NNNN" \
-    'test-d.sh -- Consumer hook/suite version skew (#185); retire when a resync fixes it.' "$unprefixed_out"
-assert_contains "(c) a prefixed reason with two #NNNN survives comment-stripping" \
-    'test-a.sh -- Prefixed entry, reason mentions #4455 and #185.' "$prefixed_out"
-
-echo "(E2) an entry with no reason falls back to <no reason given>"
 assert_contains "(a) <no reason given> placeholder" \
     "SKIPPED (listed in $UPSTREAM_MANIFEST): test-b.sh -- <no reason given>" "$prefixed_out"
 
