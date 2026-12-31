@@ -96,25 +96,25 @@ def run_case(
 def run_base_case(
     label: str,
     want_rc: int,
-    *,
-    base: dict[str, bytes],
-    after: dict[str, bytes] | None = None,
+    rel: str,
+    base: bytes,
+    replacement: bytes | None = None,
 ) -> None:
-    """Commit `base`, commit `after` + the `GOOD` manifest on top (so `HEAD^` is
-    the base), then run the checker with `--base-ref HEAD^`."""
+    """Commit `base` at `rel`, then commit the `GOOD` manifest on top (so `HEAD^`
+    is the base), with `rel` overwritten by `replacement` if given, and run the
+    checker with `--base-ref HEAD^`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-        for rel, data in base.items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_bytes(data)
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base)
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + IDENTITY + ["commit", "-qm", "base"], check=True)
 
-        for rel, data in (after or {}).items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).write_bytes(data)
+        if replacement is not None:
+            path.write_bytes(replacement)
         d = root / "manifests" / "artifacts"
         d.mkdir(parents=True, exist_ok=True)
         (d / "t.manifest.json").write_text(json.dumps(GOOD))
@@ -213,13 +213,15 @@ def main() -> int:
     run_base_case(
         "legacy blob unchanged at base, manifest added after",
         0,
-        base={legacy: BLOB},
+        legacy,
+        BLOB,
     )
     run_base_case(
         "tracked file modified after the base to match an entry",
         1,
-        base={"drifts.jsonl": b"something else entirely\n"},
-        after={"drifts.jsonl": BLOB},
+        "drifts.jsonl",
+        b"something else entirely\n",
+        BLOB,
     )
     run_case(
         "unresolvable base ref, no colliding file",
