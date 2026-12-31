@@ -863,8 +863,8 @@ mv "${PIN_SB}/scripts/pin-env.sh.away" "${PIN_SB}/scripts/pin-env.sh"
 echo "-- setup-env.sh launcher selection --"
 
 # The probe's exit status picks the interpreter: Python 3.6 through 3.13
-# (issue #1274). PATH holds only the case's launcher stubs and `dirname`, so no
-# host interpreter can be picked up. Each stub runs the probe it is handed on
+# (issue #1274). PATH holds only the case's launcher stubs and a shared directory
+# containing just `dirname`, so no host interpreter can be picked up. Each stub runs the probe it is handed on
 # the real python3 with sys.version_info replaced by the stub's own version, so
 # the verdict is setup-env.sh's version decision, not the stub's. `-m venv` is
 # the first provisioning step (pip follows it): the stub records it and fails,
@@ -885,6 +885,9 @@ REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
 mkdir -p "${LAUNCH_SB}/scripts"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
   "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${LAUNCH_SB}/scripts/"
+LAUNCH_TOOLS="${LAUNCH_SB}/tools"
+mkdir "${LAUNCH_TOOLS}"
+ln -s "$(command -v dirname)" "${LAUNCH_TOOLS}/dirname"
 launcher_stub() { # $1 = path, $2 = version it reports (major.minor), or `broken` for a probe that always fails
   local probe
   if [ "$2" = broken ]; then
@@ -912,12 +915,11 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
   local label="$1" want="$2" bin spec out rc venv_calls picked_version="" good=0
   shift 2
   bin="$(mktemp -d "${LAUNCH_SB}/bin.XXXXXX")" || exit 1
-  ln -s "$(command -v dirname)" "${bin}/dirname"
   for spec in "$@"; do
     launcher_stub "${bin}/${spec%%=*}" "${spec#*=}"
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
-  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}" HOME="${LAUNCH_SB}" \
+  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${LAUNCH_SB}" \
     LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${LAUNCH_SB}/.venv" \
     "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
   venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
