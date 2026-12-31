@@ -756,9 +756,9 @@ def case_caller_labels(fx: Fixture) -> None:
           (fx.out / "fsm.map").read_text(encoding="utf-8") == STUB_MAP)
 
 
-def _sites(path: Path, sites: object) -> str:
+def _sites(path: Path, sites: object) -> Path:
     path.write_text(json.dumps({"sites": sites}), encoding="utf-8")
-    return str(path)
+    return path
 
 
 def case_caller_control_sites(fx: Fixture) -> None:
@@ -768,7 +768,7 @@ def case_caller_control_sites(fx: Fixture) -> None:
                     "find": GATE_FIND, "replace": GATE_REPLACE}])
     rc, _, err = fx.run(
         "--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib),
-        "--negative-control", "--control-sites", path, STUB_PDK_FORBIDDEN="1")
+        "--negative-control", "--control-sites", str(path), STUB_PDK_FORBIDDEN="1")
     check("27 control sites: exit 0", rc == 0, f"rc={rc} err={err!r}")
     summary = read_run_summary(fx.out)
     check("27 control sites: replace the gate-* controls",
@@ -781,7 +781,7 @@ def case_caller_control_sites(fx: Fixture) -> None:
           == GATE_AS_BUILT.replace(GATE_FIND, GATE_REPLACE)
           and mine["gate"] == {"path": str(second), "sha256": _sha(second)}, repr(mine))
     check("27 control sites: the file's hash recorded",
-          summary["control_sites"]["sha256"] == _sha(Path(path)))
+          summary["control_sites"]["sha256"] == _sha(path))
 
 
 def case_unbuildable_controls(fx: Fixture) -> None:
@@ -817,7 +817,7 @@ def case_refused_inputs(fx: Fixture) -> None:
         ([{**good, "find": ""}], "non-empty strings"),
     ):
         path = fx.root / f"sites{len(bad)}.json"
-        bad.append((("--negative-control", "--control-sites", _sites(path, sites)), word))
+        bad.append((("--negative-control", "--control-sites", str(_sites(path, sites))), word))
     for flags, word in bad:
         rc, _, err = fx.run(*flags)
         check(f"29 refused ({word}): non-zero, names it, no traceback",
