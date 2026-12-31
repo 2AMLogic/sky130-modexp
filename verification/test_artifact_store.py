@@ -42,7 +42,7 @@ STUB = '''#!/usr/bin/env python3
 import hashlib, json, os, sys
 mode = os.environ.get("STUB_MODE", "ok")
 a = sys.argv[1:]
-if a[:3] != ["artifact", "put", "--help"] and a[:2] != ["artifact", "put"]:
+if a[:2] != ["artifact", "put"]:
     sys.exit(2)
 if a[2] == "--help":
     sys.exit(2 if mode == "noput" else 0)
