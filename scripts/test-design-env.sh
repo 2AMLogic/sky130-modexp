@@ -86,10 +86,10 @@ expect_helper "one rtl/*.v resolves DESIGN to its stem" \
   0 "DESIGN=widget KLT=" design_env_require_design \
   REPO_ROOT="${R}"
 
-mkdir -p "${SANDBOX}/empty/rtl"
+mkdir -p "${SANDBOX}/nodesign/rtl"
 expect_helper "zero rtl/*.v is fatal with exit 2" \
   2 "" design_env_require_design \
-  REPO_ROOT="${SANDBOX}/empty"
+  REPO_ROOT="${SANDBOX}/nodesign"
 
 mkdir -p "${SANDBOX}/several/rtl"
 : > "${SANDBOX}/several/rtl/a.v"; : > "${SANDBOX}/several/rtl/b.v"
@@ -130,7 +130,7 @@ runners=(
   flow/run-corner-sweep.sh
   verification/gate-level/run-gate-level-sim.sh
 )
-mkdir -p "${SANDBOX}/nodesign/rtl" "${SANDBOX}/nodesign/scripts"
+mkdir -p "${SANDBOX}/nodesign/scripts"
 cp "${HELPER}" "${SANDBOX}/nodesign/scripts/design-env.sh"
 for runner in "${runners[@]}"; do
   env -u DESIGN -u KLT REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin" \
