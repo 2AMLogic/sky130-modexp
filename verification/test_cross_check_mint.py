@@ -33,6 +33,7 @@ import cross_check  # noqa: E402
 from _check import check, expected_sha256, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB  # noqa: E402
+from test_check_artifact_manifests import run_checker  # noqa: E402
 
 # A `klt` that *simulates*: a passing `functional-verification` (writes
 # exactly $CROSS_CHECK_CASES matching vectors to $CROSS_CHECK_TRANSCRIPT and
@@ -1259,18 +1260,6 @@ def test_cli_rejects_repeated_widths() -> None:
               names == expected, f"{len(stored)} manifest(s), names {names}")
 
 
-MANIFEST_CHECKER = SCRIPT_DIR / "check_artifact_manifests.py"
-
-
-def _check_manifests(root: Path) -> subprocess.CompletedProcess:
-    """The real manifest checker (`npm run lint:checks` runs it) over the
-    checkout at `root`."""
-    return subprocess.run(
-        [sys.executable, str(MANIFEST_CHECKER), "--repo-root", str(root)],
-        capture_output=True, text=True,
-    )
-
-
 def test_cli_refuses_a_rejected_manifest() -> None:
     """The mint writer runs the repository's manifest check before the
     manifest reaches the checkout (issue #755). Before it did, a manifest
@@ -1314,7 +1303,7 @@ def test_cli_refuses_a_rejected_manifest() -> None:
         check("accepted manifest: passes and mints one record and one manifest",
               proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
               (proc.stdout + proc.stderr)[-400:])
-        verified = _check_manifests(root)
+        verified = run_checker(root)
         check("accepted manifest: the real checker passes over the mint",
               verified.returncode == 0 and "check_artifact_manifests: OK" in verified.stdout,
               (verified.stdout + verified.stderr)[-400:])
