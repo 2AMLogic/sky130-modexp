@@ -41,7 +41,8 @@ as committed, so they do not launch the checker again:
 6. an indented `KLT_VERSION` fails naming the non-canonical line, without a
    traceback, before an archive;
 7. a missing `scripts/klt-pin.sh` fails naming the file, without a
-   traceback, before an archive;
+   traceback, before an archive, and one with a missing or an empty
+   `KLT_VERSION` fails naming the pin, before an archive;
 8. a host deck at another open_pdks revision fails naming both revisions,
    before an archive;
 9. a bumped `KLT_VERSION` moves the worker's `--pip` argument.
@@ -142,7 +143,7 @@ from unittest.mock import patch
 
 from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
-from check_pins import ParseError, parse_pin_block, read_pin_file
+from check_pins import ParseError, read_pin
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -238,10 +239,7 @@ def _pin(name: str, rel: Path) -> str:
     """The committed pin, read with the lint's own readers so an indented or
     commented assignment the lint accepts is a fixture this test can build."""
     try:
-        if rel == KLT_PIN_REL:
-            value = read_pin_file(REPO_ROOT, rel, name)
-        else:
-            value = parse_pin_block((REPO_ROOT / rel).read_text(encoding="utf-8")).get(name)
+        value = read_pin(REPO_ROOT, rel, name)
     except ParseError as exc:
         raise RuntimeError(f"{exc}; self-test fixture cannot be built") from exc
     if not value:
@@ -349,6 +347,20 @@ CASES = [
         False,
         f"{KLT_PIN_REL}: unexpected or non-canonical line",
         _edit(KLT_PIN_REL, _indent("KLT_VERSION")),
+        lints=False,
+    ),
+    Case(
+        "a missing KLT_VERSION fails before an archive",
+        False,
+        f"no KLT_VERSION pin in {KLT_PIN_REL}",
+        _edit(KLT_PIN_REL, lambda s: re.sub(_line("KLT_VERSION"), "", s, count=1, flags=re.MULTILINE)),
+        lints=False,
+    ),
+    Case(
+        "an empty KLT_VERSION fails before an archive",
+        False,
+        f"{KLT_PIN_REL}: pin KLT_VERSION is empty",
+        _edit(KLT_PIN_REL, _empty("KLT_VERSION")),
         lints=False,
     ),
     Case(

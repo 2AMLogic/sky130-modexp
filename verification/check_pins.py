@@ -169,6 +169,16 @@ def read_pin_file(root: Path, rel: Path, name: str) -> str | None:
     return parse_pin_file((root / rel).read_bytes().decode("utf-8"), rel, name)
 
 
+def read_pin(root: Path, rel: Path, name: str) -> str | None:
+    """The raw `name` value at `root / rel`, by the reader `rel`'s format takes.
+
+    A file in `SHARED_PINS` goes to `read_pin_file()`; any other is read for
+    its pinned-versions block. Errors propagate: the caller words them."""
+    if rel in SHARED_PINS:
+        return read_pin_file(root, rel, name)
+    return parse_pin_block((root / rel).read_bytes().decode("utf-8")).get(name)
+
+
 def parse_pin_block(text: str) -> dict[str, str]:
     lines = iter(text.splitlines())
     if not any(PIN_BLOCK_START.match(ln) for ln in lines):
