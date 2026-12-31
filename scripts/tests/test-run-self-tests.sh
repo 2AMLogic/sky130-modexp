@@ -191,7 +191,7 @@ assert_eq "(ak) a syntactically broken file is run, so the step fails: exit 1" 1
 # The last line whole: naming the file is not enough, since the unclassified
 # failure names it too and also exits 1.
 assert_eq "(al) ...reported as the child's own failure" \
-    "FAIL: verification/test_bbb_broken.py exited 1" "$(printf '%s\n' "$out" | tail -n 1)"
+    "FAIL: verification/test_bbb_broken.py exited 1" "${out##*$'\n'}"
 
 # ---------------------------------------------------------------------------
 echo "(D) a tracked test_*.py that is neither a self-test nor a cocotb module, every shape of it named in one pass"
