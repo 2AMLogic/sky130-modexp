@@ -305,6 +305,9 @@ class Case:
     # The message of the error document the stub answers `pdk find` with
     # (exit 1, nothing on stdout); empty for a stub that resolves the deck.
     find_error: str = ""
+    # For a case whose staging directory needs shell quoting: what its name
+    # carries, and the name. Its printed command is then held to the arguments.
+    quoted_dir: tuple[str, str] | None = None
 
 
 CASES = [
@@ -315,6 +318,7 @@ CASES = [
         f'--pip "klayout-tools=={KLT_VER}"',
         _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
         lints=True,
+        quoted_dir=("a space", "corner run"),
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
@@ -392,24 +396,28 @@ CASES = [
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-abs",
+        quoted_dir=("a single quote and a $", "corner 'run' $HOME"),
     ),
     Case(
         "a bare $KLT found through a $PATH entry with a symlink and `..` launches the file the OS resolves",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-bare",
+        quoted_dir=("a newline", "corner\nrun"),
     ),
     Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="venv",
+        quoted_dir=("a backslash before a newline", "corner\\\nrun"),
     ),
     Case(
         "an unset $KLT stages through the klt on $PATH when the checkout .venv's lacks its execute bit",
         True,
         f'--pip "klayout-tools=={KLT_VER}"',
         klt="path",
+        quoted_dir=("a carriage return", "corner\rrun"),
     ),
     Case(
         "an unset $KLT beside a checkout .venv klt without its execute bit and no klt on $PATH fails before an archive",
@@ -646,15 +654,6 @@ def payload_of(archive: Path | None) -> dict[str, bytes]:
 # for the submitter, and the arguments the stand-in is handed are compared
 # to the ones the stager owes it.
 
-# Directories the command must quote its two paths for, by what they carry.
-QUOTED_DIRS = {
-    "a space": "corner run",
-    "a single quote and a $": "corner 'run' $HOME",
-    "a newline": "corner\nrun",
-    "a backslash before a newline": "corner\\\nrun",
-    "a carriage return": "corner\rrun",
-}
-
 # What the sealed directory holds besides the stand-in: a `$PATH` that
 # names no existing directory, a `$HOME` inside the directory, and the
 # record the stand-in appends to. Bash itself is launched by the path this
@@ -814,15 +813,6 @@ def plain_base() -> Iterator[Path]:
 def main() -> int:
     committed, indented = CASES[0], CASES[1]
     klt_labels = {case.klt: case.label for case in CASES}
-    # The successful cases that stage into a directory needing quoting, each
-    # with one of `QUOTED_DIRS`: what it carries, and its name.
-    quoted = dict(
-        zip(
-            (indented.label, *(klt_labels[klt] for klt in ("symlink-abs", "symlink-bare", "venv", "path"))),
-            QUOTED_DIRS.items(),
-            strict=True,
-        )
-    )
     results: dict[str, Staged] = {}
     with (
         tempfile.TemporaryDirectory(prefix="par-corners-stage-") as tmp,
@@ -836,8 +826,8 @@ def main() -> int:
             # so the text Bash runs carries no shell character the fixture did
             # not put there itself, whatever `TMPDIR` is named.
             stage_dir = plain_root / f"case-{number}"
-            if case.label in quoted:
-                stage_dir /= quoted[case.label][1]
+            if case.quoted_dir:
+                stage_dir /= case.quoted_dir[1]
             staged = stage(Path(tmp) / f"case-{number}", case, pdk, stage_dir)
             results[case.label] = staged
             problems = []
@@ -938,12 +928,13 @@ def main() -> int:
             Path(tmp),
             plain=True,
         )
-        for label, (carries, _) in quoted.items():
-            check_submit_command(
-                f"the submit command for a staging directory with {carries} hands the submitter its arguments",
-                results[label],
-                Path(tmp),
-            )
+        for case in CASES:
+            if case.quoted_dir:
+                check_submit_command(
+                    f"the submit command for a staging directory with {case.quoted_dir[0]} hands the submitter its arguments",
+                    results[case.label],
+                    Path(tmp),
+                )
         # The check is shown able to fail, on hand-written commands built
         # from the arguments owed for a directory that is only named, never
         # created: no stager runs for it. Spelled another way, on one line,
