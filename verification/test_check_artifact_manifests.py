@@ -13,10 +13,11 @@ which exits 1 too.
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
 A blob already present *unchanged* at the base does not collide; one
-modified or copied to a new path after the base still does. A newly added
-file is covered by `run_symlink_case` with `HEAD^` as the base; its fallback
-run shows that an unresolvable base ref checks every tracked file, including a
-blob unchanged since the base.
+modified to match after the base does. A newly added file is covered by
+`run_symlink_case` with `HEAD^` as the base: it has the same bytes as a file in
+the base commit, so this also rejects a copy of legacy bytes to a new path. Its
+fallback run shows that an unresolvable base ref checks every tracked file,
+including a blob unchanged since the base.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -129,9 +130,9 @@ def run_base_case(
 
 def run_symlink_case(label: str, *, base_ref: str) -> None:
     """A tracked symlink to matching but untracked bytes, beside two tracked
-    regular matches, one added after the base and one unchanged since it. A
-    `HEAD^` base reports only the added file; any other ref must fall back and
-    report both regular files. The symlink is never reported."""
+    regular matches, one unchanged since the base and a copy of its bytes added
+    after it. A `HEAD^` base reports only the added copy; any other ref must
+    fall back and report both regular files. The symlink is never reported."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
@@ -212,12 +213,6 @@ def main() -> int:
         "legacy blob unchanged at base, manifest added after",
         0,
         base={legacy: BLOB},
-    )
-    run_base_case(
-        "legacy blob copied to a new path after the base",
-        1,
-        base={legacy: BLOB},
-        after={"copy.jsonl": BLOB},
     )
     run_base_case(
         "tracked file modified after the base to match an entry",
