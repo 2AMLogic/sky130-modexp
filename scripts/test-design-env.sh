@@ -111,14 +111,13 @@ expect_helper ".venv/bin/klt wins over PATH when \$KLT is unset" \
   0 "DESIGN= KLT=${R}/.venv/bin/klt" design_env_require_klt \
   REPO_ROOT="${R}" PATH="${R}/bin:/usr/bin:/bin"
 
-mv "${R}/.venv/bin/klt" "${R}/.venv/bin/klt.disabled"
 expect_helper "PATH klt is the last resort" \
   0 "DESIGN= KLT=${R}/bin/klt" design_env_require_klt \
-  REPO_ROOT="${R}" PATH="${R}/bin:/usr/bin:/bin"
+  REPO_ROOT="${SANDBOX}/nodesign" PATH="${R}/bin:/usr/bin:/bin"
 
 expect_helper "no klt anywhere is fatal with exit 1" \
   1 "" design_env_require_klt \
-  REPO_ROOT="${R}" PATH="/usr/bin:/bin"
+  REPO_ROOT="${SANDBOX}/nodesign" PATH="/usr/bin:/bin"
 
 echo "-- the runners agree (the drift issue #337 found) --"
 
