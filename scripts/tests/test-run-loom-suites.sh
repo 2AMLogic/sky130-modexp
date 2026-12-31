@@ -38,8 +38,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
 
 # shellcheck source=runner-assertions.sh
 . "$SCRIPT_DIR/runner-assertions.sh" || {
@@ -47,7 +45,7 @@ RUNNER="$REPO_ROOT/scripts/run-loom-suites.sh"
     exit 1
 }
 
-require_executable_runner "$RUNNER"
+require_executable_runner run-loom-suites.sh
 
 create_tmproot
 
