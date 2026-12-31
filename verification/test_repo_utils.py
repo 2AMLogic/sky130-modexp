@@ -969,24 +969,20 @@ def case_run_klt_functional_verification() -> None:
                call["marker"] == "inherited", repr(call))
 
         # klt exits 3 on a *failing* regression with the envelope on stdout:
-        # a verdict, so it comes back as a result -- never as an error.
-        outcome, _ = invoke(stdout=failing, exit=3)
-        record("[fail] exit 3 with an envelope is a result, not KltInvocationError",
-               isinstance(outcome, tuple) and outcome[0]["status"] == "fail",
-               repr(outcome))
-
-        # The mutant leg's extra arguments follow the request, ahead of the
-        # output flags the helper itself appends; a given env is what the
-        # child runs under.
+        # a verdict, so it comes back as a result -- never as an error. The
+        # same call carries the mutant leg's extra arguments, which follow the
+        # request, ahead of the output flags the helper itself appends.
         outcome, call = invoke("--mutations", str(proposals_path), stdout=failing, exit=3)
         record("[extra] extra arguments follow the request path, ahead of --format json -o",
                call["argv"] == ["functional-verification", str(request_path),
                                 "--mutations", str(proposals_path),
                                 "--format", "json", "-o", str(run_dir)],
                repr(call["argv"]))
-        record("[extra] the envelope still comes back decoded",
+        record("[fail] exit 3 with an envelope is a result, not KltInvocationError",
                isinstance(outcome, tuple) and outcome[0]["status"] == "fail",
                repr(outcome))
+
+        # A given env is what the child runs under.
         outcome, call = invoke(env={"STUB_MARKER": "overlaid"})
         record("[env] a given env is what the child runs under",
                call["marker"] == "overlaid", repr(call))
