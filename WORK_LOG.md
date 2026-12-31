@@ -11,8 +11,73 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ## Entries
 
+### 2026-12-31
+
+- **PR #1556**: Drop unused fixture-text env overrides in the RTL equivalence self-test
+- **PR #1563**: test: stage the read and parse counter inputs together
+- **PR #1562**: Scope gate-level KLT test env overrides with mock.patch.dict
+- **PR #1558**: Share one utility directory across the setup-env launcher probes
+- **PR #1557**: Drop the redundant unrelated-file manifest fixture
+- **PR #1566**: test: reuse consumer-skip fixture for literal basename check
+- **PR #1564**: Share optional stub-log reads across OpenRCX and fleet self-tests
+- **PR #1559**: Mark unused stdout bindings in the two equivalence self-tests
+- **PR #1554**: Remove redundant direct supersedes checks from the minting self-test
+- **PR #1537**: test: compute Markdown slice bounds inside _edit_table
+- **PR #1539**: test: inline the CI installer test's expected pip line
+- **PR #1526**: Use one Git lookup in the Bash self-test harness
+- **PR #1538**: Use TemporaryDirectory for the fleet stager self-test's shell-safe scratch directory
+- **PR #1519**: test: inline the setup retry fixture's single-use pin reader
+- **PR #1527**: test: exercise KLT pin comment syntax during the version bump
+- **PR #1516**: test: inline the seven-character HEAD slice in the mint collision tests
+- **PR #1521**: test: reuse read_stub_calls for OpenRCX and fleet submitter argument logs
+- **PR #1522**: test: derive self-test fixture directories without spawning dirname
+- **PR #1529**: refactor: remove unused argv parameter from check_pins main
+- **PR #1523**: test: use a bare Git repository for the no-worktree fixture
+- **PR #1536**: scripts: use the suite suffix directly in the execution marker
+- **PR #1528**: test: exercise checklist and historical digest exemptions together
+- **PR #1515**: Use the nested checkout as the clean pin-lint case
+- **PR #1514**: test: build the missing-flag cases from one required-option list
+- **PR #1525**: Reuse grouped ports in the SPICE converter summary
+- **PR #1524**: test: put each quoted staging directory on its fleet self-test case
+- **PR #1520**: test: create stale fleet launchers at their lookup paths
+- **PR #1517**: test: drop duplicate clean-seed run from test_check_records.py
+- **PR #1518**: Inline the fixed Docker environment flags in the OpenROAD wrapper
+- **Issue #1541** (closed): Drop unused fixture-text environment overrides in the RTL equivalence self-test
+- **Issue #1552** (closed): Stage the read and parse counter inputs together
+- **Issue #1544** (closed): Scope both gate-level KLT test environment overrides with mock.patch.dict
+- **Issue #1542** (closed): Share one utility directory across the setup-env launcher probes
+- **Issue #1535** (closed): Drop the redundant unrelated-file manifest fixture
+- **Issue #1543** (closed): Reuse the consumer-skip fixture for the literal basename check
+- **Issue #1549** (closed): Share optional stub-log reads across OpenRCX and fleet self-tests
+- **Issue #1545** (closed): Mark unused stdout bindings in the two equivalence self-tests
+- **Issue #1540** (closed): Remove redundant direct supersedes checks from the minting self-test
+- **Issue #1532** (closed): Calculate the Markdown slice boundaries inside _edit_table
+- **Issue #1531** (closed): Inline the CI installer test’s expected pip line
+- **Issue #1509** (closed): Use one Git lookup in the Bash self-test harness
+- **Issue #1534** (closed): Use TemporaryDirectory for the fleet stager self-test's shell-safe scratch directory
+- **Issue #1500** (closed): Inline the setup retry fixture’s single-use pin reader
+- **Issue #1505** (closed): Exercise KLT pin comment syntax during the version bump
+- **Issue #1497** (closed): Inline the seven-character HEAD slice in the two mint collision tests
+- **Issue #1502** (closed): Reuse read_stub_calls for OpenRCX and fleet submitter argument logs
+- **Issue #1513** (closed): Derive self-test fixture directories without spawning dirname
+- **Issue #1510** (closed): Remove the unused argv parameter from the pin checker entry point
+- **Issue #1512** (closed): Use a bare Git repository for the no-worktree fixture
+- **Issue #1530** (closed): Use the suite suffix directly in the execution marker
+- **Issue #1503** (closed): Test the checklist and historical digest exemptions together
+- **Issue #1498** (closed): Use the nested checkout as the clean pin-lint case
+- **Issue #1495** (closed): Build the missing-flag test cases from one required-option list
+- **Issue #1506** (closed): Reuse grouped ports in the SPICE converter summary
+- **Issue #1507** (closed): Put each quoted staging directory on its fleet self-test case
+- **Issue #1508** (closed): Create stale fleet test launchers at their lookup paths
+- **Issue #1501** (closed): Drop the duplicate clean-seed run from test_check_records.py
+- **Issue #1493** (closed): Inline the fixed Docker environment flags in the OpenROAD wrapper
+
 ### 2026-12-30
 
+- **PR #1492**: test: init git only for artifact-manifest cases that reach the collision scan
+- **PR #1481**: test: compare complete execution marker lists in the suite-runner self-test
+- **Issue #860** (closed): Batch invalid artifact manifests in one CLI fixture
+- **Issue #1468** (closed): Compare complete execution marker lists in the Loom suite-runner self-test
 - **PR #1494**: test: use patch.object for sys.executable in klt resolver self-test
 - **PR #1488**: refactor: use a path-to-variable mapping for shared pin files
 - **PR #1478**: Share the two-argument shift across Loom suite runner options
