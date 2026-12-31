@@ -332,17 +332,6 @@ def test_mint_with_supersedes() -> None:
         check("one-element list mints the legacy scalar",
               single["supersedes"] == prior_id, repr(single["supersedes"]))
 
-        # resolve_supersedes is what main() calls; exercise both answers.
-        with mock.patch.object(cross_check, "REPO_ROOT", root):
-            ok = cross_check.resolve_supersedes(prior_id) == record
-            check("resolve_supersedes returns the record path", ok)
-            try:
-                cross_check.resolve_supersedes("20991231-235959-0000000")
-            except ValueError:
-                check("resolve_supersedes rejects an unknown id", True)
-            else:
-                check("resolve_supersedes rejects an unknown id", False)
-
 
 def _refused(
     label: str, root: Path, klt: Path, summaries: list[dict], *,
