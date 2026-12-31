@@ -85,7 +85,7 @@ import os
 import re
 import subprocess
 import sys
-from collections import OrderedDict, defaultdict
+from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -162,13 +162,13 @@ def logical_lines(text: str):
         yield " ".join(pending)
 
 
-def parse_subckt_headers(text: str) -> "OrderedDict[str, list[str]]":
+def parse_subckt_headers(text: str) -> "dict[str, list[str]]":
     """Return {name: [pins...]} for every `.SUBCKT` header block in a SPICE
     file, including the top-level one.
 
     `text` is already-read SPICE text. Pin names are run through `unescape()`,
     same as the net-name handling elsewhere in this file."""
-    headers: "OrderedDict[str, list[str]]" = OrderedDict()
+    headers: "dict[str, list[str]]" = {}
     for line in logical_lines(text):
         if not line.startswith(".SUBCKT "):
             continue
@@ -178,7 +178,7 @@ def parse_subckt_headers(text: str) -> "OrderedDict[str, list[str]]":
     return headers
 
 
-def parse_lef_macros(lef_path: str | Path, cell_types: Iterable[str]) -> "dict[str, OrderedDict[str, str]]":
+def parse_lef_macros(lef_path: str | Path, cell_types: Iterable[str]) -> "dict[str, dict[str, str]]":
     """Return {cell_type: {pin: 'INPUT'|'OUTPUT'|'INOUT'}} for `cell_types`
     found in a LEF's `MACRO ... END` blocks (declaration order preserved per
     macro). A cell type in `cell_types` with no matching `MACRO` is simply
@@ -186,14 +186,14 @@ def parse_lef_macros(lef_path: str | Path, cell_types: Iterable[str]) -> "dict[s
     requested type as fatal."""
     text = Path(lef_path).read_text()
     wanted = set(cell_types)
-    out: "dict[str, OrderedDict[str, str]]" = {}
+    out: "dict[str, dict[str, str]]" = {}
     macro_re = re.compile(r"^MACRO (\S+)$\n(.*?)^END \1$", re.MULTILINE | re.DOTALL)
     pin_re = re.compile(r"^\s*PIN (\S+)$\n(.*?)^\s*END \1$", re.MULTILINE | re.DOTALL)
     for macro in macro_re.finditer(text):
         name = macro.group(1)
         if name not in wanted:
             continue
-        dirs: "OrderedDict[str, str]" = OrderedDict()
+        dirs: "dict[str, str]" = {}
         for pin in pin_re.finditer(macro.group(2)):
             m = re.search(r"^\s*DIRECTION (\w+)", pin.group(2), re.MULTILINE)
             dirs[pin.group(1)] = m.group(1).upper() if m else "INPUT"
@@ -209,7 +209,7 @@ def parse_spice(path: Path, top_cell: str):
                       order, from the top block's `X` cards.
     * `subckt_pins`-- {cell_type: [pin, ...]} for every non-top `.SUBCKT`.
     """
-    instances: list[tuple[str, str, "OrderedDict[str, str]"]] = []
+    instances: list[tuple[str, str, "dict[str, str]"]] = []
 
     # Pass 1: every `.SUBCKT` header, so per-cell pin order
     # is known before the `X` cards that use it are bound (the top block
@@ -218,7 +218,7 @@ def parse_spice(path: Path, top_cell: str):
     text = path.read_text()
     all_headers = parse_subckt_headers(text)
     top_pins = all_headers.get(top_cell, [])
-    subckt_pins: "OrderedDict[str, list[str]]" = OrderedDict(
+    subckt_pins: "dict[str, list[str]]" = dict(
         (name, pins) for name, pins in all_headers.items() if name != top_cell
     )
 
@@ -251,7 +251,7 @@ def parse_spice(path: Path, top_cell: str):
                 f"{path}: instance {inst_name} ({cell_type}) has {len(nets)} "
                 f"positional nets but its `.SUBCKT` declares {len(pins)} pins"
             )
-        instances.append((inst_name, cell_type, OrderedDict(zip(pins, nets))))
+        instances.append((inst_name, cell_type, dict(zip(pins, nets))))
 
     return top_pins, instances, subckt_pins
 
@@ -325,7 +325,7 @@ class Conversion:
         self.instances = instances
         self.pin_dirs = pin_dirs
 
-        self.cell_types = OrderedDict()
+        self.cell_types = {}
         for _inst, cell_type, _ports in instances:
             self.cell_types[cell_type] = self.cell_types.get(cell_type, 0) + 1
 
@@ -422,7 +422,7 @@ class Conversion:
         """Return [(direction, name, msb_or_None, lsb_or_None), ...], scalars
         and buses, in a stable (declaration) order."""
         scalars: list[tuple[str, str]] = []
-        buses: "OrderedDict[str, list[int]]" = OrderedDict()
+        buses: "dict[str, list[int]]" = {}
         bus_dir: dict[str, str] = {}
         top_power_pin_set = set(self.top_power_pins)
         for pin in sorted(self.top_pins):
@@ -470,7 +470,7 @@ class Conversion:
         # second bit, not the intended single multi-bit net.
         top_power_pin_set = set(self.top_power_pins)
         declared_scalars: list[str] = []
-        declared_buses: "OrderedDict[str, list[int]]" = OrderedDict()
+        declared_buses: "dict[str, list[int]]" = {}
         for net in self.signal_nets:
             if net in port_names or net in top_power_pin_set:
                 continue
@@ -533,7 +533,7 @@ def check_against_report(conv: Conversion, report_path: Path) -> list[str]:
     errors: list[str] = []
 
     expected = {c["cell"]: c["instance_count"] for c in report.get("abstracted_cells", [])}
-    got = dict(conv.cell_types)
+    got = conv.cell_types
     if expected != got:
         for cell in sorted(set(expected) | set(got)):
             if expected.get(cell) != got.get(cell):
@@ -598,7 +598,7 @@ def main(argv=None) -> int:
     except ValueError as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return 1
-    used_types = OrderedDict((c, None) for _i, c, _p in instances)
+    used_types = dict.fromkeys(c for _i, c, _p in instances)
     pin_dirs = parse_lef_macros(args.lef, used_types)
     missing_macros = set(used_types) - set(pin_dirs)
     if missing_macros:
