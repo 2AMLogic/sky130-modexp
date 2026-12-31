@@ -879,13 +879,16 @@ echo "-- setup-env.sh launcher selection --"
 # it. REAL_PY is the interpreter itself, not
 # `command -v python3`: that can be a shim whose shebang needs tools the
 # stripped PATH does not have.
-LAUNCH_SB="${SANDBOX}/launcher\\tests repo"
+# The checkout staged here, with setup-env.sh and the files that travel with it,
+# also serves the two retry sections below. The launcher cases never create its
+# venv: their stubs exit on `-m venv`.
+SETUP_SB="${SANDBOX}/setup\\tests repo"
 LAUNCH_TRACE="launcher-stub-provision: "
 REAL_PY="$(python3 -c 'import sys; print(sys.executable)')"
-mkdir -p "${LAUNCH_SB}/scripts"
+mkdir -p "${SETUP_SB}/scripts"
 cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" \
-  "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${LAUNCH_SB}/scripts/"
-LAUNCH_TOOLS="${LAUNCH_SB}/tools"
+  "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${SETUP_SB}/scripts/"
+LAUNCH_TOOLS="${SETUP_SB}/tools"
 mkdir "${LAUNCH_TOOLS}"
 ln -s "$(command -v dirname)" "${LAUNCH_TOOLS}/dirname"
 launcher_stub() { # $1 = path, $2 = version it reports (major.minor), or `broken` for a probe that always fails
@@ -914,14 +917,14 @@ EOF
 check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: none), $3... = name=version stubs, the only interpreters on PATH
   local label="$1" want="$2" bin spec out rc venv_calls picked_version="" good=0
   shift 2
-  bin="$(mktemp -d "${LAUNCH_SB}/bin.XXXXXX")" || exit 1
+  bin="$(mktemp -d "${SETUP_SB}/bin.XXXXXX")" || exit 1
   for spec in "$@"; do
     launcher_stub "${bin}/${spec%%=*}" "${spec#*=}"
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
-  out="$(cd "${LAUNCH_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${LAUNCH_SB}" \
-    LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${LAUNCH_SB}/.venv" \
-    "${BASH}" "${LAUNCH_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
+  out="$(cd "${SETUP_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${SETUP_SB}" \
+    LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${SETUP_SB}/.venv" \
+    "${BASH}" "${SETUP_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
   venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
   if [ -z "${want}" ]; then
     [ -z "${venv_calls}" ] &&
@@ -961,8 +964,7 @@ echo "-- setup-env.sh pip retry hint --"
 # interpreter cannot stand in for the venv's, and its argument count, so the
 # requirements cannot arrive joined into one argument: the space-joined line it
 # prints would read the same either way.
-RETRY_SB="${SANDBOX}/retry\\path repo"
-RETRY_PY="${RETRY_SB}/.venv/bin/python3"
+RETRY_PY="${SETUP_SB}/.venv/bin/python3"
 # The five pins the fixtures below expect, read with the pin lint's own parser,
 # so an assignment the lint accepts (with an inline comment, say) reads here as
 # the same value. One value per line comes back, in the order named.
@@ -998,9 +1000,8 @@ PY
   IFS= read -r PINNED_PDK_REV
   IFS= read -r PINNED_PDK_FAMILY
 } <<< "${setup_pins}"
-mkdir -p "${RETRY_SB}/scripts" "${RETRY_SB}/.venv/bin" "${RETRY_SB}/stub-bin"
-cp "${REPO_ROOT}/scripts/setup-env.sh" "${REPO_ROOT}/scripts/pin-env.sh" "${RETRY_SB}/scripts/"
-cp "${PIN_SB}/stub-bin/python3" "${RETRY_SB}/stub-bin/"
+mkdir -p "${SETUP_SB}/.venv/bin" "${SETUP_SB}/stub-bin"
+cp "${PIN_SB}/stub-bin/python3" "${SETUP_SB}/stub-bin/"
 # The venv's interpreter: every invocation is transcribed and succeeds, except
 # a pip install naming the package in STUB_PIP_REFUSE, which exits 1. Each
 # setup run and each replay of its printed retry selects that package itself.
@@ -1024,8 +1025,8 @@ venv_python_calls() { # $1 = a setup-env.sh run's output; every invocation of th
     case "${line}" in "python3[${RETRY_PY}] "*) printf '%s\n' "${line}" ;; esac
   done <<< "$1"
 }
-capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the retry sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
-  RETRY_OUT="$(run_setup_env "${RETRY_SB}" "$@")"; RETRY_RC=$?
+capture_retry_run() { # $... = as for run_setup_env after the sandbox; runs setup-env.sh once in the shared sandbox, leaving its output in RETRY_OUT and its exit status in RETRY_RC
+  RETRY_OUT="$(run_setup_env "${SETUP_SB}" "$@")"; RETRY_RC=$?
 }
 printed_retry() { # $1 = literal text of the pointer line; prints the line RETRY_OUT shows right after its first occurrence
   awk -v marker="$1" 'hint { print; exit } index($0, marker) { hint = 1 }' <<< "${RETRY_OUT}"
@@ -1070,7 +1071,6 @@ check_retry_hint() { # $1 = case label, $2... = the refused install's exact requ
       "printed: ${retry_cmd:-<none>} | ran as (exit ${retry_rc}): ${retry_out:-<no output>}"
   fi
 }
-cp "${KLT_PIN_FILE}" "${COCOTB_PIN_FILE}" "${RETRY_SB}/scripts/"
 klt_reqs=("klayout-tools==${PINNED_KLT_VER}" "cocotb==${PINNED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}")
 capture_pip_run klayout-tools
 check_venv_python_calls "pinned releases" \
@@ -1093,8 +1093,8 @@ check_venv_python_calls "pinned Yosys wheel" \
   "$(venv_python_call -m pip install --quiet "${klt_reqs[@]}")" \
   "$(venv_python_call -m pip install --quiet "${yowasp_reqs[@]}")"
 check_retry_hint "pinned Yosys wheel, xpg_echo on" "${yowasp_reqs[@]}"
-printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${RETRY_SB}/scripts/klt-pin.sh"
-printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${RETRY_SB}/scripts/cocotb-pin.sh"
+printf 'KLT_VERSION="%s"\n' "${BUMPED_KLT_VER}" > "${SETUP_SB}/scripts/klt-pin.sh"
+printf 'COCOTB_VERSION="%s"\n' "${BUMPED_COCOTB_VER}" > "${SETUP_SB}/scripts/cocotb-pin.sh"
 capture_pip_run klayout-tools
 check_retry_hint "both pin files bumped" \
   "klayout-tools==${BUMPED_KLT_VER}" "cocotb==${BUMPED_COCOTB_VER}" "ciel==${PINNED_CIEL_VER}"
@@ -1102,8 +1102,8 @@ check_retry_hint "both pin files bumped" \
 echo "-- setup-env.sh PDK fetch and its retry hint --"
 
 # The PDK stage's manual retry has to be the fetch that failed: the same
-# executable and the same arguments, word for word (issue #1017). The retry
-# sandbox is reused, so the venv and the default PDK root (under HOME) both
+# executable and the same arguments, word for word (issue #1017). The same
+# checkout is reused, so the venv and the default PDK root (under HOME) both
 # carry its space and backslash. Every install now succeeds, and the stub
 # answers the Yosys identity probe with the pinned digest, so setup-env.sh
 # reaches the fetch. The ciel stub records its argv, one word per line.
@@ -1116,8 +1116,8 @@ if [ "\${1:-}" = "-" ]; then
 fi
 exit 0
 EOF
-printf '#!/bin/sh\necho "Yosys stub"\n' > "${RETRY_SB}/.venv/bin/yowasp-yosys"
-chmod +x "${RETRY_PY}" "${RETRY_SB}/.venv/bin/yowasp-yosys"
+printf '#!/bin/sh\necho "Yosys stub"\n' > "${SETUP_SB}/.venv/bin/yowasp-yosys"
+chmod +x "${RETRY_PY}" "${SETUP_SB}/.venv/bin/yowasp-yosys"
 ciel_stub() { # $1 = exit status, $2... = shell commands run before exiting
   local rc="$1"; shift
   {
@@ -1125,11 +1125,11 @@ ciel_stub() { # $1 = exit status, $2... = shell commands run before exiting
     printf '{ printf "%%s\\n" "$0" "$@"; } > "%s"\n' "${CIEL_LOG}"
     printf '%s\n' "$@"
     printf 'exit %s\n' "${rc}"
-  } > "${RETRY_SB}/.venv/bin/ciel"
-  chmod +x "${RETRY_SB}/.venv/bin/ciel"
+  } > "${SETUP_SB}/.venv/bin/ciel"
+  chmod +x "${SETUP_SB}/.venv/bin/ciel"
 }
-want_ciel_argv="$(printf '%s\n' "${RETRY_SB}/.venv/bin/ciel" enable \
-  --pdk-root "${RETRY_SB}/.ciel" --pdk-family "${PINNED_PDK_FAMILY}" \
+want_ciel_argv="$(printf '%s\n' "${SETUP_SB}/.venv/bin/ciel" enable \
+  --pdk-root "${SETUP_SB}/.ciel" --pdk-family "${PINNED_PDK_FAMILY}" \
   -l sky130_fd_pr -l sky130_fd_sc_hd "${PINNED_PDK_REV}")"
 
 ciel_stub 23
