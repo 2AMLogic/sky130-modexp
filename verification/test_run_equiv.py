@@ -597,8 +597,12 @@ def case_pdk_find_exit_beside_a_report(fx: Fixture) -> None:
 def case_two_requests(fx: Fixture) -> None:
     second = fx.req_dir / "request-second.json"
     second.write_bytes(fx.request.read_bytes())
-    rc, _, err = fx.run("--request", str(second), "--negative-control",
-                        STUB_MUTANT_STATUS="inconclusive")
+    with mock.patch.object(run_equiv, "load_request", wraps=run_equiv.load_request) as load:
+        rc, _, err = fx.run("--request", str(second), "--negative-control",
+                            STUB_MUTANT_STATUS="inconclusive")
+    check("22 two requests: each request is loaded once",
+          [c.args[0] for c in load.call_args_list] == [fx.request, second],
+          repr(load.call_args_list))
     runs = read_run_summary(fx.out)["runs"]
     check("22 two requests: exit 0, each with its own control",
           rc == 0 and len(runs) == 2
