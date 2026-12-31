@@ -345,7 +345,7 @@ def main() -> int:
                   all(argv == KLT_FIND for argv in klt_calls), json.dumps(klt_calls))
 
             corners = summary.get("corners", {})
-            check(f"{label}: schema, keys, version, hashes and per-corner results are as before",
+            check(f"{label}: schema, keys, version, hashes, output paths and per-corner results are as before",
                   list(summary) == EXPECTED_SUMMARY_KEYS
                   and list(summary.get("openroad", {})) == EXPECTED_OPENROAD_KEYS
                   and summary.get("schema") == "flow.openrcx-extract/1"
@@ -363,6 +363,11 @@ def main() -> int:
                       and corners[c]["spef"]["d_nets"] == 2
                       and corners[c]["spef"]["version"] == VERSION
                       and corners[c]["rcx"] == RCX
+                      and [corners[c]["spef"]["path"], corners[c]["tcl"], corners[c]["log"]]
+                      == [(out_dir / f"widget_openrcx_{c}.{kind}").relative_to(repo).as_posix()
+                          for kind in ("spef", "tcl", "log")]
+                      and all((repo / path).is_file()
+                              for path in (corners[c]["spef"]["path"], corners[c]["tcl"], corners[c]["log"]))
                       for c in CORNERS),
                   json.dumps(summary)[:600])
 
