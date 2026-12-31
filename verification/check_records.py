@@ -64,6 +64,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
@@ -514,14 +515,13 @@ def main() -> int:
     # not a same-id record in another experiment. A record with malformed
     # metadata or `supersedes` has `supersedes` unset -- its diagnostic is
     # reported by lint_record -- so a malformed value freezes nothing.
-    all_ids_by_experiment: dict[str, set] = {}
-    superseded_ids_by_experiment: dict[str, set[str]] = {}
+    all_ids_by_experiment: defaultdict[str, set[str]] = defaultdict(set)
+    superseded_ids_by_experiment: defaultdict[str, set[str]] = defaultdict(set)
     for record in records:
-        all_ids_by_experiment.setdefault(record.experiment, set()).add(record.path.stem)
+        experiment = record.experiment
+        all_ids_by_experiment[experiment].add(record.path.stem)
         if record.supersedes:
-            superseded_ids_by_experiment.setdefault(record.experiment, set()).update(
-                record.supersedes
-            )
+            superseded_ids_by_experiment[experiment].update(record.supersedes)
 
     # Created inside main() so every invocation -- including a second call
     # in one process -- hashes the tree it actually sees (issue #591).
