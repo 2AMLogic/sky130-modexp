@@ -306,14 +306,6 @@ def case_patching_repo_root_redirects_run_git() -> None:
                rc2 == 0 and out2.strip() == real, f"exit {rc2}, want {real}: {out2}")
 
 
-def _rejects_positional(fn, arg) -> bool:
-    try:
-        fn(arg, False)
-    except TypeError:
-        return True
-    return False
-
-
 # A file several chunks long, with a partial tail: about 8 MiB. Long enough
 # that a whole-file read and a chunked one peak at clearly different
 # allocations whatever the chunk size, small enough to write in a self-test.
@@ -354,8 +346,14 @@ def case_sha256_contract() -> None:
                    bare == hexdigest, bare)
 
         big = Path(tmp) / "multi-chunk.bin"
+        try:
+            sha256_of(big, False)
+        except TypeError:
+            rejected = True
+        else:
+            rejected = False
         record("prefix is keyword-only (a positional second arg is rejected)",
-               _rejects_positional(sha256_of, big))
+               rejected)
 
         # Measure only this hash's own allocations, and leave a caller's
         # tracing session (`python -X tracemalloc`) running afterwards.
