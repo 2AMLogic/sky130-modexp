@@ -136,6 +136,12 @@ def _both(*muts: Mutation) -> Mutation:
     return apply
 
 
+def _before_ciel_pin(assignment: str) -> Mutation:
+    """Insert *assignment* on its own line ahead of setup-env.sh's first CIEL_VERSION pin."""
+    anchor = 'CIEL_VERSION="'
+    return _mut_file(SCRIPT_REL, lambda s: s.replace(anchor, f"{assignment}\n{anchor}", 1))
+
+
 def _append(s: str, text: str) -> str:
     """Append nonempty line *text* on a fresh line (the file may end inside a comment, without a newline)."""
     if s and not s.endswith("\n"):
@@ -246,19 +252,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (single-quoted)",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
+        _before_ciel_pin(f"KLT_VERSION='{KLT_VER}'"),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (unquoted)",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'KLT_VERSION={KLT_VER}'),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'KLT_VERSION="{KLT_VER}"'),
         1,
         "scripts/klt-pin.sh",
     ),
@@ -324,7 +330,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION duplicated in setup-env.sh pin block",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'COCOTB_VERSION="{COCOTB_VER}"'),
         1,
         "COCOTB_VERSION must be declared only",
     ),
