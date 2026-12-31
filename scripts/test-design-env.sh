@@ -1179,7 +1179,7 @@ echo "-- setup-env.sh Yosys identity probe --"
 
 # Every case below must stop the script, or reach its digest comparison, before
 # the yosys link; the link the runs above made is removed so that shows.
-rm -f "${RETRY_SB}/.venv/bin/yosys"
+rm -f "${SETUP_SB}/.venv/bin/yosys"
 
 # The venv's interpreter now runs setup-env.sh's real probe, against the fake
 # yowasp_yosys package under $FAKE_PKG. The alarm survives the exec and kills a
@@ -1202,9 +1202,9 @@ check_probe_rejects() { # $1 = case label, $2 = text the detail line must contai
   if [ "${RETRY_RC}" -eq 1 ] &&
      printf '%s' "${RETRY_OUT}" | grep -qF 'FATAL: could not locate the installed YoWASP Yosys' &&
      printf '%s' "${detail}" | grep -qF -- "$2" &&
-     printf '%s' "${RETRY_OUT}" | grep -qF -- "-> remove ${RETRY_SB}/.venv and re-run" &&
+     printf '%s' "${RETRY_OUT}" | grep -qF -- "-> remove ${SETUP_SB}/.venv and re-run" &&
      ! printf '%s' "${RETRY_OUT}" | grep -qE 'Traceback|\(matches pin\)' &&
-     [ ! -e "${RETRY_SB}/.venv/bin/yosys" ] && [ ! -L "${RETRY_SB}/.venv/bin/yosys" ]; then
+     [ ! -e "${SETUP_SB}/.venv/bin/yosys" ] && [ ! -L "${SETUP_SB}/.venv/bin/yosys" ]; then
     ok "setup-env.sh (${label}) rejects the probe and exits 1"
   else
     no "setup-env.sh (${label}) rejects the probe and exits 1" \
