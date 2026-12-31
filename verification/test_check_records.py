@@ -463,7 +463,7 @@ def case_supersedes_bullet_matches_meta(repo: Path) -> None:
     """Control for the bullet-vs-meta cross-check: a two-id list in the
     metadata with a bullet that names both (plus free trailing prose, the
     shape committed records actually carry) must pass."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -479,7 +479,7 @@ def case_supersedes_bullet_matches_meta(repo: Path) -> None:
 def case_supersedes_bullet_understates(repo: Path) -> None:
     """The bullet names only one of the two ids the metadata lists -- the
     prose understates what the record retires, which nothing else catches."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -507,7 +507,7 @@ def case_supersedes_bullet_negation_exempt(repo: Path) -> None:
     retire (frozen history; see sta-corner-sweep/20260923-093000-28a7c96).
     An id after a `does **not** supersede` cue is commentary, not a claim,
     and must not fail the cross-check."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -538,7 +538,7 @@ def case_supersedes_bullet_negates_meta_id(repo: Path) -> None:
 def case_supersedes_bullet_wrapped_continuation(repo: Path) -> None:
     """A bullet whose first line has ids and whose ids continue on an
     indented line must be read whole: metadata naming both passes."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -550,7 +550,7 @@ def case_supersedes_bullet_wrapped_continuation(repo: Path) -> None:
 
 def case_supersedes_bullet_wrapped_understates(repo: Path) -> None:
     """Metadata lists only the first id of a wrapped two-id bullet."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -562,7 +562,7 @@ def case_supersedes_bullet_wrapped_understates(repo: Path) -> None:
 
 def case_supersedes_bullet_affirms_after_negation(repo: Path) -> None:
     """`Does not supersede A. Supersedes B.` claims B; null metadata fails."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
