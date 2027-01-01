@@ -414,7 +414,15 @@ class Fixture:
 
     def run(self, *flags: str, request: Path | None = None,
             klt: str | None = None, **stub_env: str) -> tuple[int, str, str]:
-        """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr)."""
+        """Drive `run_equiv.main()` in-process; return (exit code, stdout, stderr).
+
+        The stub's three logs are emptied first, so what a case reads after a
+        run is that run's calls and no earlier one's. They are truncated in
+        place: creating or unlinking one here would move the root's timestamp,
+        which `_tree()` compares.
+        """
+        for log in (self.log, self.tmpdir_log, self.synth_log):
+            os.truncate(log, 0)
         stub_overrides = {
             "KLT": klt or str(self.stub),
             "KLT_YOSYS_BINARY": "",
@@ -451,7 +459,7 @@ class Fixture:
 
 
     def synthesized(self) -> list[dict]:
-        """What each `klt synthesize` ran and read, in call order."""
+        """What each `klt synthesize` of the last run ran and read, in call order."""
         return [json.loads(line)
                 for line in self.synth_log.read_text(encoding="utf-8").splitlines()]
 
@@ -714,6 +722,7 @@ def case_unreadable_inputs(fx: Fixture) -> None:
     rc, _, err = fx.run(request=request)
     check("19 missing netlist: exit 1, FATAL names the file",
           rc == 1 and "FATAL" in err and "absent.v" in err and "Traceback" not in err, err)
+    runs = equiv_runs(read_stub_calls(fx.log))
     document = json.loads(request.read_text(encoding="utf-8"))
     document["gate"]["sources"] = ["../netlists/gate.v"]
     document["gate"]["liberty"] = "../lib/absent.lib"
@@ -721,7 +730,7 @@ def case_unreadable_inputs(fx: Fixture) -> None:
     rc, _, err = fx.run(request=request)
     check("19 missing liberty: exit 1, FATAL names the file",
           rc == 1 and "FATAL" in err and "absent.lib" in err and "Traceback" not in err, err)
-    runs = equiv_runs(read_stub_calls(fx.log))
+    runs += equiv_runs(read_stub_calls(fx.log))
     check("19 missing inputs: no klt equiv call", runs == [], repr(runs))
 
 
@@ -856,9 +865,10 @@ def case_work_dir(fx: Fixture) -> None:
                              if before.get(k) != after.get(k))
             check(f"23 --work-dir, {label} request: the tree is untouched",
                   changed == [], repr(changed))
-            runs = equiv_runs(read_stub_calls(fx.log))[-2:]
+            runs = equiv_runs(read_stub_calls(fx.log))
             check(f"23 --work-dir, {label} request: request and mutant run under it",
-                  all(work / "staged" in Path(r[1]).parents for r in runs), repr(runs))
+                  len(runs) == 2 and all(work / "staged" in Path(r[1]).parents for r in runs),
+                  repr(runs))
             run = read_run_summary(fx.out)["runs"][0]
             named = [run["request"], run["gold"][0]["path"], run["gate"][0]["path"],
                      run["negative_controls"][0]["mutated_source"],
@@ -998,12 +1008,11 @@ def case_map_regenerated(fx: Fixture) -> None:
           rc == 0 and fx.map.read_text(encoding="utf-8") == MAP_SWAPPED
           and read_run_summary(fx.out)["runs"][0]["fsm_encoding"]["sha256"]
           == _text_sha(MAP_SWAPPED), f"rc={rc} {err!r}")
-    before = len(equiv_runs(read_stub_calls(fx.log)))
     rc, out, err = fx.run(STUB_SYNTH="error")
     check("28 synthesis fails: exit 1, klt's message surfaces, and nothing is proved",
           rc == 1 and "RESULT: FAIL" in out and "wrote no FSM map" in err
           and "stub: synth exploded" in err
-          and len(equiv_runs(read_stub_calls(fx.log))) == before, f"rc={rc} {err!r}")
+          and equiv_runs(read_stub_calls(fx.log)) == [], f"rc={rc} {err!r}")
     for label, document in (
         ("another source", {"sources": ["gate.v"], "hdl_toplevel": "t"}),
         ("another top", {"sources": ["gold.v"], "hdl_toplevel": "other"}),
@@ -1011,12 +1020,11 @@ def case_map_regenerated(fx: Fixture) -> None:
                               "parameters": {"WIDTH": 8}}),
     ):
         fx.synthesis.write_text(json.dumps({**document, "pdk": SYNTH_PDK}), encoding="utf-8")
-        synth_before = len(synth_runs(read_stub_calls(fx.log)))
         rc, _, err = fx.run()
         calls = read_stub_calls(fx.log)
         check(f"28 synthesis request of {label}: exit 1, and neither it nor the proof is run",
               rc == 1 and "does not synthesize the request's gold side" in err
-              and len(synth_runs(calls)) == synth_before and len(equiv_runs(calls)) == before,
+              and synth_runs(calls) == [] and equiv_runs(calls) == [],
               f"rc={rc} {err!r}")
     fx.synthesis.unlink()
     rc, _, err = fx.run()
@@ -1187,14 +1195,16 @@ def case_bad_checks(fx: Fixture) -> None:
     ):
         fx.checks.write_text(json.dumps(checks), encoding="utf-8")
         rc, _, err = fx.run("--negative-control")
+        calls = read_stub_calls(fx.log)
         check(f"33 checks file with {label}: one FATAL line naming it, before any klt equiv",
               rc == 1 and err.startswith("FATAL: ") and err.count("\n") == 1
-              and "checks-fixture.json" in err and equiv_runs(read_stub_calls(fx.log)) == [],
-              f"rc={rc} {err!r}")
+              and "checks-fixture.json" in err and equiv_runs(calls) == []
+              and synth_runs(calls) == [], f"rc={rc} {err!r}")
     fx.checks.write_text("{not json", encoding="utf-8")
     rc, _, err = fx.run()
     check("33 checks file that is not JSON: FATAL, no traceback",
-          rc == 1 and err.startswith("FATAL: cannot read") and "Traceback" not in err, err)
+          rc == 1 and err.startswith("FATAL: cannot read") and "Traceback" not in err
+          and synth_runs(read_stub_calls(fx.log)) == [], err)
     fx.checks.write_text(json.dumps({"controls": [
         {"name": "gate-edit", "edit": "gate", "find": "wire unused;", "replace": "wire other;"}
     ]}), encoding="utf-8")
@@ -1282,7 +1292,7 @@ def case_one_yosys(fx: Fixture) -> None:
         rc, _, err = fx.run(*flags, **env)
         summary = read_run_summary(fx.out)
         run = summary["runs"][0]
-        ran = [fx.synthesized()[0]["yosys"], run["engine_version"],
+        ran = [*(s["yosys"] for s in fx.synthesized()), run["engine_version"],
                run["negative_controls"][0]["engine_version"]]
         check("36 $KLT_YOSYS_BINARY and $PATH disagree: the map, the proof and the control all "
               "run the named Yosys", ran == ["named"] * 3, repr(ran))
@@ -1294,23 +1304,22 @@ def case_one_yosys(fx: Fixture) -> None:
               rc == 1 and "map was generated by Yosys other and proved with Yosys named" in err,
               f"rc={rc} {err!r}")
         rc, _, err = fx.run(*flags)
-        ran = [fx.synthesized()[-1]["yosys"], read_run_summary(fx.out)["runs"][0]["engine_version"]]
+        ran = [*(s["yosys"] for s in fx.synthesized()),
+               read_run_summary(fx.out)["runs"][0]["engine_version"]]
         check("36 no $KLT_YOSYS_BINARY, and the Yosys beside klt is not the pinned one: both run "
               "it, and --require-pins fails",
               rc == 1 and ran == ["beside-klt"] * 2
               and "off-pin toolchain: yowasp_yosys_wasm_sha256" in err, f"rc={rc} {ran} {err!r}")
-    before = len(read_stub_calls(fx.log))
     rc, _, err = fx.run(KLT_YOSYS_BINARY=str(fx.root / "no-such-yosys"))
     check("36 $KLT_YOSYS_BINARY names nothing runnable: one FATAL line, no klt call",
           rc == 1 and err.startswith("FATAL: $KLT_YOSYS_BINARY") and err.count("\n") == 1
-          and len(read_stub_calls(fx.log)) == before, f"rc={rc} {err!r}")
+          and read_stub_calls(fx.log) == [], f"rc={rc} {err!r}")
     document = json.loads(fx.request.read_text(encoding="utf-8"))
     fx.request.write_text(json.dumps({**document, "yosys_binary": str(named)}), encoding="utf-8")
-    proofs = len(equiv_runs(read_stub_calls(fx.log)))
     rc, _, err = fx.run()
     check("36 a request with its own yosys_binary: one FATAL line, before any proof",
           rc == 1 and err.startswith("FATAL: ") and "yosys_binary" in err
-          and err.count("\n") == 1 and len(equiv_runs(read_stub_calls(fx.log))) == proofs,
+          and err.count("\n") == 1 and equiv_runs(read_stub_calls(fx.log)) == [],
           f"rc={rc} {err!r}")
 
 
@@ -1327,15 +1336,15 @@ def case_synthesis_liberty(fx: Fixture) -> None:
         encoding="utf-8")
     rc, _, err = fx.run()
     check("37 a synthesis request with no corner: exit 0, same liberty",
-          rc == 0 and fx.synthesized()[-1]["liberty"] == read[0], f"rc={rc} {err!r}")
+          rc == 0 and [s["liberty"] for s in fx.synthesized()] == [LIBERTY_BYTES.decode()],
+          f"rc={rc} {err!r}")
     document = json.loads(fx.request.read_text(encoding="utf-8"))
     del document["gate"]["liberty_fallback"]
     fx.request.write_text(json.dumps(document), encoding="utf-8")
-    before = len(equiv_runs(read_stub_calls(fx.log)))
     rc, _, err = fx.run()
     check("37 a gate side with no liberty: exit 1, says so, and nothing is proved",
           rc == 1 and "gate side names no liberty" in err
-          and len(equiv_runs(read_stub_calls(fx.log))) == before, f"rc={rc} {err!r}")
+          and equiv_runs(read_stub_calls(fx.log)) == [], f"rc={rc} {err!r}")
 
 
 def case_distinct_evidence(fx: Fixture) -> None:
