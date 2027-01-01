@@ -461,10 +461,6 @@ class Staged:
     archive_path: Path | None = None
     # The `$KLT` the stager was given, when it was given one.
     override: str = ""
-    # Whether a second, working `klt` candidate was started, and whether `--out` was created.
-    second_ran: bool = False
-    out_created: bool = False
-    selected_ran: bool = False
 
 
 def decode(data: bytes) -> str:
@@ -636,9 +632,6 @@ def stage(case_dir: Path, case: Case, pdk: Path, stage_dir: Path) -> Staged:
         ).returncode
     out_text = stdout + stderr
     staged = Staged(done.returncode, out_text, lint_rc, stage_dir=stage_dir.resolve(), override=override)
-    staged.second_ran = (case_dir / "second-candidate-ran").exists()
-    staged.out_created = stage_dir.exists()
-    staged.selected_ran = (case_dir / "selected-ran").exists()
     archive = stage_dir / ARCHIVE
     if archive.is_file():
         staged.archive_path = archive
@@ -837,7 +830,8 @@ def main() -> int:
             stage_dir = plain_root / f"case-{number}"
             if case.quoted_dir:
                 stage_dir /= case.quoted_dir[1]
-            staged = stage(Path(tmp) / f"case-{number}", case, pdk, stage_dir)
+            case_dir = Path(tmp) / f"case-{number}"
+            staged = stage(case_dir, case, pdk, stage_dir)
             results[case.label] = staged
             problems = []
             if launches(sentinel_log):
@@ -849,15 +843,15 @@ def main() -> int:
             if case.klt == "missing" and staged.override not in staged.out:
                 problems.append(f"does not name the override {staged.override!r}")
             if case.klt in ("symlink-abs", "symlink-bare"):
-                if staged.second_ran:
+                if (case_dir / "second-candidate-ran").exists():
                     problems.append("the lexically collapsed klt was started")
-                if not staged.selected_ran:
+                if not (case_dir / "selected-ran").exists():
                     problems.append("the klt the OS resolves was not started")
             if case.klt in ("stale-abs", "stale-bare", "stale-empty", "none"):
-                if staged.out_created:
+                if stage_dir.exists():
                     problems.append("--out was created")
             if case.klt in ("stale-abs", "stale-bare", "stale-empty"):
-                if staged.second_ran:
+                if (case_dir / "second-candidate-ran").exists():
                     problems.append("the second candidate was started")
                 if "$KLT" not in staged.out:
                     problems.append("does not name $KLT")
