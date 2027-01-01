@@ -1,6 +1,6 @@
 """The per-check line, failure list, in-process CLI capture, expected file
-digest, output readers and nested-copy directory the offline self-tests
-share.
+digest, output readers, nested-copy directory and fixture staging arguments
+the offline self-tests share.
 
 `failures` and `check()` are what thirteen suites under `verification/` each
 used to carry a byte-identical copy of: print one `PASS <label>` line per
@@ -96,15 +96,32 @@ directory, copies the files it is handed under their own names and returns
 the directory; the repository, working directory, subprocesses and
 assertions stay in each suite. It lives here, not in `_repo_utils.py` or a
 checker, because those are the files a consumer vendors and only the
-self-tests need it. The three take nothing else from this module: each
-prints and tallies its results in a format of its own, which `check()` and
-`failures` do not serve.
+self-tests need it. None of the three takes `check()` or `failures` from
+this module: each prints and tallies its results in a format of its own,
+which those do not serve.
 
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
 script's module-level path overrides and their restoration in a `finally` stay
 in each fixture, since those differ per script, and the `finally` runs whether
 or not `main()` raised. The helper reads neither `check()` nor `failures`:
 a suite decides for itself what a captured status or stream means.
+
+`FIXTURE_ADD` holds the `git` arguments three suites stage their throwaway
+repositories with (issue #1938): `add -A --` with `core.excludesFile` set to
+the null device for that one command. Git consults the caller's excludes
+file while staging (the configured one, or `git/ignore` under
+`$XDG_CONFIG_HOME` or `~/.config` when none is configured), so a rule there
+that matched a fixture file left it out of the index with no error, and the
+case went on to test a repository it had not described. The tuple begins
+with the `-c` option, so it goes where the subcommand would
+(`git -C <repo> *FIXTURE_ADD`), and ends with `--`, so a caller appends the
+paths to stage, or nothing for the whole working tree.
+`test_check_artifact_manifests.py`, `test_check_records.py` and
+`test_cross_check_mint.py` use it for every `git add` they run; each keeps
+its own launcher, committer identity and commits. Nothing else about Git is
+pinned here: a fixture's own `.gitignore` or `info/exclude` would still
+apply, and no fixture in those suites has either (`git init --template=`,
+issue #1900).
 
 This module is a plain sibling import (`from _check import capture_main,
 check, failures`), not a self-test itself: its name is outside the
@@ -117,12 +134,17 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import traceback
 from pathlib import Path
 from typing import Callable
 
 failures: list[str] = []
+
+# `git` arguments that stage a fixture repository whatever the caller's
+# excludes file says; paths, if any, go after the final `--`.
+FIXTURE_ADD = ("-c", f"core.excludesFile={os.devnull}", "add", "-A", "--")
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:
