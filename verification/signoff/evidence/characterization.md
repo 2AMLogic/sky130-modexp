@@ -173,7 +173,7 @@ they are not interchangeable. No area bound is ratified (Decision 4).
 
 At `tt_025C_1v80`, the estimated block power for 40 randomized
 exponentiations at 100 MHz is **1.1594 mW** with post-route wire capacitance.
-[Power record `20261231-183438-bc6ca5d`](../../records/power-estimate/records/20261231-183438-bc6ca5d.md)
+[Power record `20270101-132226-8e30d16`](../../records/power-estimate/records/20270101-132226-8e30d16.md)
 compares four `klt sta` runs on `layout/modexp.def` with a propagated 10 ns clock.
 
 | Activity | Nominal SPEF | Internal (mW) | Switching (mW) | Leakage (nW) | Total (mW) |

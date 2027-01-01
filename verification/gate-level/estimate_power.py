@@ -1,22 +1,33 @@
-"""Replay the nominal modexp workload and power controls. See the power record."""
+"""Replay the nominal modexp workload and power controls. See the power record.
+
+The record pins every repository file this script runs, so the script keeps
+its own copies of the few helpers it needs and does not import
+`verification/_repo_utils.py`: an edit to that shared module would otherwise
+make the power record stale and force a re-run that measures nothing new
+(issue #1897).
+"""
 
 import argparse
+import hashlib
 import json
+import os
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 from power_activity import instance_pins, measure, pin_overrides
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _repo_utils import REPO_ROOT, resolve_klt, run_klt_pdk_find, sha256_of
-
+REPO_ROOT = Path(__file__).resolve().parents[2]
 LAYOUT = REPO_ROOT / "layout/modexp.def"
 SOURCE = "20261221-170000-977d117"
 MANIFEST = REPO_ROOT / f"manifests/artifacts/sta-corner-sweep-{SOURCE}.manifest.json"
 # First random start assertion through the edge sampling the final done.
 START_PS, STOP_PS, PERIOD_PS = 23_830_001, 204_260_001, 10_000
+
+
+def sha256_of(path, prefix=True):
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return f"sha256:{digest}" if prefix else digest
 
 
 def run(klt, verb, directory, request):
@@ -30,7 +41,8 @@ def run(klt, verb, directory, request):
 
 
 def workload(klt, work):
-    pdk = run_klt_pdk_find(klt, "sky130A")
+    find = [klt, "pdk", "find", "--pdk", "sky130A", "--format", "json"]
+    pdk = json.loads(subprocess.run(find, stdout=subprocess.PIPE, check=True).stdout)
     hd = Path(pdk["assets"]["libs_ref"]) / "sky130_fd_sc_hd/verilog"
     verification = REPO_ROOT / "verification"
     request = json.loads(
@@ -148,7 +160,7 @@ def main():
     expected = [e["sha256"] for e in entries if e["name"] == name]
     if expected != [sha256_of(spef, prefix=False)]:
         parser.error(f"SPEF does not match {MANIFEST}")
-    klt = resolve_klt()
+    klt = os.environ.get("KLT")
     if not klt:
         parser.error("set KLT to klt 0.10.10 with cocotb 2.1.0")
     staging = REPO_ROOT / ".artifact-staging"
