@@ -305,81 +305,22 @@ committed layout, not from this sweep. The movement is tracked in #657.
 
 ### STA corner characterization of the committed layout (issue #86)
 
-**Status: condensed to a pointer (issue #432).** The pre-#232 milestone
-sections this heading once carried — issue #81's tapcell/PDN/filler
-re-measurement, issue #86's 18-corner table, issue #132's liberty derate
-analysis, issue #141's 18/18 re-spin — measured the layout that issue
-#232's regeneration replaced. Their append-only records remain under
-`verification/records/place-and-route/` (notably `20260911-052542-d5e43d3`)
-and `verification/records/sta-corner-sweep/` (`20260915-111931-2c125f8`,
-`20260923-093000-28a7c96`, `20260924-134500-1a8313b`); none of their
-figures describe the committed artifacts. The current state:
+None of the place-and-route figures above describe the committed layout, which
+issue #232 regenerated. [`layout/README.md`](../layout/README.md) describes it
+and names its place-and-route record. Its area, its estimated power and its
+timing at all 18 corners are in
+[`characterization.md`](../verification/signoff/evidence/characterization.md).
+With the extracted SPEF, eight slow corners miss setup.
+[`signoff-claim.md`](signoff-claim.md) states the verdicts and their limits.
 
-- **The committed layout** (issue #232; record
-  [`verification/records/place-and-route/records/20261027-013900-98bf55d.md`](../verification/records/place-and-route/records/20261027-013900-98bf55d.md),
-  described in [`layout/README.md`](../layout/README.md)):
-  `layout/modexp.def`, `layout/modexp.gds`, and the as-built
-  `layout/modexp.v` (721 netlist instances), regenerated together from the
-  committed flow and shown reproducible — two sequential `flow/run-par.sh`
-  runs gave byte-identical DEF, GDS, and netlist. 3,064 components = 721
-  netlist instances + 265 tapcells + 2,078 fillers; die 22,761.8 µm²,
-  core 19,781.5 µm² (utilization 38.59%), routed wirelength 20,024 µm,
-  estimated power 0.8797 mW, Fmax 175.014 MHz (+4.28617 ns WNS) at
-  `tt_025C_1v80`. Tapcell insertion, PDN, and standard-cell row fillers
-  are present; CMP metal density fill, `DONT_USE_CELLS` exclusion, and an
-  IO ring remain absent. The DRC/LVS signoff verdict is stated once in
-  [`docs/signoff-claim.md`](signoff-claim.md).
-- **18-corner `klt sta` on that layout** (record
-  [`verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md`](../verification/records/sta-corner-sweep/records/20261027-013950-98bf55d.md);
-  full table in
-  [`verification/signoff/evidence/characterization.md`](../verification/signoff/evidence/characterization.md)):
-  100 MHz closes at **10 of 18** corners; binding corner `ss_n40C_1v28`
-  at setup WNS **-30.332 ns** / Fmax **24.7942 MHz**; hold slack
-  non-negative at all 18 (worst +0.21354 ns). At `tt_025C_1v80` the sweep
-  reads +4.82441 ns / 193.215 MHz against the P&R run's +4.28617 ns /
-  175.014 MHz for the same DEF — a methodology difference (`klt sta` with
-  `spef` omitted times LEF/DEF-derived parasitics), not an improvement.
-- **Why the slow corner binds, and what was decided about it** — carried
-  in full by the decision records:
-  [`0004`](../spec/decision-records/0004-slow-corner-closure-is-cell-selection-bound-and-the-disclosed-t1-item-5-exception.md)
-  (closure is cell-selection-bound; the disclosed T1 item 5 exception),
-  [`0005`](../spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md)
-  (the priced exit was run and does not reproduce),
-  [`0007`](../spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md)
-  (the 17/18 bit-serial re-spin is declined), and the `0011`-`0018`
-  carry-save Montgomery series under
-  [`spec/decision-records/`](../spec/decision-records/).
+The layouts measured here before #232 are in the append-only records:
+`20260911-052542-d5e43d3` under `verification/records/place-and-route/`, and
+`20260915-111931-2c125f8`, `20260923-093000-28a7c96` and
+`20260924-134500-1a8313b` under `verification/records/sta-corner-sweep/`.
 
 ## Post-route gate-level simulation
 
-The committed bit-exact suite run against a gate-level netlist of the
-**routed layout** rather than the RTL; until this leg existed, every
-correctness claim on this page rested on behavioural simulation. `klt
-place-and-route` does export an as-built post-route netlist —
-`layout/modexp.v`, 721 instances, reproduced byte-for-byte by the #232
-re-run — but Leg 1 deliberately simulates a netlist **derived from the
-routed GDS itself** (`klt extract --abstract-cells` →
-`verification/gate-level/spice_to_verilog.py` →
-`verification/gate-level/modexp_post_route.v`: 3,064 instances / 69 cell
-types / 70 pins / 777 nets; zero-delay, corner-free, `VDD`/`VSS` entering
-as `supply1`/`supply0` constants, `WIDTH=16` only), so the run checks
-`klt extract`'s own reading of the geometry that was DRC'd and LVS'd
-rather than a second reading of the P&R database.
-
-- **Leg 1 (zero-delay): PASS.** `test_modexp.py` unmodified, reached via
-  `testbench.search_path` — 2/2 tests, simulated times identical to the
-  RTL run's (cycle-for-cycle identical, not merely functionally
-  equivalent); the 500-case deep run matches the RTL cross-check 500/500
-  with a per-vector transcript byte-identical to
-  `verification/records/width-cross-check/artifacts/20260808-031948-5488082/width-16.jsonl`.
-- **Leg 2 (SDF): PASS with cell (`IOPATH`) delays annotated.** On the
-  committed layout, `environment.sdf.annotated: true`. Net delays are not
-  exercised, since every `INTERCONNECT` entry in the SDF is zero — record
-  [`verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md`](../verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md).
-
-Full method, scope, provenance guards, and the upstream friction filed
-along the way:
-[`verification/gate-level/README.md`](../verification/gate-level/README.md)
-— the single description of that experiment. Records are append-only
-under
-[`verification/records/gate-level-sim/`](../verification/records/gate-level-sim/).
+The bit-exact suite also runs against a gate-level netlist of the routed
+layout. [`verification/gate-level/README.md`](../verification/gate-level/README.md)
+is the single description of that experiment: method, results, limits and
+records.
