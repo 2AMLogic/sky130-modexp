@@ -21,11 +21,12 @@ Two checks look inside that black box: to prove each record is read, its
 metadata parsed and -- whenever it is a JSON object -- its `supersedes`
 field normalized exactly once per invocation, a small driver imports the
 copied linter, wraps its file read, metadata parser and `supersedes`
-normalizer in pass-through counters (they count and delegate, nothing else)
-and runs the shipped `main()` with the flags CI uses. A second driver wraps
-the content hash the same way: an input several live records cite is hashed
-once per invocation, every record is still compared against its own recorded
-hash, and a later `main()` call in the same process hashes the file again.
+normalizer in pass-through wrappers (they print one line per call and
+delegate, nothing else) and runs the shipped `main()` with the flags CI
+uses. A second driver wraps the content hash the same way: an input several
+live records cite is hashed once per invocation, every record is still
+compared against its own recorded hash, and a later `main()` call in the
+same process hashes the file again.
 A third deletes an input as soon as it has been hashed: the digest is reused,
 but the next record citing that file still finds it gone.
 
@@ -1500,37 +1501,30 @@ from pathlib import Path
 
 import check_records as linter
 
-reads, parses = [], []
-normalizes = 0
 read_text, extract_meta_block = Path.read_text, linter._extract_meta_block
 normalize_supersedes = linter.normalize_supersedes
 
 
 def counting_read_text(self, *args, **kwargs):
     if self.suffix == ".md" and self.parent.name == "records":
-        reads.append(self.name)
+        print("READ " + self.name)
     return read_text(self, *args, **kwargs)
 
 
 def counting_extract_meta_block(text, path):
-    parses.append(path.name)
+    print("PARSE " + path.name)
     return extract_meta_block(text, path)
 
 
 def counting_normalize_supersedes(value):
-    global normalizes
-    normalizes += 1
+    print("NORMALIZE")
     return normalize_supersedes(value)
 
 
 Path.read_text = counting_read_text
 linter._extract_meta_block = counting_extract_meta_block
 linter.normalize_supersedes = counting_normalize_supersedes
-status = linter.main()
-print("RECORD_READS=" + ",".join(reads))
-print("META_PARSES=" + ",".join(parses))
-print("SUPERSEDES_NORMALIZES=" + str(normalizes))
-sys.exit(status)
+sys.exit(linter.main())
 """
 
 # Valid JSON that is not an object, one of each kind a block could hold in
@@ -1595,26 +1589,22 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
         if diagnostic not in output:
             problems.append(f"output missing {diagnostic!r}")
 
-    counted = dict(
-        line.split("=", 1)
-        for line in output.splitlines()
-        if line.startswith(("RECORD_READS=", "META_PARSES=", "SUPERSEDES_NORMALIZES="))
-    )
+    lines = output.splitlines()
     records_dir = repo / "verification" / "records" / "demo" / "records"
     expected = sorted(path.name for path in records_dir.glob("*.md"))
-    for key in ("RECORD_READS", "META_PARSES"):
-        seen = sorted(name for name in counted.get(key, "").split(",") if name)
+    for marker in ("READ ", "PARSE "):
+        seen = sorted(line[len(marker):] for line in lines if line.startswith(marker))
         if seen != expected:
             problems.append(
-                f"{key.replace('_', ' ').lower()}: {seen}; "
+                f"{marker.strip().lower()} calls: {seen}; "
                 f"expected each of {expected} exactly once"
             )
     # A record without a metadata object has no `supersedes` to normalize;
     # every record with one is normalized exactly once.
     readable = len(expected) - len(MALFORMED_RECORDS)
-    if counted.get("SUPERSEDES_NORMALIZES") != str(readable):
+    if lines.count("NORMALIZE") != readable:
         problems.append(
-            f"supersedes normalizations: {counted.get('SUPERSEDES_NORMALIZES')}; "
+            f"supersedes normalizations: {lines.count('NORMALIZE')}; "
             f"expected exactly one for each of the {readable} record(s) "
             f"with readable metadata"
         )
@@ -1626,24 +1616,21 @@ import sys
 
 import check_records as linter
 
-hashes = []
 sha256_of = linter.sha256_of
 
 
 def counting_sha256_of(path, *args, **kwargs):
-    hashes.append(path.name)
+    print("HASH " + path.name)
     return sha256_of(path, *args, **kwargs)
 
 
 linter.sha256_of = counting_sha256_of
-linter.main()
-print("FIRST_RUN_HASHES=" + ",".join(hashes))
+print("RUN_STATUS=" + str(linter.main()))
 
 source = linter.REPO_ROOT / "rtl" / "dut.v"
 source.write_text(source.read_text(encoding="utf-8") + "// v3\\n", encoding="utf-8")
-hashes.clear()
 status = linter.main()
-print("SECOND_RUN_HASHES=" + ",".join(hashes))
+print("RUN_STATUS=" + str(status))
 sys.exit(status)
 """
 
@@ -1677,18 +1664,15 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
             f"(two stale records after the edit): {output.strip()}"
         )
 
-    counted = dict(
-        line.split("=", 1)
-        for line in output.splitlines()
-        if line.startswith(("FIRST_RUN_HASHES=", "SECOND_RUN_HASHES="))
-    )
-    for key in ("FIRST_RUN_HASHES", "SECOND_RUN_HASHES"):
-        seen = [name for name in counted.get(key, "").split(",") if name]
-        if seen != ["dut.v"]:
-            problems.append(
-                f"{key.replace('_', ' ').lower()}: {seen}; "
-                f"expected rtl/dut.v hashed exactly once"
-            )
+    trace = [
+        line for line in output.splitlines()
+        if line.startswith(("HASH ", "RUN_STATUS="))
+    ]
+    if trace != ["HASH dut.v", "RUN_STATUS=1", "HASH dut.v", "RUN_STATUS=1"]:
+        problems.append(
+            f"call trace {trace}; expected rtl/dut.v hashed exactly once "
+            f"in each run, before its status line"
+        )
 
     minted_later = record_path(repo, "demo", "20260119-000000-abc1234")
     both_stale = (
