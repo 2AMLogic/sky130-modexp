@@ -10,11 +10,12 @@ linter, so each violation class the convention names in
 Method: build a throwaway git repo in a temp dir, copy the *real*
 `check_records.py` into its `verification/` directory (the linter resolves
 its repo root from `__file__`, so the copy lints the fixture repo), and run
-it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
-monkeypatched, so this exercises the shipped entry point rather than a
-stand-in. That repo is built once and every case and every check below gets
-a private copy of it (`.git` included), since each starts from the same
-seed commit and base ref.
+it as a subprocess exactly the way `npm run lint` and CI do -- minus the
+caller's `$REPO_ROOT`, which would override that lookup and aim the copy at
+the caller's checkout. Nothing is monkeypatched, so this exercises the
+shipped entry point rather than a stand-in. That repo is built once and
+every case and every check below gets a private copy of it (`.git`
+included), since each starts from the same seed commit and base ref.
 
 Two checks look inside that black box: to prove each record is read, its
 metadata parsed and -- whenever it is a JSON object -- its `supersedes`
@@ -51,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -133,13 +135,20 @@ def run_linter(
     cwd: Path,
     base_ref: str = BASE_REF,
     script: Path | None = None,
-    env: dict[str, str] | None = None,
+    root: Path | None = None,
 ) -> tuple[int, str]:
     """Run the linter from `cwd` with the flags CI uses; returns its exit code
     and combined output. The linter is the copy in the fixture repo at `cwd`
     unless `script` names another one (a nested copy, or a driver placed
-    beside it). `env`, if given, replaces the inherited environment. Either
-    way stdout takes only ASCII, so a report that is not ASCII raises."""
+    beside it). The child never inherits the caller's `$REPO_ROOT`: that
+    beats the git lookup, so it would point the copy -- and a driver's edits
+    -- at the caller's checkout instead of the fixture. `root`, if given, is
+    exported as the child's `$REPO_ROOT` instead. Either way stdout takes
+    only ASCII, so a report that is not ASCII raises."""
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    env["PYTHONIOENCODING"] = "ascii"
+    if root is not None:
+        env["REPO_ROOT"] = str(root)
     result = subprocess.run(
         [
             sys.executable,
@@ -151,7 +160,7 @@ def run_linter(
         cwd=cwd,
         capture_output=True,
         text=True,
-        env={**(os.environ if env is None else env), "PYTHONIOENCODING": "ascii"},
+        env=env,
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -1206,26 +1215,26 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     nested.mkdir()
     shutil.copyfile(LINTER, nested / "check_records.py")
     shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    # A root with no records dir: linting it fails, so each probe below
+    # shows which root its child resolved.
+    empty = repo.parent / "empty"
+    empty.mkdir()
 
     # Run from outside the repo: git toplevel comes from the script's own
     # directory, not the caller's cwd, and the enclosing repo is linted.
-    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
+    # The caller's own $REPO_ROOT names the empty root meanwhile, so a pass
+    # also shows `run_linter` kept an inherited root from the child.
+    with mock.patch.dict(os.environ, {"REPO_ROOT": str(empty)}):
+        rc, out = run_linter(repo.parent, script=nested / "check_records.py")
     if (
         rc != 0
         or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
         or "PASS: all records valid" not in out
     ):
         problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
-    # $REPO_ROOT beats the git lookup: pointing it at a repo with no
-    # records dir must fail, proving the override is honoured.
-    empty = repo.parent / "empty"
-    empty.mkdir()
-    rc, out = run_linter(
-        repo,
-        script=nested / "check_records.py",
-        env={**env, "REPO_ROOT": str(empty)},
-    )
+    # $REPO_ROOT beats the git lookup: handing the child that root
+    # explicitly must fail, proving the override is honoured.
+    rc, out = run_linter(repo, script=nested / "check_records.py", root=empty)
     if rc == 0:
         problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
