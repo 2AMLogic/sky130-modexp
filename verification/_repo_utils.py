@@ -541,7 +541,7 @@ def run_klt_pdk_find(
     The one query and decode behind every Python script here that asks klt
     where the PDK is (issue #764) -- `resolve_pdk_verilog()` in
     `gate-level/gate_level_cross_check.py`, `resolve_pdk()` in
-    `equiv/run_equiv.py` (which `equiv/run_rtl_equiv.py` calls) and
+    `equiv/run_equiv.py` and
     `resolve_pdk()` in `flow/stage-par-corners-fleet.py` -- so a PDK that
     does not resolve is judged by one rule. `env` is the child's whole
     environment when given, else the caller's is inherited.

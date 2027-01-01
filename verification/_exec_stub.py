@@ -10,8 +10,8 @@ permissions took five edits across four files and could drift between them;
 a sixth (issue #885).
 `test_mutation_check.py` installs its stub `klt` / `iverilog` through it too
 (issue #1135), as do `test_extract_openrcx.py`,
-`test_gate_level_klt_resolution.py`, `test_run_equiv.py`,
-`test_run_rtl_equiv.py` and `test_synth_order_sensitivity.py` (issue #904).
+`test_gate_level_klt_resolution.py`, `test_run_equiv.py` and
+`test_synth_order_sensitivity.py` (issue #904).
 
 The execute bit is OR-ed into the mode the written file already has, never
 assigned over it, so the other permission bits stay as the process's umask

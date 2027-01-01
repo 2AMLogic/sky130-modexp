@@ -1,0 +1,15 @@
+{
+  "engine": "yosys-sequential",
+  "induction_depth": 4,
+  "timeout_s": 600,
+  "fsm_encoding": "synth-modexp_fsm.enc",
+  "gold": {
+    "top": "modexp",
+    "sources": ["../../rtl/modexp.v"]
+  },
+  "gate": {
+    "top": "modexp",
+    "sources": ["../records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v", "tie_cells.v"],
+    "liberty_fallback": "pdk-sky130_fd_sc_hd__tt_025C_1v80.lib"
+  }
+}
