@@ -6,10 +6,12 @@ place where klayout-tools (`klt`) gets in the way.
 
 Status as of 2026-12-25, `main` @ `e02ef08`.
 
-This page is the hand-written direction. `WORK_PLAN.md` is the generated
-label snapshot, `WORK_LOG.md` the merge history, and
-`verification/signoff/tier-report.json` the graded verdict of record; where
-they disagree with this page on a fact, they win.
+This page is the hand-written direction. The live
+[issues](https://github.com/2AMLogic/sky130-modexp/issues) and
+[pull requests](https://github.com/2AMLogic/sky130-modexp/pulls) are the
+queue and the merge history, and `verification/signoff/tier-report.json` is
+the graded verdict of record; where they disagree with this page on a fact,
+they win.
 
 ## Where it stands
 
@@ -63,7 +65,8 @@ holds only a `README.md`).
 
 ## Now
 
-See the [work plan](../WORK_PLAN.md) for the latest queue snapshot.
+See the [open issues](https://github.com/2AMLogic/sky130-modexp/issues) for
+the current queue.
 
 1. **Ratify or decline DR-0018, DR-0019, DR-0022, DR-0024 and DR-0026.**
    These five are the records this page's open questions depend on: DR-0018
