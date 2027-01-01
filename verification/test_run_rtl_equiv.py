@@ -93,6 +93,8 @@ from _check import expected_sha256 as _sha  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from check_pins import KLT_PIN_REL, read_pin_file  # noqa: E402
 
+# `STUB_LIBS_REF` alone says whether a PDK is installed: the directory
+# `pdk find` reports, or empty for none, where the query fails.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 argv = sys.argv[1:]
@@ -102,10 +104,10 @@ if argv == ["--version"]:
     print("klt 9.9-stub")
     sys.exit(0)
 if argv == ["pdk", "find", "--pdk", "sky130A", "--format", "json"]:
-    if os.environ.get("STUB_PDK_FORBIDDEN"):
+    libs_ref = os.environ["STUB_LIBS_REF"]
+    if not libs_ref:
         sys.exit("stub klt: PDK resolution was called")
-    print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
-                      "version": "stub-pdk 1"}))
+    print(json.dumps({"assets": {"libs_ref": libs_ref}, "version": "stub-pdk 1"}))
     sys.exit(0)
 sys.exit(f"stub klt: unexpected argv {argv}")
 '''
@@ -706,7 +708,7 @@ def _caller_files(fx: Fixture) -> tuple[Path, Path, Path]:
 def case_caller_inputs(fx: Fixture) -> None:
     first, second, lib = _caller_files(fx)
     flags = ("--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib))
-    rc, _, err = fx.run(*flags, STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run(*flags, STUB_LIBS_REF="")
     check("26 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
     check("26 caller inputs: PDK resolution not called",
@@ -741,7 +743,7 @@ def case_caller_labels(fx: Fixture) -> None:
     labels = ("variant.a", "variant.b", "fsm.map", "run-summary.json")
     flags = [arg for label, path in zip(labels, (first, second, first, second))
              for arg in ("--netlist", f"{label}={path}")]
-    rc, _, err = fx.run(*flags, "--liberty", str(lib), STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run(*flags, "--liberty", str(lib), STUB_LIBS_REF="")
     check("30 caller labels: exit 0", rc == 0, f"rc={rc} err={err!r}")
     pairs = read_run_summary(fx.out)["pairs"]
     check("30 caller labels: every pair recorded", [p["label"] for p in pairs] == list(labels),
@@ -768,7 +770,7 @@ def case_caller_control_sites(fx: Fixture) -> None:
                     "find": GATE_FIND, "replace": GATE_REPLACE}])
     rc, _, err = fx.run(
         "--netlist", f"a={first}", "--netlist", f"b={second}", "--liberty", str(lib),
-        "--negative-control", "--control-sites", str(path), STUB_PDK_FORBIDDEN="1")
+        "--negative-control", "--control-sites", str(path), STUB_LIBS_REF="")
     check("27 control sites: exit 0", rc == 0, f"rc={rc} err={err!r}")
     summary = read_run_summary(fx.out)
     check("27 control sites: replace the gate-* controls",

@@ -94,6 +94,12 @@ from _check import capture_main, check, failures, read_run_summary, read_stub_ca
 from _check import expected_sha256 as _sha  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
+# `STUB_LIBS_REF` alone says whether a PDK is installed: the directory
+# `pdk find` reports, or empty for none. With none the query prints nothing
+# on stdout and exits 1, its stderr being `STUB_PDK_FIND_STDERR` or, with
+# that empty too, a line saying the lookup was made. With a directory,
+# `STUB_PDK_FIND_STDERR` and `STUB_PDK_FIND_EXIT` are what klt adds beside the
+# report. `Fixture.run()` sets all of them, and `STUB_PDK`, on every call.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -106,14 +112,13 @@ if argv == ["--version"]:
     print("klt 9.9-stub")
     sys.exit(0)
 
-if argv == ["pdk", "find", "--pdk", os.environ.get("STUB_PDK", "sky130A"), "--format", "json"]:
-    if os.environ.get("STUB_PDK_FORBIDDEN"):
-        sys.exit("stub klt: PDK resolution was called")
-    if os.environ.get("STUB_PDK_FIND_REPORT", "yes") == "yes":
-        print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
-                          "version": "stub-pdk 1"}))
-    sys.stderr.write(os.environ.get("STUB_PDK_FIND_STDERR", ""))
-    sys.exit(int(os.environ.get("STUB_PDK_FIND_EXIT", "0")))
+if argv == ["pdk", "find", "--pdk", os.environ["STUB_PDK"], "--format", "json"]:
+    libs_ref = os.environ["STUB_LIBS_REF"]
+    if not libs_ref:
+        sys.exit(os.environ["STUB_PDK_FIND_STDERR"] or "stub klt: PDK resolution was called")
+    print(json.dumps({"assets": {"libs_ref": libs_ref}, "version": "stub-pdk 1"}))
+    sys.stderr.write(os.environ["STUB_PDK_FIND_STDERR"])
+    sys.exit(int(os.environ["STUB_PDK_FIND_EXIT"]))
 
 if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
         and argv[4:] == ["--format", "json"]):
@@ -229,7 +234,10 @@ class Fixture:
         stub_overrides = {
             "KLT": klt or str(self.stub),
             "STUB_LOG": str(self.log),
+            "STUB_PDK": "sky130A",
             "STUB_LIBS_REF": str(self.libs_ref),
+            "STUB_PDK_FIND_STDERR": "",
+            "STUB_PDK_FIND_EXIT": "0",
             **stub_env,
         }
         argv = ["--request", str(request or self.request), "--out", str(self.out), *flags]
@@ -437,7 +445,7 @@ def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
 def case_caller_inputs(fx: Fixture) -> None:
     request = _caller_request(fx)
     rc, _, err = fx.run("--negative-control", request=request,
-                          STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
+                          STUB_LIBS_REF="", STUB_MUTANT_STATUS="inconclusive")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
     check("17 caller inputs, no PDK: PDK resolution not called",
@@ -474,7 +482,7 @@ def case_caller_inputs(fx: Fixture) -> None:
     check("17 caller inputs: negative control ran on the caller's gate netlist",
           run["negative_control"]["mutation"]["instance"] == "_1_",
           repr(run["negative_control"]))
-    rc, _, err = fx.run("--require-pins", request=request, STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run("--require-pins", request=request, STUB_LIBS_REF="")
     check("17 caller liberty under --require-pins: exit 1, says why",
           rc == 1 and "a liberty was supplied by path" in err, err)
 
@@ -569,13 +577,13 @@ NO_PDK_MESSAGE = (
 
 
 def case_no_pdk(fx: Fixture) -> None:
-    # Indented, as klt prints it: the document spans several lines.
+    # Indented, as klt prints it: the document spans several lines. The stub
+    # exits with it, which adds the newline klt ends it with.
     document = json.dumps(
         {"schema_version": 1, "error": {"command": "pdk find", "message": NO_PDK_MESSAGE}},
         indent=2,
-    ) + "\n"
-    rc, _, err = fx.run(STUB_PDK_FIND_REPORT="no", STUB_PDK_FIND_EXIT="1",
-                        STUB_PDK_FIND_STDERR=document)
+    )
+    rc, _, err = fx.run(STUB_LIBS_REF="", STUB_PDK_FIND_STDERR=document)
     check("15 no PDK: exit 1", rc == 1, f"rc={rc}")
     check("15 no PDK: one FATAL line carries klt's message and the setup-env hint",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
