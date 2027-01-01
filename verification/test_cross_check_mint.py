@@ -1318,9 +1318,14 @@ def test_cli_rejects_repeated_widths() -> None:
     #705). Both modes must refuse the repeat before any tool runs; distinct
     widths still run once each, each under its own two-row transcript, and
     the mint's manifest lists each transcript's own bytes once, under the
-    minted record's id (issue #1866)."""
+    minted record's id (issue #1866), while the record's Links print each
+    transcript's full object name in the order the WIDTHs ran (issue
+    #1903). The distinct run asks for the wider WIDTH first, so that Links
+    sorted by file name rather than run order fail; the manifest's entries
+    may come in any order."""
     dup, distinct = 4, 6
-    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    order = [distinct, dup]
+    expected = [f"width-{w}.jsonl" for w in order]
     modes = (
         ("report-only", []),
         ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
@@ -1346,7 +1351,7 @@ def test_cli_rejects_repeated_widths() -> None:
             proc, root, log = _fresh_repo_cli(
                 tmp_p, f"distinct-{label}",
                 ["--transcript-dir", str(build), *extra],
-                widths=[dup, distinct],
+                widths=order,
             )
             out = proc.stdout + proc.stderr
             calls = _calls(log)
@@ -1359,7 +1364,8 @@ def test_cli_rejects_repeated_widths() -> None:
                   sum(c.startswith("functional-verification") for c in calls) == 2,
                   repr(calls))
             check(f"distinct --widths ({label}) writes two separately named transcripts",
-                  [t.name for t in transcripts] == expected, repr(rows))
+                  len(transcripts) == len(expected)
+                  and sorted(t.name for t in transcripts) == sorted(expected), repr(rows))
             check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
                   len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
             if extra:
@@ -1371,18 +1377,28 @@ def test_cli_rejects_repeated_widths() -> None:
                 # a repeated entry still counts, and never an empty list
                 # against an empty one. The stub stores a bare hex digest;
                 # `expected_sha256()` hashes the transcript the run left in
-                # `build`, independently of what the mint staged.
+                # `build`, independently of what the mint staged. `wanted`
+                # stays in request order, which is the run order.
                 listed = sorted(
                     (e["name"], "sha256:" + e["sha256"])
                     for e in json.loads(manifests[0].read_text())["entries"]
                 ) if once else []
-                wanted = sorted(
-                    (f"width-cross-check/{records[0].stem}/{t.name}", expected_sha256(t))
-                    for t in transcripts
-                ) if once else []
+                on_disk = {t.name: t for t in transcripts}
+                wanted = [
+                    (f"width-cross-check/{records[0].stem}/{name}", expected_sha256(on_disk[name]))
+                    for name in expected if name in on_disk
+                ] if once else []
                 check(f"distinct --widths ({label}): manifest lists each transcript once, under its own name",
-                      len(listed) == len(expected) and listed == wanted,
+                      len(listed) == len(expected) and listed == sorted(wanted),
                       f"listed {listed}, wanted {wanted}")
+                # Names only: a row whose size or digest text is off is still
+                # a printed link, and must count here.
+                linked = re.findall(
+                    r"^    - `([^`]+)`: ", _bullet(records[0].read_text(), "Links"), re.M
+                ) if once else []
+                check(f"distinct --widths ({label}): the record links each transcript once, in run order, under the minted record's id",
+                      len(linked) == len(expected) and linked == [name for name, _ in wanted],
+                      f"linked {linked}, wanted {[name for name, _ in wanted]}")
 
 
 def test_cli_refuses_a_rejected_manifest() -> None:
@@ -1462,8 +1478,9 @@ def test_cli_refuses_a_reused_transcript_name() -> None:
     name minted a record linking `width-4.jsonl` twice and `width-6.jsonl`
     never, beside a manifest the repository's check accepts: the count of
     entries matched the count of names. That reply must now be reported like
-    every other store failure, and a mint whose names come back as asked
-    must still link each WIDTH's transcript once, in the order they ran."""
+    every other store failure. The record a mint writes when the names come
+    back as asked is checked by `test_cli_rejects_repeated_widths` (issue
+    #1903)."""
     mint = ["--mint-record", "--author", "cli-test (issue #1857)"]
     widths = [4, 6]
     expected = [f"width-{w}.jsonl" for w in widths]
@@ -1495,18 +1512,6 @@ def test_cli_refuses_a_reused_transcript_name() -> None:
         _check_no_mint("reused name:", root)
         check("reused name: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
-
-        proc, root, _ = _fresh_repo_cli(tmp_p, "names-as-asked", mint, widths=widths)
-        records, manifests = _minted(root)
-        check("names as asked: passes and mints one record and one manifest",
-              proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
-              (proc.stdout + proc.stderr)[-400:])
-        linked = (
-            re.findall(r"^    - `[^`]*/(width-\d+\.jsonl)`: ", records[0].read_text(), re.M)
-            if len(records) == 1 else []
-        )
-        check("names as asked: the record links each transcript once, in run order",
-              linked == expected, repr(linked))
 
 
 def _own_tests() -> list:
