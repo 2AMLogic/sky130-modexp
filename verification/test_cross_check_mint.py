@@ -119,7 +119,7 @@ def _log_call_to(log: Path) -> str:
 def _build_seed(root: Path) -> None:
     """The committed base checkout every case copies."""
     git = ["git", "-C", str(root)]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
     subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
     subprocess.run(git + ["config", "user.name", "test"], check=True)
     (root / "rtl").mkdir()
