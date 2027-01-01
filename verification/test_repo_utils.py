@@ -132,7 +132,7 @@ MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 GATE_LEVEL_DRIVER = MODULE.parent / "gate-level" / "gate_level_cross_check.py"
 
 sys.path.insert(0, str(MODULE.parent))
-from _check import vendor_nested_copies  # noqa: E402
+from _check import FIXTURE_INIT, vendor_nested_copies  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 failures: list[str] = []
@@ -187,7 +187,7 @@ def case_env_override_and_git_fallback() -> None:
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
         nested = vendor_nested_copies(repo, MODULE)
-        subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(repo)], check=True)
         target = Path(tmp) / "elsewhere"
         (target / "sub").mkdir(parents=True)
 
@@ -296,7 +296,7 @@ def case_patching_repo_root_redirects_run_git() -> None:
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
         repo.mkdir()
-        subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(repo)], check=True)
         want = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
             capture_output=True, text=True, check=True,

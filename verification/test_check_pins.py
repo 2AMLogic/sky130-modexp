@@ -33,7 +33,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Iterator, Mapping
 
-from _check import vendor_nested_copies
+from _check import FIXTURE_INIT, vendor_nested_copies
 from check_pins import (
     CI_REL,
     COCOTB_PIN_REL,
@@ -490,7 +490,7 @@ def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
     with _fixture_root(inputs) as root:
         nested = vendor_nested_copies(root, CHECKER, REPO_UTILS) / CHECKER.name
-        subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
         rc, out = _run_checker(nested, cwd=root, env=env)
         if rc != 0 or "PASS" not in out:

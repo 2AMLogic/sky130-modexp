@@ -1,6 +1,6 @@
 """The per-check line, failure list, in-process CLI capture, expected file
-digest, output readers, nested-copy directory and fixture staging arguments
-the offline self-tests share.
+digest, output readers, nested-copy directory and fixture `git init` and
+staging arguments the offline self-tests share.
 
 `failures` and `check()` are what thirteen suites under `verification/` each
 used to carry a byte-identical copy of: print one `PASS <label>` line per
@@ -106,6 +106,28 @@ in each fixture, since those differ per script, and the `finally` runs whether
 or not `main()` raised. The helper reads neither `check()` nor `failures`:
 a suite decides for itself what a captured status or stream means.
 
+`FIXTURE_INIT` holds the `git` arguments six suites create their throwaway
+repositories with (issue #1969): `init -q --template= -b main`. Left to
+itself, `git init` takes two things from the caller. The initial branch is
+the caller's `init.defaultBranch`: `test_check_records.py` keeps its
+append-only base in `refs/heads/fixture-base`, and where that was also the
+default, the base was the checked-out branch, so each commit moved it along
+with `HEAD` and the linter compared an edit with itself. The template is
+`$GIT_TEMPLATE_DIR`, else `init.templateDir`, else the installation's own:
+one holding an `info/exclude` gave the new repository ignore rules no
+fixture wrote, so the real `git check-ignore` that
+`test_synth_order_sensitivity.py` relies on called its visible directory
+ignored. An empty `--template=` copies nothing, and `-b main` names the
+branch whatever the default is. The tuple begins with the subcommand and
+stops short of the directory, so a caller appends the path to create
+(`git *FIXTURE_INIT <root>`), or nothing to initialize its working
+directory. `test_check_artifact_manifests.py`, `test_check_pins.py`,
+`test_check_records.py`, `test_cross_check_mint.py`, `test_repo_utils.py`
+and `test_synth_order_sensitivity.py` use it for every repository they
+create with a work tree; each keeps its own launcher and error handling.
+The bare repository in `test_repo_utils.py` keeps its own arguments: having
+no work tree is what that case tests.
+
 `FIXTURE_ADD` holds the `git` arguments three suites stage their throwaway
 repositories with (issue #1938): `add -A --` with `core.excludesFile` set to
 the null device for that one command. Git consults the caller's excludes
@@ -118,10 +140,10 @@ with the `-c` option, so it goes where the subcommand would
 paths to stage, or nothing for the whole working tree.
 `test_check_artifact_manifests.py`, `test_check_records.py` and
 `test_cross_check_mint.py` use it for every `git add` they run; each keeps
-its own launcher, committer identity and commits. Nothing else about Git is
-pinned here: a fixture's own `.gitignore` or `info/exclude` would still
-apply, and no fixture in those suites has either (`git init --template=`,
-issue #1900).
+its own launcher, committer identity and commits. Nothing else about staging
+is pinned here: a fixture's own `.gitignore` or `info/exclude` would still
+apply, and no fixture in those suites has either (`FIXTURE_INIT`'s empty
+template; issue #1900).
 
 This module is a plain sibling import (`from _check import capture_main,
 check, failures`), not a self-test itself: its name is outside the
@@ -141,6 +163,11 @@ from pathlib import Path
 from typing import Callable
 
 failures: list[str] = []
+
+# `git` arguments that create a fixture repository with a work tree whatever
+# the caller's template directory and default branch are; the directory, if
+# any, goes last.
+FIXTURE_INIT = ("init", "-q", "--template=", "-b", "main")
 
 # `git` arguments that stage a fixture repository whatever the caller's
 # excludes file says; paths, if any, go after the final `--`.
