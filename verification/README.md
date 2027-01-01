@@ -808,9 +808,10 @@ private and manifests are public, so a manifest is safe to commit.
   does this itself for the `width-cross-check` transcripts: it stages them in
   the git-ignored `.artifact-staging/`, stores them, writes the manifest, and
   only then writes the record. It fails closed -- if `$KLT_ARTIFACT_BROKER` is
-  unset, `klt` lacks `artifact put`, the broker is unreachable, or the
+  unset, `klt` lacks `artifact put`, the broker is unreachable, the
   manifest `klt` wrote fails the `check_artifact_manifests.py` check below,
-  it exits nonzero and writes no manifest and no record. There is no
+  or that manifest has no entry under one of the transcripts' names (issue
+  #1857), it exits nonzero and writes no manifest and no record. There is no
   fallback to committing bytes. Mint records deliberately, outside routine
   CI, since each invocation that succeeds creates a new record.
   - `--author` is required with `--mint-record`: the record's
@@ -834,7 +835,10 @@ private and manifests are public, so a manifest is safe to commit.
     `verification/cross_check_tb.py`, `verification/_dut.py`) has changed.
     An id with no matching record exits nonzero *before* the simulation
     runs and before anything is stored -- `klt artifact put` is permanent,
-    so a typo must not get that far.
+    so a typo must not get that far. The argument is compared exactly with
+    the filename stems in that experiment's `records/`, the same ids
+    `check_records.py` resolves `supersedes` against: a path to the record,
+    such as `./RECORD_ID`, is not its id and is refused the same way.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest

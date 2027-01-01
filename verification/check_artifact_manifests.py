@@ -61,7 +61,6 @@ REQUIRED = {"sha256", "size", "kind", "producer", "uri"}
 OPTIONAL = {"name", "media_type"}
 PRODUCER_KEYS = {"tool", "version", "loom.repo", "commit"}
 LEAK = re.compile(r"s3://|arn:aws:|https?://", re.IGNORECASE)
-SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def check_manifest(text: str) -> tuple[list[str], list[dict]]:
@@ -96,7 +95,8 @@ def check_manifest(text: str) -> tuple[list[str], list[dict]]:
         if not REQUIRED <= keys or keys - REQUIRED - OPTIONAL:
             errors.append(f"{where}: keys {sorted(keys)} do not match the v1 schema")
             continue
-        if not (isinstance(e["sha256"], str) and SHA256.match(e["sha256"])):
+        # `fullmatch`, not `$`: `$` also matches before a final line feed.
+        if not (isinstance(e["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", e["sha256"])):
             errors.append(f"{where}: sha256 is not 64 lowercase hex digits")
         if not (isinstance(e["size"], int) and not isinstance(e["size"], bool) and e["size"] >= 0):
             errors.append(f"{where}: size must be a non-negative integer")
