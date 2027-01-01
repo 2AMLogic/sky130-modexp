@@ -168,7 +168,7 @@ argv = sys.argv[1:]
 with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(argv) + "\n")
 with open(os.environ["STUB_LOG"] + ".tmpdir", "a", encoding="utf-8") as log:
-    log.write(os.environ.get("TMPDIR", "") + "\n")
+    log.write(json.dumps(os.environ.get("TMPDIR")) + "\n")
 
 if argv == ["--version"]:
     print("klt 9.9-stub")
@@ -380,7 +380,7 @@ class Fixture:
         self.out = root / "out"
         self.log = root / "stub.log"
         self.log.write_text("", encoding="utf-8")
-        # The `$TMPDIR` of each stub call, one per line, in call order.
+        # The `$TMPDIR` of each stub call, one JSON string per line (`null`: unset), in call order.
         self.tmpdir_log = root / "stub.log.tmpdir"
         self.tmpdir_log.write_text("", encoding="utf-8")
         # What each stub `synthesize` ran and read, one JSON object per line.
@@ -954,7 +954,7 @@ def case_mapped(fx: Fixture) -> None:
     check("27 mapped request: the reset check is reported",
           "reset check: proven, 2 distinct assert(s) for 2 paired signal(s)" in out, out)
     temp = fx.req_dir / ".klt" / "tmp"
-    seen = set(fx.tmpdir_log.read_text(encoding="utf-8").splitlines())
+    seen = set(map(json.loads, fx.tmpdir_log.read_text(encoding="utf-8").splitlines()))
     check("27 mapped request: every klt call, --check included, gets the runner's temp directory",
           temp.is_dir() and seen == {str(temp)}
           and any("--check" in c for c in calls), repr(seen))
@@ -1266,7 +1266,7 @@ def case_mapped_caller(fx: Fixture) -> None:
               and run["liberty"] == [{"path": str(request.parent / "../lib/mine.lib"),
                                       "sha256": _sha(lib)}]
               and run["negative_controls"][0]["mutated_source"] == "synth-mine.enc", repr(run))
-        seen = set(fx.tmpdir_log.read_text(encoding="utf-8").splitlines())
+        seen = set(map(json.loads, fx.tmpdir_log.read_text(encoding="utf-8").splitlines()))
         check("35 caller's mapped request: klt's temp directory is under the work directory",
               seen == {str(work / "tmp")}, repr(seen))
 
