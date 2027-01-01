@@ -241,7 +241,8 @@ above. `klt sta` on `flow/sta-modexp.json` (the command above) is the
 current answer to the corner question for the committed
 `layout/modexp.def`. STA results:
 [`verification/records/sta-corner-sweep/`](../verification/records/sta-corner-sweep/)
-and `docs/baseline.md`.
+and
+[`verification/signoff/evidence/characterization.md`](../verification/signoff/evidence/characterization.md).
 
 Requires an `openroad` on `$PATH` (`docs/environment.md`'s "OpenROAD"
 section; `scripts/openroad-docker.sh` is the pinned route) and a resolvable
