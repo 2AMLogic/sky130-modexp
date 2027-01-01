@@ -709,7 +709,8 @@ def test_cli_rejects_bad_record_args() -> None:
     mint = ["--mint-record", "--author", "x"]
     cases = (
         ("unknown --supersedes", [*mint, "--supersedes", missing],
-         f"FATAL: --supersedes '{missing}': no such record"),
+         (f"FATAL: --supersedes '{missing}': no such record in verification/"
+          f"records/{cross_check.EXPERIMENT_SLUG}/records (known: none)")),
         ("--mint-record without --author", ["--mint-record"],
          "--mint-record requires --author"),
         ("--supersedes without --mint-record", ["--supersedes", missing],
@@ -738,7 +739,13 @@ def test_cli_mints_repeated_supersedes() -> None:
 
     The same run is the two-stub check of issue #673: the `klt` `$KLT`
     selects must be the one the mint stores through, not whichever `klt`
-    `$PATH` offers first."""
+    `$PATH` offers first.
+
+    Before it, the same two predecessors with the second id spelled
+    `./<id>` (issue #1861): that names the record's file but is not its id,
+    and the mint writes the argument into the record as given, so it must be
+    refused like any unknown id -- before a tool runs, with both
+    predecessors byte-identical and no record or manifest written."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
         _init_repo(root)
@@ -757,14 +764,36 @@ def test_cli_mints_repeated_supersedes() -> None:
         path_log = path_dir / "calls.log"
         write_executable(path_dir / "klt", klt_stub(_log_call_to(path_log)))
         search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
+        env = {"PATH": os.pathsep.join(search_path)}
+        mint = [
+            "--mint-record", "--author", "cli-test (issue #421)",
+            "--supersedes", prior_a, "--supersedes",
+        ]
+
+        # Issue #1861. Its own `TMPDIR`: `_launch_cli` creates the default
+        # one, and the accepted run below launches against this same repo.
+        inexact = f"./{prior_b}"
+        before = {p.name: p.read_bytes() for p in recs.iterdir()}
+        rejected_tmp = Path(tmp) / "rejected-tmp"
+        rejected_tmp.mkdir()
         proc, selected_log = _launch_cli(
-            root,
-            [
-                "--mint-record", "--author", "cli-test (issue #421)",
-                "--supersedes", prior_a, "--supersedes", prior_b,
-            ],
-            {"PATH": os.pathsep.join(search_path)},
+            root, [*mint, inexact], {**env, "TMPDIR": str(rejected_tmp)}
         )
+        check("inexact --supersedes exits 1", proc.returncode == 1,
+              f"rc={proc.returncode}")
+        check("inexact --supersedes names the argument as an unknown id",
+              f"FATAL: --supersedes {inexact!r}: no such record" in proc.stderr,
+              proc.stderr[-300:])
+        check("inexact --supersedes lists the known ids",
+              f"(known: {prior_a}, {prior_b})" in proc.stderr, proc.stderr[-300:])
+        logged = [*_calls(selected_log), *_calls(path_log)]
+        check("inexact --supersedes invokes no tool", not logged, repr(logged))
+        check("inexact --supersedes leaves records/ as it was: both "
+              "predecessors byte-identical, no new record",
+              {p.name: p.read_bytes() for p in recs.iterdir()} == before)
+        check("inexact --supersedes writes no manifest", not _minted(root)[1])
+
+        proc, selected_log = _launch_cli(root, [*mint, prior_b], env)
         out = proc.stdout + proc.stderr
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
         check("repeated --supersedes CLI mints a record", "Minted record:" in out, out[-200:])

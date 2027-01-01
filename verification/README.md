@@ -835,7 +835,10 @@ private and manifests are public, so a manifest is safe to commit.
     `verification/cross_check_tb.py`, `verification/_dut.py`) has changed.
     An id with no matching record exits nonzero *before* the simulation
     runs and before anything is stored -- `klt artifact put` is permanent,
-    so a typo must not get that far.
+    so a typo must not get that far. The argument is compared exactly with
+    the filename stems in that experiment's `records/`, the same ids
+    `check_records.py` resolves `supersedes` against: a path to the record,
+    such as `./RECORD_ID`, is not its id and is refused the same way.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest
