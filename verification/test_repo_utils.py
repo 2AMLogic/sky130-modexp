@@ -720,22 +720,24 @@ def case_pinned_constants_and_width_seed(gate_level_tree: ast.Module) -> None:
 
 
 # A `klt` standing in for `functional-verification`: asserts the exact argv
-# the shared runner must pass, reads the request it wrote, and -- per
-# $STUB_MODE -- writes the transcript the real testbench would (one row per
-# case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
-# response envelope on stdout. Like the real testbench it opens the
-# transcript before its loop, so a zero-case run leaves an empty file rather
-# than none. Every mode prints an envelope: a stdout that is not one is
-# refused inside `run_klt_functional_verification()`, whose own case below
-# checks that (issue #753).
+# the shared runner must pass -- $STUB_RUN_DIR is the run dir the test
+# expects, and the request path is derived from it, so both paths and the
+# end of the argument list are pinned (issue #1910) -- reads the request it
+# wrote, and -- per $STUB_MODE -- writes the transcript the real testbench
+# would (one row per case, each echoing the `CROSS_CHECK_*` values it saw)
+# before printing a response envelope on stdout. Like the real testbench it
+# opens the transcript before its loop, so a zero-case run leaves an empty
+# file rather than none. Every mode prints an envelope: a stdout that is not
+# one is refused inside `run_klt_functional_verification()`, whose own case
+# below checks that (issue #753).
 RUN_STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
-argv = sys.argv[1:]
-if argv[0] != "functional-verification" or argv[2:5] != ["--format", "json", "-o"]:
-    sys.stderr.write("STUB: unexpected argv " + repr(argv))
+run_dir = os.environ["STUB_RUN_DIR"]
+request_path = os.path.join(run_dir, "request.json")
+if sys.argv[1:] != ["functional-verification", request_path, "--format", "json", "-o", run_dir]:
+    sys.stderr.write("STUB: unexpected argv " + repr(sys.argv[1:]))
     sys.exit(99)
-request_path, run_dir = argv[1], argv[5]
 width = json.load(open(request_path))["parameters"]["WIDTH"]
 mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript
 cases = int(os.environ["CROSS_CHECK_CASES"])
@@ -794,6 +796,7 @@ def case_run_klt_cross_check() -> None:
             with mock.patch.dict(
                 os.environ,
                 STUB_MODE=mode,
+                STUB_RUN_DIR=str(run_dir),
                 CROSS_CHECK_SEED="inherited",
                 CROSS_CHECK_CASES="inherited",
                 CROSS_CHECK_TRANSCRIPT="inherited",
@@ -807,9 +810,10 @@ def case_run_klt_cross_check() -> None:
                     outcome = exc
             return outcome, run_dir, transcript
 
-        # Happy path. The stub exits 99 (stdout empty) on an unexpected argv,
-        # so a returned result also proves the argv shape it accepted:
-        # functional-verification <request.json> --format json -o <run_dir>.
+        # Happy path. The stub exits 99 (stdout empty) on any argv other than
+        # functional-verification <request.json> --format json -o <run_dir>
+        # with both paths naming this run dir, so a returned result proves
+        # exactly that command.
         outcome, run_dir, transcript = run("pass")
         record("[pass] returns a result (stub accepted the argv shape)",
                isinstance(outcome, tuple), repr(outcome))
