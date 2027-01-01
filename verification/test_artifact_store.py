@@ -184,8 +184,11 @@ def main() -> int:
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        merged = store_files(second, m, klt=klt, env=base)
+        merged = store_files(second, m, klt=klt, env={**base, "STUB_MODE": "crlf"})
         merged_bytes = m.read_bytes()
+        want = {"schema_version": 1, "entries": entries + merged}
+        want_bytes = (json.dumps(want, indent=1) + "\n").encode().replace(b"\n", b"\r\n")
+        check("crlf: merged bytes published unchanged", merged_bytes == want_bytes)
         doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
@@ -198,12 +201,11 @@ def main() -> int:
             {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
         )
 
-        for mode, eol in (("crlf", b"\r\n"), ("cr", b"\r")):
-            out = tmp_p / mode / "x.manifest.json"
-            got = store_files(files, out, klt=klt, env={**base, "STUB_MODE": mode})
-            doc = {"schema_version": 1, "entries": got}
-            want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", eol)
-            check(f"{mode}: stored bytes published unchanged", out.read_bytes() == want)
+        out = tmp_p / "cr" / "x.manifest.json"
+        got = store_files(files, out, klt=klt, env={**base, "STUB_MODE": "cr"})
+        doc = {"schema_version": 1, "entries": got}
+        want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", b"\r")
+        check("cr: stored bytes published unchanged", out.read_bytes() == want)
 
         test_rejected_manifest(tmp_p, klt, base, files, second, valid)
     return 1 if failures else 0
