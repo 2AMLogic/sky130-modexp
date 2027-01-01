@@ -16,9 +16,9 @@ testing anything checker-specific. So the contracts live here, once:
    repo entirely.
 3. `strict=True` (the default) exits when neither resolves; `strict=False`
    returns `None` instead. The two CLIs that offer `--repo-root`
-   (`check_pins.py`, `check_artifact_manifests.py`) depend on the second:
-   importing `find_repo_root` must not kill the process before argparse has
-   seen the flag.
+   (`check_pins.py`, `check_artifact_manifests.py`) depend on the second,
+   through `parse_repo_root_args()`: neither importing it nor looking the
+   root up may kill the process before argparse has seen the flag.
 4. `REPO_ROOT` / `VENV_PYTHON` resolve lazily, so importing only
    `find_repo_root` from outside a git work tree succeeds.
 5. `sha256_of()` hashes file bytes, `sha256:`-prefixed by default and bare
@@ -123,10 +123,12 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
+GATE_LEVEL_DRIVER = MODULE.parent / "gate-level" / "gate_level_cross_check.py"
 
 sys.path.insert(0, str(MODULE.parent))
 from _exec_stub import write_executable  # noqa: E402
@@ -157,6 +159,11 @@ def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) 
         [sys.executable, "-c", prog], cwd=cwd, env=env, capture_output=True, text=True
     )
     return res.returncode, res.stdout + res.stderr
+
+
+def source_tree(path: Path) -> ast.Module:
+    """The syntax tree of the Python source at `path`."""
+    return ast.parse(path.read_text(encoding="utf-8"))
 
 
 def repo_utils_imports(tree: ast.Module) -> set[str]:
@@ -652,11 +659,12 @@ def case_transcript_width_error() -> None:
                f"len={len(err or '')}")
 
 
-def case_pinned_constants_and_width_seed() -> None:
+def case_pinned_constants_and_width_seed(gate_level_tree: ast.Module) -> None:
     """`PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491):
     the recorded values, the per-`WIDTH` formula, and -- statically -- that
     both cross-check drivers take them from here rather than from a private
-    copy held equal by a comment."""
+    copy held equal by a comment. `gate_level_tree` is `GATE_LEVEL_DRIVER`
+    as `main()` parsed it, read here and never changed."""
     from _repo_utils import DEFAULT_CASES, PINNED_BASE_SEED, width_seed
 
     record("PINNED_BASE_SEED is the recorded evidence's base seed",
@@ -682,9 +690,8 @@ def case_pinned_constants_and_width_seed() -> None:
     # this one definition. Read statically, so the check costs no import
     # of either driver and no simulation run.
     shared = {"PINNED_BASE_SEED", "DEFAULT_CASES", "width_seed"}
-    for driver in (MODULE.parent / "cross_check.py",
-                   MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
-        tree = ast.parse(driver.read_text(encoding="utf-8"))
+    for driver in (MODULE.parent / "cross_check.py", GATE_LEVEL_DRIVER):
+        tree = gate_level_tree if driver == GATE_LEVEL_DRIVER else source_tree(driver)
         imported = repo_utils_imports(tree)
         record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
                shared <= imported, f"imported {sorted(imported)}")
@@ -894,6 +901,37 @@ sys.exit(int(os.environ["STUB_EXIT"]))
 '''
 
 
+def run_logged_stub(
+    log: Path,
+    helper: Callable,
+    error_type: type[Exception],
+    *args,
+    stdout: str,
+    stderr: str,
+    exit_code: int,
+    env: dict[str, str] | None,
+):
+    """One `helper(*args, env=...)` call against `INVOKE_STUB_KLT`. Returns
+    `(outcome, call)`: the helper's result or the `error_type` it raised, and
+    what the stub logged for that call. `log` is cleared first and decoded as
+    one JSON document, so a missing or a second launch fails here. `env` is an
+    overlay on the test's own environment; `None` leaves it inherited."""
+    with mock.patch.dict(
+        os.environ,
+        STUB_LOG=str(log),
+        STUB_STDOUT=stdout,
+        STUB_EXIT=str(exit_code),
+        STUB_STDERR=stderr,
+        STUB_MARKER="inherited",
+    ):
+        log.unlink(missing_ok=True)
+        try:
+            outcome = helper(*args, env=None if env is None else {**os.environ, **env})
+        except error_type as exc:
+            outcome = exc
+    return outcome, json.loads(log.read_text())
+
+
 def case_run_klt_functional_verification() -> None:
     """`run_klt_functional_verification()` (issue #753) against a stub `klt`:
     the argv shape with and without `extra` arguments, the optional `env`
@@ -929,23 +967,11 @@ def case_run_klt_functional_verification() -> None:
             what the stub logged for that invocation. `env` is given as an
             overlay on the test's own environment, the way the cross-check
             runner passes its `CROSS_CHECK_*` additions."""
-            with mock.patch.dict(
-                os.environ,
-                STUB_LOG=str(log),
-                STUB_STDOUT=stdout,
-                STUB_EXIT=str(exit),
-                STUB_STDERR=stderr,
-                STUB_MARKER="inherited",
-            ):
-                log.unlink(missing_ok=True)
-                try:
-                    outcome = run_klt_functional_verification(
-                        str(stub), request_path, run_dir, *extra,
-                        env=None if env is None else {**os.environ, **env},
-                    )
-                except KltInvocationError as exc:
-                    outcome = exc
-            return outcome, json.loads(log.read_text())
+            return run_logged_stub(
+                log, run_klt_functional_verification, KltInvocationError,
+                str(stub), request_path, run_dir, *extra,
+                stdout=stdout, stderr=stderr, exit_code=exit, env=env,
+            )
 
         # A passing verdict: the argv shape, an inherited environment, and
         # the result as the decoded object plus the raw stderr.
@@ -1069,23 +1095,12 @@ def case_run_klt_pdk_find() -> None:
         ):
             """One helper call. Returns `(outcome, call)`: the report or the
             `KltPdkFindError` raised, and what the stub logged for it."""
-            with mock.patch.dict(
-                os.environ,
-                STUB_LOG=str(log),
-                STUB_EXIT=str(exit),
-                STUB_STDERR=stderr,
-                STUB_STDOUT=json.dumps(report) if stdout is None else stdout,
-                STUB_MARKER="inherited",
-            ):
-                log.unlink(missing_ok=True)
-                try:
-                    outcome = run_klt_pdk_find(
-                        str(stub), variant,
-                        env=None if env is None else {**os.environ, **env},
-                    )
-                except KltPdkFindError as exc:
-                    outcome = exc
-            return outcome, json.loads(log.read_text())
+            return run_logged_stub(
+                log, run_klt_pdk_find, KltPdkFindError,
+                str(stub), variant,
+                stdout=json.dumps(report) if stdout is None else stdout,
+                stderr=stderr, exit_code=exit, env=env,
+            )
 
         def refused(label: str, outcome, returncode: int, detail: str) -> None:
             record(f"{label} raises KltPdkFindError",
@@ -1097,7 +1112,8 @@ def case_run_klt_pdk_find() -> None:
                        repr(outcome.detail))
 
         # A PDK that resolves: the argv shape, the environment, the report.
-        outcome, call = find()
+        outcome, call = find(stderr="klt: note: 1 alternative variant\n")
+        noted = outcome
         record("[found] returns klt's decoded report", outcome == report, repr(outcome))
         record("[found] argv is pdk find --pdk <variant> --format json",
                call["argv"] == ["pdk", "find", "--pdk", "sky130A", "--format", "json"],
@@ -1110,9 +1126,8 @@ def case_run_klt_pdk_find() -> None:
                repr(call["argv"]))
         record("[found] a given env is what the child runs under",
                call["marker"] == "overlaid" and outcome == report, repr(call))
-        outcome, _ = find(stderr="klt: note: 1 alternative variant\n")
         record("[found] a note on stderr beside an exit-0 report is still a result",
-               outcome == report, repr(outcome))
+               noted == report, repr(noted))
 
         # An install whose revision klt cannot read still resolves: klt
         # reports `"version": null`, and whether that is acceptable is the
@@ -1193,7 +1208,7 @@ def case_run_klt_pdk_find() -> None:
             record("[unstartable] the OSError reaches the caller", False, "no exception")
 
 
-def case_pdk_find_callers_query_through_here() -> None:
+def case_pdk_find_callers_query_through_here(gate_level_tree: ast.Module) -> None:
     """The three Python scripts that ask klt where the PDK is take the query
     from `run_klt_pdk_find()` (issue #764), not a copy of their own.
 
@@ -1211,13 +1226,17 @@ def case_pdk_find_callers_query_through_here() -> None:
     mistyped pin staged with whatever else was installed -- the silent
     fallback issues #376/#382 took out of the cross-check drivers. Those legs
     run through the real CLI in
-    `verification/test_stage_par_corners_fleet.py`."""
+    `verification/test_stage_par_corners_fleet.py`.
+
+    `gate_level_tree` is `GATE_LEVEL_DRIVER` as `main()` parsed it, read here
+    and never changed; the other two scripts are parsed here."""
     root = MODULE.parent.parent
     for rel in ("verification/gate-level/gate_level_cross_check.py",
                 "verification/equiv/run_equiv.py",
                 "flow/stage-par-corners-fleet.py"):
         name = Path(rel).name
-        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        path = root / rel
+        tree = gate_level_tree if path == GATE_LEVEL_DRIVER else source_tree(path)
         imported = repo_utils_imports(tree)
         record(f"{name} imports run_klt_pdk_find from _repo_utils",
                "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
@@ -1278,11 +1297,14 @@ def main() -> int:
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
     case_transcript_width_error()
-    case_pinned_constants_and_width_seed()
+    # Two of the source checks below read the gate-level driver, and neither
+    # changes the tree: parsed once per run, here, and handed to both.
+    gate_level_tree = source_tree(GATE_LEVEL_DRIVER)
+    case_pinned_constants_and_width_seed(gate_level_tree)
     case_run_klt_functional_verification()
     case_run_klt_cross_check()
     case_run_klt_pdk_find()
-    case_pdk_find_callers_query_through_here()
+    case_pdk_find_callers_query_through_here(gate_level_tree)
     print(f"test_repo_utils: {len(failures)} failure(s)")
     return 1 if failures else 0
 

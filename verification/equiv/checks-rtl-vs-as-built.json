@@ -1,0 +1,30 @@
+{
+  "fsm_encoding_from": "../../flow/synthesize-modexp.json",
+  "controls": [
+    {
+      "name": "gate-two-hot",
+      "edit": "gate",
+      "find": "sky130_fd_sc_hd__and2_1 _0596_ (",
+      "replace": "sky130_fd_sc_hd__or2_1 _0596_ ("
+    },
+    {
+      "name": "gate-reset-zero-hot",
+      "edit": "gate",
+      "find": "sky130_fd_sc_hd__dfstp_2 _1293_ (.CLK(clknet_4_4_0_clk),\n    .D(_0002_),\n    .SET_B(rst_n),",
+      "replace": "sky130_fd_sc_hd__dfrtp_2 _1293_ (.CLK(clknet_4_4_0_clk),\n    .D(_0002_),\n    .RESET_B(rst_n),"
+    },
+    {
+      "name": "gate-reset-two-hot",
+      "edit": "gate",
+      "find": "sky130_fd_sc_hd__dfrtp_1 _1294_ (.CLK(clknet_4_4_0_clk),\n    .D(_0003_),\n    .RESET_B(rst_n),",
+      "replace": "sky130_fd_sc_hd__dfstp_1 _1294_ (.CLK(clknet_4_4_0_clk),\n    .D(_0003_),\n    .SET_B(rst_n),"
+    },
+    {
+      "name": "rtl-done-reset-x",
+      "edit": "gold",
+      "find": "done     <= 1'b0;",
+      "replace": "done     <= 1'bx;",
+      "expect": "reset_check_failed"
+    }
+  ]
+}

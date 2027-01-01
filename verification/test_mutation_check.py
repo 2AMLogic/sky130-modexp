@@ -81,6 +81,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -97,8 +98,8 @@ import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 import mutation_check  # noqa: E402
 from _check import check, failures  # noqa: E402
-from _exec_stub import write_executable  # noqa: E402
 from mutation_check import Mutant  # noqa: E402
+from test_cross_check_fail import _stub_bin  # noqa: E402
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
 # the request from the `-o` run dir, logs which source, testbench module and
@@ -174,13 +175,6 @@ print(json.dumps(envelope))
 sys.exit(3)
 '''
 
-STUB_IVERILOG = '''#!/usr/bin/env python3
-import sys
-if sys.argv[1:2] == ["-V"]:
-    print("Icarus Verilog 0.0-stub")
-sys.exit(0)
-'''
-
 # Never compiled: the stub klt only reads it for markers. `ANCHOR-TWICE`
 # occurs twice on purpose (a stale-table case).
 FIXTURE_RTL = """\
@@ -235,9 +229,11 @@ class Fixture:
         self.rtl_bytes = self.rtl.read_bytes()
         self.scratch = tmp / "scratch"
         self.scratch.mkdir()
-        self.stub_bin = tmp / "stub-bin"
-        for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
-            write_executable(self.stub_bin / name, text)
+        # `test_cross_check_fail.py`'s installer writes that suite's stub
+        # `iverilog` beside the `klt` it is handed. That is `STUB_KLT`, never
+        # the installer's default, which reads no source marker and logs no
+        # request.
+        self.stub_bin = _stub_bin(tmp, klt=STUB_KLT)
         self.log = tmp / "requests.jsonl"
         self.tempfile_asked = False
 
@@ -402,7 +398,8 @@ def test_all_killed_exits_0() -> None:
         check("its exhaustive kill count is reported, no leg skipped",
               f"WIDTH=4 exhaustive: {DOMAIN_4 - 2}/{DOMAIN_4} wrong" in out
               and "not run" not in out, out[-1500:])
-        check("green run removes its work dir", fx.work_roots() == [], str(fx.work_roots()))
+        roots = fx.work_roots()
+        check("green run removes its work dir", roots == [], str(roots))
         check("pinned seed, gate widths, <= 500 cases: randomized legs are the gate's own vectors",
               "a kill here is a kill by `npm run test`" in out and "EXPLORATORY" not in out,
               out[:1200])
@@ -419,6 +416,33 @@ def test_all_killed_exits_0() -> None:
                   out[:1200])
             check(f"{label}: the exhaustive leg keeps its own label",
                   sweep_kill in out, out[:1200])
+
+
+def test_edit_after_the_opening_read_is_detected() -> None:
+    """The starting digest names the bytes the run was built from, so an edit
+    landing right after they are read fails the final disk check."""
+    real_read_bytes = Path.read_bytes
+    with fixture() as fx:
+        edited = []
+
+        def read_then_edit(path):
+            data = real_read_bytes(path)
+            if path == fx.rtl and not edited:
+                edited.append(path)
+                path.write_bytes(data + b"\n")
+            return data
+
+        with mock.patch.object(Path, "read_bytes", read_then_edit):
+            rc, out = fx.run(ARGS, (KILL_BOTH,))
+        started = f"sha256:{hashlib.sha256(fx.rtl_bytes).hexdigest()}"
+        ended = f"sha256:{hashlib.sha256(real_read_bytes(fx.rtl)).hexdigest()}"
+        check("edit after read: the temporary RTL was edited", edited == [fx.rtl], str(edited))
+        check("edit after read: exit 1", rc == 1, out[-600:])
+        check("edit after read: the banner identifies the bytes that were read",
+              f"({started})" in out, out[:1200])
+        check("edit after read: the change is reported with both digests",
+              f"changed during the run ({started} -> {ended})" in out, out[-600:])
+        check("edit after read: RESULT: FAIL", "RESULT: FAIL" in out, out[-300:])
 
 
 def test_survivor_exits_1_and_keeps_evidence() -> None:
@@ -561,7 +585,8 @@ def test_exhaustive_legs() -> None:
               "the exhaustive leg included",
               len(sources) == 3 and len(set(sources)) == 1 and "/xkill/" in sources[0],
               str(sources))
-        check("a green run leaves no work dir", fx.work_roots() == [], str(fx.work_roots()))
+        roots = fx.work_roots()
+        check("a green run leaves no work dir", roots == [], str(roots))
 
     # Separate artifacts: the two WIDTH=4 legs of one copy each write their own
     # request, run dir and transcript under that copy.
@@ -709,7 +734,8 @@ def test_exhaustive_legs() -> None:
             check(f"{label}: a usage error", rc == 2 and "usage:" in out, out[-400:])
             reqs = fx.requests()
             check(f"{label}: nothing simulated", reqs == [], str(reqs))
-            check(f"{label}: no work dir created", fx.work_roots() == [], str(fx.work_roots()))
+            roots = fx.work_roots()
+            check(f"{label}: no work dir created", roots == [], str(roots))
 
 
 def test_stale_table_fails_before_simulating() -> None:
@@ -892,7 +918,6 @@ def test_write_locations_inside_the_design_are_refused() -> None:
         (reused / "kill-both" / "old.txt").write_text("prior")
         rc, out = fx.run([*ARGS, "--work-dir", str(reused)], (KILL_BOTH,))
         refused("--work-dir entry that already exists", fx, rc, out, "'kill-both'")
-        check("--work-dir reuse: design bytes preserved", fx.rtl.read_bytes() == fx.rtl_bytes)
         check("--work-dir reuse: prior artifacts preserved",
               (reused / "kill-both" / "old.txt").read_text() == "prior")
 
@@ -911,8 +936,8 @@ def test_nonpositive_case_count_is_refused() -> None:
             check(f"--cases {count}: no verdict printed",
                   "RESULT" not in out and "EQUIVALENT" not in out and "CLEAN" not in out,
                   out[-400:])
-            check(f"--cases {count}: no work dir created", fx.work_roots() == [],
-                  str(fx.work_roots()))
+            roots = fx.work_roots()
+            check(f"--cases {count}: no work dir created", roots == [], str(roots))
         rc, out = fx.run(["--widths", "4", "6", "--cases", "1"], (EQUIVALENT,))
         check("--cases 1: the smallest count runs and reports what it observed",
               rc == 0 and "WIDTH=4 randomized: 1/1 match" in out and len(fx.requests()) == 6,
@@ -945,6 +970,7 @@ def main() -> int:
     test_seam_points_the_request_at_an_alternate_source()
     test_committed_table_applies_to_committed_rtl()
     test_all_killed_exits_0()
+    test_edit_after_the_opening_read_is_detected()
     test_survivor_exits_1_and_keeps_evidence()
     test_documented_equivalent_exits_0()
     test_refuted_equivalence_exits_1()

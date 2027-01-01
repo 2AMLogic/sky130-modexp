@@ -91,6 +91,11 @@ def _load_testbench():
     provisioned checkout. The stub `_dut` completes each handshake at once
     and answers from `fake_dut.model`, so the test coroutine runs to
     completion on a single `send(None)`.
+
+    Each call returns a fresh module and leaves the caller's import state as
+    it found it, also when the import raises: the testbench prepends its own
+    directory to `sys.path` on every load, and the stubs must not outlive
+    the import (issue #1837).
     """
     cocotb = types.ModuleType("cocotb")
     cocotb.test = lambda *args, **kwargs: (lambda fn: fn)
@@ -110,17 +115,11 @@ def _load_testbench():
     dut_helpers.start_clock = start_clock
 
     stubs = {"cocotb": cocotb, "_dut": dut_helpers}
-    saved = {name: sys.modules.get(name) for name in (*stubs, TB_MODULE)}
-    try:
-        sys.modules.update(stubs)
+    # Scoped to the import alone: `patch.dict` restores the whole module
+    # mapping on exit, so anything else imported in here would be evicted.
+    with patch.dict(sys.modules, stubs), patch.object(sys, "path", sys.path.copy()):
         sys.modules.pop(TB_MODULE, None)
         return importlib.import_module(TB_MODULE)
-    finally:
-        for name, module in saved.items():
-            if module is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = module
 
 
 class _FakeDut:

@@ -80,11 +80,16 @@ from _exec_stub import write_executable
 from _repo_utils import sha256_of
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WRAPPER = REPO_ROOT / "scripts" / "openroad-docker.sh"
-EXTRACTOR = REPO_ROOT / "flow" / "extract-openrcx.sh"
-DESIGN_ENV = REPO_ROOT / "scripts" / "design-env.sh"
-TCL_TEMPLATE = REPO_ROOT / "flow" / "extract-openrcx.tcl"
-DIGEST_HELPER = REPO_ROOT / "verification" / "_repo_utils.py"
+# Relative to the checkout: each is copied to the same path in the scratch one.
+WRAPPER = Path("scripts/openroad-docker.sh")
+EXTRACTOR = Path("flow/extract-openrcx.sh")
+INPUTS = (
+    WRAPPER,
+    EXTRACTOR,
+    Path("scripts/design-env.sh"),
+    Path("flow/extract-openrcx.tcl"),
+    Path("verification/_repo_utils.py"),
+)
 SUMMARY_NAME = "openrcx-extract.json"
 
 VERSION = "STUB-26Q3-1260-g06a5a02279"
@@ -206,14 +211,8 @@ def build_scratch(root: Path) -> tuple[Path, Path]:
     repo, pdk = root / "repo", root / "pdk"
     for directory in ("scripts", "flow", "rtl", "layout", "verification", "venv/bin"):
         (repo / directory).mkdir(parents=True)
-    for source, target in (
-        (WRAPPER, repo / "scripts" / "openroad-docker.sh"),
-        (EXTRACTOR, repo / "flow" / "extract-openrcx.sh"),
-        (DESIGN_ENV, repo / "scripts" / "design-env.sh"),
-        (TCL_TEMPLATE, repo / "flow" / "extract-openrcx.tcl"),
-        (DIGEST_HELPER, repo / "verification" / "_repo_utils.py"),
-    ):
-        shutil.copy(source, target)
+    for relative in INPUTS:
+        shutil.copy(REPO_ROOT / relative, repo / relative)
     (repo / "scripts" / "setup-env.sh").write_text(f'CIEL_SKY130_VERSION="{PIN_REV}"\n', encoding="utf-8")
     (repo / "rtl" / "widget.v").write_text("module widget(); endmodule\n", encoding="utf-8")
     (repo / "layout" / "widget.def").write_text("DEF-STUB\n", encoding="utf-8")
@@ -244,6 +243,10 @@ def load_summary(out_dir: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def snapshot(out_dir: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in out_dir.iterdir()}
+
+
 def docker_runs(entries: list[list[str]]) -> list[tuple[str, list[str]]]:
     """(<reference>, <OpenROAD arguments>) for each `docker run` logged."""
     found = []
@@ -267,8 +270,8 @@ def main() -> int:
         spef = root / "stub.spef"
         spef.write_text(SPEF, encoding="utf-8")
         docker_log, klt_log, tripwire_log = (root / name for name in ("docker.log", "klt.log", "tripwire.log"))
-        wrapper = repo / "scripts" / "openroad-docker.sh"
-        extractor = repo / "flow" / "extract-openrcx.sh"
+        wrapper = repo / WRAPPER
+        extractor = repo / EXTRACTOR
         symlink = repo / "venv" / "bin" / "openroad"
 
         # The fixture's inputs are the same in every environment; their digests
@@ -291,16 +294,13 @@ def main() -> int:
             base.update(overrides)
             return base
 
-        def fresh() -> None:
+        def run(command: list[str], environment: dict[str, str], cwd: str = "/") -> tuple[int, str, str]:
             for path in (docker_log, klt_log, tripwire_log):
                 path.unlink(missing_ok=True)
-
-        def run(command: list[str], environment: dict[str, str], cwd: str = "/") -> tuple[int, str, str]:
             done = subprocess.run(command, env=environment, cwd=cwd, capture_output=True, text=True, check=False)
             return done.returncode, done.stdout, done.stderr
 
         # 3. The query alone, with nothing but tripwires to call.
-        fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire]))
         default_ref = out[:-1] if out.endswith("\n") else out
         check("query: exit 0, the reference is the whole of stdout, nothing on stderr",
@@ -325,7 +325,6 @@ def main() -> int:
         for index, (label, overrides, image, digest) in enumerate(cases):
             ref = f"{image}@{digest}"
             out_dir = repo / "out" / str(index)
-            fresh()
             rc, _, err = run([str(extractor), str(out_dir)], env([stubs], **overrides), cwd=str(repo))
             check(f"{label}: extractor exit 0", rc == 0, f"rc={rc} {err[-400:]}")
 
@@ -382,7 +381,6 @@ def main() -> int:
 
             # The query with neither override set is case 3, above.
             if overrides:
-                fresh()
                 rc, out, err = run([str(wrapper), "--print-image-reference"], env([tripwire], **overrides))
                 trips = tripped(tripwire_log)
                 check(f"{label}: query alone prints {ref} and calls no Docker",
@@ -411,14 +409,12 @@ def main() -> int:
         check("symlink: openroad on $PATH is the setup symlink",
               shutil.which("openroad", path=environment["PATH"]) == str(symlink),
               str(shutil.which("openroad", path=environment["PATH"])))
-        fresh()
         rc, out, err = run(["openroad", "--print-image-reference"],
                            env([tripwire, symlink.parent], OPENROAD_DOCKER_IMAGE=IMAGE_OVERRIDE))
         trips = tripped(tripwire_log)
         check("symlink: query prints the overridden reference and calls no Docker",
               rc == 0 and out == f"{IMAGE_OVERRIDE}@{default_digest}\n" and not trips,
               f"rc={rc} stdout={out!r} tripwire={trips}")
-        fresh()
         rc, out, err = run(["openroad", "-version"], environment)
         transcript = read_stub_calls(docker_log, missing_ok=True)
         lines = out.splitlines()
@@ -428,7 +424,6 @@ def main() -> int:
               json.dumps(transcript))
 
         # 5. The query is recognised alone only.
-        fresh()
         rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
         check("narrow: with another argument --print-image-reference is forwarded to OpenROAD",
               docker_runs(read_stub_calls(docker_log, missing_ok=True))
@@ -440,7 +435,6 @@ def main() -> int:
         outside = root / "outside"
         outside.mkdir()
         os.symlink(outside, repo / "escape")
-        fresh()
         rc, _, err = run([str(extractor), str(repo / "escape")], env([stubs]), cwd=str(repo))
         check("out-of-repo symlink: exit 2 with FATAL, no docker call, nothing written",
               rc == 2
@@ -456,7 +450,6 @@ def main() -> int:
             # Both revisions are the same width: only the first line changes.
             with many_pins.open("r+", encoding="utf-8") as pins:
                 pins.write(f'CIEL_SKY130_VERSION="{first}"\n')
-            fresh()
             rc, _, err = run([str(wrapper), "-version"],
                              env([stubs], OPENROAD_PIN_FILE=str(many_pins)), cwd=str(repo))
             refs = [ref for ref, _ in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -469,7 +462,6 @@ def main() -> int:
         # which replaces the wrapper.
         out_dir = repo / "out" / "reordered"
         reordered = [str(extractor), str(out_dir), "--corner", "max", "--corner", "min", "--corner", "max"]
-        fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         summary = load_summary(out_dir)
         calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -482,11 +474,10 @@ def main() -> int:
               f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 12. Every selected rule file is checked before any corner runs.
-        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        previous = snapshot(out_dir)
         missing = sky130 / "libs.tech" / "librelane" / "rules.openrcx.sky130A.min.calibre"
         rules_text = missing.read_bytes()
         missing.unlink()
-        fresh()
         rc, _, err = run(reordered, env([stubs]), cwd=str(repo))
         missing.write_bytes(rules_text)
         calls = [args for _, args in docker_runs(read_stub_calls(docker_log, missing_ok=True))]
@@ -494,7 +485,7 @@ def main() -> int:
               rc == 1
               and f"FATAL: {missing} not found" in err
               and calls == [["-version"]]
-              and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+              and snapshot(out_dir) == previous,
               f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 7. Raw bytes for digest and size, translated text for the fields.
@@ -510,7 +501,6 @@ def main() -> int:
         mixed_spef = root / "mixed.spef"
         mixed_spef.write_bytes(mixed)
         out_dir = repo / "out" / "mixed"
-        fresh()
         rc, _, err = run([str(extractor), str(out_dir), "--corner", "nom"],
                          env([stubs], STUB_SPEF=str(mixed_spef), OPENROAD_DOCKER_MOUNT=str(root)), cwd=str(repo))
         summary = load_summary(out_dir)
@@ -532,7 +522,7 @@ def main() -> int:
         wrapper.rename(wrapper.with_name("openroad-docker-real.sh"))
         write_executable(wrapper, STUB_WRAPPER)
         out_dir = repo / "out" / "0"
-        previous = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        previous = snapshot(out_dir)
         check("malformed reference: the previous run it must preserve has a summary",
               SUMMARY_NAME in previous, str(sorted(previous)))
         newer_spef = root / "newer.spef"
@@ -545,7 +535,7 @@ def main() -> int:
                              cwd=str(repo))
             check(f"malformed reference {bad!r}: exit 1 with FATAL naming it, previous artifacts unchanged",
                   rc == 1 and "FATAL:" in err and bad in err
-                  and {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous,
+                  and snapshot(out_dir) == previous,
                   f"rc={rc} stderr={err[-300:]}")
 
     print()

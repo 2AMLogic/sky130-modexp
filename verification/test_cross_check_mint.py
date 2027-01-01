@@ -30,9 +30,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import check, expected_sha256, failures  # noqa: E402
+from _check import check, expected_sha256, failures, read_stub_calls  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
-from test_artifact_store import REJECTED, STUB  # noqa: E402
+from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
 
 # A `klt` that *simulates*: a passing `functional-verification` (writes
@@ -41,10 +41,11 @@ from test_check_artifact_manifests import run_checker  # noqa: E402
 # completion -- and to `--mint-record` -- against a throwaway repo without a
 # simulator (issue #421), and so the offline mint fixture can have the real
 # runner produce its summaries (issue #778). The simulated commands are
-# spliced into the plain STUB ahead of its `artifact put` handling: one fake
-# store command for both mint paths. Each row reports the WIDTH the request
-# asked for, as an honest elaboration does; $STUB_ROW_WIDTHS (a JSON list,
-# one entry per row) makes the rows report something else (issue #676).
+# handed to the artifact fixture's `klt_stub()`, which runs them ahead of
+# its `artifact put` handling: one fake store command for both mint paths.
+# Each row reports the WIDTH the request asked for, as an honest elaboration
+# does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes the rows
+# report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
@@ -58,12 +59,16 @@ if a[:1] == ["functional-verification"]:
             f.write(json.dumps({"width": widths[i], "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
-_SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
-SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
+SIM_KLT_STUB = klt_stub(SIMULATED_COMMANDS)
 
-# Call-logging variants of the tool stubs: each appends its argv and the
-# `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
-# else. For the seed-rule test (issue #674) one log answers both "did a
+# Call-logging variants of the tool stubs: before doing anything else, each
+# appends one JSON line to `calls.log` in its own directory -- the
+# `$CROSS_CHECK_SEED` it was handed, then its argv. Stubs installed together
+# share a log and a stub installed elsewhere keeps its own, so the selected
+# `klt` and a decoy on `$PATH` each leave their own record (issue #673)
+# without being told where to write. The arguments are logged whole: a
+# reader never has to find an option inside a line of joined paths (issue
+# #1891). For the seed-rule test (issue #674) one log answers both "did a
 # rejected run invoke any tool at all?" and "which seed reached the
 # simulator?"; for the record-id collision tests (issue #677) it counts the
 # uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
@@ -71,26 +76,31 @@ SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
 # `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
 # and the `evidence records` CI runner does not install Icarus.
 _LOG_CALL = (
-    'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
-    ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
+    'open(os.path.join(os.path.dirname(__file__), "calls.log"), "a").write('
+    'json.dumps([os.environ.get("CROSS_CHECK_SEED", "-"), *sys.argv[1:]]) + "\\n")'
 )
-LOGGING_SIM_KLT_STUB = (
-    f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
-)
+LOGGING_SIM_KLT_STUB = klt_stub(_LOG_CALL, SIMULATED_COMMANDS)
 LOGGING_IVERILOG_STUB = (
-    f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
+    f"#!/usr/bin/env python3\nimport json, os, sys\n{_LOG_CALL}\n"
     'print("Icarus Verilog version 0.0-stub")\n'
 )
-LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
+LOGGING_STUB = klt_stub(_LOG_CALL)
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
-# Cases per WIDTH the offline mint fixture draws, and the WIDTHs and seed it
-# draws them at; the minted record's **Statistical convention** bullet must
-# state this count.
+# Cases per WIDTH the offline mint fixture draws; the minted record's
+# **Statistical convention** bullet must state this count.
 FIXTURE_CASES = 500
-FIXTURE_WIDTHS = (4, 16)
-FIXTURE_SEED = 1
+
+# The WIDTHs the fixture draws them at, each with the seed the CLI derives
+# for that WIDTH from the pinned base seed (issue #1862). The record names
+# that base seed, so these are the seeds its result rows must report; a seed
+# shared by both WIDTHs would leave a row that reports another WIDTH's seed
+# indistinguishable from a correct one.
+FIXTURE_SEEDS = {
+    width: _repo_utils.width_seed(_repo_utils.PINNED_BASE_SEED, width)
+    for width in (4, 16)
+}
 
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
@@ -102,25 +112,25 @@ CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 def _tick(seconds: int) -> datetime.datetime:
     return CLOCK + datetime.timedelta(seconds=seconds)
 
-def _with_call_log(stub: str, log: Path) -> str:
-    """A STUB-derived script with a call log spliced in behind its imports:
-    every invocation appends its argv to `log`. The log path is baked into
-    the text rather than read from the environment (as `LOGGING_STUB` does)
-    so two stubs in one run -- the selected `klt` and a decoy on `$PATH` --
-    each keep their own record (issue #673)."""
-    shebang, imports, rest = stub.split("\n", 2)
-    line = f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
-    return f"{shebang}\n{imports}\n{line}\n{rest}"
+
+def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
+    """Create `root` as a new repository holding the stub design and no
+    commit. With `head_file`, a file named `HEAD` sits in its root: the one
+    case in which plain `git rev-parse HEAD` exits 0 there, printing `HEAD`
+    (issue #1895). `root` must not already exist."""
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
+    (root / "rtl").mkdir()
+    (root / "rtl" / "modexp.v").write_text("// stub design\n")
+    if head_file:
+        (root / "HEAD").write_text("a file, not a revision\n")
 
 
 def _build_seed(root: Path) -> None:
     """The committed base checkout every case copies."""
+    _init_unborn_repo(root)
     git = ["git", "-C", str(root)]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
     subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
     subprocess.run(git + ["config", "user.name", "test"], check=True)
-    (root / "rtl").mkdir()
-    (root / "rtl" / "modexp.v").write_text("// stub design\n")
     subprocess.run(git + ["add", "-A"], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
 
@@ -130,20 +140,22 @@ _seed: Path
 
 
 def _init_repo(root: Path) -> None:
-    """Make `root` a private copy of the seed, `.git` included: its own
-    worktree, index and `HEAD`, so nothing a case does reaches another."""
-    shutil.copytree(_seed, root, symlinks=True, dirs_exist_ok=True)
+    """Create `root` as a private copy of the seed, `.git` included: its own
+    worktree, index and `HEAD`, so nothing a case does reaches another.
+    `root` must not already exist."""
+    shutil.copytree(_seed, root, symlinks=True)
 
 
 def _summaries(root: Path) -> list[dict]:
     """Two passing `run_width()` summaries with transcripts under `root`.
 
     The real runner produces them (issue #778): `run_width()` is driven
-    through the offline simulator stub at WIDTH 4 and 16, so each summary is
-    what it returns for the complete bit-exact transcript beside it. Nothing
-    here restates the runner's summary, so there is no second copy to repair
-    when the runner changes, and `run_width()`'s return statement is not
-    this test's to keep parseable.
+    through the offline simulator stub at each `FIXTURE_SEEDS` WIDTH with
+    that WIDTH's seed, so each summary is what it returns for the complete
+    bit-exact transcript beside it. Nothing here restates the runner's
+    summary, so there is no second copy to repair when the runner changes,
+    and `run_width()`'s return statement is not this test's to keep
+    parseable.
 
     The simulator is an executable of its own, outside the directory the
     mint's `klt` writes its call log to: the collision tests (issue #677)
@@ -155,9 +167,9 @@ def _summaries(root: Path) -> list[dict]:
     simulator = write_executable(sim_bin / "klt", SIM_KLT_STUB)
     summaries = [
         cross_check.run_width(
-            width, FIXTURE_CASES, FIXTURE_SEED, transcripts, klt=str(simulator),
+            width, FIXTURE_CASES, seed, transcripts, klt=str(simulator),
         )
-        for width in FIXTURE_WIDTHS
+        for width, seed in FIXTURE_SEEDS.items()
     ]
     for s in summaries:
         check(
@@ -172,10 +184,20 @@ def _summaries(root: Path) -> list[dict]:
 
 
 @contextlib.contextmanager
-def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
-    """Point the module's repo-root globals at `root`, log `klt`'s calls to
-    `calls.log` beside it and freeze the mint clock at `now`; restore the
-    real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
+def _store_checkout(stub: str):
+    """Yield `(root, klt)`: a fresh temporary copy of the seed with `stub`
+    installed as its store-only `klt`, removed on exit."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "repo"
+        _init_repo(root)
+        yield root, write_executable(root / "stub-bin" / "klt", stub)
+
+
+@contextlib.contextmanager
+def _offline_checkout(root: Path, now: datetime.datetime):
+    """Point the module's repo-root globals at `root` and freeze the mint
+    clock at `now`; restore the real ones on exit. Callers hand `klt` to
+    `mint_record()` explicitly."""
     with (
         mock.patch.multiple(
             cross_check,
@@ -184,10 +206,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
             _utc_now=lambda: now,
         ),
         mock.patch.object(_repo_utils, "REPO_ROOT", root),
-        mock.patch.dict(os.environ, {
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            "KLT_CALL_LOG": str(klt.parent / "calls.log"),
-        }),
+        mock.patch.dict(os.environ, {"KLT_ARTIFACT_BROKER": "stub-broker"}),
     ):
         yield
 
@@ -197,21 +216,27 @@ def _mint(
 ) -> Path:
     """Run `mint_record` over `summaries` against the throwaway checkout at
     `root`, with the clock frozen at `now`."""
-    with _offline_checkout(root, klt, now):
+    with _offline_checkout(root, now):
         return cross_check.mint_record(
             summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
         )
 
 
-def _calls(log: Path) -> list[str]:
-    """Every `klt` invocation a logging stub recorded, one argv per entry."""
-    return log.read_text().splitlines() if log.exists() else []
+def _calls(log: Path) -> list[list[str]]:
+    """The argv of every invocation the logging stubs recorded in `log`, in
+    call order and without the seed each entry opens with; none when no
+    stub has written `log`."""
+    return [call[1:] for call in read_stub_calls(log, missing_ok=True)]
 
 
-def _uploads(calls: list[str]) -> list[str]:
-    """The `klt artifact put` calls that store a file (`store_files()`'s
-    `artifact put --help` capability probe uploads nothing)."""
-    return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
+def _uploads(calls: list[list[str]]) -> list[list[str]]:
+    """The `klt artifact put` calls that store a file. `store_files()` opens
+    every upload with `--manifest`, and its `artifact put --help` capability
+    probe, which uploads nothing, does not. Matching those leading arguments
+    rather than searching the call for `--help` keeps the count independent
+    of the paths an upload names: a temporary directory may itself contain
+    `--help` (issue #1846)."""
+    return [c for c in calls if c[:3] == ["artifact", "put", "--manifest"]]
 
 
 def _head_revision(root: Path) -> str:
@@ -221,10 +246,13 @@ def _head_revision(root: Path) -> str:
     ).stdout.strip()
 
 
-def _meta(record: Path) -> dict:
+def _read_record(record: Path) -> tuple[dict, str]:
+    """One read of a minted record: its `record-meta` JSON and the text that
+    JSON was cut from, so a check of the metadata and a check of the prose
+    describe the same file contents. Every call reads the file afresh."""
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
-    return json.loads(block)
+    return json.loads(block), text
 
 
 def _bullet(text: str, name: str) -> str:
@@ -243,12 +271,7 @@ def test_mint_statistical_convention() -> None:
     replacement -- reproducible across runs, but a triple can recur within
     one run. The bullet must give the case count and must not claim the
     draws have "no repetition"."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         record = _mint(
             root, klt, _summaries(root), now=_tick(0),
             author="convention-test (issue #678)",
@@ -273,19 +296,13 @@ def test_mint_with_supersedes() -> None:
     **Supersedes** prose bullet, that `--author` text replaces the previously
     hardcoded author line, and that omitting `supersedes` still yields
     `null` / `none`."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         summaries = _summaries(root)
 
         record = _mint(
             root, klt, summaries, now=_tick(0), author="test-author (issue #315)"
         )
-        meta = _meta(record)
-        text = record.read_text(encoding="utf-8")
+        meta, text = _read_record(record)
         check("plain mint: supersedes is null in metadata", meta["supersedes"] is None,
               repr(meta["supersedes"]))
         check("plain mint: Supersedes bullet is 'none'", "- **Supersedes**: none" in text)
@@ -295,6 +312,17 @@ def test_mint_with_supersedes() -> None:
               "loom-builder (issue #5)" not in text)
         check("plain mint: manifest written",
               len(_minted(root)[1]) == 1)
+        # One row per WIDTH, each carrying the seed that WIDTH was drawn at
+        # (issue #1862): the fixture's seeds differ per WIDTH, so a row that
+        # reports another WIDTH's seed fails here.
+        result = _bullet(text, "Result")
+        rows = re.findall(r"WIDTH=(\d+):.*\(seed=(\d+)\)", result)
+        check(
+            "plain mint: each result row reports its own WIDTH's seed",
+            [(int(width), int(seed)) for width, seed in rows]
+            == list(FIXTURE_SEEDS.items()),
+            result,
+        )
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
@@ -303,8 +331,7 @@ def test_mint_with_supersedes() -> None:
             root, klt, summaries, now=_tick(1), author="other (issue #315)",
             supersedes=prior_id,
         )
-        meta2 = _meta(superseding)
-        text2 = superseding.read_text(encoding="utf-8")
+        meta2, text2 = _read_record(superseding)
         check("superseding mint: metadata carries the id",
               meta2["supersedes"] == prior_id, repr(meta2["supersedes"]))
         check("superseding mint: Supersedes bullet carries the id",
@@ -320,13 +347,12 @@ def test_mint_with_supersedes() -> None:
             root, klt, summaries, now=_tick(2), author="third (issue #336)",
             supersedes=[prior_id, id2],
         )
-        meta3 = _meta(multi)
-        text3 = multi.read_text(encoding="utf-8")
+        meta3, text3 = _read_record(multi)
         check("multi-supersede mint: metadata carries a list",
               meta3["supersedes"] == [prior_id, id2], repr(meta3["supersedes"]))
         check("multi-supersede mint: bullet lists both ids",
               f"- **Supersedes**: {prior_id}, {id2}" in text3)
-        single = _meta(_mint(
+        single, _ = _read_record(_mint(
             root, klt, summaries, now=_tick(3), author="fourth (issue #336)",
             supersedes=[prior_id],
         ))
@@ -360,12 +386,8 @@ def test_mint_refuses_taken_record_id() -> None:
     (issue #677). The second must fail before staging or uploading anything
     and leave the first's record and manifest exactly as they were; a mint
     one second later gets its own id."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
-        log = bin_dir / "calls.log"
+    with _store_checkout(LOGGING_STUB) as (root, klt):
+        log = klt.parent / "calls.log"
         sha = _head_revision(root)[:7]
         records = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
         manifests = root / "manifests" / "artifacts"
@@ -434,7 +456,8 @@ def test_mint_refuses_taken_record_id() -> None:
                       supersedes=first_id)
         check("later-second retry: mints its own record",
               retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
-        retry_supersedes = _meta(retry)["supersedes"]
+        retry_meta, _ = _read_record(retry)
+        retry_supersedes = retry_meta["supersedes"]
         check("later-second retry: supersedes the first",
               retry_supersedes == first_id, repr(retry_supersedes))
         check("later-second retry: both records exist, the first byte-identical",
@@ -452,11 +475,7 @@ def test_overlapping_mints_claim_one_id() -> None:
     its attempt, so the losers all run while the winner still holds the id.
     """
     writers = 4
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", LOGGING_STUB)
+    with _store_checkout(LOGGING_STUB) as (root, klt):
         summaries = _summaries(root)
 
         start = threading.Barrier(writers)
@@ -486,7 +505,7 @@ def test_overlapping_mints_claim_one_id() -> None:
                     others_done.set()
 
         with (
-            _offline_checkout(root, klt, _tick(0)),
+            _offline_checkout(root, _tick(0)),
             mock.patch.object(cross_check, "store_files", held_store),
         ):
             threads = [threading.Thread(target=writer, args=(n,)) for n in range(writers)]
@@ -507,7 +526,7 @@ def test_overlapping_mints_claim_one_id() -> None:
             and all(isinstance(e, cross_check.RecordIdCollisionError) for e in lost),
             repr(lost),
         )
-        calls = _calls(bin_dir / "calls.log")
+        calls = _calls(klt.parent / "calls.log")
         check("overlapping mints: only the winner uploads (one per transcript)",
               len(_uploads(calls)) == len(summaries), repr(calls))
         minted, stored = _minted(root)
@@ -534,12 +553,7 @@ def test_mint_cites_one_revision() -> None:
     parts named different revisions. Here HEAD advances by one empty commit
     as soon as the stub upload returns: all three must still cite the
     pre-store revision, from one lookup."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        _init_repo(root)
-        bin_dir = root / "stub-bin"
-        klt = write_executable(bin_dir / "klt", STUB)
-
+    with _store_checkout(STUB) as (root, klt):
         before = _head_revision(root)
         real_store = cross_check.store_files
 
@@ -553,7 +567,7 @@ def test_mint_cites_one_revision() -> None:
             return entries
 
         with (
-            _offline_checkout(root, klt, _tick(0)),
+            _offline_checkout(root, _tick(0)),
             mock.patch.object(cross_check, "store_files", advancing_store),
             mock.patch.object(
                 cross_check, "_git_revision", wraps=cross_check._git_revision
@@ -564,8 +578,7 @@ def test_mint_cites_one_revision() -> None:
                 author="one-revision (issue #728)",
             )
 
-        meta = _meta(record)
-        text = record.read_text(encoding="utf-8")
+        meta, text = _read_record(record)
         cited = re.search(r"@ `([0-9a-f]+)`", _bullet(text, "Design provenance"))
         provenance = cited.group(1) if cited else ""
         check("one revision: HEAD advanced during the store",
@@ -579,6 +592,39 @@ def test_mint_cites_one_revision() -> None:
         check("one revision: the mint looked the revision up once",
               revision_lookup.call_count == 1,
               f"{revision_lookup.call_count} lookups")
+
+
+def test_mint_refuses_a_head_without_a_commit() -> None:
+    """`mint_record()` looks the revision up itself and refuses a `HEAD`
+    that names no commit (issue #1895). This calls it directly, so no
+    banner lookup is involved: the checkout has a commit, and `HEAD` is
+    pointed at a branch with none before the mint -- the state a mint
+    finds when `HEAD` moves there after the run has started. The lookup
+    used to answer `unknown` and the mint went on to upload under an id
+    ending in `-unknown`, which the record linter rejects. It must now
+    raise before it claims an id or asks `klt` for anything."""
+    with _store_checkout(LOGGING_STUB) as (root, klt):
+        summaries = _summaries(root)
+        subprocess.run(
+            ["git", "-C", str(root), "symbolic-ref", "HEAD", "refs/heads/unborn"],
+            check=True,
+        )
+        try:
+            _mint(root, klt, summaries, now=_tick(0),
+                  author="no-commit (issue #1895)")
+        except cross_check.RecordRevisionError as exc:
+            check("unborn HEAD at the mint: refused for its revision", True)
+            check("unborn HEAD at the mint: the error names HEAD and the checkout",
+                  "HEAD does not name a commit" in str(exc) and str(root) in str(exc),
+                  str(exc))
+        else:
+            check("unborn HEAD at the mint: refused for its revision", False,
+                  "the mint went ahead")
+        calls = _calls(klt.parent / "calls.log")
+        check("unborn HEAD at the mint: no klt call at all", not calls, repr(calls))
+        check("unborn HEAD at the mint: no staging directory, so no id was claimed",
+              not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+        _check_no_mint("unborn HEAD at the mint:", root)
 
 
 RECORD_LINTER = SCRIPT_DIR / "check_records.py"
@@ -623,7 +669,7 @@ def test_mint_pins_shared_dut_driver() -> None:
     only have come from that checkout's file at that path.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "repo"
         _init_repo(root)
         git = ["git", "-C", str(root)]
         (root / "verification").mkdir()
@@ -638,7 +684,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
         # This checkout's own testbench and driver, not the real ones.
-        with _offline_checkout(root, klt, _tick(0)), mock.patch.multiple(
+        with _offline_checkout(root, _tick(0)), mock.patch.multiple(
             cross_check,
             TESTBENCH_SOURCE=root / TESTBENCH_REL,
             DUT_DRIVER_SOURCE=helper,
@@ -648,7 +694,8 @@ def test_mint_pins_shared_dut_driver() -> None:
                 author="driver (issue #696)",
             )
 
-        inputs = _meta(record)["provenance"]["inputs"]
+        meta, text = _read_record(record)
+        inputs = meta["provenance"]["inputs"]
         recorded = {item["path"]: item["content_hash"] for item in inputs}
         check("DUT driver mint: the record's inputs name the shared DUT driver",
               DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
@@ -667,7 +714,7 @@ def test_mint_pins_shared_dut_driver() -> None:
               len(recorded) == len(inputs),
               repr([item["path"] for item in inputs]))
         check("DUT driver mint: the record's Links name the helper",
-              f"`{DUT_DRIVER_REL}`" in record.read_text(encoding="utf-8"))
+              f"`{DUT_DRIVER_REL}`" in text)
 
         # Commit the evidence the way a mint PR does (record + manifest), then
         # lint against the pre-mint commit: the record is a pure addition.
@@ -705,28 +752,6 @@ def test_mint_pins_shared_dut_driver() -> None:
               all((root / rel).read_bytes() == data for rel, data in before.items())
               and record.read_bytes() == record_bytes)
 
-    # The real CLI with nothing patched: the helper it pins is the real one,
-    # the file beside the testbench it hands to the simulator.
-    with tempfile.TemporaryDirectory() as tmp:
-        proc, cli_root, _ = _fresh_repo_cli(
-            Path(tmp), "driver", ["--mint-record", "--author", "cli-test (issue #696)"]
-        )
-        records, _ = _minted(cli_root)
-        check("DUT driver CLI mint: passes and mints one record",
-              proc.returncode == 0 and len(records) == 1,
-              (proc.stdout + proc.stderr)[-400:])
-        if len(records) == 1:
-            cli_recorded = {
-                item["path"]: item["content_hash"]
-                for item in _meta(records[0])["provenance"]["inputs"]
-            }
-            check(
-                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
-                cli_recorded.get(DUT_DRIVER_REL)
-                == expected_sha256(SCRIPT_DIR / "_dut.py"),
-                repr(cli_recorded),
-            )
-
 
 def test_cli_rejects_bad_record_args() -> None:
     """The real CLI, invoked as a subprocess, rejecting bad record arguments
@@ -743,7 +768,8 @@ def test_cli_rejects_bad_record_args() -> None:
     mint = ["--mint-record", "--author", "x"]
     cases = (
         ("unknown --supersedes", [*mint, "--supersedes", missing],
-         f"FATAL: --supersedes '{missing}': no such record"),
+         (f"FATAL: --supersedes '{missing}': no such record in verification/"
+          f"records/{cross_check.EXPERIMENT_SLUG}/records (known: none)")),
         ("--mint-record without --author", ["--mint-record"],
          "--mint-record requires --author"),
         ("--supersedes without --mint-record", ["--supersedes", missing],
@@ -772,10 +798,15 @@ def test_cli_mints_repeated_supersedes() -> None:
 
     The same run is the two-stub check of issue #673: the `klt` `$KLT`
     selects must be the one the mint stores through, not whichever `klt`
-    `$PATH` offers first."""
+    `$PATH` offers first.
+
+    Before it, the same two predecessors with the second id spelled
+    `./<id>` (issue #1861): that names the record's file but is not its id,
+    and the mint writes the argument into the record as given, so it must be
+    refused like any unknown id -- before a tool runs, with both
+    predecessors byte-identical and no record or manifest written."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
-        root.mkdir()
         _init_repo(root)
         prior_a = "20260101-000000-aaa1111"
         prior_b = "20260101-000000-bbb2222"
@@ -790,16 +821,38 @@ def test_cli_mints_repeated_supersedes() -> None:
         # record whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
         path_log = path_dir / "calls.log"
-        write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
+        write_executable(path_dir / "klt", LOGGING_STUB)
         search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
+        env = {"PATH": os.pathsep.join(search_path)}
+        mint = [
+            "--mint-record", "--author", "cli-test (issue #421)",
+            "--supersedes", prior_a, "--supersedes",
+        ]
+
+        # Issue #1861. Its own `TMPDIR`: `_launch_cli` creates the default
+        # one, and the accepted run below launches against this same repo.
+        inexact = f"./{prior_b}"
+        before = {p.name: p.read_bytes() for p in recs.iterdir()}
+        rejected_tmp = Path(tmp) / "rejected-tmp"
+        rejected_tmp.mkdir()
         proc, selected_log = _launch_cli(
-            root,
-            [
-                "--mint-record", "--author", "cli-test (issue #421)",
-                "--supersedes", prior_a, "--supersedes", prior_b,
-            ],
-            {"PATH": os.pathsep.join(search_path)},
+            root, [*mint, inexact], {**env, "TMPDIR": str(rejected_tmp)}
         )
+        check("inexact --supersedes exits 1", proc.returncode == 1,
+              f"rc={proc.returncode}")
+        check("inexact --supersedes names the argument as an unknown id",
+              f"FATAL: --supersedes {inexact!r}: no such record" in proc.stderr,
+              proc.stderr[-300:])
+        check("inexact --supersedes lists the known ids",
+              f"(known: {prior_a}, {prior_b})" in proc.stderr, proc.stderr[-300:])
+        logged = [*_calls(selected_log), *_calls(path_log)]
+        check("inexact --supersedes invokes no tool", not logged, repr(logged))
+        check("inexact --supersedes leaves records/ as it was: both "
+              "predecessors byte-identical, no new record",
+              {p.name: p.read_bytes() for p in recs.iterdir()} == before)
+        check("inexact --supersedes writes no manifest", not _minted(root)[1])
+
+        proc, selected_log = _launch_cli(root, [*mint, prior_b], env)
         out = proc.stdout + proc.stderr
         check("repeated --supersedes CLI run passes", proc.returncode == 0, out[-400:])
         check("repeated --supersedes CLI mints a record", "Minted record:" in out, out[-200:])
@@ -809,8 +862,7 @@ def test_cli_mints_repeated_supersedes() -> None:
         check("exactly one new record file", len(minted) == 1,
               ", ".join(p.name for p in minted))
         if len(minted) == 1:
-            meta = _meta(minted[0])
-            text = minted[0].read_text(encoding="utf-8")
+            meta, text = _read_record(minted[0])
             check(
                 "minted meta supersedes is the two-id list",
                 meta["supersedes"] == [prior_a, prior_b],
@@ -828,22 +880,20 @@ def test_cli_mints_repeated_supersedes() -> None:
         # Issue #673: every klt call the CLI made went to the selected stub
         # -- the version probe, the WIDTH, the store's capability check and
         # the upload -- and none reached the decoy on `$PATH`.
-        # The launcher's log ends each line with the seed the tool was
-        # handed; drop it so the probes can be matched exactly.
-        selected_calls = [c.rsplit(" seed=", 1)[0] for c in _calls(selected_log)]
+        selected_calls = _calls(selected_log)
         path_calls = _calls(path_log)
-        check("selected klt answers --version", "--version" in selected_calls,
+        check("selected klt answers --version", ["--version"] in selected_calls,
               repr(selected_calls))
         check(
             "selected klt runs the functional-verification WIDTH",
-            any(c.startswith("functional-verification ") for c in selected_calls),
+            any(c[:1] == ["functional-verification"] for c in selected_calls),
             repr(selected_calls),
         )
         check("selected klt answers artifact put --help",
-              "artifact put --help" in selected_calls, repr(selected_calls))
+              ["artifact", "put", "--help"] in selected_calls, repr(selected_calls))
         check(
             "selected klt uploads the transcript",
-            any(c.startswith("artifact put --manifest ") for c in selected_calls),
+            bool(_uploads(selected_calls)),
             repr(selected_calls),
         )
         check("$PATH klt is never invoked", not path_calls, repr(path_calls))
@@ -862,8 +912,12 @@ def _launch_cli(
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
-    call-logging stubs. Returns the completed process and the tools' call log.
-    `extra_env` is laid over the child's environment.
+    call-logging stubs. Returns the completed process and the call log the
+    two share, beside them.
+    `extra_env` is laid over the child's environment, last, so a case's own
+    `STUB_MODE` or `STUB_ROW_WIDTHS` reaches the stubs; without one they run
+    on their defaults, since `main()` drops both from the inherited
+    environment.
 
     The child's `TMPDIR` is `<root>-tmp`, beside the repo, unless `extra_env`
     replaces it: the runner keeps a red run's build root under it (issue
@@ -873,16 +927,13 @@ def _launch_cli(
     klt_dir = root / "stub-bin"
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
-    log = root / "calls.log"
     extra_env = extra_env or {}
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
         "KLT": str(klt),
-        "KLT_CALL_LOG": str(log),
         "REPO_ROOT": str(root),
         "KLT_ARTIFACT_BROKER": "stub-broker",
-        "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
         **extra_env,
     }
@@ -899,7 +950,7 @@ def _launch_cli(
         ],
         capture_output=True, text=True, env=env, check=False,
     )
-    return proc, log
+    return proc, klt_dir / "calls.log"
 
 
 def _fresh_repo_cli(
@@ -919,7 +970,6 @@ def _fresh_repo_cli(
     is refused (issue #677).
     """
     root = tmp / name
-    root.mkdir()
     _init_repo(root)
     proc, log = _launch_cli(root, args, extra_env, cases=cases, widths=widths)
     return proc, root, log
@@ -997,7 +1047,8 @@ def test_cli_seed_rule() -> None:
         _check_no_mint("custom --seed with --mint-record", root)
 
         proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
-        calls = log.read_text() if log.exists() else ""
+        # Read whole: each entry opens with the seed, which `_calls()` drops.
+        seeded = read_stub_calls(log, missing_ok=True)
         records, manifests = _minted(root)
         check("custom --seed exploratory run passes", proc.returncode == 0,
               (proc.stdout + proc.stderr)[-400:])
@@ -1008,11 +1059,10 @@ def test_cli_seed_rule() -> None:
         check(
             "custom --seed exploratory run hands the simulator the derived seed",
             any(
-                line.startswith("functional-verification")
-                and line.endswith(f" seed={custom_row}")
-                for line in calls.splitlines()
+                call[:2] == [str(custom_row), "functional-verification"]
+                for call in seeded
             ),
-            calls,
+            repr(seeded),
         )
         check("custom --seed exploratory run mints nothing", not records and not manifests)
 
@@ -1118,7 +1168,7 @@ def test_cli_zero_cases_never_mint() -> None:
         proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
         calls = _calls(log)
         check("--cases 0 with --mint-record: the cross-check itself ran",
-              any(c.startswith("functional-verification") for c in calls), calls)
+              any(c[:1] == ["functional-verification"] for c in calls), calls)
         check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
               f"rc={proc.returncode}")
         check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
@@ -1161,7 +1211,6 @@ def test_cli_reports_taken_record_id() -> None:
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
-        root.mkdir()
         _init_repo(root)
         sha = _head_revision(root)[:7]
         recs = root / "verification" / "records" / cross_check.EXPERIMENT_SLUG / "records"
@@ -1178,7 +1227,7 @@ def test_cli_reports_taken_record_id() -> None:
         calls = _calls(log)
         check("taken-id CLI run: the cross-check itself ran and passed",
               "RESULT: PASS" in proc.stdout
-              and any(c.startswith("functional-verification") for c in calls),
+              and any(c[:1] == ["functional-verification"] for c in calls),
               proc.stdout[-300:])
         check("taken-id CLI run exits 1", proc.returncode == 1, f"rc={proc.returncode}")
         check("taken-id CLI run: FATAL names the collision",
@@ -1194,6 +1243,65 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / "manifests").rglob("*.manifest.json")))
         check("taken-id CLI run: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+        # Every WIDTH passed, so the failed mint leaves no failing evidence
+        # behind (issue #1868): the temp build root under `_launch_cli`'s
+        # `TMPDIR` goes whole, and no empty keep list is printed for it.
+        left = sorted(p.name for p in (root.parent / f"{root.name}-tmp").iterdir())
+        check("taken-id CLI run: the temp build root is removed whole",
+              not left, repr(left))
+        check("taken-id CLI run: no kept-artifacts note",
+              "artifacts kept" not in proc.stdout, proc.stdout[-300:])
+
+
+def test_cli_mint_requires_a_head_commit() -> None:
+    """The real CLI in a repository with no commit (issue #1895). A mint
+    there used to exit 0 having uploaded a transcript and written a record
+    and manifest whose id ended in `-unknown`, or in `-HEAD` when a file of
+    that name sat in the root; the record linter rejects both ids. It must
+    now report `FATAL: no record minted` naming HEAD and exit 1 with nothing
+    asked of the artifact store, nothing staged and nothing written.
+
+    The same repository without `--mint-record` is the control: a run that
+    mints nothing needs no commit, so it still passes, and its banner says
+    `unknown` -- with a file named `HEAD` too, where it used to say `HEAD`."""
+    mint = ["--mint-record", "--author", "cli-test (issue #1895)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+        for label, slug, head_file in (
+            ("no commit", "unborn", False),
+            ("no commit, a file named HEAD", "unborn-head-file", True),
+        ):
+            control = tmp_p / f"{slug}-control"
+            _init_unborn_repo(control, head_file=head_file)
+            proc, _ = _launch_cli(control, [])
+            check(f"{label}: without --mint-record the run passes",
+                  proc.returncode == 0 and "RESULT: PASS" in proc.stdout,
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: without --mint-record the banner says `unknown`",
+                  "git revision: unknown\n" in proc.stdout, proc.stdout[:200])
+            _check_no_mint(f"{label}: without --mint-record", control)
+
+            root = tmp_p / f"{slug}-mint"
+            _init_unborn_repo(root, head_file=head_file)
+            proc, log = _launch_cli(root, mint)
+            calls = _calls(log)
+            check(f"{label}: the cross-check itself ran and passed",
+                  "RESULT: PASS" in proc.stdout
+                  and any(c[:1] == ["functional-verification"] for c in calls),
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: the mint exits 1", proc.returncode == 1,
+                  f"rc={proc.returncode}")
+            check(f"{label}: FATAL names HEAD as the reason no record was minted",
+                  "FATAL: no record minted -- HEAD does not name a commit"
+                  in proc.stderr, proc.stderr[-400:])
+            check(f"{label}: no traceback", "Traceback" not in proc.stderr,
+                  proc.stderr[-400:])
+            artifact_calls = [c for c in calls if c[:1] == ["artifact"]]
+            check(f"{label}: no artifact call, not even the capability probe",
+                  not artifact_calls, repr(artifact_calls))
+            check(f"{label}: no staging directory, so no id was claimed",
+                  not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+            _check_no_mint(f"{label}:", root)
 
 
 def test_cli_rejects_repeated_widths() -> None:
@@ -1201,9 +1309,16 @@ def test_cli_rejects_repeated_widths() -> None:
     so a repeated `--widths` value is the same run twice: the TOTAL counts
     one transcript twice and a mint lists it under one name twice (issue
     #705). Both modes must refuse the repeat before any tool runs; distinct
-    widths still run once each, each under its own two-row transcript."""
+    widths still run once each, each under its own two-row transcript, and
+    the mint's manifest lists each transcript's own bytes once, under the
+    minted record's id (issue #1866), while the record's Links print each
+    transcript's full object name in the order the WIDTHs ran (issue
+    #1903). The distinct run asks for the wider WIDTH first, so that Links
+    sorted by file name rather than run order fail; the manifest's entries
+    may come in any order."""
     dup, distinct = 4, 6
-    expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
+    order = [distinct, dup]
+    expected = [f"width-{w}.jsonl" for w in order]
     modes = (
         ("report-only", []),
         ("mint", ["--mint-record", "--author", "cli-test (issue #705)"]),
@@ -1229,7 +1344,7 @@ def test_cli_rejects_repeated_widths() -> None:
             proc, root, log = _fresh_repo_cli(
                 tmp_p, f"distinct-{label}",
                 ["--transcript-dir", str(build), *extra],
-                widths=[dup, distinct],
+                widths=order,
             )
             out = proc.stdout + proc.stderr
             calls = _calls(log)
@@ -1239,25 +1354,44 @@ def test_cli_rejects_repeated_widths() -> None:
             check(f"distinct --widths ({label}) reports four matches",
                   "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
             check(f"distinct --widths ({label}) runs each WIDTH once",
-                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  sum(c[:1] == ["functional-verification"] for c in calls) == 2,
                   repr(calls))
             check(f"distinct --widths ({label}) writes two separately named transcripts",
-                  [t.name for t in transcripts] == expected, repr(rows))
+                  len(transcripts) == len(expected)
+                  and sorted(t.name for t in transcripts) == sorted(expected), repr(rows))
             check(f"distinct --widths ({label}) writes a two-row transcript per WIDTH",
                   len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
             if extra:
                 records, manifests = _minted(root)
+                once = len(records) == 1 and len(manifests) == 1
                 check(f"distinct --widths ({label}) mints one record and one manifest",
-                      len(records) == 1 and len(manifests) == 1,
-                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
-
-        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
-        names = (
-            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
-            if len(stored) == 1 else []
-        )
-        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
-              names == expected, f"{len(stored)} manifest(s), names {names}")
+                      once, f"{len(records)} record(s), {len(manifests)} manifest(s)")
+                # Each entry's full object name and digest, in lists so that
+                # a repeated entry still counts, and never an empty list
+                # against an empty one. The stub stores a bare hex digest;
+                # `expected_sha256()` hashes the transcript the run left in
+                # `build`, independently of what the mint staged. `wanted`
+                # stays in request order, which is the run order.
+                listed = sorted(
+                    (e["name"], "sha256:" + e["sha256"])
+                    for e in json.loads(manifests[0].read_text())["entries"]
+                ) if once else []
+                on_disk = {t.name: t for t in transcripts}
+                wanted = [
+                    (f"width-cross-check/{records[0].stem}/{name}", expected_sha256(on_disk[name]))
+                    for name in expected if name in on_disk
+                ] if once else []
+                check(f"distinct --widths ({label}): manifest lists each transcript once, under its own name",
+                      len(listed) == len(expected) and listed == sorted(wanted),
+                      f"listed {listed}, wanted {wanted}")
+                # Names only: a row whose size or digest text is off is still
+                # a printed link, and must count here.
+                linked = re.findall(
+                    r"^    - `([^`]+)`: ", _bullet(records[0].read_text(), "Links"), re.M
+                ) if once else []
+                check(f"distinct --widths ({label}): the record links each transcript once, in run order, under the minted record's id",
+                      len(linked) == len(expected) and linked == [name for name, _ in wanted],
+                      f"linked {linked}, wanted {[name for name, _ in wanted]}")
 
 
 def test_cli_refuses_a_rejected_manifest() -> None:
@@ -1268,10 +1402,24 @@ def test_cli_refuses_a_rejected_manifest() -> None:
     then rejected, and one without an entry's `size` died on a `KeyError`
     after the manifest had already been copied into the checkout. Each must
     now be reported like every other store failure, and a manifest the check
-    accepts must still mint and pass the real checker."""
+    accepts must still mint and pass the real checker.
+
+    An entry whose `sha256` ends in a line feed is refused the same way
+    (issue #1874): the check used to accept it, and the mint copied the line
+    feed into the record's links.
+
+    So is a manifest that is not UTF-8 (issue #1871): the writer decoded it
+    ahead of the check, so the mint died on a `UnicodeDecodeError` traceback
+    instead of reporting a store failure."""
     mint = ["--mint-record", "--author", "cli-test (issue #755)"]
-    cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "brokerurl")}
-    with tempfile.TemporaryDirectory() as tmp:
+    cases = {
+        mode: REJECTED[mode]
+        for mode in ("notutf8", "schema2", "nosize", "shalf", "brokerurl")
+    }
+    # Every path these runs hand to `klt` sits under a directory whose name
+    # contains `--help`, so the upload checks below also show that a path
+    # cannot make an upload look like the capability probe (issue #1846).
+    with tempfile.TemporaryDirectory(prefix="mint--help-") as tmp:
         tmp_p = Path(tmp)
 
         for mode, finding in cases.items():
@@ -1282,7 +1430,7 @@ def test_cli_refuses_a_rejected_manifest() -> None:
             calls = _calls(log)
             check(f"{mode} manifest: the cross-check itself ran and passed",
                   "RESULT: PASS" in proc.stdout
-                  and any(c.startswith("functional-verification") for c in calls),
+                  and any(c[:1] == ["functional-verification"] for c in calls),
                   out[-400:])
             check(f"{mode} manifest: exits 1", proc.returncode == 1,
                   f"rc={proc.returncode}")
@@ -1303,10 +1451,70 @@ def test_cli_refuses_a_rejected_manifest() -> None:
         check("accepted manifest: passes and mints one record and one manifest",
               proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
               (proc.stdout + proc.stderr)[-400:])
+        # The real CLI with nothing patched (issue #696): the helper it pins is
+        # the real one, the file beside the testbench it hands to the simulator.
+        if len(records) == 1:
+            meta, _ = _read_record(records[0])
+            cli_recorded = {
+                item["path"]: item["content_hash"]
+                for item in meta["provenance"]["inputs"]
+            }
+            check(
+                "DUT driver CLI mint: the recorded digest is the real helper's on disk",
+                cli_recorded.get(DUT_DRIVER_REL)
+                == expected_sha256(SCRIPT_DIR / "_dut.py"),
+                repr(cli_recorded),
+            )
         verified = run_checker(root)
         check("accepted manifest: the real checker passes over the mint",
               verified.returncode == 0 and "check_artifact_manifests: OK" in verified.stdout,
               (verified.stdout + verified.stderr)[-400:])
+
+
+def test_cli_refuses_a_reused_transcript_name() -> None:
+    """The store must return an entry under every transcript name the mint
+    asked it to store (issue #1857). Before the writer compared the names, a
+    `klt` that answered the second WIDTH's upload under the first WIDTH's
+    name minted a record linking `width-4.jsonl` twice and `width-6.jsonl`
+    never, beside a manifest the repository's check accepts: the count of
+    entries matched the count of names. That reply must now be reported like
+    every other store failure. The record a mint writes when the names come
+    back as asked is checked by `test_cli_rejects_repeated_widths` (issue
+    #1903)."""
+    mint = ["--mint-record", "--author", "cli-test (issue #1857)"]
+    widths = [4, 6]
+    expected = [f"width-{w}.jsonl" for w in widths]
+    # The manifest path each upload names ahead of its `--name` sits under a
+    # directory whose own name contains ` --name `, so the names read back
+    # below are the option's values and not a piece of that path (issue
+    # #1891).
+    with tempfile.TemporaryDirectory(prefix="mint --name trap-") as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _fresh_repo_cli(
+            tmp_p, "reused-name", mint, extra_env={"STUB_MODE": "reusename"},
+            widths=widths,
+        )
+        out = proc.stdout + proc.stderr
+        calls = _calls(log)
+        asked = [
+            c[c.index("--name") + 1].rsplit("/", 1)[-1] for c in _uploads(calls)
+        ]
+        check("reused name: the cross-check itself ran and passed",
+              "RESULT: PASS" in proc.stdout
+              and sum(c[:1] == ["functional-verification"] for c in calls) == 2,
+              out[-400:])
+        check("reused name: each transcript was uploaded under its own name",
+              asked == expected, repr(calls))
+        check("reused name: exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("reused name: FATAL reports the missing entry",
+              "FATAL: no record minted -- manifest is missing entries for stored files"
+              in proc.stderr, proc.stderr[-400:])
+        check("reused name: no traceback", "Traceback" not in proc.stderr,
+              proc.stderr[-400:])
+        _check_no_mint("reused name:", root)
+        check("reused name: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
 
 
 def _own_tests() -> list:
@@ -1324,7 +1532,16 @@ def _own_tests() -> list:
 
 def main() -> int:
     global _seed
-    with tempfile.TemporaryDirectory() as tmp:
+    # The stubs' two settings are dropped for the whole run and the caller's
+    # environment is restored on exit (issue #1845): an inherited `STUB_MODE`
+    # or `STUB_ROW_WIDTHS` would otherwise steer the store and simulator
+    # stubs of both mint paths, the in-process one included, whose fixture
+    # runs the simulator before any per-case patch is in place. Each stub
+    # then falls back to its own default, and a case that wants another
+    # value passes it through `extra_env`.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+        os.environ.pop("STUB_MODE", None)
+        os.environ.pop("STUB_ROW_WIDTHS", None)
         _seed = Path(tmp) / "seed"
         _build_seed(_seed)
         for test in _own_tests():

@@ -29,6 +29,12 @@ must stand alone as a single file, beside no `_repo_utils.py` to import:
   own `klt pdk find` probes: it is archived into the fleet payload (issues
   #587, #764).
 
+A third, `gate-level/estimate_power.py`, keeps its own repo root, hash,
+`klt pdk find` query and `$KLT` lookup for a different reason. The power
+record pins every repository file that script runs, so while it imported
+this module, any edit here -- a docstring included -- made the record stale
+and forced a re-run that measured nothing new (issue #1897).
+
 `verification/test_check_records.py` has its own `_git`/`_sha256_text` and is
 deliberately NOT migrated to this module: those operate against an arbitrary
 fixture repo path with a pinned test committer identity and hash text rather
@@ -39,6 +45,7 @@ this module's remit for the same reason.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -97,6 +104,34 @@ def find_repo_root(*, strict: bool = True) -> Path | None:
 _REPO_ROOT_CACHE: Path | None = None
 
 
+def repo_root_parser(description: str) -> argparse.ArgumentParser:
+    """An `ArgumentParser` with `--repo-root` already registered, for the
+    checkers that offer it. Add any further options to the returned parser,
+    then parse with `parse_repo_root_args()`."""
+    ap = argparse.ArgumentParser(description=description)
+    ap.add_argument(
+        "--repo-root",
+        type=Path,
+        help="default: $REPO_ROOT, else `git rev-parse --show-toplevel`",
+    )
+    return ap
+
+
+def parse_repo_root_args(ap: argparse.ArgumentParser) -> argparse.Namespace:
+    """Parse `sys.argv` with a `repo_root_parser()` parser and return the
+    namespace with `repo_root` resolved: the explicit flag, else
+    `find_repo_root(strict=False)`. When neither yields a root, exit through
+    `ap.error()` (argparse's usage message, exit 2)."""
+    args = ap.parse_args()
+    root = args.repo_root
+    if root is None:
+        root = find_repo_root(strict=False)
+    if root is None:
+        ap.error("the following arguments are required: --repo-root")
+    args.repo_root = root.resolve()
+    return args
+
+
 def _repo_root() -> Path:
     """Memoized `find_repo_root()`, for this module's own use and to back the
     lazily resolved `REPO_ROOT` / `VENV_PYTHON` module attributes."""
@@ -112,8 +147,9 @@ def __getattr__(name: str):
     `from _repo_utils import REPO_ROOT` behaves exactly as an eager
     module-level constant would, including the `strict` exit above. Deferring
     it matters for the importers that do NOT want the root this way: a CLI
-    taking `--repo-root` imports only `find_repo_root` and so never triggers
-    a resolution that would exit before argparse has seen the flag."""
+    taking `--repo-root` imports the parser helpers, not `REPO_ROOT`, and so
+    never triggers a resolution that would exit before argparse has seen the
+    flag."""
     if name == "REPO_ROOT":
         return _repo_root()
     if name == "VENV_PYTHON":
@@ -511,7 +547,7 @@ def run_klt_pdk_find(
     The one query and decode behind every Python script here that asks klt
     where the PDK is (issue #764) -- `resolve_pdk_verilog()` in
     `gate-level/gate_level_cross_check.py`, `resolve_pdk()` in
-    `equiv/run_equiv.py` (which `equiv/run_rtl_equiv.py` calls) and
+    `equiv/run_equiv.py` and
     `resolve_pdk()` in `flow/stage-par-corners-fleet.py` -- so a PDK that
     does not resolve is judged by one rule. `env` is the child's whole
     environment when given, else the caller's is inherited.

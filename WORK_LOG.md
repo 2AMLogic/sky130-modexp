@@ -13,6 +13,144 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-31
 
+- **Issue #1792** (closed): Drop the host PATH from the design-env KLT fixtures
+- **PR #1796**: test: drop the host PATH from the design-env KLT fixtures
+- **Issue #1789** (closed): Assemble expected klt pdk find diagnostics in expect_gate_level_stops
+- **PR #1795**: test: assemble gate-level stop diagnostics in the fixture
+- **Issue #1791** (closed): Inline the fleet stager's single-use KLT override helper
+- **PR #1794**: Inline the fleet stager's single-use KLT override helper
+- **Issue #1790** (closed): Make the manifest linter’s conflict test independent of Git ignores
+- **PR #1793**: test: make the manifest linter's conflict fixture independent of Git ignores
+- **Issue #1779** (closed): Build the unmerged self-test fixture directly at conflict stages
+- **PR #1786**: Build the unmerged self-test fixture directly at conflict stages
+- **Issue #1780** (closed): Lint each evidence record once when the Git index is unmerged
+- **PR #1788**: Lint each evidence record once when the Git index is unmerged
+- **Issue #1778** (closed): Keep parsed prose fields in the record linter cache
+- **PR #1787**: Keep parsed prose fields in the record linter cache
+- **Issue #1782** (closed): Feed the remaining design-env transcript checks directly to grep
+- **PR #1785**: test: feed remaining design-env transcript checks directly to grep
+- **Issue #1777** (closed): Check each tracked path once in the artifact manifest fallback
+- **PR #1783**: Check each tracked path once in the artifact manifest fallback
+- **Issue #1781** (closed): Have the mint self-test copy its seed into fresh destinations
+- **PR #1784**: Have the mint self-test copy its seed into fresh destinations
+- **Issue #1763** (closed): Build the artifact put command in its subprocess helper
+- **PR #1776**: Build the artifact put command in its subprocess helper
+- **Issue #1761** (closed): Remove the unused optional diagnostic branch in runner assertions
+- **PR #1770**: test: remove the unused optional diagnostic branch in runner assertions
+- **Issue #1764** (closed): Build the OpenRCX scratch checkout from one input list
+- **PR #1775**: Build the OpenRCX scratch checkout from one input list
+- **Issue #1754** (closed): Share --repo-root parsing between check_pins.py and check_artifact_manifests.py
+- **PR #1769**: Share --repo-root parsing between check_pins.py and check_artifact_manifests.py
+- **Issue #1760** (closed): Stage both records together within each Supersedes bullet fixture
+- **PR #1774**: test: stage both records together in Supersedes bullet fixtures
+- **Issue #1765** (closed): Reuse the design-env suite directory for Git discovery and the mktemp child
+- **PR #1772**: test: reuse the design-env suite directory for Git discovery and the mktemp child
+- **Issue #1756** (closed): Run each tracked Python self-test once when its Git index is unmerged
+- **PR #1771**: Run each tracked Python self-test once when its Git index is unmerged
+- **Issue #1757** (closed): Share the checkout and store stub setup in the offline mint self-test
+- **PR #1767**: test: share checkout and store-stub setup in the offline mint self-test
+- **Issue #1759** (closed): Reuse the resolved Python interpreter in the gate-level shell fixture
+- **PR #1773**: test: reuse the resolved Python interpreter in the gate-level fixture
+- **Issue #1755** (closed): Remove the second opening read of RTL in the mutation checker
+- **PR #1768**: Hash the RTL snapshot for the mutation checker's starting digest
+- **Issue #1734** (closed): Use one distinct development release in the cocotb pin fixture
+- **PR #1746**: test: use a distinct development release in the cocotb pin fixture
+- **Issue #1732** (closed): Use one relative path for each mirrored fleet deck directory
+- **PR #1747**: Use one relative path for each mirrored fleet deck directory
+- **Issue #1736** (closed): Pass Prepared alone through the equivalence negative-control helpers
+- **PR #1745**: Pass Prepared alone through the equivalence negative-control helpers
+- **Issue #1739** (closed): Decode artifact manifest bytes without in-memory stream wrappers
+- **PR #1753**: Decode artifact manifest bytes without in-memory stream wrappers
+- **Issue #1730** (closed): Feed captured YoWASP rejection output directly to grep
+- **PR #1742**: test: feed captured YoWASP rejection output directly to grep
+- **Issue #1737** (closed): Read optional stub logs without an existence check
+- **PR #1751**: Read optional stub logs without an existence check
+- **Issue #1726** (closed): Remove the repeated RTL byte check after refusing a reused mutation work directory
+- **PR #1741**: test: drop repeated RTL byte check in reused work-dir case
+- **Issue #1731** (closed): Reuse the installed KLT stub in synthesis-order missing-tool tests
+- **PR #1749**: test: reuse the installed KLT stub in synthesis-order missing-tool tests
+- **Issue #1729** (closed): Use one work_roots() glob for each empty scratch assertion
+- **PR #1748**: test: use one work_roots() glob for each empty scratch assertion
+- **Issue #1728** (closed): Share the full-line removal mutation across pin-lint fixtures
+- **PR #1752**: test: share the full-line removal mutation across pin-lint fixtures
+- **Issue #1735** (closed): Share the byte snapshot used by the OpenRCX refusal tests
+- **PR #1744**: test: share the byte snapshot used by the OpenRCX refusal tests
+- **Issue #1725** (closed): Inline the record-linter fixture’s seed SHA lookup
+- **PR #1750**: test: inline the record-linter fixture's seed SHA lookup
+- **Issue #1724** (closed): Define the CIEL_VERSION insertion anchor once in pin lint tests
+- **PR #1743**: test: define the CIEL_VERSION insertion anchor once in pin lint tests
+- **Issue #1723** (closed): Route pin lint’s Git discovery and REPO_ROOT probes through the matrix launcher
+- **PR #1740**: test: route pin lint's Git discovery and REPO_ROOT probes through the matrix launcher
+- **PR #1717**: test: centralize t.manifest.json writer in artifact checker self-test
+- **PR #1722**: test: reuse the one-row transcript for the gate-level relative-path control
+- **PR #1716**: Convert the artifact-store test stub path once
+- **PR #1715**: Share the four repeated Git commit steps in the artifact-manifest self-test
+- **PR #1720**: Share the stub-klt log and env setup across two repo-utils self-tests
+- **PR #1721**: Reuse the prepared JSON document in equivalence runs
+- **PR #1713**: Reuse the selected corner list in the fleet shard runner
+- **PR #1719**: Check the default DUT driver digest on the accepted CLI mint
+- **PR #1718**: Remove the fixed stale release from the YoWASP guide test
+- **PR #1714**: Reset OpenRCX self-test stub logs in the launch helper
+- **PR #1706**: Record PDK provisioning success once in setup-env.sh
+- **PR #1697**: Use insertion-ordered dictionaries in the SPICE converter
+- **PR #1701**: test: reuse the empty test root for KLT fallback probes
+- **PR #1693**: Share pin reader selection between fleet staging and its self-test
+- **PR #1696**: test: derive the fleet stub deck path from the selected fixture override
+- **PR #1699**: Resolve the PDK variant once in the OpenROAD Docker wrapper
+- **PR #1695**: Stage the netlist through the fleet payload copy loop
+- **PR #1691**: test: read the syntax-error fixture's final line directly from Bash
+- **PR #1694**: Include the Loom runner fixture in npm lint:checks
+- **PR #1690**: test: keep execute permissions from fixture copies and rewrites
+- **PR #1692**: test: remove SIGPIPE-prone pipelines from help assertions
+- **PR #1664**: Use the shared KLT pin reader in the fleet stager self-test
+- **PR #1677**: test: unlink the missing provenance input in the record-linter fixture
+- **PR #1668**: refactor: inline single-use _first_cell helper in check_pins
+- **PR #1665**: test: share the Git fault launch setup across phases G and K
+- **PR #1676**: test: write the long OpenRCX pin file once
+- **PR #1666**: fix: reject a CRLF KLT pin in both equivalence runners
+- **PR #1670**: test: drop duplicate Bash syntax checks from the OpenRCX self-test
+- **PR #1663**: test: reuse the accepted TMPDIR run for the failed-setup probe regression
+- **PR #1667**: Resolve the design-env fixture interpreter once
+- **PR #1669**: test: use one fixture checkout for both REPO_ROOT import tests
+- **PR #1662**: Pass YoWASP probe stub output through the environment
+- **PR #1673**: Keep control-site fixture paths as Path until the RTL equivalence CLI boundary
+- **PR #1671**: test: drop redundant stub directory creation in three self-tests
+- **PR #1672**: test: give run_base_case one filename for both commits
+- **Issue #1704** (closed): Centralize the t.manifest.json writer for artifact checker tests
+- **Issue #1711** (closed): Reuse the one-row transcript for the gate-level relative-path control
+- **Issue #1710** (closed): Convert the artifact-store test stub path once
+- **Issue #1705** (closed): Share the four repeated Git commit steps in the artifact-manifest self-test
+- **Issue #1707** (closed): Share the fresh KLT stub log and environment setup across two repo-utils self-tests
+- **Issue #1712** (closed): Reuse the prepared JSON document in equivalence runs
+- **Issue #1702** (closed): Reuse the selected corner list in the fleet shard runner
+- **Issue #1708** (closed): Check the default DUT driver digest on the accepted CLI mint
+- **Issue #1709** (closed): Remove the fixed stale release from the YoWASP guide test
+- **Issue #1703** (closed): Reset OpenRCX self-test stub logs in the launch helper
+- **Issue #1700** (closed): Record PDK provisioning success once in setup-env.sh
+- **Issue #1689** (closed): Use insertion-ordered dictionaries in the SPICE converter
+- **Issue #1686** (closed): Reuse the empty test root for KLT fallback probes
+- **Issue #1687** (closed): Share pin reader selection between fleet staging and its self-test
+- **Issue #1684** (closed): Set the fleet test stub deck path after selecting the fixture override
+- **Issue #1685** (closed): Resolve the PDK variant once in the OpenROAD Docker wrapper
+- **Issue #1683** (closed): Stage the netlist through the fleet payload copy loop
+- **Issue #1688** (closed): Read the syntax-error fixture’s final line directly from Bash
+- **Issue #1679** (closed): Include the Loom runner fixture in npm lint:checks
+- **Issue #1680** (closed): Keep execute permissions from fixture copies and rewrites
+- **Issue #1682** (closed): Remove SIGPIPE-prone pipelines from help assertions
+- **Issue #1659** (closed): Use the shared KLT pin reader in the fleet stager self-test
+- **Issue #1674** (closed): Unlink the missing provenance input in the record-linter fixture
+- **Issue #1653** (closed): Inline the single-use _first_cell helper in check_pins
+- **Issue #1658** (closed): Share the Git fault launch setup across discovery fixture phases G and K
+- **Issue #1675** (closed): Stop rewriting 100,000 OpenRCX pin assignments
+- **Issue #1647** (closed): Apply the byte-preserving KLT pin reader to both equivalence runners
+- **Issue #1656** (closed): Drop the duplicate Bash syntax checks from the OpenRCX self-test
+- **Issue #1654** (closed): Reuse the accepted TMPDIR run to test failed mutation fixture setup
+- **Issue #1655** (closed): Resolve the design-env fixture interpreter once
+- **Issue #1651** (closed): Use one vendored-helper checkout for both REPO_ROOT import tests
+- **Issue #1649** (closed): Pass YoWASP probe stub output through the environment
+- **Issue #1657** (closed): Keep control-site fixture paths as Path until the RTL equivalence CLI boundary
+- **Issue #1652** (closed): Remove redundant stub directory creation in three verification self-tests
+- **Issue #1661** (closed): Give run_base_case one filename for both commits
 - **PR #1643**: Commit tracked record-lint edits by path
 - **PR #1646**: Drop two commits from the clean artifact fallback test
 - **PR #1650**: Check the OpenROAD mount override in the mixed-SPEF self-test

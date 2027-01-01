@@ -44,6 +44,11 @@ verification/gate-level/pdk-*.v
 # the pinned WASI Yosys cannot open a link with an absolute target
 # (klayout-tools#10195). Recreated on demand.
 verification/equiv/pdk-*.lib
+# verification/equiv/run_equiv.py writes the FSM encoding map the RTL-to-netlist
+# requests name beside them, from `klt synthesize`, on every run. It is never
+# committed: a committed map could go stale against the RTL, and its bytes are
+# already an object in the artifact store.
+verification/equiv/synth-*.enc
 # verification/cross_check.py --mint-record stages evidence bytes here for
 # `klt artifact put`; the bytes live in the artifact store, never in git.
 .artifact-staging/

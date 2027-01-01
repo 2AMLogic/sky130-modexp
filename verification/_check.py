@@ -23,8 +23,9 @@ module appends to are one list.
 module-level list is still private to one suite. Where a suite imports a
 fixture from another, the imported names are constants or helpers that
 never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
-`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`, and
-`test_cross_check_mint.py` takes `REJECTED` and `STUB` from
+`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`,
+`test_mutation_check.py` takes `_stub_bin` from it too, and
+`test_cross_check_mint.py` takes `REJECTED`, `STUB` and `klt_stub` from
 `test_artifact_store.py`. A fixture that did call `check()` would be
 recorded in the importing suite's tally, not the defining suite's.
 
@@ -38,11 +39,13 @@ One suite keeps a private copy, and this module does not serve it:
 signoff evidence (`signoff/inventory-item9.json`), so editing it would force
 a re-attestation.
 
-`capture_main()` is what two of the thirteen, `test_run_equiv.py` and
-`test_run_rtl_equiv.py`, each used to carry a byte-identical copy of (issue
-#910), and what `test_gate_level_klt_resolution.py` uses too (issue #1190).
-All three drive a script's `main(argv)` in process and need the same answer to "what would this invocation have printed, and what would it have
-exited with?", so one helper redirects `sys.stdout` and `sys.stderr` into
+`capture_main()` is what two of the thirteen, `test_run_equiv.py` and the
+self-test of the RTL equivalence runner that issue #1844 retired, each used
+to carry a byte-identical copy of (issue #910), and what
+`test_gate_level_klt_resolution.py` uses too (issue #1190). Each drives a
+script's `main(argv)` in process and needs the same answer to "what would
+this invocation have printed, and what would it have exited with?", so one
+helper redirects `sys.stdout` and `sys.stderr` into
 two separate strings, calls `main(argv)` and returns `(status, stdout,
 stderr)`:
 
@@ -59,8 +62,8 @@ fixture's function and the script under test.
 `expected_sha256()` is what the same two suites each used to define as a
 private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
 bytes, which they compare against what a runner recorded. It deliberately
-does not call the production `sha256_of`: both runners use that to produce
-the values under test, so a regression in it would also move the
+does not call the production `sha256_of`: the runner under test uses that to
+produce the values it records, so a regression in it would also move the
 expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
 same reason when comparing the file digests in a minted record.
 
@@ -72,9 +75,10 @@ afresh on every call and, by default, let a missing or malformed file raise.
 The one exception is opt-in: `read_stub_calls(log, missing_ok=True)` returns
 an empty list for a log that does not exist, for a caller whose stub may never
 have launched (`test_extract_openrcx.py` and `test_stage_par_corners_fleet.py`,
-issue #1549). A malformed line raises in either mode. The summary's
-filename is spelled out here rather than taken from a runner, so a runner that
-stopped writing that file is still caught.
+issue #1549; `test_cross_check_mint.py`, whose stubs put the seed they were
+handed ahead of their arguments, issue #1891). A malformed line raises in
+either mode. The summary's filename is spelled out here rather than taken
+from a runner, so a runner that stopped writing that file is still caught.
 
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
 script's module-level path overrides and their restoration in a `finally` stay
@@ -143,9 +147,13 @@ def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
     A missing `log` raises `FileNotFoundError` unless `missing_ok`, which reads
     it as no calls (the stub never launched).
     """
-    if missing_ok and not log.exists():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    try:
+        text = log.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if missing_ok:
+            return []
+        raise
+    return [json.loads(line) for line in text.splitlines()]
 
 
 def read_run_summary(out_dir: Path) -> dict:

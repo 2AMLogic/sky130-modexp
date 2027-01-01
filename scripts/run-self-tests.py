@@ -126,7 +126,9 @@ def main():
     if listed.returncode != 0:
         fail(f"git ls-files exited {listed.returncode}; its output is not used")
 
-    candidates = [p for p in os.fsdecode(listed.stdout).split("\0") if p]
+    # An unmerged path is listed once per index stage, but is one working-tree
+    # file: keep the first of each, in Git's order.
+    candidates = list(dict.fromkeys(p for p in os.fsdecode(listed.stdout).split("\0") if p))
     if not candidates:
         fail("no tracked test_*.py under verification/ was found")
 

@@ -1,0 +1,30 @@
+{
+  "fsm_encoding_from": "../../flow/synthesize-modexp.json",
+  "controls": [
+    {
+      "name": "rtl-ge-to-gt",
+      "edit": "gold",
+      "find": "(mm_sum >= mm_m2)",
+      "replace": "(mm_sum > mm_m2)"
+    },
+    {
+      "name": "rtl-exp-bit-inverted",
+      "edit": "gold",
+      "find": "if (exp_r[WIDTH-1]) begin",
+      "replace": "if (!exp_r[WIDTH-1]) begin"
+    },
+    {
+      "name": "map-swapped",
+      "edit": "fsm_encoding",
+      "find": ".map 000 -----1\n.map 100 ----1-",
+      "replace": ".map 000 ----1-\n.map 100 -----1"
+    },
+    {
+      "name": "rtl-done-reset-x",
+      "edit": "gold",
+      "find": "done     <= 1'b0;",
+      "replace": "done     <= 1'bx;",
+      "expect": "reset_check_failed"
+    }
+  ]
+}

@@ -7,23 +7,23 @@ URI per object) to commit. See `verification/README.md` ("Artifact store").
 Before the completed manifest is copied into the checkout it must pass
 `check_artifact_manifests.check_manifest` -- the validation `npm run lint`
 runs on every committed manifest -- so a mint cannot leave behind a record
-beside a manifest the repository then rejects. The JSON, v1 schema,
+beside a manifest the repository then rejects. The UTF-8, JSON, v1 schema,
 `artifact:` URI and storage-location rules live in that one check, at this
 boundary and at CI's, and so does the knowledge of where the entries sit in
 the document: the entries `store_files()` returns are the ones that check
-accepted. This module does not decode the manifest itself.
+accepted. This module does not decode the manifest itself, neither its
+bytes nor its JSON: it hands the check the bytes it read.
 
 Fail closed: if `$KLT_ARTIFACT_BROKER` is unset, `klt` lacks `artifact put`,
 the broker refuses / is unreachable, or the stored manifest fails that
-check, `store_files()` raises `ArtifactStoreError` and the manifest on disk
-is left exactly as it was. There is no fallback to committing bytes. The
-broker URL is read from the environment by `klt` itself and is never written
-anywhere by this module.
+check or lacks an entry under a requested name, `store_files()` raises
+`ArtifactStoreError` and the manifest on disk is left exactly as it was.
+There is no fallback to committing bytes. The broker URL is read from the
+environment by `klt` itself and is never written anywhere by this module.
 """
 
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import subprocess
@@ -40,15 +40,20 @@ class ArtifactStoreError(RuntimeError):
     """Storing evidence failed; nothing may be committed in its place."""
 
 
-def _run(cmd: list[str], env: dict) -> subprocess.CompletedProcess:
+def _artifact_put(klt: str, args: list[str], env: dict) -> subprocess.CompletedProcess:
+    """Run `klt artifact put` with `args`."""
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, env=env, timeout=PUT_TIMEOUT_S
+            [klt, "artifact", "put", *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=PUT_TIMEOUT_S,
         )
     except FileNotFoundError:
-        raise ArtifactStoreError(f"`{cmd[0]}` is not on $PATH") from None
+        raise ArtifactStoreError(f"`{klt}` is not on $PATH") from None
     except subprocess.TimeoutExpired:
-        raise ArtifactStoreError(f"`{' '.join(cmd[:3])}` timed out") from None
+        raise ArtifactStoreError(f"`{klt} artifact put` timed out") from None
 
 
 def store_files(
@@ -61,8 +66,9 @@ def store_files(
     """Store each `(path, name)` and merge its entry into `manifest_path`.
 
     Returns the manifest entries for exactly these files. The manifest is
-    replaced only after every file stored and the completed manifest passed
-    the repository's manifest check; on any error it is untouched.
+    replaced only after every file stored, the completed manifest passed
+    the repository's manifest check and it holds an entry under every
+    `name`; on any error it is untouched.
     """
     env = dict(os.environ if env is None else env)
     if not env.get(BROKER_ENV):
@@ -70,7 +76,7 @@ def store_files(
             f"${BROKER_ENV} is not set -- evidence bytes are not committed "
             "to git as a fallback; run on a fleet worker"
         )
-    if _run([klt, "artifact", "put", "--help"], env).returncode != 0:
+    if _artifact_put(klt, ["--help"], env).returncode != 0:
         raise ArtifactStoreError(
             f"`{klt} artifact put` is unavailable (klt too old?); evidence "
             "bytes are not committed to git as a fallback"
@@ -81,28 +87,28 @@ def store_files(
         if manifest_path.exists():
             shutil.copyfile(manifest_path, work)
         for path, name in files:
-            proc = _run(
-                [klt, "artifact", "put", "--manifest", str(work), "--name", name, str(path)],
-                env,
+            proc = _artifact_put(
+                klt, ["--manifest", str(work), "--name", name, str(path)], env
             )
             if proc.returncode != 0:
                 detail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["no output"]
                 raise ArtifactStoreError(
                     f"`klt artifact put` failed for {name} (exit {proc.returncode}): {detail[0]}"
                 )
-        # One read: the bytes checked are the bytes published. The checker
-        # gets them as text mode would read them (universal newlines).
+        # One read: the bytes checked are the bytes published.
         payload = work.read_bytes()
-        text = io.TextIOWrapper(io.BytesIO(payload), encoding="utf-8").read()
-        errors, stored = check_manifest(text)
+        errors, stored = check_manifest(payload)
         if errors:
             raise ArtifactStoreError(
                 "`klt artifact put` wrote a manifest that `check_artifact_manifests.py` "
                 f"rejects; nothing was written to the checkout: {'; '.join(errors)}"
             )
+        # Every requested name must have an entry. Compared by name, not by
+        # count: two entries under one name are not entries for two names
+        # (issue #1857).
         wanted = {name for _, name in files}
         entries = [e for e in stored if e.get("name") in wanted]
-        if len(entries) < len(wanted):
+        if {e["name"] for e in entries} != wanted:
             raise ArtifactStoreError("manifest is missing entries for stored files")
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest_path.write_bytes(payload)

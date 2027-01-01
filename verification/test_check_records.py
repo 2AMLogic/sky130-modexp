@@ -10,14 +10,15 @@ linter, so each violation class the convention names in
 Method: build a throwaway git repo in a temp dir, copy the *real*
 `check_records.py` into its `verification/` directory (the linter resolves
 its repo root from `__file__`, so the copy lints the fixture repo), and run
-it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
-monkeypatched, so this exercises the shipped entry point rather than a
-stand-in. That repo is built once and every case and every check below gets
-a private copy of it (`.git` included), since each starts from the same
-seed commit and base ref.
+it as a subprocess exactly the way `npm run lint` and CI do -- minus the
+caller's `$REPO_ROOT`, which would override that lookup and aim the copy at
+the caller's checkout. Nothing is monkeypatched, so this exercises the
+shipped entry point rather than a stand-in. That repo is built once and
+every case and every check below gets a private copy of it (`.git`
+included), since each starts from the same seed commit and base ref.
 
 Two checks look inside that black box: to prove each record is read, its
-metadata parsed and -- whenever that metadata parses -- its `supersedes`
+metadata parsed and -- whenever it is a JSON object -- its `supersedes`
 field normalized exactly once per invocation, a small driver imports the
 copied linter, wraps its file read, metadata parser and `supersedes`
 normalizer in pass-through counters (they count and delegate, nothing else)
@@ -25,6 +26,8 @@ and runs the shipped `main()` with the flags CI uses. A second driver wraps
 the content hash the same way: an input several live records cite is hashed
 once per invocation, every record is still compared against its own recorded
 hash, and a later `main()` call in the same process hashes the file again.
+A third deletes an input as soon as it has been hashed: the digest is reused,
+but the next record citing that file still finds it gone.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -43,6 +46,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -51,6 +55,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -61,6 +66,21 @@ BASE_REF = "refs/heads/fixture-base"
 DUMMY_RTL = "module dut(input wire clk); endmodule\n"
 V2_RTL = DUMMY_RTL + "// v2\n"
 V3_RTL = V2_RTL + "// v3\n"
+
+
+# A record id sorting after the fixture's seed record, for the cases that
+# prove the run goes on past a malformed record.
+LATER_RECORD = "20260122-000000-abc1234"
+LATER_RECORD_OK = f"OK:   verification/records/demo/records/{LATER_RECORD}.md"
+SEED_RECORD_EDITED = (
+    "append-only violation: `M` on "
+    "verification/records/demo/records/20260101-000000-abc1234.md relative to"
+)
+MALFORMED_INPUT = (
+    "record-meta.provenance.inputs entries must be objects "
+    "with non-empty `path` and `content_hash` strings"
+)
+MALFORMED_INPUTS = "record-meta.provenance.inputs must be a non-empty list"
 
 
 def _sha256_text(text: str) -> str:
@@ -122,12 +142,20 @@ def run_linter(
     cwd: Path,
     base_ref: str = BASE_REF,
     script: Path | None = None,
-    env: dict[str, str] | None = None,
+    root: Path | None = None,
 ) -> tuple[int, str]:
     """Run the linter from `cwd` with the flags CI uses; returns its exit code
     and combined output. The linter is the copy in the fixture repo at `cwd`
     unless `script` names another one (a nested copy, or a driver placed
-    beside it). `env`, if given, replaces the inherited environment."""
+    beside it). The child never inherits the caller's `$REPO_ROOT`: that
+    beats the git lookup, so it would point the copy -- and a driver's edits
+    -- at the caller's checkout instead of the fixture. `root`, if given, is
+    exported as the child's `$REPO_ROOT` instead. Either way stdout takes
+    only ASCII, so a report that is not ASCII raises."""
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    env["PYTHONIOENCODING"] = "ascii"
+    if root is not None:
+        env["REPO_ROOT"] = str(root)
     result = subprocess.run(
         [
             sys.executable,
@@ -142,13 +170,6 @@ def run_linter(
         env=env,
     )
     return result.returncode, result.stdout + result.stderr
-
-
-def base_commit_sha(repo: Path) -> str:
-    """The fixture base as an explicit full sha -- the shape a merge_group
-    event hands the workflow via `github.event.merge_group.base_sha` and
-    `ci.yml` forwards to `--base-ref` (issue #390)."""
-    return _git(repo, "rev-parse", BASE_REF).strip()
 
 
 def record_path(repo: Path, experiment: str, record_id: str) -> Path:
@@ -171,6 +192,13 @@ def stale_diagnostic(
         f"{where}: provenance hash for `rtl/dut.v` is stale -- "
         f"recorded {_sha256_text(recorded)}, current {_sha256_text(current)}"
     )
+
+
+# What the linter says of an input with a directory at its path. The reason
+# is the platform's own text for that failed read.
+DIRECTORY_UNREADABLE = (
+    f"cannot be read from the working tree ({os.strerror(errno.EISDIR)})"
+)
 
 
 # --- cases -----------------------------------------------------------------
@@ -221,6 +249,143 @@ def case_committed_edit_breaks_meta_json(repo: Path) -> None:
     )
 
 
+def case_committed_edit_makes_meta_an_array(repo: Path) -> None:
+    """Metadata that is valid JSON but not an object is one more malformed
+    block, not a crash: the committed record reports it, the record after
+    it is still linted and the append-only diff still names the edit
+    (issue #1875)."""
+    _edit_committed_record(
+        repo, _set_meta([]), "fixture: edit a record's metadata into an array",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_empty_meta_object_reports_missing_keys(repo: Path) -> None:
+    """`{}` is falsy, but it is an object: the record earns the schema
+    findings of its missing keys, not the not-an-object diagnostic."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with an empty metadata object",
+        corrupt=_set_meta({}),
+    )
+
+
+def case_committed_edit_nulls_provenance(repo: Path) -> None:
+    """Malformed provenance must not end the run either: the committed
+    record reports its schema findings, the record after it is still linted
+    and the append-only diff still names the edit (issue #1830)."""
+    _edit_committed_record(
+        repo, _rewrite_meta(_null_provenance),
+        "fixture: edit a record's provenance to null",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) -> None:
+    """An input the linter cannot compare costs that input its digest
+    comparison and nothing else. A null entry is a schema finding (issue
+    #1830); an entry that is complete, but whose path is a directory, is a
+    read failure and a finding of its own (issue #1898). The complete input
+    after both still goes stale, and the run still reaches the next record
+    and the append-only diff."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    directory = {"path": "rtl", "content_hash": _sha256_text(DUMMY_RTL)}
+    _edit_committed_record(
+        repo, _rewrite_meta(_inputs_first(None, directory)),
+        "fixture: edit a null entry and a directory into a record's inputs",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+
+
+def case_superseded_record_keeps_input_schema_check(repo: Path) -> None:
+    """Frozen history is exempt from the freshness re-check, not from the
+    schema: a superseded record with a null entry beside an input that has
+    since changed reports the entry and no stale digest."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _write_record(
+        repo, LATER_RECORD, None,
+        corrupt=_rewrite_meta(_malformed_input_first(None)),
+    )
+    _add_record(
+        repo, "20260123-000000-abc1234",
+        ["20260101-000000-abc1234", LATER_RECORD],
+        "fixture: supersede a record with a malformed input", rtl=V2_RTL,
+    )
+
+
+def case_stale_digest_follows_schema_findings(repo: Path) -> None:
+    """A record's freshness finding is its last diagnostic, after every
+    schema finding -- the one the malformed entry earns (a bare path where
+    an entry object belongs) and the one a missing prose field earns later
+    in the schema check alike."""
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: malformed input, stale input and missing Claim",
+        rtl=V2_RTL, omit_field="Claim",
+        corrupt=_rewrite_meta(_malformed_input_first("rtl/dut.v")),
+    )
+
+
+def case_empty_input_hash_fails(repo: Path) -> None:
+    """An input whose `content_hash` is empty pins nothing, so it is a
+    schema finding -- not an input quietly excused from the freshness check
+    (issue #1890). The run reaches the append-only diff, which is clean."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with an empty input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "")),
+    )
+
+
+def case_blank_input_hash_fails(repo: Path) -> None:
+    """Whitespace is an empty value here, as it is for a `supersedes` id."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with a blank input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "  ")),
+    )
+
+
+def case_non_list_inputs_fail(repo: Path) -> None:
+    """A `provenance.inputs` that is not a list is one schema finding, in
+    place of the crash a loop over it would raise (issue #1890)."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record whose inputs are a number",
+        corrupt=_rewrite_meta(_replace_inputs(1)),
+    )
+
+
+def case_list_valued_input_path_beside_stale(repo: Path) -> None:
+    """A list-valued `path` is a malformed entry like any other: it earns the
+    entry finding in place of the crash the digest lookup would raise, the
+    complete input beside it still goes stale, and the run still reaches the
+    next record and the append-only diff (issue #1890)."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _edit_committed_record(
+        repo,
+        _rewrite_meta(
+            _malformed_input_first(
+                {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
+            )
+        ),
+        "fixture: edit a list-valued path into a record's inputs",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+
+
+def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
+    """The value check is part of the schema, so frozen history keeps it: a
+    superseded record with an empty hash beside an input that has since
+    changed reports the entry and no stale digest."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _write_record(
+        repo, LATER_RECORD, None,
+        corrupt=_rewrite_meta(_malformed_input_first({"path": "rtl/dut.v", "content_hash": ""})),
+    )
+    _add_record(
+        repo, "20260123-000000-abc1234",
+        ["20260101-000000-abc1234", LATER_RECORD],
+        "fixture: supersede a record with an empty input hash", rtl=V2_RTL,
+    )
+
+
 def case_deleted_existing_record(repo: Path) -> None:
     _git(
         repo,
@@ -251,6 +416,25 @@ def case_missing_input_reported_per_record(repo: Path) -> None:
     (repo / "rtl" / "dut.v").unlink()
 
 
+def case_unreadable_input_reported_per_record(repo: Path) -> None:
+    """A directory where a cited file was is reported the same way: by
+    every live record citing it, each under its own record path, and the
+    run goes on to the append-only diff (issue #1898)."""
+    case_missing_input_reported_per_record(repo)
+    (repo / "rtl" / "dut.v").mkdir()
+
+
+def case_input_path_no_file_can_have(repo: Path) -> None:
+    """A path holding a NUL names no file, and opening it raises
+    `ValueError` rather than `OSError`. It is one more input that cannot be
+    read: a finding, beside a complete input that is still compared."""
+    entry = {"path": "rtl/\0dut.v", "content_hash": _sha256_text(DUMMY_RTL)}
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: input path holding a NUL",
+        rtl=V2_RTL, corrupt=_rewrite_meta(_inputs_first(entry)),
+    )
+
+
 def case_bad_record_id_grammar(repo: Path) -> None:
     _add_record(repo, "not-a-record-id", None, "fixture: malformed record id")
 
@@ -261,6 +445,49 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     _add_record(
         repo, "not-a-record-id", None, "fixture: bad record id without metadata",
         corrupt=_strip_meta_block,
+    )
+
+
+# (malformed record id, the same id as the report shows it)
+UNUSUAL_BAD_RECORD_IDS = (
+    # git prints this path quoted unless asked for `-z`; the quoted text names
+    # no file
+    ('20260102-000000-abc"1234', '20260102-000000-abc"1234'),
+    # `$` also matches just before a final newline
+    ("20260102-000000-abc1234\n", r"20260102-000000-abc1234\n"),
+    # shown apart from the newline above, as is a literal backslash and `n`
+    ("20260102-000000-abc1234\r", r"20260102-000000-abc1234\r"),
+    (r"20260102-000000-abc1234\n", r"20260102-000000-abc1234\\n"),
+    # `\d` also matches a decimal digit outside ASCII
+    (
+        "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234",
+        r"2026010\uff12-000000-abc1234",
+    ),
+)
+
+
+def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
+    """One record per `UNUSUAL_BAD_RECORD_IDS` row, each with metadata that
+    agrees with its filename, so the filename is its only finding. The
+    committed edit and the later valid record show the run going on past all
+    of them (issue #1870)."""
+    for rid, _ in UNUSUAL_BAD_RECORD_IDS:
+        _write_record(repo, rid, None)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
+    case_edited_existing_record(repo)
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_non_ascii_metadata_id(repo: Path) -> None:
+    """A metadata value reaches the report as verbatim as a filename does."""
+
+    def rewrite(meta: dict) -> None:
+        meta["record_id"] = "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234"
+
+    _add_record(
+        repo, "20260102-000000-abc1234", None, "fixture: non-ASCII metadata id",
+        corrupt=_rewrite_meta(rewrite),
     )
 
 
@@ -407,6 +634,79 @@ def _break_meta_json(text: str) -> str:
     return text.replace('"supersedes": null', '"supersedes": null,', 1)
 
 
+def _set_meta(value):
+    """A record-text edit that replaces the whole record-meta with `value`,
+    written as JSON: the block stays valid JSON, so what reaches the linter
+    is a value of that type rather than a parse failure."""
+
+    def corrupt(text: str) -> str:
+        start = text.index("<!-- record-meta") + len("<!-- record-meta")
+        end = text.index("-->", start)
+        return text[:start] + "\n" + json.dumps(value) + "\n" + text[end:]
+
+    return corrupt
+
+
+def _rewrite_meta(rewrite):
+    """A record-text edit that hands the parsed record-meta to `rewrite`,
+    which changes it in place, and writes the result back into the block:
+    the JSON stays valid, so what reaches the linter is the malformed value
+    itself rather than a parse failure."""
+
+    def corrupt(text: str) -> str:
+        start = text.index("<!-- record-meta") + len("<!-- record-meta")
+        end = text.index("-->", start)
+        meta = json.loads(text[start:end])
+        rewrite(meta)
+        return text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:]
+
+    return corrupt
+
+
+def _null_provenance(meta: dict) -> None:
+    meta["provenance"] = None
+
+
+def _inputs_first(*entries):
+    """Put `entries`, in order, ahead of the record's own complete input.
+    An entry here may be complete itself -- an object with a path and a
+    well-formed digest -- and still be one the linter cannot read."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][:0] = entries
+
+    return rewrite
+
+
+def _malformed_input_first(entry):
+    """Put `entry` -- something that is not a complete input -- ahead of the
+    record's own complete input, which stays in the list beside it."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"].insert(0, entry)
+
+    return rewrite
+
+
+def _set_first_input(key: str, value):
+    """Set `key` of the record's own input to `value`, leaving the entry an
+    object that has both keys -- only the value is malformed."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][0][key] = value
+
+    return rewrite
+
+
+def _replace_inputs(value):
+    """Replace the whole `provenance.inputs` container with `value`."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"] = value
+
+    return rewrite
+
+
 def case_empty_list_supersedes(repo: Path) -> None:
     _add_record(repo, "20260113-000000-abc1234", [], "fixture: empty list")
 
@@ -470,7 +770,7 @@ def case_supersedes_bullet_matches_meta(repo: Path) -> None:
     """Control for the bullet-vs-meta cross-check: a two-id list in the
     metadata with a bullet that names both (plus free trailing prose, the
     shape committed records actually carry) must pass."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -486,7 +786,7 @@ def case_supersedes_bullet_matches_meta(repo: Path) -> None:
 def case_supersedes_bullet_understates(repo: Path) -> None:
     """The bullet names only one of the two ids the metadata lists -- the
     prose understates what the record retires, which nothing else catches."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -514,7 +814,7 @@ def case_supersedes_bullet_negation_exempt(repo: Path) -> None:
     retire (frozen history; see sta-corner-sweep/20260923-093000-28a7c96).
     An id after a `does **not** supersede` cue is commentary, not a claim,
     and must not fail the cross-check."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -545,7 +845,7 @@ def case_supersedes_bullet_negates_meta_id(repo: Path) -> None:
 def case_supersedes_bullet_wrapped_continuation(repo: Path) -> None:
     """A bullet whose first line has ids and whose ids continue on an
     indented line must be read whole: metadata naming both passes."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -557,7 +857,7 @@ def case_supersedes_bullet_wrapped_continuation(repo: Path) -> None:
 
 def case_supersedes_bullet_wrapped_understates(repo: Path) -> None:
     """Metadata lists only the first id of a wrapped two-id bullet."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -569,7 +869,7 @@ def case_supersedes_bullet_wrapped_understates(repo: Path) -> None:
 
 def case_supersedes_bullet_affirms_after_negation(repo: Path) -> None:
     """`Does not supersede A. Supersedes B.` claims B; null metadata fails."""
-    _add_record(repo, "20260115-000000-abc1234", None, "fixture: second ancestor")
+    _write_record(repo, "20260115-000000-abc1234", None)
     _add_record(
         repo,
         "20260116-000000-abc1234",
@@ -712,6 +1012,139 @@ CASES = [
         ("record-meta block is not valid JSON", "append-only violation"),
     ),
     (
+        "committed edit that makes the metadata an array reports it, the next record and the edit",
+        case_committed_edit_makes_meta_an_array,
+        1,
+        (
+            "20260101-000000-abc1234.md: record-meta block must be a JSON object",
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # the one schema finding, plus the edit
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
+        "an empty metadata object is an object: its missing keys are reported",
+        case_empty_meta_object_reports_missing_keys,
+        1,
+        (
+            f"{LATER_RECORD}.md: record-meta missing required key `record_id`",
+            "OK: no append-only violations",
+            # five missing keys, a `record_id` that disagrees with the
+            # filename, four missing provenance keys and no `inputs`
+            "FAIL: 11 record-lint error(s)",
+        ),
+    ),
+    (
+        "committed edit that nulls provenance reports it, the next record and the edit",
+        case_committed_edit_nulls_provenance,
+        1,
+        (
+            "20260101-000000-abc1234.md: record-meta `provenance` must be an object",
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # `provenance` is not an object, its four keys are missing and so
+            # is `inputs`: six schema findings, plus the edit.
+            "FAIL: 7 record-lint error(s)",
+        ),
+    ),
+    (
+        "a null input and a directory beside a stale one report all three, "
+        "the next record and the edit",
+        case_committed_edit_adds_null_and_directory_inputs_beside_stale,
+        1,
+        (
+            f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            f"20260101-000000-abc1234.md: input `rtl` {DIRECTORY_UNREADABLE}",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # the null entry, the directory, the stale digest and the edit
+            "FAIL: 4 record-lint error(s)",
+        ),
+    ),
+    (
+        "a superseded record's malformed input is reported, its stale sibling exempt",
+        case_superseded_record_keeps_input_schema_check,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the malformed entry: nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "a record's stale digest is reported after all of its schema findings",
+        case_stale_digest_follows_schema_findings,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            f"{LATER_RECORD}.md: missing required field bullet `- **Claim**:`",
+            # the stale digest closes the record's block: the append-only
+            # section starts right after it
+            stale_diagnostic(LATER_RECORD, V2_RTL, DUMMY_RTL)
+            + " (source changed since this record; mint a new record)\n"
+            "\n== append-only check ==",
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with an empty content_hash is a schema finding, not skipped",
+        case_empty_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: it was not compared, nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with a whitespace-only content_hash is a schema finding",
+        case_blank_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "provenance.inputs that is not a list is one schema finding, not a crash",
+        case_non_list_inputs_fail,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUTS}",
+            "OK: no append-only violations",
+            # the one error is the container: it has no entries to report
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "a list-valued input path beside a stale one reports both, the next record and the edit",
+        case_list_valued_input_path_beside_stale,
+        1,
+        (
+            f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "a superseded record's empty input hash is reported, its stale sibling exempt",
+        case_superseded_record_keeps_input_value_check,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
         "deleted existing record fails (append-only)",
         case_deleted_existing_record,
         1,
@@ -763,6 +1196,29 @@ CASES = [
         ),
     ),
     (
+        "a directory at a cited input's path is reported by each record citing it",
+        case_unreadable_input_reported_per_record,
+        1,
+        (
+            f"20260101-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            f"20260120-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input path no file can have is reported, its stale sibling too",
+        case_input_path_no_file_can_have,
+        1,
+        (
+            # the reason after it is the interpreter's own wording
+            f"{LATER_RECORD}.md: input `rtl/\\x00dut.v` cannot be read from the working tree (",
+            stale_diagnostic(LATER_RECORD, V2_RTL, DUMMY_RTL),
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
         "malformed record id fails",
         case_bad_record_id_grammar,
         1,
@@ -773,6 +1229,35 @@ CASES = [
         case_bad_record_id_without_metadata,
         1,
         ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
+    ),
+    (
+        "malformed record ids in unusual filenames each fail, then the next record and the edit",
+        case_bad_record_ids_in_unusual_filenames,
+        1,
+        (
+            *(
+                f"FAIL: verification/records/demo/records/{shown}.md\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
+            ),
+            *(
+                f"filename `{shown}.md` is not a valid record-id\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
+            ),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # One finding per filename plus the edit. Only a run that reached
+            # its end prints the footer, so no name raised.
+            "FAIL: 6 record-lint error(s)",
+        ),
+    ),
+    (
+        "a non-ASCII metadata record id is reported escaped",
+        case_non_ascii_metadata_id,
+        1,
+        (
+            r"record_id `2026010\uff12-000000-abc1234` disagrees with filename",
+            "FAIL: 1 record-lint error(s)",
+        ),
     ),
     (
         "seven invalid supersedes values each fail with their own diagnostic",
@@ -938,26 +1423,26 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     nested.mkdir()
     shutil.copyfile(LINTER, nested / "check_records.py")
     shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    # A root with no records dir: linting it fails, so each probe below
+    # shows which root its child resolved.
+    empty = repo.parent / "empty"
+    empty.mkdir()
 
     # Run from outside the repo: git toplevel comes from the script's own
     # directory, not the caller's cwd, and the enclosing repo is linted.
-    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
+    # The caller's own $REPO_ROOT names the empty root meanwhile, so a pass
+    # also shows `run_linter` kept an inherited root from the child.
+    with mock.patch.dict(os.environ, {"REPO_ROOT": str(empty)}):
+        rc, out = run_linter(repo.parent, script=nested / "check_records.py")
     if (
         rc != 0
         or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
         or "PASS: all records valid" not in out
     ):
         problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
-    # $REPO_ROOT beats the git lookup: pointing it at a repo with no
-    # records dir must fail, proving the override is honoured.
-    empty = repo.parent / "empty"
-    empty.mkdir()
-    rc, out = run_linter(
-        repo,
-        script=nested / "check_records.py",
-        env={**env, "REPO_ROOT": str(empty)},
-    )
+    # $REPO_ROOT beats the git lookup: handing the child that root
+    # explicitly must fail, proving the override is honoured.
+    rc, out = run_linter(repo, script=nested / "check_records.py", root=empty)
     if rc == 0:
         problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
@@ -1002,10 +1487,24 @@ print("SUPERSEDES_NORMALIZES=" + str(normalizes))
 sys.exit(status)
 """
 
+# Valid JSON that is not an object, one of each kind a block could hold in
+# an object's place -- falsy and truthy alike (issue #1875).
+NON_OBJECT_META = ([], [{}], "", "none", 0, 1.5, True, False, None)
+
+
+def _non_object_meta_records():
+    """One `MALFORMED_RECORDS` row per `NON_OBJECT_META` value. The rows
+    share a message, so each names its own record."""
+    for day, value in enumerate(NON_OBJECT_META, start=6):
+        rid = f"202601{day:02d}-000000-abc1234"
+        yield rid, _set_meta(value), f"{rid}.md: record-meta block must be a JSON object"
+
+
 # (record id, how its metadata is malformed, the diagnostic the linter reports)
 MALFORMED_RECORDS = (
     ("20260103-000000-abc1234", _strip_meta_block, "missing `<!-- record-meta ... -->` block"),
     ("20260104-000000-abc1234", _break_meta_json, "record-meta block is not valid JSON"),
+    *_non_object_meta_records(),
 )
 
 # (record id, its malformed `supersedes` value, the diagnostic the linter reports)
@@ -1020,10 +1519,10 @@ MALFORMED_SUPERSEDES = (
 
 def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     """Every tracked record is read and its metadata parsed exactly once per
-    invocation -- including a record whose metadata fails to parse: its
+    invocation -- including a record whose metadata is malformed: its
     diagnostic is kept from that one attempt and reused, not re-derived by
     each later pass reading and parsing the file again -- and `supersedes`
-    is normalized exactly once per record whose metadata did parse, the
+    is normalized exactly once per record with a metadata object, the
     record with a malformed field included: its diagnostic is kept from that
     one attempt and reused by the schema check and the freshness-exemption
     index alike. `COUNTING_DRIVER` is written beside the copied linter so
@@ -1044,7 +1543,8 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     if exit_code != 1:
         problems.append(
             f"instrumented run exited {exit_code}, expected 1 "
-            f"(three malformed records): {output.strip()}"
+            f"({len(MALFORMED_RECORDS) + len(MALFORMED_SUPERSEDES)} malformed "
+            f"records): {output.strip()}"
         )
     for _, _, diagnostic in MALFORMED_RECORDS + MALFORMED_SUPERSEDES:
         if diagnostic not in output:
@@ -1064,8 +1564,8 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
                 f"{key.replace('_', ' ').lower()}: {seen}; "
                 f"expected each of {expected} exactly once"
             )
-    # Metadata that does not parse has no `supersedes` to normalize;
-    # every record whose metadata did parse has exactly one.
+    # A record without a metadata object has no `supersedes` to normalize;
+    # every record with one is normalized exactly once.
     readable = len(expected) - len(MALFORMED_RECORDS)
     if counted.get("SUPERSEDES_NORMALIZES") != str(readable):
         problems.append(
@@ -1182,6 +1682,55 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     return problems
 
 
+UNLINK_AFTER_HASH_DRIVER = """\
+import sys
+
+import check_records as linter
+
+sha256_of = linter.sha256_of
+
+
+def sha256_of_then_unlink(path, *args, **kwargs):
+    digest = sha256_of(path, *args, **kwargs)
+    path.unlink()
+    return digest
+
+
+linter.sha256_of = sha256_of_then_unlink
+sys.exit(linter.main())
+"""
+
+
+def check_input_deleted_after_hashing_is_reported(repo: Path) -> list[str]:
+    """Sharing a digest does not share the verdict that the file is there.
+    Two live records cite the committed RTL and both recorded its hash.
+    `UNLINK_AFTER_HASH_DRIVER` deletes the file as soon as the first record
+    has hashed it: that record read the bytes it recorded and passes, while
+    the second, which reuses the digest, must still report the file gone
+    rather than pass on a digest alone (issue #1898)."""
+    _add_record(
+        repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
+    )
+    driver = repo / "verification" / "unlink_after_hash.py"
+    driver.write_text(UNLINK_AFTER_HASH_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+
+    problems = []
+    if exit_code != 1:
+        problems.append(f"exit {exit_code}, expected 1: {output.strip()}")
+    if (repo / "rtl" / "dut.v").exists():
+        problems.append("fixture did not delete rtl/dut.v: the driver never hashed it")
+    for substring in (
+        "OK:   verification/records/demo/records/20260101-000000-abc1234.md",
+        "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        "OK: no append-only violations",
+        "FAIL: 1 record-lint error(s)",
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
+    return problems
+
+
 SEARCH_COUNTING_DRIVER = """\
 import check_records as linter
 
@@ -1222,7 +1771,47 @@ def check_list_separator_search_stops_at_first_miss(repo: Path) -> list[str]:
     return problems
 
 
+def check_unmerged_record_linted_once(repo: Path) -> list[str]:
+    """A record left unmerged in the index is listed by git once per stage;
+    it must still be counted and diagnosed once, and the append-only check
+    must still run."""
+    rid = "20260102-000000-abc1234"
+    _write_record(repo, rid, None, omit_field="Claim")
+    path = record_path(repo, "demo", rid).relative_to(repo).as_posix()
+    blob = _git(repo, "hash-object", "-w", path).strip()
+    subprocess.run(
+        ["git", "update-index", "--index-info"],
+        cwd=repo,
+        input="".join(f"100644 {blob} {stage}\t{path}\n" for stage in (1, 2, 3)),
+        text=True,
+        check=True,
+    )
+
+    problems = []
+    staged = _git(repo, "ls-files", "--", path).splitlines()
+    if staged != [path] * 3:
+        problems.append(f"fixture is not unmerged: ls-files gave {staged}")
+    exit_code, output = run_linter(repo)
+    if exit_code != 1:
+        problems.append(f"exit {exit_code}, expected 1: {output.strip()}")
+    for substring in (
+        "== linting 2 record(s) ==",
+        "== append-only check ==",
+        "FAIL: 1 record-lint error(s)",
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
+    for substring in (f"FAIL: {path}", "missing required field bullet `- **Claim**:`"):
+        if output.count(substring) != 1:
+            problems.append(f"{substring!r} appears {output.count(substring)} times")
+    return problems
+
+
 EXTRA_CHECKS = [
+    (
+        "a record unmerged in the index is linted once",
+        check_unmerged_record_linted_once,
+    ),
     (
         "the list-separator search stops at a field's first miss",
         check_list_separator_search_stops_at_first_miss,
@@ -1239,6 +1828,10 @@ EXTRA_CHECKS = [
         "an input shared by several live records is hashed once per run",
         check_shared_input_hashed_once_per_run,
     ),
+    (
+        "an input deleted after it was hashed is reported by the next record citing it",
+        check_input_deleted_after_hashing_is_reported,
+    ),
 ]
 
 
@@ -1253,7 +1846,8 @@ def main() -> int:
     failures = 0
     with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as basedir:
         base_repo = build_fixture_repo(Path(basedir))
-        cases = CASES + merge_queue_cases(base_commit_sha(base_repo))
+        seed_sha = _git(base_repo, "rev-parse", BASE_REF).strip()
+        cases = CASES + merge_queue_cases(seed_sha)
         print(f"== check_records.py self-test ({len(cases)} cases) ==")
         for name, mutate, expected_exit, expected_substring, *override in cases:
             with tempfile.TemporaryDirectory(prefix="record-linter-selftest-") as tmpdir:

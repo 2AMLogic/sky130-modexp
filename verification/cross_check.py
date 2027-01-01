@@ -91,6 +91,15 @@ class RecordIdCollisionError(RuntimeError):
     """
 
 
+class RecordRevisionError(RuntimeError):
+    """`HEAD` names no commit, so a mint has no revision to cite.
+
+    A record's id, its `git_revision` and its **Design provenance** bullet
+    all cite the commit the run was made against. Raised by `mint_record()`
+    before it claims an id, stages or uploads anything (issue #1895).
+    """
+
+
 def _failing_test_entries(envelope: dict) -> list[dict]:
     """The response envelope's failed testcase entries, trimmed to what a
     red gate must surface: the testcase name, cocotb's `error_type` and the
@@ -136,29 +145,16 @@ def records_dir() -> Path:
     return REPO_ROOT / "verification" / "records" / EXPERIMENT_SLUG / "records"
 
 
-def resolve_supersedes(record_id: str) -> Path:
-    """Path of the record `record_id` names, or raise `ValueError`.
-
-    Called from `main()` before the simulation runs so a typo'd id fails
-    before `klt artifact put` stores anything permanently and before any
-    manifest or record file is written.
-    """
-    path = records_dir() / f"{record_id}.md"
-    if not path.is_file():
-        known = sorted(q.stem for q in records_dir().glob("*.md"))
-        raise ValueError(
-            f"--supersedes {record_id!r}: no such record in "
-            f"{records_dir().relative_to(REPO_ROOT)} "
-            f"(known: {', '.join(known) if known else 'none'})"
-        )
-    return path
-
-
 def _git_revision() -> str:
-    try:
-        return run_git("rev-parse", "HEAD")
-    except subprocess.CalledProcessError:
-        return "unknown"
+    """The full id of the commit `HEAD` names.
+
+    Raises `subprocess.CalledProcessError` when it names none. `--verify`
+    with `^{commit}` is what makes that an error: in a repository with no
+    commits, plain `git rev-parse HEAD` exits 0 and prints `HEAD` whenever
+    a file of that name sits in the worktree root (issue #1895). What a
+    failed lookup means is the caller's to say.
+    """
+    return run_git("rev-parse", "--verify", "HEAD^{commit}")
 
 
 def _tool_versions(klt: str) -> dict:
@@ -312,10 +308,11 @@ def run_width(
 
     # Diagnosability (issue #361): a verdict that is not a pass must not
     # come back as bare counts. The failing testcases (names + cocotb's
-    # assertion text), klt's stderr tail and the run dir travel out of this
-    # function so `main()` can print the bounded detail and keep the run's
-    # evidence instead of deleting it with the build root. On a pass these
-    # are empty -- the gate's output for a green run is unchanged.
+    # assertion text) and klt's stderr tail travel out of this function so
+    # `main()` can print the bounded detail. On a pass these are empty --
+    # the gate's output for a green run is unchanged. The run dir and
+    # transcript path travel out either way: `main()` removes a passing
+    # WIDTH's from a red gate's build root and keeps everything else.
     not_pass = envelope.get("status") != "pass"
     summary: dict = {
         "width": width,
@@ -393,7 +390,8 @@ def mint_record(
     record linking it. Raises `ArtifactStoreError` (writing nothing) if the
     store is unavailable -- raw bytes are never committed. Raises
     `RecordIdCollisionError` (staging and uploading nothing) if this
-    second's record id is already taken. Returns the record's path.
+    second's record id is already taken, and `RecordRevisionError` (the
+    same) if `HEAD` names no commit. Returns the record's path.
 
     `author` is written verbatim into the record's **Timestamp / author**
     bullet. `supersedes` is the `record_id` this record retires (`None` for
@@ -417,7 +415,16 @@ def mint_record(
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
     now = _utc_now()
-    revision = _git_revision()
+    try:
+        revision = _git_revision()
+    except subprocess.CalledProcessError as exc:
+        raise RecordRevisionError(
+            f"HEAD does not name a commit in {REPO_ROOT} "
+            f"(`{' '.join(exc.cmd)}` exited {exc.returncode}: "
+            f"{(exc.stderr or '').strip() or 'no diagnostic'}); nothing was "
+            "staged or uploaded. A record cites the revision it was produced "
+            "against: commit the design, then re-run."
+        ) from None
     short_sha = revision[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
@@ -682,11 +689,20 @@ def main() -> int:
         if len(set(args.supersedes)) != len(args.supersedes):
             print("FATAL: --supersedes given the same record id twice", file=sys.stderr)
             return 1
+        # An id is a record's filename stem and is compared as one, exactly:
+        # the argument is written into the record as given, and the linter
+        # matches it against the stems the same way. Testing that
+        # `<id>.md` exists would also pass `./<id>`, which names the file
+        # and is not its id (issue #1861).
+        known = {p.stem for p in records_dir().glob("*.md") if p.is_file()}
         for rid in args.supersedes:
-            try:
-                resolve_supersedes(rid)
-            except ValueError as exc:
-                print(f"FATAL: {exc}", file=sys.stderr)
+            if rid not in known:
+                print(
+                    f"FATAL: --supersedes {rid!r}: no such record in "
+                    f"{records_dir().relative_to(REPO_ROOT)} "
+                    f"(known: {', '.join(sorted(known)) if known else 'none'})",
+                    file=sys.stderr,
+                )
                 return 1
 
     if not RTL_SOURCE.exists():
@@ -720,7 +736,13 @@ def main() -> int:
 
     tool_versions = _tool_versions(klt)
     print("== multi-WIDTH cross-check ==", flush=True)
-    print(f"git revision: {_git_revision()}", flush=True)
+    # `unknown` is display text for this line alone: a run that mints
+    # nothing needs no commit, and a mint looks the revision up itself.
+    try:
+        banner_revision = _git_revision()
+    except subprocess.CalledProcessError:
+        banner_revision = "unknown"
+    print(f"git revision: {banner_revision}", flush=True)
     print(f"tool versions: {tool_versions}", flush=True)
     if args.exhaustive:
         print(
@@ -743,11 +765,12 @@ def main() -> int:
     keep_build = args.transcript_dir is not None
     summaries = []
     overall_ok = True
-    # Run dirs + transcripts of the WIDTHs that did not pass (issue #361):
-    # the `finally` below deletes everything else in the temp build root but
-    # keeps these, so a red gate leaves evidence to diagnose instead of
-    # counts only. Empty on an all-pass run -> cleanup is unchanged.
-    failed_artifacts: set[Path] = set()
+    # Summaries of the WIDTHs that passed the full check. On a red gate the
+    # `finally` below removes only their run dirs and transcripts from the
+    # temp build root, so whatever a WIDTH that did not pass wrote -- with a
+    # verdict (issue #361) or without one (issue #1868) -- is left to
+    # diagnose instead of counts only.
+    passed: list[dict] = []
     try:
         for width in args.widths:
             # Distinct, deterministic per-width seed derived from the base
@@ -770,11 +793,10 @@ def main() -> int:
                 )
             except CrossCheckError as exc:
                 print(f"WIDTH={width}: FAIL -- {exc}")
+                # No verdict at all, so no summary either: what the attempt
+                # left behind (request.json, a transcript klt wrote first)
+                # is kept like a failing verdict's evidence.
                 overall_ok = False
-                # No verdict at all -- keep what the attempt left behind
-                # (request.json, whatever klt wrote first) for the same
-                # diagnosability reason as a failing verdict.
-                failed_artifacts.add(build_root / f"klt-width{width}")
                 continue
             summaries.append(summary)
             status = (
@@ -785,10 +807,10 @@ def main() -> int:
                 and summary["width_error"] is None
                 else "FAIL"
             )
-            if status == "FAIL":
+            if status == "PASS":
+                passed.append(summary)
+            else:
                 overall_ok = False
-                failed_artifacts.add(summary["klt_run_dir"])
-                failed_artifacts.add(summary["transcript_path"])
                 # klt's own verdict detail, bounded: the failing testcase
                 # name(s) and cocotb's assertion text -- the two things a
                 # counts-only report used to swallow -- plus any stderr klt
@@ -846,31 +868,30 @@ def main() -> int:
                     klt=klt,
                     supersedes=args.supersedes,
                 )
-            except (ArtifactStoreError, RecordIdCollisionError) as exc:
+            except (
+                ArtifactStoreError, RecordIdCollisionError, RecordRevisionError
+            ) as exc:
                 print(f"\nFATAL: no record minted -- {exc}", file=sys.stderr)
                 return 1
             print(f"\nMinted record: {record_path.relative_to(REPO_ROOT)}")
     finally:
         if keep_build:
             print(f"\n(build artifacts kept at {build_root})")
-        elif failed_artifacts:
-            # A red gate keeps the failing runs' own evidence (issue #361).
-            # Safe with --mint-record: that path only runs when the gate is
-            # all-pass (`overall_ok`), so it has either already copied the
-            # transcripts it stores or was skipped entirely -- and the
-            # staging dir lives under REPO_ROOT, never inside build_root.
-            for entry in build_root.iterdir():
-                if entry in failed_artifacts:
-                    continue
-                if entry.is_dir():
-                    shutil.rmtree(entry, ignore_errors=True)
-                else:
-                    entry.unlink(missing_ok=True)
-            print("\n(failing-run artifacts kept -- diagnose before deleting):")
-            for path in sorted(failed_artifacts, key=str):
-                print(f"  {path}")
-        else:
+        elif overall_ok:
+            # Every WIDTH passed, so nothing here is failing evidence. That
+            # holds when the mint that followed failed too: it stages its
+            # copies under REPO_ROOT, never inside build_root.
             shutil.rmtree(build_root, ignore_errors=True)
+        else:
+            # A red gate keeps its evidence (issues #361, #1868): only the
+            # passing WIDTHs' artifacts go, so a WIDTH that did not pass
+            # keeps everything it wrote. The listing is what is on disk.
+            for summary in passed:
+                shutil.rmtree(summary["klt_run_dir"], ignore_errors=True)
+                summary["transcript_path"].unlink(missing_ok=True)
+            print("\n(failing-run artifacts kept -- diagnose before deleting):")
+            for path in sorted(build_root.iterdir()):
+                print(f"  {path}")
 
     return 0 if overall_ok else 1
 

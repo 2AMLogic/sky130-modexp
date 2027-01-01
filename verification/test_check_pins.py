@@ -32,7 +32,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Mapping
 
 from check_pins import (
     CI_REL,
@@ -41,7 +41,7 @@ from check_pins import (
     KLT_PIN_REL,
     SCRIPT_REL,
     parse_pin_block,
-    read_pin_file,
+    parse_pin_file,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -58,10 +58,15 @@ def _source(rel: Path) -> Path:
     return path
 
 
+# Read once: the mutation values below and every fixture root in this run come
+# from the same bytes.
+INPUTS = {rel: _source(rel).read_bytes() for rel in FIXTURE_FILES}
+
+
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
-    _source(rel)
-    value = read_pin_file(REPO_ROOT, rel, name)
+    # Decoded from bytes, so the parser still sees (and rejects) carriage returns.
+    value = parse_pin_file(INPUTS[rel].decode("utf-8"), rel, name)
     if value is None:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
     return value
@@ -75,10 +80,13 @@ KLT_OLDER = f"0.{KLT_VER}"
 KLT_NEWER = f"99.{KLT_VER}"
 COCOTB_OLDER = f"0.{COCOTB_VER}"
 COCOTB_NEWER = f"99.{COCOTB_VER}"
+# A development release that differs from the active pin, so re-pinning to it
+# is always a real edit.
+COCOTB_DEV = "2.2.0.dev4" if COCOTB_VER != "2.2.0.dev4" else "2.2.0.dev5"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-SETUP_PINS = parse_pin_block(_source(SCRIPT_REL).read_text(encoding="utf-8"))
+SETUP_PINS = parse_pin_block(INPUTS[SCRIPT_REL].decode("utf-8"))
 
 
 def _setup_pin(name: str) -> str:
@@ -90,6 +98,8 @@ def _setup_pin(name: str) -> str:
 CIEL_REV = _setup_pin("CIEL_SKY130_VERSION")
 YW_VER = _setup_pin("YOWASP_YOSYS_VERSION")
 YW_SHA = _setup_pin("YOWASP_YOSYS_WASM_SHA256")
+# Never equal to the active pin, so editing one doc cell to it is never a no-op.
+YW_OTHER_SPEC = f"yowasp-yosys==99.{YW_VER}"
 FAKE_REV = "0123456789abcdef0123456789abcdef01234567"
 FAKE_SHA = "f" * 64
 
@@ -126,12 +136,23 @@ def _mut_file(rel: Path, fn: Callable[[str], str]) -> Mutation:
     return apply
 
 
+def _remove_assignment(rel: Path, name: str) -> Mutation:
+    """Remove *name*'s whole assignment line: any trailing comment, and its newline or EOF."""
+    return _mut_file(rel, lambda s: re.sub(rf'^{name}="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE))
+
+
 def _both(*muts: Mutation) -> Mutation:
     def apply(root: Path) -> None:
         for m in muts:
             m(root)
 
     return apply
+
+
+def _before_ciel_pin(assignment: str) -> Mutation:
+    """Insert *assignment* on its own line ahead of setup-env.sh's first CIEL_VERSION pin."""
+    anchor = 'CIEL_VERSION="'
+    return _mut_file(SCRIPT_REL, lambda s: s.replace(anchor, f"{assignment}\n{anchor}", 1))
 
 
 def _append(s: str, text: str) -> str:
@@ -188,7 +209,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION removed from klt-pin.sh",
-        _mut_file(KLT_PIN_REL, lambda s: re.sub(r'^KLT_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
+        _remove_assignment(KLT_PIN_REL, "KLT_VERSION"),
         1,
         "required pin KLT_VERSION",
     ),
@@ -244,19 +265,19 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (single-quoted)",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f"KLT_VERSION='{KLT_VER}'\nCIEL_VERSION=\"", 1)),
+        _before_ciel_pin(f"KLT_VERSION='{KLT_VER}'"),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block (unquoted)",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION={KLT_VER}\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'KLT_VERSION={KLT_VER}'),
         1,
         "KLT_VERSION must be declared only",
     ),
     (
         "KLT_VERSION duplicated in setup-env.sh pin block",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'KLT_VERSION="{KLT_VER}"\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'KLT_VERSION="{KLT_VER}"'),
         1,
         "scripts/klt-pin.sh",
     ),
@@ -292,7 +313,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION removed from cocotb-pin.sh",
-        _mut_file(COCOTB_PIN_REL, lambda s: re.sub(r'^COCOTB_VERSION="[^"]*"[^\n]*(?:\n|\Z)', "", s, flags=re.MULTILINE)),
+        _remove_assignment(COCOTB_PIN_REL, "COCOTB_VERSION"),
         1,
         "required pin COCOTB_VERSION",
     ),
@@ -322,18 +343,18 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "COCOTB_VERSION duplicated in setup-env.sh pin block",
-        _mut_file(SCRIPT_REL, lambda s: s.replace('CIEL_VERSION="', f'COCOTB_VERSION="{COCOTB_VER}"\nCIEL_VERSION="', 1)),
+        _before_ciel_pin(f'COCOTB_VERSION="{COCOTB_VER}"'),
         1,
         "COCOTB_VERSION must be declared only",
     ),
     (
         "positive: consistent re-pin of cocotb to a development release updates only cocotb-pin.sh and docs/environment.md",
         _both(
-            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", "2.2.0.dev4")),
-            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, "2.2.0.dev4"))),
+            _mut_file(COCOTB_PIN_REL, lambda s: _set_script(s, "COCOTB_VERSION", COCOTB_DEV)),
+            _mut_file(DOC_REL, lambda d: _edit_row(d, "| `cocotb` |", lambda ln: ln.replace(COCOTB_VER, COCOTB_DEV))),
         ),
         0,
-        "ok: COCOTB_VERSION = 2.2.0.dev4",
+        f"ok: COCOTB_VERSION = {COCOTB_DEV}",
     ),
     (
         "positive: old cocotb named without '==' in ci.yml prose and in a TOOL_VERSIONS-shaped stub is not flagged",
@@ -359,11 +380,11 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
             DOC_REL,
             lambda d: _edit_table(
                 d,
-                lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', 'pip install "yowasp-yosys==0.67.0.0.post9"'),
+                lambda t: t.replace(f'pip install "yowasp-yosys=={YW_VER}"', f'pip install "{YW_OTHER_SPEC}"'),
             )
         ),
         1,
-        "yowasp-yosys==0.67.0.0.post9",
+        f"names {YW_OTHER_SPEC}, but",
     ),
     (
         "YOWASP_YOSYS_WASM_SHA256 changed in script only",
@@ -385,7 +406,7 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
     ),
     (
         "required pin removed from the script's pin block",
-        _mut_file(SCRIPT_REL, lambda s: re.sub(r'^CIEL_VERSION="[^"]*"\n', "", s, flags=re.MULTILINE)),
+        _remove_assignment(SCRIPT_REL, "CIEL_VERSION"),
         1,
         "required pin CIEL_VERSION",
     ),
@@ -426,28 +447,37 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 
 
 @contextlib.contextmanager
-def _fixture_root() -> Iterator[Path]:
-    """A fresh temp root holding copies of `FIXTURE_FILES`, removed on exit."""
+def _fixture_root(inputs: Mapping[Path, bytes]) -> Iterator[Path]:
+    """A fresh temp root holding *inputs* (relative path -> raw bytes), removed on exit."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in FIXTURE_FILES:
+        for rel, data in inputs.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO_ROOT / rel, root / rel)
+            (root / rel).write_bytes(data)
         yield root
 
 
-def run_case(mutation: Mutation) -> tuple[int, str]:
-    with _fixture_root() as root:
+def _run_checker(
+    script: Path, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None
+) -> tuple[int, str]:
+    """Run a checker script in a fresh interpreter; return (rc, stdout + stderr)."""
+    res = subprocess.run(
+        [sys.executable, str(script), *args],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=env,
+    )
+    return res.returncode, res.stdout + res.stderr
+
+
+def run_case(mutation: Mutation, inputs: Mapping[Path, bytes]) -> tuple[int, str]:
+    with _fixture_root(inputs) as root:
         mutation(root)
-        res = subprocess.run(
-            [sys.executable, str(CHECKER), "--repo-root", str(root)],
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode, res.stdout + res.stderr
+        return _run_checker(CHECKER, "--repo-root", str(root))
 
 
-def run_nested_copy_case() -> tuple[bool, str]:
+def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
     """The checker copied one directory deeper (a vendored `common/` copy),
     run with no `--repo-root`, must check the enclosing git repo; and
     `$REPO_ROOT` must override that.
@@ -457,37 +487,36 @@ def run_nested_copy_case() -> tuple[bool, str]:
     "the pair travels together". The resolver's own branches are covered
     directly, once, in `test_repo_utils.py`; what this case adds is that
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
-    with _fixture_root() as root:
+    with _fixture_root(inputs) as root:
         (root / "common").mkdir()
         nested = root / "common" / "check_pins.py"
         shutil.copyfile(CHECKER, nested)
         shutil.copyfile(REPO_UTILS, root / "common" / "_repo_utils.py")
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
-        out = res.stdout + res.stderr
-        if res.returncode != 0 or "PASS" not in out:
-            return False, f"nested copy did not check the enclosing repo (exit {res.returncode}): {out.strip()}"
+        rc, out = _run_checker(nested, cwd=root, env=env)
+        if rc != 0 or "PASS" not in out:
+            return False, f"nested copy did not check the enclosing repo (exit {rc}): {out.strip()}"
         # Override beats git: an empty root has no setup-env.sh -> exit 2.
         empty = root / "empty"
         empty.mkdir()
         env["REPO_ROOT"] = str(empty)
-        res = subprocess.run([sys.executable, str(nested)], capture_output=True, text=True, env=env, cwd=root)
-        if res.returncode != 2:
-            return False, f"REPO_ROOT override ignored (exit {res.returncode}, want 2)"
+        rc, _ = _run_checker(nested, cwd=root, env=env)
+        if rc != 2:
+            return False, f"REPO_ROOT override ignored (exit {rc}, want 2)"
     return True, ""
 
 
 def main() -> int:
     failures = 0
     for name, mutation, want_rc, want_text in CASES:
-        rc, out = run_case(mutation)
+        rc, out = run_case(mutation, INPUTS)
         ok = rc == want_rc and (want_text is None or want_text in out)
         print(f"{'PASS' if ok else 'FAIL'}: {name} (exit {rc}, want {want_rc})")
         if not ok:
             failures += 1
             print("  checker output:\n    " + out.strip().replace("\n", "\n    "))
-    ok, why = run_nested_copy_case()
+    ok, why = run_nested_copy_case(INPUTS)
     print(f"{'PASS' if ok else 'FAIL'}: nested copy resolves the repo root via git; REPO_ROOT overrides")
     if not ok:
         failures += 1

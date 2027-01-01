@@ -131,6 +131,13 @@ reversed-subset run (11) is checked on each of the six files alone:
     commands, gives one another's stderr file or writes no stderr file
     for one fails that case.
 
+One read of the committed request serves the whole suite (issue #1822):
+the bytes that name the shard's corners are the bytes written into every
+case's source root and the bytes the runner's outputs are compared with.
+The staging helper used to copy the checkout's request again for each
+launch, so a checkout edited while the suite ran could hand the runner a
+different request from the one the expectations described.
+
 The shard child inherits nothing (issue #604): it runs with the module
 path, the PDK path, the stub's controls and a `$PATH` that holds only an
 empty fixture directory. Before, the child kept this test's `$PATH`, so
@@ -276,12 +283,12 @@ if sys.argv[0].endswith("run-par-corners-fleet.py"):
     atexit.register(report)
 '''
 
-def stage(source_root: Path, probe: bool = False) -> Path:
-    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, the stub `klt` ahead of any installed one, and an empty directory for the child's `$PATH`; with `probe`, the walk-counting probe too."""
+def stage(source_root: Path, request: bytes, probe: bool = False) -> Path:
+    """Make `source_root` the source root a fleet job runs in: the real runner, the committed request, the stub `klt` ahead of any installed one, and an empty directory for the child's `$PATH`; with `probe`, the walk-counting probe too. `request` is the committed request as the caller read it, written here byte for byte rather than copied from the checkout again, so every source root holds the request the expectations were derived from (issue #1822)."""
     for relative in (RUNNER, REQUEST):
-        target = source_root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO_ROOT / relative, target)
+        (source_root / relative).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / RUNNER, source_root / RUNNER)
+    (source_root / REQUEST).write_bytes(request)
     stub = source_root / "klayout_tools"
     stub.mkdir()
     (source_root / EMPTY_BIN).mkdir()
@@ -435,7 +442,7 @@ def check_collection(
 
 
 def request_problems(source_root: Path, wanted: list[str], original: bytes) -> list[str]:
-    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's. `original` is the repository's committed request, the bytes the corner names were read from."""
+    """Problems in the requests a valid run leaves behind. `wanted` is the shard's corners, in the committed order: the shard request, in `flow/` and in its output copy, must be the committed request serialized here with only `pdk.rebuild_corners` replaced by them, byte for byte; and the output copy of the committed request must equal the repository's. `original` is the repository's committed request, the bytes the corner names were read from and `source_root` was staged with."""
     problems: list[str] = []
     committed = json.loads(original)
     committed["pdk"]["rebuild_corners"] = wanted
@@ -562,7 +569,7 @@ def main() -> int:
     ]
     with tempfile.TemporaryDirectory(prefix="par-corners-verdict-") as tmp, standins_on_parent_path(Path(tmp) / "sentinels", SENTINEL_TOOLS) as sentinel_log:
         for number, (label, runs, status) in enumerate(cases, 1):
-            done = run_shard(stage(Path(tmp) / f"case-{number}"), shard, runs, status)
+            done = run_shard(stage(Path(tmp) / f"case-{number}", original), shard, runs, status)
             problems = sentinel_problems(sentinel_log)
             if done.returncode == 0:
                 problems.append("exit 0, wanted nonzero")
@@ -589,7 +596,7 @@ def main() -> int:
             ("a copy failure keeps that corner's completed index entry; the same run names a reversed subset, whose shard request is the committed one in the committed order, survives a read failure on the snapshot, which it writes once, raw, and logs with CRLF and CR as LF, and keeps each klt command's JSON and stderr in separate files", [second, first], ("copy", "nested/openroad.log"), routed),
         ]
         for number, (label, corners, failure, runs) in enumerate(collection_cases, len(cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}", probe=True)
+            source_root = stage(Path(tmp) / f"case-{number}", original, probe=True)
             probe_log = Path(tmp) / f"case-{number}.probe"
             reversed_subset = corners != shard
             env = snapshot_env(probe_log, "read") if reversed_subset else {"STUB_PROBE_LOG": str(probe_log)}
@@ -610,12 +617,12 @@ def main() -> int:
             ("a corner named twice is refused", [first, second, first], TWICE_LINE),
         ]
         for number, (label, corners, refusal) in enumerate(refusal_cases, len(cases) + len(collection_cases) + 1):
-            source_root = stage(Path(tmp) / f"case-{number}")
+            source_root = stage(Path(tmp) / f"case-{number}", original)
             done = run_shard(source_root, corners, routed, "ok")
             problems = refusal_problems(source_root, done, refusal) + sentinel_problems(sentinel_log)
             check(f"case {number}: {label}", not problems, "; ".join(problems))
         total = len(cases) + len(collection_cases) + len(refusal_cases) + 1
-        source_root = stage(Path(tmp) / f"case-{total}", probe=True)
+        source_root = stage(Path(tmp) / f"case-{total}", original, probe=True)
         probe_log = Path(tmp) / f"case-{total}.probe"
         done = run_shard(source_root, shard, routed, "ok", snapshot_env(probe_log, "write"))
         problems = stopped_problems(source_root, done) + sentinel_problems(sentinel_log)

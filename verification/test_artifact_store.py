@@ -9,9 +9,11 @@ second file merges into the same manifest.
 Rejected-manifest cases: before the manifest is copied into the checkout
 the writer runs the repository's own manifest check
 (`check_artifact_manifests.check_manifest`, the one `npm run lint` runs),
-so a `klt` whose manifest is not JSON, is at `schema_version` 2, drops an
-entry's `size`, points an entry at `file:///`, or leaks an `https://`
-location is refused like any other store failure: `ArtifactStoreError`
+so a `klt` whose manifest is not JSON, is not UTF-8 (issue #1871: the check
+is handed the bytes and decodes them itself), is at `schema_version` 2,
+drops an entry's `size`, ends an entry's `sha256` with a line feed, points
+an entry at `file:///`, or leaks an `https://` location is refused like any
+other store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
@@ -20,6 +22,14 @@ endings included.
 A manifest the check accepts is stored and merged as before, and the
 entries it returns with that verdict are the stored manifest's own; a
 manifest it rejects yields none.
+
+Reused-name case (issue #1857): the check above accepts a manifest whose
+second entry came back under the first file's name, so the writer itself
+must notice that a requested name has no entry. Two entries under one name
+must not pass for two requested names: the store is refused, a fresh
+destination left absent and an existing one byte-identical. Two files whose
+names come back as asked are returned in request order, and storing a name
+the manifest already lists returns every entry under it.
 
 Usage: python3 verification/test_artifact_store.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -40,9 +50,14 @@ from _exec_stub import write_executable  # noqa: E402
 from artifact_store import ArtifactStoreError, store_files  # noqa: E402
 from check_artifact_manifests import check_manifest  # noqa: E402
 
-STUB = '''#!/usr/bin/env python3
+# The stub `klt` in two parts: the header every variant starts with and
+# the `artifact put` handler every variant ends with. `klt_stub()` is the
+# only place that joins them, so nothing outside this module depends on
+# how many lines the header is.
+_STUB_HEADER = '''#!/usr/bin/env python3
 import hashlib, json, os, sys
-mode = os.environ.get("STUB_MODE", "ok")
+'''
+_ARTIFACT_PUT = '''mode = os.environ.get("STUB_MODE", "ok")
 a = sys.argv[1:]
 if a[:2] != ["artifact", "put"]:
     sys.exit(2)
@@ -54,6 +69,9 @@ if mode == "refuse":
 manifest, name, path = a[a.index("--manifest") + 1], a[a.index("--name") + 1], a[-1]
 if mode == "notjson":
     open(manifest, "w").write("{nope")
+    sys.exit(0)
+if mode == "notutf8":
+    open(manifest, "wb").write(b"\\xff")
     sys.exit(0)
 data = open(path, "rb").read()
 sha = hashlib.sha256(data).hexdigest()
@@ -68,10 +86,14 @@ if mode == "schema2":
     doc["schema_version"] = 2
 elif mode == "nosize":
     del entry["size"]
+elif mode == "shalf":
+    entry["sha256"] = sha + "\\n"
 elif mode == "fileuri":
     entry["uri"] = "file:///dummy"
 elif mode == "brokerurl":
     entry["producer"]["commit"] = "https://broker.example.invalid/evidence"
+elif mode == "reusename" and doc["entries"]:
+    entry["name"] = doc["entries"][0]["name"]
 doc["entries"].append(entry)
 if mode in ("crlf", "cr"):
     eol = b"\\r\\n" if mode == "crlf" else b"\\r"
@@ -81,10 +103,26 @@ if mode in ("crlf", "cr"):
 json.dump(doc, open(manifest, "w"))
 '''
 
+
+def klt_stub(*commands: str) -> str:
+    """The stub `klt` script: the header, then each of `commands` in the
+    order given, then the `artifact put` handler.
+
+    A command snippet is Python source that runs on every invocation, with
+    the header's imports in scope and ahead of the handler: it must exit
+    for any command it answers itself, or the handler refuses that command."""
+    return _STUB_HEADER + "".join(f"{c}\n" for c in commands) + _ARTIFACT_PUT
+
+
+# The plain store-only executable.
+STUB = klt_stub()
+
 REJECTED = {
     "notjson": "not valid JSON",
+    "notutf8": "not valid UTF-8 at byte 0",
     "schema2": "schema_version must be 1",
     "nosize": "do not match the v1 schema",
+    "shalf": "sha256 is not 64 lowercase hex digits",
     "fileuri": "uri must start with 'artifact:'",
     "brokerurl": "contains a storage/broker location",
 }
@@ -147,11 +185,12 @@ def test_rejected_manifest(
         "schema_version must be 1", before=stale.read_bytes(),
     )
 
-    for label, text in (
-        ("document", '{"schema_version": 2, "entries": []}'),
-        ("entry", '{"schema_version": 1, "entries": [5]}'),
+    for label, data in (
+        ("encoding", b"\xff"),
+        ("document", b'{"schema_version": 2, "entries": []}'),
+        ("entry", b'{"schema_version": 1, "entries": [5]}'),
     ):
-        errors, accepted = check_manifest(text)
+        errors, accepted = check_manifest(data)
         check(
             f"checker rejects a bad {label} and yields no entries",
             bool(errors) and not accepted,
@@ -159,10 +198,47 @@ def test_rejected_manifest(
         )
 
 
+def test_reused_name(
+    tmp_p: Path, klt: str, base: dict, first: list, second: list, valid: bytes
+) -> None:
+    """Every requested name needs its own entry (issue #1857). Each case
+    stores `first` and `second` in one call, into a fresh destination and
+    into a copy of `valid`, a stored manifest holding `first`'s entry."""
+    both = first + second
+    names = [name for _, name in both]
+
+    def destinations(case: str) -> tuple[Path, Path]:
+        fresh = tmp_p / case / "fresh" / "x.manifest.json"
+        merged = tmp_p / case / "merged" / "x.manifest.json"
+        merged.parent.mkdir(parents=True)
+        merged.write_bytes(valid)
+        return fresh, merged
+
+    # The controls: each name comes back as asked.
+    fresh, merged = destinations("names-as-asked")
+    got = [e["name"] for e in store_files(both, fresh, klt=klt, env=base)]
+    check("two files in one store: both entries, in request order", got == names, repr(got))
+    got = [e["name"] for e in store_files(both, merged, klt=klt, env=base)]
+    check(
+        "a name the manifest already lists: every entry under it is returned",
+        got == names[:1] + names, repr(got),
+    )
+
+    # The second file comes back under the first file's name.
+    reused = {**base, "STUB_MODE": "reusename"}
+    finding = "manifest is missing entries for stored files"
+    fresh, merged = destinations("reusename")
+    expect_rejected("reused name: fresh destination", fresh, both, klt, reused, finding)
+    expect_rejected(
+        "reused name: merge into a valid manifest", merged, both, klt,
+        reused, finding, before=valid,
+    )
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
-        klt = write_executable(tmp_p / "klt", STUB)
+        klt = str(write_executable(tmp_p / "klt", STUB))
         f1, f2 = tmp_p / "a.jsonl", tmp_p / "b.jsonl"
         f1.write_bytes(b"one\n")
         f2.write_bytes(b"two\n")
@@ -170,42 +246,45 @@ def main() -> int:
         files, second = [(f1, "x/a.jsonl")], [(f2, "x/b.jsonl")]
 
         m = tmp_p / "m1" / "x.manifest.json"
-        expect_rejected("unset broker", m, files, str(klt), {"PATH": base["PATH"]})
-        expect_rejected("klt without artifact put", m, files, str(klt), {**base, "STUB_MODE": "noput"})
-        expect_rejected("broker refusal", m, files, str(klt), {**base, "STUB_MODE": "refuse"})
+        expect_rejected("unset broker", m, files, klt, {"PATH": base["PATH"]})
+        expect_rejected("klt without artifact put", m, files, klt, {**base, "STUB_MODE": "noput"})
+        expect_rejected("broker refusal", m, files, klt, {**base, "STUB_MODE": "refuse"})
         expect_rejected("klt missing", m, files, str(tmp_p / "nope"), base)
 
-        entries = store_files(files, m, klt=str(klt), env=base)
+        entries = store_files(files, m, klt=klt, env=base)
         check("store returns one entry", len(entries) == 1)
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
         valid = m.read_bytes()
-        errors, accepted = check_manifest(valid.decode())
+        errors, accepted = check_manifest(valid)
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
-        merged = store_files(second, m, klt=str(klt), env=base)
+        merged = store_files(second, m, klt=klt, env={**base, "STUB_MODE": "crlf"})
         merged_bytes = m.read_bytes()
+        want = {"schema_version": 1, "entries": entries + merged}
+        want_bytes = (json.dumps(want, indent=1) + "\n").encode().replace(b"\n", b"\r\n")
+        check("crlf: merged bytes published unchanged", merged_bytes == want_bytes)
         doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
-        errors, accepted = check_manifest(merged_bytes.decode())
+        errors, accepted = check_manifest(merged_bytes)
         check("merged manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
         expect_rejected(
-            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], str(klt),
+            "broker refusal: existing destination", m, [(f1, "x/c.jsonl")], klt,
             {**base, "STUB_MODE": "refuse"}, "broker_refused", before=merged_bytes,
         )
 
-        for mode, eol in (("crlf", b"\r\n"), ("cr", b"\r")):
-            out = tmp_p / mode / "x.manifest.json"
-            got = store_files(files, out, klt=str(klt), env={**base, "STUB_MODE": mode})
-            doc = {"schema_version": 1, "entries": got}
-            want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", eol)
-            check(f"{mode}: stored bytes published unchanged", out.read_bytes() == want)
+        out = tmp_p / "cr" / "x.manifest.json"
+        got = store_files(files, out, klt=klt, env={**base, "STUB_MODE": "cr"})
+        doc = {"schema_version": 1, "entries": got}
+        want = (json.dumps(doc, indent=1) + "\n").encode().replace(b"\n", b"\r")
+        check("cr: stored bytes published unchanged", out.read_bytes() == want)
 
-        test_rejected_manifest(tmp_p, str(klt), base, files, second, valid)
+        test_rejected_manifest(tmp_p, klt, base, files, second, valid)
+        test_reused_name(tmp_p, klt, base, files, second, valid)
     return 1 if failures else 0
 
 

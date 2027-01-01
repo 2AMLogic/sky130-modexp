@@ -15,9 +15,11 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    block's `record_id` must both match `YYYYMMDD-HHMMSS-<7-40 hex chars>`
    and must agree with each other.
 2. **Required fields present** -- the `<!-- record-meta ... -->` JSON block
-   must be valid JSON with the required keys (see `REQUIRED_META_KEYS`), and
+   must be a JSON object with the required keys (see `REQUIRED_META_KEYS`), and
    every field in `REQUIRED_PROSE_FIELDS` must appear as a non-empty
    top-level markdown bullet (`- **Field**: <non-empty value>`).
+   `provenance.inputs` must be a non-empty list of objects, each with a
+   non-empty string `path` and `content_hash`.
 3. **Supersedes integrity** -- `supersedes` is `null`/`"none"`, a single
    record id (legacy scalar spelling), or a list of record ids (one fresh
    record clearing several live ancestors). Every id must name a record
@@ -38,11 +40,16 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    SHA-256, recomputed from the working tree once per run for each cited
    path and shared by every record citing it, and must match. A live
    record whose cited source has since changed is a stale record -- exactly
-   the case this check exists to catch. Superseded records are exempt (they
+   the case this check exists to catch. A cited file that is missing or cannot
+   be read (a directory at its path, no read permission) fails each live record
+   citing it too, and the run goes on. Superseded records are exempt (they
    are frozen history, not a claim about current sources). Superseded
    means named in the `supersedes` of a record in the *same* experiment
    directory: record ids are unique per experiment, not repo-wide, so a
-   successor in another experiment exempts nothing here.
+   successor in another experiment exempts nothing here. Only a complete
+   entry is compared: one that check 2 rejects (not an object, or without
+   a non-empty string `path` and `content_hash`) is reported there and
+   skipped here, and the complete entries beside it are still compared.
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -61,6 +68,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -96,11 +104,9 @@ def normalize_supersedes(value) -> list[str]:
     )
 
 
-# The record-id syntax, shared by both matchers: filenames anchor it, prose
-# mentions bound it on word boundaries.
+# The record-id syntax, shared by both matchers: a filename stem must match
+# it in full and in ASCII digits, prose mentions bound it on word boundaries.
 _RECORD_ID_PATTERN = r"\d{8}-\d{6}-[0-9a-f]{7,40}"
-
-RECORD_ID_RE = re.compile(r"^" + _RECORD_ID_PATTERN + r"$")
 
 # Record ids mentioned anywhere in a **Supersedes** bullet's value, and the
 # phrasing ("does **not** supersede", "not superseded by", ...) that marks a
@@ -138,36 +144,55 @@ REQUIRED_PROSE_FIELDS = (
 _PLACEHOLDER_VALUES = {"", "tbd", "todo", "fixme", "(fill in)", "(fill me in)"}
 
 
-class LintError(Exception):
-    pass
+def _printable(text: str) -> str:
+    """`text` as one line of ASCII, distinct for distinct texts: control and
+    non-ASCII characters and backslashes become Python escapes.
+
+    Filenames and metadata values reach the report verbatim. Printed raw, one
+    that stdout cannot encode would end the run before the append-only check."""
+    return text.encode("unicode_escape").decode("ascii")
 
 
 def _tracked_record_files() -> list[Path]:
-    out = run_git("ls-files", "--", "verification/records/**/records/*.md")
-    return sorted(REPO_ROOT / line for line in out.splitlines() if line.strip())
+    # `-z`: each name verbatim and NUL-terminated. Without it git prints a
+    # name holding a quote, a backslash, a control character or a non-ASCII
+    # byte as a quoted C string, which names no file.
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "verification/records/**/records/*.md"],
+        cwd=REPO_ROOT,
+    )
+    # An unmerged path is listed once per index stage; keep one of each.
+    return sorted({REPO_ROOT / os.fsdecode(p) for p in raw.split(b"\0") if p})
 
 
-def _extract_meta_block(text: str, path: Path) -> dict:
+def _extract_meta_block(text: str, path: Path) -> tuple[dict | None, str | None]:
+    """The two fields `_LoadedRecord` keeps: `(meta, None)` when the block
+    holds a JSON object (`{}` included), else `(None, diagnostic)` -- the
+    block is missing, is not valid JSON, or is JSON of any other type."""
     match = re.search(r"<!--\s*record-meta\s*(.*?)-->", text, re.DOTALL)
     if not match:
-        raise LintError(f"{path}: missing `<!-- record-meta ... -->` block")
+        return None, f"{path}: missing `<!-- record-meta ... -->` block"
     try:
-        return json.loads(match.group(1))
+        meta = json.loads(match.group(1))
     except json.JSONDecodeError as exc:
-        raise LintError(f"{path}: record-meta block is not valid JSON: {exc}") from exc
+        return None, f"{path}: record-meta block is not valid JSON: {exc}"
+    if not isinstance(meta, dict):
+        return None, f"{path}: record-meta block must be a JSON object"
+    return meta, None
 
 
 class _LoadedRecord(NamedTuple):
-    """One tracked record, read and metadata-parsed once: its text plus
-    either the parsed record-meta (`meta`) or, when that block is missing or
-    malformed, the diagnostic (`meta_error`) in its place; and, given parsed
-    metadata, either the normalized `supersedes` ids (`supersedes`) or, when
-    that field is malformed, the diagnostic (`supersedes_error`) in its
-    place. Every later pass reuses these results rather than reading,
-    parsing and normalizing the file again."""
+    """One tracked record, read and parsed once: either the parsed
+    record-meta (`meta`) or, when that block is missing or malformed, the
+    diagnostic (`meta_error`) in its place; and, given parsed metadata, the
+    prose bullet fields (`prose`) and either the normalized `supersedes`
+    ids (`supersedes`) or, when that field is malformed, the diagnostic
+    (`supersedes_error`) in its place. Every later pass reuses these results
+    rather than reading, parsing and normalizing the file again. The file's
+    text is not kept."""
 
     path: Path
-    text: str
+    prose: dict[str, str] | None
     meta: dict | None
     meta_error: str | None
     supersedes: list[str] | None
@@ -183,17 +208,17 @@ class _LoadedRecord(NamedTuple):
 
 def _load_record(path: Path) -> _LoadedRecord:
     text = path.read_text(encoding="utf-8")
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError as exc:
-        return _LoadedRecord(path, text, None, str(exc), None, None)
+    meta, meta_error = _extract_meta_block(text, path)
+    if meta_error is not None:
+        return _LoadedRecord(path, None, None, meta_error, None, None)
+    prose = _extract_prose_fields(text)
     try:
         supersedes = normalize_supersedes(meta.get("supersedes"))
     except ValueError as exc:
         return _LoadedRecord(
-            path, text, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
+            path, prose, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
         )
-    return _LoadedRecord(path, text, meta, None, supersedes, None)
+    return _LoadedRecord(path, prose, meta, None, supersedes, None)
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -296,13 +321,52 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     return errors
 
 
-def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> list[str]:
+def _complete_input(item) -> bool:
+    """Whether a `provenance.inputs` entry is complete: an object whose
+    `path` and `content_hash` are non-empty strings (whitespace alone is
+    empty, as `normalize_supersedes` reads it)."""
+    if not isinstance(item, dict):
+        return False
+    return all(
+        isinstance(item.get(key), str) and item[key].strip()
+        for key in ("path", "content_hash")
+    )
+
+
+def lint_record(
+    record: _LoadedRecord,
+    all_record_ids_by_experiment: dict,
+    superseded_ids_by_experiment: dict[str, set[str]],
+    current_hashes: dict[Path, str],
+) -> list[str]:
+    """Every finding for one record: its schema findings, then -- for a live
+    record -- the freshness findings of its complete inputs.
+
+    A `provenance.inputs` that is not a non-empty list is one finding and is
+    not walked. The loop that validates it is the only walk over those
+    entries: it hands each complete entry (`_complete_input`) of a live
+    record straight to `check_input_freshness`, so the digest comparison
+    never sees a value the schema check rejected: a malformed entry is a
+    finding, its complete siblings are still compared, and the run goes on
+    to the next record and the append-only check.
+
+    `superseded_ids_by_experiment` maps an experiment directory name to the
+    ids records *in that experiment* supersede; the directory is identified
+    exactly as the supersedes reference check below identifies it. Record
+    ids are unique only within an experiment (`drc-lvs` and `gate-level-sim`
+    both hold a `20260816-174310-5e656e5`), so only a successor in the
+    record's own experiment freezes it -- one elsewhere exempts nothing. A
+    frozen record keeps every schema check; only the comparison is skipped.
+
+    `current_hashes` is the digest lookup the invocation owns; see
+    `check_input_freshness`."""
     errors = []
     path = record.path
     experiment = record.experiment
     stem = path.stem
 
-    if not RECORD_ID_RE.match(stem):
+    # `re.ASCII`: `\d` would otherwise take any Unicode decimal digit.
+    if not re.fullmatch(_RECORD_ID_PATTERN, stem, re.ASCII):
         errors.append(f"{path}: filename `{path.name}` is not a valid record-id")
 
     if record.meta_error is not None:
@@ -329,16 +393,25 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
             errors.append(f"{path}: record-meta.provenance missing required key `{key}`")
 
     inputs = provenance.get("inputs")
-    if not inputs:
-        errors.append(f"{path}: record-meta.provenance.inputs is missing or empty")
+    if not isinstance(inputs, list) or not inputs:
+        errors.append(f"{path}: record-meta.provenance.inputs must be a non-empty list")
         inputs = []
+    # A superseded record is frozen history, exempt from freshness.
+    live = meta.get("record_id") not in superseded_ids_by_experiment.get(
+        experiment, set()
+    )
+    # Kept apart so they are reported after every schema finding below.
+    freshness_errors = []
     for item in inputs:
-        if not isinstance(item, dict) or "path" not in item or "content_hash" not in item:
+        if not _complete_input(item):
             errors.append(
-                f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
+                f"{path}: record-meta.provenance.inputs entries must be objects "
+                f"with non-empty `path` and `content_hash` strings"
             )
+        elif live:
+            freshness_errors.extend(check_input_freshness(path, item, current_hashes))
 
-    prose = _extract_prose_fields(record.text)
+    prose = record.prose
     for field in REQUIRED_PROSE_FIELDS:
         value = prose.get(field)
         if value is None:
@@ -365,23 +438,18 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
                 )
         errors.extend(check_supersedes_bullet(path, prose.get("Supersedes"), supersedes))
 
+    errors.extend(freshness_errors)
     return errors
 
 
-def check_hash_freshness(
-    record: _LoadedRecord,
-    superseded_ids_by_experiment: dict[str, set[str]],
-    current_hashes: dict[Path, str],
+def check_input_freshness(
+    path: Path, item: dict, current_hashes: dict[Path, str]
 ) -> list[str]:
-    """Freshness of one record's cited inputs against the working tree.
+    """Freshness of one complete input of the live record at `path` against
+    the working tree: no finding, or the one it earns.
 
-    `superseded_ids_by_experiment` maps an experiment directory name to the
-    ids records *in that experiment* supersede; the directory is identified
-    exactly as the supersedes reference check in `lint_record` identifies
-    it. Record ids are unique only within an experiment (`drc-lvs` and
-    `gate-level-sim` both hold a `20260816-174310-5e656e5`), so only a
-    successor in the record's own experiment freezes it -- one elsewhere
-    exempts nothing.
+    `item` is an entry `lint_record` has validated: an object whose `path`
+    and `content_hash` are non-empty strings.
 
     `current_hashes` is the digest lookup the invocation owns, keyed by
     working-tree path (issue #591). Live records routinely cite the same
@@ -390,40 +458,42 @@ def check_hash_freshness(
     digest instead of reading the bytes again. Only the digest is shared:
     each record's own recorded hash is compared against it and keeps its own
     diagnostic, so two live records minted against different revisions of
-    one file go stale independently. A missing path never enters the lookup;
-    it is checked and reported per record."""
-    errors = []
-    path = record.path
-    if record.meta_error is not None:
-        return errors  # already reported by lint_record
-    meta = record.meta
+    one file go stale independently.
 
-    experiment = record.experiment
-    record_id = meta.get("record_id")
-    if record_id in superseded_ids_by_experiment.get(experiment, set()):
-        return errors  # frozen history, exempt from freshness
-
-    for item in meta.get("provenance", {}).get("inputs", []) or []:
-        rel_path = item.get("path")
-        recorded_hash = item.get("content_hash")
-        if not rel_path or not recorded_hash:
-            continue
-        src = REPO_ROOT / rel_path
-        if not src.exists():
-            errors.append(
-                f"{path}: input `{rel_path}` no longer exists in the working tree"
-            )
-            continue
-        current_hash = current_hashes.get(src)
+    Hashing a file is also the check that it is there (issue #1898): the
+    first record to cite a file reads it without asking first whether it
+    exists, and only a digest that was computed enters the lookup. A path
+    that is missing or cannot be read therefore never does; it is tried
+    again, and reported, for each record citing it. A record that reuses a
+    digest still checks that the file is there, so one deleted since it was
+    hashed is reported rather than passed on the digest alone."""
+    rel_path = item["path"]
+    recorded_hash = item["content_hash"]
+    src = REPO_ROOT / rel_path
+    current_hash = current_hashes.get(src)
+    try:
         if current_hash is None:
             current_hash = current_hashes[src] = sha256_of(src)
-        if current_hash != recorded_hash:
-            errors.append(
-                f"{path}: provenance hash for `{rel_path}` is stale -- "
-                f"recorded {recorded_hash}, current {current_hash} "
-                f"(source changed since this record; mint a new record)"
-            )
-    return errors
+        else:
+            src.stat()  # hashed for an earlier record: is it still there?
+    except (FileNotFoundError, NotADirectoryError):
+        return [f"{path}: input `{rel_path}` no longer exists in the working tree"]
+    except (OSError, ValueError) as exc:
+        # Anything else that stops the read: a directory at the path, no
+        # read permission, or -- the `ValueError`, which has no `strerror`
+        # -- a path no file can have (one holding a NUL).
+        reason = getattr(exc, "strerror", None) or exc
+        return [
+            f"{path}: input `{rel_path}` cannot be read from the working tree "
+            f"({reason})"
+        ]
+    if current_hash != recorded_hash:
+        return [
+            f"{path}: provenance hash for `{rel_path}` is stale -- "
+            f"recorded {recorded_hash}, current {current_hash} "
+            f"(source changed since this record; mint a new record)"
+        ]
+    return []
 
 
 def check_append_only(base_ref: str, require: bool) -> list[str]:
@@ -527,16 +597,16 @@ def main() -> int:
     # in one process -- hashes the tree it actually sees (issue #591).
     current_hashes: dict[Path, str] = {}
     for record in records:
-        errors = lint_record(record, all_ids_by_experiment)
-        errors += check_hash_freshness(
-            record, superseded_ids_by_experiment, current_hashes
+        errors = lint_record(
+            record, all_ids_by_experiment, superseded_ids_by_experiment, current_hashes
         )
+        shown = _printable(str(record.path.relative_to(REPO_ROOT)))
         if errors:
-            print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
+            print(f"FAIL: {shown}")
             for e in errors:
-                print(f"  - {e}")
+                print(f"  - {_printable(e)}")
         else:
-            print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
+            print(f"OK:   {shown}")
         error_count += len(errors)
 
     print()

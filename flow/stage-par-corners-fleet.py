@@ -79,22 +79,6 @@ def die(message: str) -> int:
     sys.exit(f"stage-par-corners-fleet.py: {message}")
 
 
-def runnable(command: str) -> str | None:
-    """The path `command` launches through, the way this stager launches
-    `klt` (`subprocess.run([command, ...])`): a file carrying an execute
-    bit, at the given path or, for a bare name, the first such file on
-    `$PATH`; `None` when there is none."""
-    found = shutil.which(command)
-    if found is None or not Path(found).is_file():
-        return None
-    # Never a bare name, so the launch cannot search `$PATH` again: an empty
-    # `$PATH` entry makes `which` return a bare `klt` that `subprocess.run`
-    # would re-resolve against another directory. Joined, not `abspath`ed:
-    # `abspath` collapses `..` before the OS follows a preceding directory
-    # symlink, which names a different file than the one that was checked.
-    return os.path.join(".", found)
-
-
 def klt() -> str:
     """The host `klt` that discovers the deck, by the precedence every
     `klt` caller in the repo shares (`_repo_utils.resolve_klt`, issue #574):
@@ -107,16 +91,22 @@ def klt() -> str:
     venv_klt = REPO_ROOT / ".venv" / "bin" / "klt"
     override = os.environ.get("KLT", "")
     if override:
-        # Launch the exact file that was checked: a bare name handed to
-        # `subprocess.run` is searched on `$PATH` again, and could land on
-        # another installation than the one `runnable` examined.
-        launch = runnable(override)
-        if launch is None:
+        # Launch the exact file that was checked: a file carrying an execute
+        # bit, at the given path or, for a bare name, the first such file on
+        # `$PATH`.
+        found = shutil.which(override)
+        if found is None or not Path(found).is_file():
             die(
                 f"$KLT names {override}, which cannot be executed; point $KLT at a pinned klt, "
                 f"or unset it to stage with {venv_klt} or the klt on $PATH"
             )
-        return launch
+        # Never a bare name, so the launch cannot search `$PATH` again and
+        # land on another installation: an empty `$PATH` entry makes `which`
+        # return a bare `klt` that `subprocess.run` would re-resolve against
+        # another directory. Joined, not `abspath`ed: `abspath` collapses `..`
+        # before the OS follows a preceding directory symlink, which names a
+        # different file than the one that was checked.
+        return os.path.join(".", found)
     resolved = resolve_klt(preferred=venv_klt)
     if resolved is None:
         die("no klt: activate the repo .venv or set $KLT to a pinned klt")
@@ -243,16 +233,16 @@ def main() -> int:
             shutil.copytree(meta, deck / name)
         elif meta.exists():
             shutil.copy2(meta, deck / name)
-    shutil.copytree(Path(variant_root / "libs.tech" / "klayout"), deck / "libs.tech" / "klayout")
-    for view in VIEWS:
-        shutil.copytree(variant_root / "libs.ref" / cell_library / view, deck / "libs.ref" / cell_library / view)
-    lib_dir = deck / "libs.ref" / cell_library / "lib"
-    lib_dir.mkdir(parents=True)
+    cell_rel = Path("libs.ref") / cell_library
+    for rel in (Path("libs.tech") / "klayout", *(cell_rel / view for view in VIEWS)):
+        shutil.copytree(variant_root / rel, deck / rel)
+    lib_rel = cell_rel / "lib"
+    (deck / lib_rel).mkdir(parents=True)
     for corner in corners:
-        lib = variant_root / "libs.ref" / cell_library / "lib" / f"{cell_library}__{corner}.lib"
+        lib = variant_root / lib_rel / f"{cell_library}__{corner}.lib"
         if not lib.is_file():
             die(f"no liberty for corner {corner}: {lib}")
-        shutil.copy2(lib, lib_dir / lib.name)
+        shutil.copy2(lib, deck / lib_rel / lib.name)
 
     with tarfile.open(tarball, "w:gz") as archive:
         archive.add(src, arcname=".")
