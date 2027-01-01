@@ -196,53 +196,27 @@ See `docs/baseline.md` for the full reproduction recipe, including the
 synthesis cell-count measurement, and `docs/environment.md` for the pinned
 tool/PDK versions.
 
-## Why a separate cross-check driver (and the klt gap that is now closed)
+## Why a separate cross-check driver
 
-`modexp.v`'s bit-exactness at `WIDTH` = 4, 6, 8, 16 (the claim in
-`docs/baseline.md` and the revisit trigger in `spec/modexp.md`) needs the
-design elaborated at four different parameterizations.
-`request-modexp.json` pins no `parameters` object, so it only ever exercises
-the default `WIDTH=16`; the remaining widths come from
-`verification/cross_check.py`, which synthesizes **one `klt
-functional-verification` request per `WIDTH`** — each carrying
-`"parameters": {"WIDTH": <n>}`, which the pinned klt validates and forwards
-to both `Runner.build(parameters=...)` and `Runner.test(parameters=...)` —
-and runs `cross_check_tb.py` (a purpose-built cocotb test module, distinct
-from `test_modexp.py`) against each one. Every simulator run in this repo
-therefore goes through `klt`, per `CLAUDE.md`'s "drive engines through klt"
-rule.
+`request-modexp.json` sets no `parameters`, so it only runs the default
+`WIDTH=16`. `cross_check.py` instead sends `klt functional-verification` one
+request per `WIDTH`, each with `"parameters": {"WIDTH": <n>}`, and runs
+`cross_check_tb.py` on it. It also does what a request has no field for:
 
-That was not always so, and the history is the point of the friction
-protocol rather than a footnote. Until the pin in `docs/environment.md`
-reached `klayout-tools==0.8.0`, the `klt.functional_verification.request/1`
-schema had **no** field to override a Verilog `parameter`, so this driver
-elaborated each `WIDTH` itself through cocotb's own `Runner` API
-(`cocotb_tools.runner`), driving Icarus directly. That bypass was recorded
-here as a stopgap with an explicit exit condition — retire it once `klt`
-gains a parameter override — and the gap was filed, generic and
-design-detail-free, at
-[`2AMLogic/klayout-tools#610`](https://github.com/2AMLogic/klayout-tools/issues/610),
-which is now closed as completed. The exit condition is met and the bypass
-is gone: `cross_check.py` no longer imports `cocotb_tools.runner` at all.
+- passes the seed, the case count and the transcript path to the testbench, as
+  `CROSS_CHECK_*` environment variables;
+- fails a `WIDTH` whose transcript is incomplete, holds a wrong result, or
+  reports a different elaborated width;
+- keeps the run directory and transcript of a `WIDTH` that failed;
+- mints records (`--mint-record`).
 
-What the script still owns is everything the request contract has no field
-for, which is why "retire the driver entirely" was never the exit condition:
+The docstrings in `cross_check.py` and `_repo_utils.py` have the details,
+including why cocotb's own random seed is pinned too.
 
-| Concern | Where it lives |
-|---|---|
-| `WIDTH` override | `request.parameters` (klt) |
-| cocotb's own seeding | `request.options.random_seed` (klt) |
-| per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
-| case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
-| `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
-| confirming the `WIDTH` override reached the simulator: every transcript row carries the elaborated width (`len(dut.result)`), and a `WIDTH` whose rows report anything else fails and mints nothing | `cross_check.py` |
-| failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
-
-`options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
-separate knobs: the recorded vectors are drawn from
-`random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
-global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
-value so nothing in a run draws from OS entropy.
+The first two `width-cross-check` records did not go through `klt`. It could
+not override a Verilog parameter when the driver was written
+([klayout-tools#610](https://github.com/2AMLogic/klayout-tools/issues/610),
+since fixed), so the driver called cocotb's `Runner` directly.
 
 ## Interface-contract regression
 
