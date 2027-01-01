@@ -1207,6 +1207,14 @@ def test_cli_reports_taken_record_id() -> None:
               not any((root / "manifests").rglob("*.manifest.json")))
         check("taken-id CLI run: no staging left behind",
               not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+        # Every WIDTH passed, so the failed mint leaves no failing evidence
+        # behind (issue #1868): the temp build root under `_launch_cli`'s
+        # `TMPDIR` goes whole, and no empty keep list is printed for it.
+        left = sorted(p.name for p in (root.parent / f"{root.name}-tmp").iterdir())
+        check("taken-id CLI run: the temp build root is removed whole",
+              not left, repr(left))
+        check("taken-id CLI run: no kept-artifacts note",
+              "artifacts kept" not in proc.stdout, proc.stdout[-300:])
 
 
 def test_cli_rejects_repeated_widths() -> None:
