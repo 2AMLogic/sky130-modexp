@@ -222,16 +222,27 @@ def case_missing_required_meta_key(repo: Path) -> None:
 
 
 def case_edited_existing_record(repo: Path) -> None:
-    _edit_committed_record(
-        repo,
-        lambda text: text.replace("fixture claim", "edited claim"),
-        "fixture: edit an existing record",
-    )
+    _edit_committed_record(repo, _edit_claim, "fixture: edit an existing record")
+
+
+def _edit_claim(text: str) -> str:
+    return text.replace("fixture claim", "edited claim")
+
+
+def _edit_seed_record(repo: Path, corrupt) -> Path:
+    """Rewrite the seed record in the working tree and return its path. The
+    edit is left uncommitted: the linter diffs the base against `HEAD` and
+    runs once, after the case's last commit, so a case that also adds
+    records lets `_add_record` commit the edit along with them."""
+    path = record_path(repo, "demo", "20260101-000000-abc1234")
+    path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
+    return path
 
 
 def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
-    path = record_path(repo, "demo", "20260101-000000-abc1234")
-    path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
+    """`_edit_seed_record`, then commit that one path: for a case whose only
+    change is the edit."""
+    path = _edit_seed_record(repo, corrupt)
     _git(repo, "commit", "--quiet", "-m", msg, "--", str(path))
 
 
@@ -254,10 +265,11 @@ def case_committed_edit_makes_meta_an_array(repo: Path) -> None:
     block, not a crash: the committed record reports it, the record after
     it is still linted and the append-only diff still names the edit
     (issue #1875)."""
-    _edit_committed_record(
-        repo, _set_meta([]), "fixture: edit a record's metadata into an array",
+    _edit_seed_record(repo, _set_meta([]))
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: edit a record's metadata into an array, add a later record",
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
 
 def case_empty_meta_object_reports_missing_keys(repo: Path) -> None:
@@ -273,11 +285,11 @@ def case_committed_edit_nulls_provenance(repo: Path) -> None:
     """Malformed provenance must not end the run either: the committed
     record reports its schema findings, the record after it is still linted
     and the append-only diff still names the edit (issue #1830)."""
-    _edit_committed_record(
-        repo, _rewrite_meta(_null_provenance),
-        "fixture: edit a record's provenance to null",
+    _edit_seed_record(repo, _rewrite_meta(_null_provenance))
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: edit a record's provenance to null, add a later record",
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
 
 def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) -> None:
@@ -289,11 +301,13 @@ def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) 
     and the append-only diff."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     directory = {"path": "rtl", "content_hash": _sha256_text(DUMMY_RTL)}
-    _edit_committed_record(
-        repo, _rewrite_meta(_inputs_first(None, directory)),
-        "fixture: edit a null entry and a directory into a record's inputs",
+    _edit_seed_record(repo, _rewrite_meta(_inputs_first(None, directory)))
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: edit a null entry and a directory into a record's inputs, "
+        "add a later record",
+        rtl=V2_RTL,
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
 
 
 def case_superseded_record_keeps_input_schema_check(repo: Path) -> None:
@@ -358,16 +372,20 @@ def case_list_valued_input_path_beside_stale(repo: Path) -> None:
     complete input beside it still goes stale, and the run still reaches the
     next record and the append-only diff (issue #1890)."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
-    _edit_committed_record(
+    _edit_seed_record(
         repo,
         _rewrite_meta(
             _malformed_input_first(
                 {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
             )
         ),
-        "fixture: edit a list-valued path into a record's inputs",
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: edit a list-valued path into a record's inputs, "
+        "add a later record",
+        rtl=V2_RTL,
+    )
 
 
 def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
@@ -473,10 +491,11 @@ def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
     of them (issue #1870)."""
     for rid, _ in UNUSUAL_BAD_RECORD_IDS:
         _write_record(repo, rid, None)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
-    case_edited_existing_record(repo)
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+    _edit_seed_record(repo, _edit_claim)
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: unusual record filenames, an edited record and a later record",
+    )
 
 
 def case_non_ascii_metadata_id(repo: Path) -> None:
