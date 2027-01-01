@@ -144,6 +144,15 @@ class LintError(Exception):
     pass
 
 
+def _printable(text: str) -> str:
+    """`text` as one line of ASCII, distinct for distinct texts: control and
+    non-ASCII characters and backslashes become Python escapes.
+
+    Filenames and metadata values reach the report verbatim. Printed raw, one
+    that stdout cannot encode would end the run before the append-only check."""
+    return text.encode("unicode_escape").decode("ascii")
+
+
 def _tracked_record_files() -> list[Path]:
     # `-z`: each name verbatim and NUL-terminated. Without it git prints a
     # name holding a quote, a backslash, a control character or a non-ASCII
@@ -556,12 +565,13 @@ def main() -> int:
         errors = lint_record(
             record, all_ids_by_experiment, superseded_ids_by_experiment, current_hashes
         )
+        shown = _printable(str(record.path.relative_to(REPO_ROOT)))
         if errors:
-            print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
+            print(f"FAIL: {shown}")
             for e in errors:
-                print(f"  - {e}")
+                print(f"  - {_printable(e)}")
         else:
-            print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
+            print(f"OK:   {shown}")
         error_count += len(errors)
 
     print()

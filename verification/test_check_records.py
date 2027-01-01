@@ -138,7 +138,8 @@ def run_linter(
     """Run the linter from `cwd` with the flags CI uses; returns its exit code
     and combined output. The linter is the copy in the fixture repo at `cwd`
     unless `script` names another one (a nested copy, or a driver placed
-    beside it). `env`, if given, replaces the inherited environment."""
+    beside it). `env`, if given, replaces the inherited environment. Either
+    way stdout takes only ASCII, so a report that is not ASCII raises."""
     result = subprocess.run(
         [
             sys.executable,
@@ -150,7 +151,7 @@ def run_linter(
         cwd=cwd,
         capture_output=True,
         text=True,
-        env=env,
+        env={**(os.environ if env is None else env), "PYTHONIOENCODING": "ascii"},
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -321,15 +322,21 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     )
 
 
-# Malformed record ids that a looser reading of the tracked names gets wrong.
+# (malformed record id, the same id as the report shows it)
 UNUSUAL_BAD_RECORD_IDS = (
     # git prints this path quoted unless asked for `-z`; the quoted text names
     # no file
-    '20260102-000000-abc"1234',
+    ('20260102-000000-abc"1234', '20260102-000000-abc"1234'),
     # `$` also matches just before a final newline
-    "20260102-000000-abc1234\n",
+    ("20260102-000000-abc1234\n", r"20260102-000000-abc1234\n"),
+    # shown apart from the newline above, as is a literal backslash and `n`
+    ("20260102-000000-abc1234\r", r"20260102-000000-abc1234\r"),
+    (r"20260102-000000-abc1234\n", r"20260102-000000-abc1234\\n"),
     # `\d` also matches a decimal digit outside ASCII
-    "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234",
+    (
+        "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234",
+        r"2026010\uff12-000000-abc1234",
+    ),
 )
 
 
@@ -338,12 +345,24 @@ def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
     agrees with its filename, so the filename is its only finding. The
     committed edit and the later valid record show the run going on past all
     of them (issue #1870)."""
-    for rid in UNUSUAL_BAD_RECORD_IDS:
+    for rid, _ in UNUSUAL_BAD_RECORD_IDS:
         _write_record(repo, rid, None)
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
     case_edited_existing_record(repo)
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_non_ascii_metadata_id(repo: Path) -> None:
+    """A metadata value reaches the report as verbatim as a filename does."""
+
+    def rewrite(meta: dict) -> None:
+        meta["record_id"] = "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234"
+
+    _add_record(
+        repo, "20260102-000000-abc1234", None, "fixture: non-ASCII metadata id",
+        corrupt=_rewrite_meta(rewrite),
+    )
 
 
 # (record id, invalid `supersedes` value, the diagnostic that record must get)
@@ -943,14 +962,27 @@ CASES = [
         1,
         (
             *(
-                f"filename `{rid}.md` is not a valid record-id"
-                for rid in UNUSUAL_BAD_RECORD_IDS
+                f"FAIL: verification/records/demo/records/{shown}.md\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
+            ),
+            *(
+                f"filename `{shown}.md` is not a valid record-id\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
             ),
             LATER_RECORD_OK,
             SEED_RECORD_EDITED,
             # One finding per filename plus the edit. Only a run that reached
             # its end prints the footer, so no name raised.
-            "FAIL: 4 record-lint error(s)",
+            "FAIL: 6 record-lint error(s)",
+        ),
+    ),
+    (
+        "a non-ASCII metadata record id is reported escaped",
+        case_non_ascii_metadata_id,
+        1,
+        (
+            r"record_id `2026010\uff12-000000-abc1234` disagrees with filename",
+            "FAIL: 1 record-lint error(s)",
         ),
     ),
     (
