@@ -824,7 +824,10 @@ def _launch_cli(
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
     call-logging stubs. Returns the completed process and the tools' call log.
-    `extra_env` is laid over the child's environment.
+    `extra_env` is laid over the child's environment, last, so a case's own
+    `STUB_MODE` or `STUB_ROW_WIDTHS` reaches the stubs; without one they run
+    on their defaults, since `main()` drops both from the inherited
+    environment.
 
     The child's `TMPDIR` is `<root>-tmp`, beside the repo, unless `extra_env`
     replaces it: the runner keeps a red run's build root under it (issue
@@ -843,7 +846,6 @@ def _launch_cli(
         "KLT_CALL_LOG": str(log),
         "REPO_ROOT": str(root),
         "KLT_ARTIFACT_BROKER": "stub-broker",
-        "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
         **extra_env,
     }
@@ -1296,7 +1298,16 @@ def _own_tests() -> list:
 
 def main() -> int:
     global _seed
-    with tempfile.TemporaryDirectory() as tmp:
+    # The stubs' two settings are dropped for the whole run and the caller's
+    # environment is restored on exit (issue #1845): an inherited `STUB_MODE`
+    # or `STUB_ROW_WIDTHS` would otherwise steer the store and simulator
+    # stubs of both mint paths, the in-process one included, whose fixture
+    # runs the simulator before any per-case patch is in place. Each stub
+    # then falls back to its own default, and a case that wants another
+    # value passes it through `extra_env`.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+        os.environ.pop("STUB_MODE", None)
+        os.environ.pop("STUB_ROW_WIDTHS", None)
         _seed = Path(tmp) / "seed"
         _build_seed(_seed)
         for test in _own_tests():
