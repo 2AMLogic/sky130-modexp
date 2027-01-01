@@ -26,11 +26,17 @@ staged sources, the per-variant report, the summary, same-seed
 reproducibility, and one refusal per failure class (variant that does not
 elaborate, `klt` failure, work dir that exists / is outside the repository /
 is under `rtl/` / is not git-ignored, RTL missing from the request, nothing
-to shuffle, no `klt`, no `iverilog`). `prepare_work_dir()` is exercised
-in-process against a real git repository for the ignore check. A live Icarus
-elaboration of the real RTL and two of its shuffles runs when `iverilog` is
-on `$PATH` and is reported as SKIP otherwise (the CI `records` job installs
-none).
+to shuffle, no `klt`, no `iverilog`). Three refusals happen mid-run, each
+aimed at the first shuffle: a variant that does not elaborate, a `klt`
+failure, and a flow that changes between variants. Each must exit 1 and leave
+a `refused` report that carries the CLI's diagnostic and holds the as-written
+row alone. The stubs pick that variant by the exact name of its stage
+directory, and the fixture sits inside a directory of that same name, so a
+stub that searched a whole path for the name would answer for every variant
+(issue #1858). `prepare_work_dir()` is exercised in-process against a real
+git repository for the ignore check. A live Icarus elaboration of the real
+RTL and two of its shuffles runs when `iverilog` is on `$PATH` and is
+reported as SKIP otherwise (the CI `records` job installs none).
 
 Usage: python3 verification/test_synth_order_sensitivity.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -139,8 +145,10 @@ if argv == ["--version"]:
     sys.exit(0)
 with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as handle:
     handle.write(json.dumps({"tool": "klt", "argv": argv, "cwd": os.getcwd()}) + "\\n")
-fail_on = os.environ.get("STUB_KLT_FAIL_ON")
-if fail_on and fail_on in os.getcwd():
+# The runner launches klt from the variant's stage dir. Its name is compared
+# whole: a directory further up the path may carry the same name.
+stage = Path.cwd().name
+if stage == os.environ.get("STUB_KLT_FAIL_ON"):
     sys.stderr.write(json.dumps({"schema_version": 1, "error": {
         "command": "klt synthesize", "message": "stub klt refused"}}))
     sys.exit(2)
@@ -149,8 +157,7 @@ request = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
 source = (Path(argv[1]).parent / request["sources"][0]).resolve()
 digest = hashlib.sha256(source.read_bytes()).hexdigest()
 cells = 700 + int(digest[:4], 16) % 40
-switch = os.environ.get("STUB_KLT_VERSION_ON")
-version = "0.0-other" if switch and switch in os.getcwd() else "0.0-stub"
+version = "0.0-other" if stage == os.environ.get("STUB_KLT_VERSION_ON") else "0.0-stub"
 netlist = Path(argv[1]).parent / ".klt" / "synthesize" / "run-stub" / (
     request["hdl_toplevel"] + "_synth.v")
 netlist.parent.mkdir(parents=True, exist_ok=True)
@@ -175,6 +182,7 @@ STUB_IVERILOG = """#!@@PY@@
 import json
 import os
 import sys
+from pathlib import Path
 
 argv = sys.argv[1:]
 if argv == ["-V"]:
@@ -182,8 +190,10 @@ if argv == ["-V"]:
     sys.exit(0)
 with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as handle:
     handle.write(json.dumps({"tool": "iverilog", "argv": argv}) + "\\n")
+# The runner writes each variant's `-o` output into its stage dir; that dir's
+# name is compared whole, as in the stub klt.
 fail_on = os.environ.get("STUB_IVERILOG_FAIL_ON")
-if fail_on and fail_on in " ".join(argv):
+if fail_on and Path(argv[argv.index("-o") + 1]).parent.name == fail_on:
     sys.stderr.write("stub iverilog: error: declaration conflict\\n")
     sys.exit(1)
 sys.exit(0)
@@ -248,6 +258,9 @@ class Fixture:
 
 
 FIXTURE_ARGS = ("--rtl", "rtl/tiny.v", "--request", "flow/synthesize-tiny.json")
+# The first shuffle's stage dir: where the three mid-run refusals are aimed,
+# and the name of the directory the CLI fixture is built in.
+FIRST_SHUFFLE = "variant-01"
 
 
 def run_cli(fx: Fixture, cwd: Path, *args: str, **env_extra: str) -> tuple[int, str]:
@@ -383,7 +396,9 @@ def cli_cases() -> None:
     with tempfile.TemporaryDirectory(prefix="sos-cli-") as td:
         # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
         tmp = Path(td).resolve()
-        fx = Fixture(tmp)
+        # Named like the stage dir the mid-run refusals aim at: a stub that
+        # searched a whole path for that name would match every variant.
+        fx = Fixture(tmp / FIRST_SHUFFLE)
         cwd = tmp / "elsewhere"   # the child never runs from the fixture root
         cwd.mkdir()
         rtl_hash = hashlib.sha256(FIXTURE_RTL.encode("utf-8")).hexdigest()
@@ -522,12 +537,23 @@ def cli_cases() -> None:
                 "--variants", "1", "--work-dir", str(tmp / "outside"))
         refusal("cli: a work dir that is not git-ignored is refused", "git-ignored",
                 "--variants", "1", "--work-dir", "scratch/run", STUB_GIT_NOT_IGNORED="1")
-        refusal("cli: a variant that does not elaborate in Icarus is refused before it is synthesized", "Icarus",
-                "--variants", "2", "--work-dir", ".klt/no-elab", STUB_IVERILOG_FAIL_ON="variant-01")
-        refusal("cli: a klt failure is refused with klt's own message", "stub klt refused",
-                "--variants", "2", "--work-dir", ".klt/klt-fails", STUB_KLT_FAIL_ON="variant-01")
-        refusal("cli: a flow that changes between variants is refused", "changed mid-run",
-                "--variants", "2", "--work-dir", ".klt/flow-changes", STUB_KLT_VERSION_ON="variant-01")
+        for label, needle, name, selector in [
+            ("cli: a variant that does not elaborate in Icarus is refused before it is synthesized",
+             "Icarus", "no-elab", "STUB_IVERILOG_FAIL_ON"),
+            ("cli: a klt failure is refused with klt's own message",
+             "stub klt refused", "klt-fails", "STUB_KLT_FAIL_ON"),
+            ("cli: a flow that changes between variants is refused",
+             "changed mid-run", "flow-changes", "STUB_KLT_VERSION_ON"),
+        ]:
+            refusal(label, needle, "--variants", "2", "--work-dir", f".klt/{name}",
+                    **{selector: FIRST_SHUFFLE})
+            partial = load(fx.root / ".klt" / name / "report.json")
+            summary = partial.get("summary", {})
+            kinds = [row.get("kind") for row in partial.get("variants", [])]
+            check(f"cli: the .klt/{name} report is marked refused with that reason and holds the as-written row alone",
+                  summary.get("status") == "refused" and needle in (summary.get("reason") or "")
+                  and kinds == ["as-written"],
+                  f"got {summary} {kinds}")
         refusal("cli: an RTL file missing from the request's sources is refused", "not among",
                 "--request", "flow/synthesize-other.json", "--variants", "1", "--work-dir", ".klt/other")
         refusal("cli: an RTL file with nothing to shuffle is refused", "nothing to shuffle",
@@ -545,12 +571,6 @@ def cli_cases() -> None:
         check("cli: a pre-flight refusal creates no work dir",
               not any((fx.root / ".klt" / d).exists() for d in
                       ["other", "bare", "none", "no-klt", "no-iverilog"]))
-        partial = load(fx.root / ".klt" / "no-elab" / "report.json")
-        check("cli: a mid-run refusal keeps the rows measured so far, marked refused, with the reason",
-              partial["summary"]["status"] == "refused" and partial["summary"]["reason"]
-              and "Icarus" in partial["summary"]["reason"]
-              and [v["kind"] for v in partial["variants"]] == ["as-written"],
-              f"got {partial.get('summary')} {[v['kind'] for v in partial.get('variants', [])]}")
 
 
 def live_icarus_case() -> None:
