@@ -1013,7 +1013,10 @@ the claim was measured against. `check_records.py` recomputes those hashes
 from the current working tree for every **live** record (a record no other
 record's `supersedes` field names) and fails if they no longer match — the
 RTL changed since the record was minted, so the record's claim can no longer
-be trusted at `HEAD` and a fresh record is required. Superseded records are
+be trusted at `HEAD` and a fresh record is required. A cited file that is
+gone, or that cannot be read (a directory now sits at its path, say), fails
+each live record citing it the same way: the linter reports it and goes on
+to the remaining records and the append-only check. Superseded records are
 exempt from this re-check: they are frozen history describing what was true
 at the commit they cite, not a live claim about the current tree.
 Supersession is scoped the way `supersedes` itself is — to the same
@@ -1154,7 +1157,8 @@ Python 3 and `git`, reads tracked files only, and fails on:
   within a list, or a value that is not `null`/`"none"`/a record id/a list of
   record ids;
 - a live record whose `provenance.inputs[].content_hash` no longer matches
-  the current working tree (see "Provenance staleness" above);
+  the current working tree, or whose cited input is missing from it or
+  cannot be read there (see "Provenance staleness" above);
 - **append-only violations**: any file under `verification/records/`
   modified, renamed, or deleted relative to the merge base with
   `origin/main` (`--base-ref` to override, `--require-append-only` to turn
