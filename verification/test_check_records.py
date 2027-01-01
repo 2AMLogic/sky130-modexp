@@ -321,6 +321,31 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     )
 
 
+# Malformed record ids that a looser reading of the tracked names gets wrong.
+UNUSUAL_BAD_RECORD_IDS = (
+    # git prints this path quoted unless asked for `-z`; the quoted text names
+    # no file
+    '20260102-000000-abc"1234',
+    # `$` also matches just before a final newline
+    "20260102-000000-abc1234\n",
+    # `\d` also matches a decimal digit outside ASCII
+    "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234",
+)
+
+
+def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
+    """One record per `UNUSUAL_BAD_RECORD_IDS` row, each with metadata that
+    agrees with its filename, so the filename is its only finding. The
+    committed edit and the later valid record show the run going on past all
+    of them (issue #1870)."""
+    for rid in UNUSUAL_BAD_RECORD_IDS:
+        _write_record(repo, rid, None)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
+    case_edited_existing_record(repo)
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
 # (record id, invalid `supersedes` value, the diagnostic that record must get)
 INVALID_SUPERSEDES = (
     (
@@ -911,6 +936,22 @@ CASES = [
         case_bad_record_id_without_metadata,
         1,
         ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
+    ),
+    (
+        "malformed record ids in unusual filenames each fail, then the next record and the edit",
+        case_bad_record_ids_in_unusual_filenames,
+        1,
+        (
+            *(
+                f"filename `{rid}.md` is not a valid record-id"
+                for rid in UNUSUAL_BAD_RECORD_IDS
+            ),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # One finding per filename plus the edit. Only a run that reached
+            # its end prints the footer, so no name raised.
+            "FAIL: 4 record-lint error(s)",
+        ),
     ),
     (
         "seven invalid supersedes values each fail with their own diagnostic",
