@@ -1220,11 +1220,7 @@ check_probe_rejects() { # $1 = case label, $2 = text the detail line must contai
   fi
 }
 
-fake_pkg "${SANDBOX}/pkg-broken" 'raise ImportError("broken-fake-package")'
-capture_retry_run "FAKE_PKG=${SANDBOX}/pkg-broken"
-check_probe_rejects "failing import" 'broken-fake-package'
-
-for kind in absent directory fifo; do
+for kind in directory fifo; do
   fake_pkg "${SANDBOX}/pkg-${kind}" ''
   case "${kind}" in
     directory) mkdir "${SANDBOX}/pkg-${kind}/yowasp_yosys/yosys.wasm" ;;
@@ -1275,8 +1271,8 @@ for kind in absent broken; do
       want="no yosys.wasm at ${bad_pkg}/yowasp_yosys/yosys.wasm"
       ;;
     broken)
-      fake_pkg "${bad_pkg}" 'raise ImportError(__file__)'
-      want="${bad_pkg}/yowasp_yosys/__init__.py"
+      fake_pkg "${bad_pkg}" 'raise ImportError("broken-fake-package " + __file__)'
+      want="broken-fake-package ${bad_pkg}/yowasp_yosys/__init__.py"
       ;;
   esac
   capture_retry_run "FAKE_PKG=${bad_pkg}" LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8:strict
