@@ -128,6 +128,7 @@ from pathlib import Path
 from unittest import mock
 
 MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
+GATE_LEVEL_DRIVER = MODULE.parent / "gate-level" / "gate_level_cross_check.py"
 
 sys.path.insert(0, str(MODULE.parent))
 from _exec_stub import write_executable  # noqa: E402
@@ -158,6 +159,11 @@ def run_probe(module_dir: Path, code: str, *, cwd: Path, repo_root: str | None) 
         [sys.executable, "-c", prog], cwd=cwd, env=env, capture_output=True, text=True
     )
     return res.returncode, res.stdout + res.stderr
+
+
+def source_tree(path: Path) -> ast.Module:
+    """The syntax tree of the Python source at `path`."""
+    return ast.parse(path.read_text(encoding="utf-8"))
 
 
 def repo_utils_imports(tree: ast.Module) -> set[str]:
@@ -653,11 +659,12 @@ def case_transcript_width_error() -> None:
                f"len={len(err or '')}")
 
 
-def case_pinned_constants_and_width_seed() -> None:
+def case_pinned_constants_and_width_seed(gate_level_tree: ast.Module) -> None:
     """`PINNED_BASE_SEED` / `DEFAULT_CASES` / `width_seed()` (issue #491):
     the recorded values, the per-`WIDTH` formula, and -- statically -- that
     both cross-check drivers take them from here rather than from a private
-    copy held equal by a comment."""
+    copy held equal by a comment. `gate_level_tree` is `GATE_LEVEL_DRIVER`
+    as `main()` parsed it, read here and never changed."""
     from _repo_utils import DEFAULT_CASES, PINNED_BASE_SEED, width_seed
 
     record("PINNED_BASE_SEED is the recorded evidence's base seed",
@@ -683,9 +690,8 @@ def case_pinned_constants_and_width_seed() -> None:
     # this one definition. Read statically, so the check costs no import
     # of either driver and no simulation run.
     shared = {"PINNED_BASE_SEED", "DEFAULT_CASES", "width_seed"}
-    for driver in (MODULE.parent / "cross_check.py",
-                   MODULE.parent / "gate-level" / "gate_level_cross_check.py"):
-        tree = ast.parse(driver.read_text(encoding="utf-8"))
+    for driver in (MODULE.parent / "cross_check.py", GATE_LEVEL_DRIVER):
+        tree = gate_level_tree if driver == GATE_LEVEL_DRIVER else source_tree(driver)
         imported = repo_utils_imports(tree)
         record(f"{driver.name} imports the pinned constants and width_seed from _repo_utils",
                shared <= imported, f"imported {sorted(imported)}")
@@ -1202,7 +1208,7 @@ def case_run_klt_pdk_find() -> None:
             record("[unstartable] the OSError reaches the caller", False, "no exception")
 
 
-def case_pdk_find_callers_query_through_here() -> None:
+def case_pdk_find_callers_query_through_here(gate_level_tree: ast.Module) -> None:
     """The three Python scripts that ask klt where the PDK is take the query
     from `run_klt_pdk_find()` (issue #764), not a copy of their own.
 
@@ -1220,13 +1226,17 @@ def case_pdk_find_callers_query_through_here() -> None:
     mistyped pin staged with whatever else was installed -- the silent
     fallback issues #376/#382 took out of the cross-check drivers. Those legs
     run through the real CLI in
-    `verification/test_stage_par_corners_fleet.py`."""
+    `verification/test_stage_par_corners_fleet.py`.
+
+    `gate_level_tree` is `GATE_LEVEL_DRIVER` as `main()` parsed it, read here
+    and never changed; the other two scripts are parsed here."""
     root = MODULE.parent.parent
     for rel in ("verification/gate-level/gate_level_cross_check.py",
                 "verification/equiv/run_equiv.py",
                 "flow/stage-par-corners-fleet.py"):
         name = Path(rel).name
-        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        path = root / rel
+        tree = gate_level_tree if path == GATE_LEVEL_DRIVER else source_tree(path)
         imported = repo_utils_imports(tree)
         record(f"{name} imports run_klt_pdk_find from _repo_utils",
                "run_klt_pdk_find" in imported, f"imported {sorted(imported)}")
@@ -1287,11 +1297,14 @@ def main() -> int:
     case_klt_error_message_unwrap_and_tail()
     case_read_transcript_counts_and_completeness()
     case_transcript_width_error()
-    case_pinned_constants_and_width_seed()
+    # Two of the source checks below read the gate-level driver, and neither
+    # changes the tree: parsed once per run, here, and handed to both.
+    gate_level_tree = source_tree(GATE_LEVEL_DRIVER)
+    case_pinned_constants_and_width_seed(gate_level_tree)
     case_run_klt_functional_verification()
     case_run_klt_cross_check()
     case_run_klt_pdk_find()
-    case_pdk_find_callers_query_through_here()
+    case_pdk_find_callers_query_through_here(gate_level_tree)
     print(f"test_repo_utils: {len(failures)} failure(s)")
     return 1 if failures else 0
 
