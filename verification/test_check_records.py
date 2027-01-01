@@ -223,15 +223,17 @@ def case_missing_required_meta_key(repo: Path) -> None:
 
 def case_edited_existing_record(repo: Path) -> None:
     _edit_committed_record(
-        repo,
-        lambda text: text.replace("fixture claim", "edited claim"),
-        "fixture: edit an existing record",
+        repo, "fixture: edit an existing record",
+        corrupt=lambda text: text.replace("fixture claim", "edited claim"),
     )
 
 
-def _edit_committed_record(repo: Path, corrupt, msg: str) -> None:
-    path = record_path(repo, "demo", "20260101-000000-abc1234")
-    path.write_text(corrupt(path.read_text(encoding="utf-8")), encoding="utf-8")
+def _edit_committed_record(repo: Path, msg: str, **kwargs) -> None:
+    """Write the seed record again, changed as `kwargs` ask of
+    `_write_record`, and commit that file alone. An edit that keeps the
+    record's own input keeps `_dut_input()`, the digest the seed was
+    committed with, whatever `rtl/dut.v` holds by then."""
+    path = _write_record(repo, "20260101-000000-abc1234", None, **kwargs)
     _git(repo, "commit", "--quiet", "-m", msg, "--", str(path))
 
 
@@ -239,13 +241,13 @@ def case_committed_edit_drops_meta_block(repo: Path) -> None:
     """Malformed metadata must not end the run before the append-only diff:
     the committed record reports both the parser diagnostic and the edit."""
     _edit_committed_record(
-        repo, _strip_meta_block, "fixture: edit a record's metadata away",
+        repo, "fixture: edit a record's metadata away", corrupt=_strip_meta_block,
     )
 
 
 def case_committed_edit_breaks_meta_json(repo: Path) -> None:
     _edit_committed_record(
-        repo, _break_meta_json, "fixture: commit malformed metadata JSON",
+        repo, "fixture: commit malformed metadata JSON", corrupt=_break_meta_json,
     )
 
 
@@ -255,7 +257,8 @@ def case_committed_edit_makes_meta_an_array(repo: Path) -> None:
     it is still linted and the append-only diff still names the edit
     (issue #1875)."""
     _edit_committed_record(
-        repo, _set_meta([]), "fixture: edit a record's metadata into an array",
+        repo, "fixture: edit a record's metadata into an array",
+        corrupt=_set_meta([]),
     )
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
@@ -274,8 +277,8 @@ def case_committed_edit_nulls_provenance(repo: Path) -> None:
     record reports its schema findings, the record after it is still linted
     and the append-only diff still names the edit (issue #1830)."""
     _edit_committed_record(
-        repo, _rewrite_meta(_null_provenance),
-        "fixture: edit a record's provenance to null",
+        repo, "fixture: edit a record's provenance to null",
+        meta_overrides={"provenance": None},
     )
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
@@ -290,10 +293,13 @@ def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) 
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     directory = {"path": "rtl", "content_hash": _sha256_text(DUMMY_RTL)}
     _edit_committed_record(
-        repo, _rewrite_meta(_inputs_first(None, directory)),
-        "fixture: edit a null entry and a directory into a record's inputs",
+        repo, "fixture: edit a null entry and a directory into a record's inputs",
+        inputs=[None, directory, _dut_input()],
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: a later record",
+        inputs=[_dut_input(V2_RTL)],
+    )
 
 
 def case_superseded_record_keeps_input_schema_check(repo: Path) -> None:
@@ -301,14 +307,12 @@ def case_superseded_record_keeps_input_schema_check(repo: Path) -> None:
     schema: a superseded record with a null entry beside an input that has
     since changed reports the entry and no stale digest."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
-    _write_record(
-        repo, LATER_RECORD, None,
-        corrupt=_rewrite_meta(_malformed_input_first(None)),
-    )
+    _write_record(repo, LATER_RECORD, None, inputs=[None, _dut_input()])
     _add_record(
         repo, "20260123-000000-abc1234",
         ["20260101-000000-abc1234", LATER_RECORD],
-        "fixture: supersede a record with a malformed input", rtl=V2_RTL,
+        "fixture: supersede a record with a malformed input",
+        inputs=[_dut_input(V2_RTL)],
     )
 
 
@@ -320,8 +324,7 @@ def case_stale_digest_follows_schema_findings(repo: Path) -> None:
     _add_record(
         repo, LATER_RECORD, None,
         "fixture: malformed input, stale input and missing Claim",
-        rtl=V2_RTL, omit_field="Claim",
-        corrupt=_rewrite_meta(_malformed_input_first("rtl/dut.v")),
+        inputs=["rtl/dut.v", _dut_input(V2_RTL)], omit_field="Claim",
     )
 
 
@@ -331,7 +334,7 @@ def case_empty_input_hash_fails(repo: Path) -> None:
     (issue #1890). The run reaches the append-only diff, which is clean."""
     _add_record(
         repo, LATER_RECORD, None, "fixture: record with an empty input hash",
-        corrupt=_rewrite_meta(_set_first_input("content_hash", "")),
+        inputs=[{"path": "rtl/dut.v", "content_hash": ""}],
     )
 
 
@@ -339,7 +342,7 @@ def case_blank_input_hash_fails(repo: Path) -> None:
     """Whitespace is an empty value here, as it is for a `supersedes` id."""
     _add_record(
         repo, LATER_RECORD, None, "fixture: record with a blank input hash",
-        corrupt=_rewrite_meta(_set_first_input("content_hash", "  ")),
+        inputs=[{"path": "rtl/dut.v", "content_hash": "  "}],
     )
 
 
@@ -348,7 +351,7 @@ def case_non_list_inputs_fail(repo: Path) -> None:
     place of the crash a loop over it would raise (issue #1890)."""
     _add_record(
         repo, LATER_RECORD, None, "fixture: record whose inputs are a number",
-        corrupt=_rewrite_meta(_replace_inputs(1)),
+        inputs=1,
     )
 
 
@@ -358,16 +361,15 @@ def case_list_valued_input_path_beside_stale(repo: Path) -> None:
     complete input beside it still goes stale, and the run still reaches the
     next record and the append-only diff (issue #1890)."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    listed = {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
     _edit_committed_record(
-        repo,
-        _rewrite_meta(
-            _malformed_input_first(
-                {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
-            )
-        ),
-        "fixture: edit a list-valued path into a record's inputs",
+        repo, "fixture: edit a list-valued path into a record's inputs",
+        inputs=[listed, _dut_input()],
     )
-    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: a later record",
+        inputs=[_dut_input(V2_RTL)],
+    )
 
 
 def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
@@ -377,12 +379,13 @@ def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _write_record(
         repo, LATER_RECORD, None,
-        corrupt=_rewrite_meta(_malformed_input_first({"path": "rtl/dut.v", "content_hash": ""})),
+        inputs=[{"path": "rtl/dut.v", "content_hash": ""}, _dut_input()],
     )
     _add_record(
         repo, "20260123-000000-abc1234",
         ["20260101-000000-abc1234", LATER_RECORD],
-        "fixture: supersede a record with an empty input hash", rtl=V2_RTL,
+        "fixture: supersede a record with an empty input hash",
+        inputs=[_dut_input(V2_RTL)],
     )
 
 
@@ -403,7 +406,7 @@ def case_superseded_record_exempt_from_freshness(repo: Path) -> None:
     (repo / "rtl" / "dut.v").write_text(new_rtl, encoding="utf-8")
     _add_record(
         repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede the first record", rtl=new_rtl,
+        "fixture: supersede the first record", inputs=[_dut_input(new_rtl)],
     )
 
 
@@ -431,7 +434,7 @@ def case_input_path_no_file_can_have(repo: Path) -> None:
     entry = {"path": "rtl/\0dut.v", "content_hash": _sha256_text(DUMMY_RTL)}
     _add_record(
         repo, LATER_RECORD, None, "fixture: input path holding a NUL",
-        rtl=V2_RTL, corrupt=_rewrite_meta(_inputs_first(entry)),
+        inputs=[entry, _dut_input(V2_RTL)],
     )
 
 
@@ -481,13 +484,11 @@ def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
 
 def case_non_ascii_metadata_id(repo: Path) -> None:
     """A metadata value reaches the report as verbatim as a filename does."""
-
-    def rewrite(meta: dict) -> None:
-        meta["record_id"] = "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234"
-
     _add_record(
         repo, "20260102-000000-abc1234", None, "fixture: non-ASCII metadata id",
-        corrupt=_rewrite_meta(rewrite),
+        meta_overrides={
+            "record_id": "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234"
+        },
     )
 
 
@@ -541,27 +542,45 @@ def case_invalid_supersedes(repo: Path) -> None:
     _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
 
 
+def _dut_input(rtl: str = DUMMY_RTL) -> dict:
+    """A complete `provenance.inputs` entry: `rtl/dut.v` at the digest of
+    `rtl` -- the source the fixture commits, unless a case names a later
+    revision."""
+    return {"path": "rtl/dut.v", "content_hash": _sha256_text(rtl)}
+
+
+# `_write_record`'s `inputs` when a case names none. No JSON value can mean
+# "omitted": each one, `None` included, is something a case may want written.
+_ONE_VALID_INPUT = object()
+
+
 def _write_record(
     repo: Path,
     rid: str,
     supersedes,
-    rtl: str = DUMMY_RTL,
+    inputs=_ONE_VALID_INPUT,
     corrupt=None,
     experiment: str = "demo",
     *,
     supersedes_bullet: str | None = None,
     omit_field: str | None = None,
     omit_provenance_key: str | None = None,
-) -> None:
+    meta_overrides: dict | None = None,
+) -> Path:
     """Write a fresh record under `experiment` (its records directory is
-    created if needed) without staging it. The record satisfies the
-    convention in `verification/README.md` unless a negative case asks
-    otherwise: `omit_field` drops one required prose field,
-    `omit_provenance_key` drops one provenance key, and `corrupt` rewrites
-    the final text, to produce malformed metadata on purpose.
-    `supersedes_bullet` overrides the **Supersedes** bullet's text so the
-    bullet-vs-meta cross-check can be driven with divergent halves (by
-    default the bullet is rendered from `supersedes` and agrees with it)."""
+    created if needed) without staging it, and return its path. The record
+    satisfies the convention in `verification/README.md` unless a negative
+    case asks otherwise: `inputs` is written as `provenance.inputs` just as
+    given, malformed or not (left out, the record cites `_dut_input()`
+    alone), `omit_field` drops one required prose field,
+    `omit_provenance_key` drops one provenance key, and `meta_overrides`
+    sets top-level metadata keys, the filename and prose staying as they
+    were. `corrupt` rewrites the final text, for what no metadata value
+    says: a missing block, broken JSON, a block that is not an object,
+    edited prose. `supersedes_bullet` overrides the **Supersedes** bullet's
+    text so the bullet-vs-meta cross-check can be driven with divergent
+    halves (by default the bullet is rendered from `supersedes` and agrees
+    with it)."""
     meta = {
         "record_id": rid,
         "experiment": experiment,
@@ -571,11 +590,13 @@ def _write_record(
             "klt_version": "0.0.0-selftest",
             "pdk": {"name": "n/a", "version": "n/a"},
             "deck": {"content_hash": "n/a"},
-            "inputs": [{"path": "rtl/dut.v", "content_hash": _sha256_text(rtl)}],
+            "inputs": [_dut_input()] if inputs is _ONE_VALID_INPUT else inputs,
         },
     }
     if omit_provenance_key is not None:
         meta["provenance"].pop(omit_provenance_key)
+    if meta_overrides is not None:
+        meta.update(meta_overrides)
     fields = [
         ("Record ID", rid),
         ("Claim", "`docs/baseline.md#the-measurement` -- fixture claim"),
@@ -613,6 +634,7 @@ def _write_record(
     path.write_text(
         corrupt(text) if corrupt is not None else text, encoding="utf-8"
     )
+    return path
 
 
 def _add_record(repo: Path, rid: str, supersedes, msg: str, **kwargs) -> None:
@@ -647,66 +669,6 @@ def _set_meta(value):
     return corrupt
 
 
-def _rewrite_meta(rewrite):
-    """A record-text edit that hands the parsed record-meta to `rewrite`,
-    which changes it in place, and writes the result back into the block:
-    the JSON stays valid, so what reaches the linter is the malformed value
-    itself rather than a parse failure."""
-
-    def corrupt(text: str) -> str:
-        start = text.index("<!-- record-meta") + len("<!-- record-meta")
-        end = text.index("-->", start)
-        meta = json.loads(text[start:end])
-        rewrite(meta)
-        return text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:]
-
-    return corrupt
-
-
-def _null_provenance(meta: dict) -> None:
-    meta["provenance"] = None
-
-
-def _inputs_first(*entries):
-    """Put `entries`, in order, ahead of the record's own complete input.
-    An entry here may be complete itself -- an object with a path and a
-    well-formed digest -- and still be one the linter cannot read."""
-
-    def rewrite(meta: dict) -> None:
-        meta["provenance"]["inputs"][:0] = entries
-
-    return rewrite
-
-
-def _malformed_input_first(entry):
-    """Put `entry` -- something that is not a complete input -- ahead of the
-    record's own complete input, which stays in the list beside it."""
-
-    def rewrite(meta: dict) -> None:
-        meta["provenance"]["inputs"].insert(0, entry)
-
-    return rewrite
-
-
-def _set_first_input(key: str, value):
-    """Set `key` of the record's own input to `value`, leaving the entry an
-    object that has both keys -- only the value is malformed."""
-
-    def rewrite(meta: dict) -> None:
-        meta["provenance"]["inputs"][0][key] = value
-
-    return rewrite
-
-
-def _replace_inputs(value):
-    """Replace the whole `provenance.inputs` container with `value`."""
-
-    def rewrite(meta: dict) -> None:
-        meta["provenance"]["inputs"] = value
-
-    return rewrite
-
-
 def case_empty_list_supersedes(repo: Path) -> None:
     _add_record(repo, "20260113-000000-abc1234", [], "fixture: empty list")
 
@@ -718,7 +680,8 @@ def case_list_supersedes_exempts_freshness(repo: Path) -> None:
     (repo / "rtl" / "dut.v").write_text(new_rtl, encoding="utf-8")
     _add_record(
         repo, "20260114-000000-abc1234", ["20260101-000000-abc1234"],
-        "fixture: list supersedes with changed source", rtl=new_rtl,
+        "fixture: list supersedes with changed source",
+        inputs=[_dut_input(new_rtl)],
     )
 
 
@@ -732,7 +695,8 @@ def case_malformed_supersedes_exempts_nothing(repo: Path) -> None:
     _add_record(
         repo, "20260121-000000-abc1234",
         ["20260101-000000-abc1234", "none"],
-        "fixture: malformed supersedes naming a stale record", rtl=new_rtl,
+        "fixture: malformed supersedes naming a stale record",
+        inputs=[_dut_input(new_rtl)],
     )
 
 
@@ -746,7 +710,7 @@ def case_same_id_superseded_only_in_another_experiment(repo: Path) -> None:
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
         repo, "20260103-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede demo's copy of the id", rtl=V2_RTL,
+        "fixture: supersede demo's copy of the id", inputs=[_dut_input(V2_RTL)],
     )
     _add_record(
         repo, "20260101-000000-abc1234", None,
@@ -761,8 +725,8 @@ def case_same_id_superseded_in_each_experiment(repo: Path) -> None:
     case_same_id_superseded_only_in_another_experiment(repo)
     _add_record(
         repo, "20260104-000000-abc1234", "20260101-000000-abc1234",
-        "fixture: supersede other's copy of the id too", rtl=V2_RTL,
-        experiment="other",
+        "fixture: supersede other's copy of the id too",
+        inputs=[_dut_input(V2_RTL)], experiment="other",
     )
 
 
@@ -1620,7 +1584,7 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
     _add_record(
         repo, "20260119-000000-abc1234", None,
-        "fixture: record minted against v2", rtl=V2_RTL,
+        "fixture: record minted against v2", inputs=[_dut_input(V2_RTL)],
     )
 
     driver = repo / "verification" / "count_input_hashes.py"
