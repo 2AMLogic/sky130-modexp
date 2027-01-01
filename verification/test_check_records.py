@@ -26,6 +26,8 @@ and runs the shipped `main()` with the flags CI uses. A second driver wraps
 the content hash the same way: an input several live records cite is hashed
 once per invocation, every record is still compared against its own recorded
 hash, and a later `main()` call in the same process hashes the file again.
+A third deletes an input as soon as it has been hashed: the digest is reused,
+but the next record citing that file still finds it gone.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -44,6 +46,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -187,6 +190,13 @@ def stale_diagnostic(
     )
 
 
+# What the linter says of an input with a directory at its path. The reason
+# is the platform's own text for that failed read.
+DIRECTORY_UNREADABLE = (
+    f"cannot be read from the working tree ({os.strerror(errno.EISDIR)})"
+)
+
+
 # --- cases -----------------------------------------------------------------
 # Each case gets a fresh fixture repo and may mutate it (a mutation returns
 # nothing; None leaves the fixture untouched); the harness
@@ -266,15 +276,18 @@ def case_committed_edit_nulls_provenance(repo: Path) -> None:
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
 
-def case_committed_edit_adds_null_input_beside_stale(repo: Path) -> None:
-    """A null entry in `provenance.inputs` costs that entry its digest
-    comparison and nothing else: the complete input beside it still goes
-    stale, and the run still reaches the next record and the append-only
-    diff (issue #1830)."""
+def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) -> None:
+    """An input the linter cannot compare costs that input its digest
+    comparison and nothing else. A null entry is a schema finding (issue
+    #1830); an entry that is complete, but whose path is a directory, is a
+    read failure and a finding of its own (issue #1898). The complete input
+    after both still goes stale, and the run still reaches the next record
+    and the append-only diff."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    directory = {"path": "rtl", "content_hash": _sha256_text(DUMMY_RTL)}
     _edit_committed_record(
-        repo, _rewrite_meta(_malformed_input_first(None)),
-        "fixture: edit a null entry into a record's inputs",
+        repo, _rewrite_meta(_inputs_first(None, directory)),
+        "fixture: edit a null entry and a directory into a record's inputs",
     )
     _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
 
@@ -336,6 +349,25 @@ def case_missing_input_reported_per_record(repo: Path) -> None:
         repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
     )
     (repo / "rtl" / "dut.v").unlink()
+
+
+def case_unreadable_input_reported_per_record(repo: Path) -> None:
+    """A directory where a cited file was is reported the same way: by
+    every live record citing it, each under its own record path, and the
+    run goes on to the append-only diff (issue #1898)."""
+    case_missing_input_reported_per_record(repo)
+    (repo / "rtl" / "dut.v").mkdir()
+
+
+def case_input_path_no_file_can_have(repo: Path) -> None:
+    """A path holding a NUL names no file, and opening it raises
+    `ValueError` rather than `OSError`. It is one more input that cannot be
+    read: a finding, beside a complete input that is still compared."""
+    entry = {"path": "rtl/\0dut.v", "content_hash": _sha256_text(DUMMY_RTL)}
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: input path holding a NUL",
+        rtl=V2_RTL, corrupt=_rewrite_meta(_inputs_first(entry)),
+    )
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
@@ -568,6 +600,17 @@ def _rewrite_meta(rewrite):
 
 def _null_provenance(meta: dict) -> None:
     meta["provenance"] = None
+
+
+def _inputs_first(*entries):
+    """Put `entries`, in order, ahead of the record's own complete input.
+    An entry here may be complete itself -- an object with a path and a
+    well-formed digest -- and still be one the linter cannot read."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][:0] = entries
+
+    return rewrite
 
 
 def _malformed_input_first(entry):
@@ -922,15 +965,18 @@ CASES = [
         ),
     ),
     (
-        "a null input beside a stale one reports both, the next record and the edit",
-        case_committed_edit_adds_null_input_beside_stale,
+        "a null input and a directory beside a stale one report all three, "
+        "the next record and the edit",
+        case_committed_edit_adds_null_and_directory_inputs_beside_stale,
         1,
         (
             f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            f"20260101-000000-abc1234.md: input `rtl` {DIRECTORY_UNREADABLE}",
             stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
             LATER_RECORD_OK,
             SEED_RECORD_EDITED,
-            "FAIL: 3 record-lint error(s)",
+            # the null entry, the directory, the stale digest and the edit
+            "FAIL: 4 record-lint error(s)",
         ),
     ),
     (
@@ -1008,6 +1054,29 @@ CASES = [
         (
             "20260101-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
             "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        ),
+    ),
+    (
+        "a directory at a cited input's path is reported by each record citing it",
+        case_unreadable_input_reported_per_record,
+        1,
+        (
+            f"20260101-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            f"20260120-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input path no file can have is reported, its stale sibling too",
+        case_input_path_no_file_can_have,
+        1,
+        (
+            # the reason after it is the interpreter's own wording
+            f"{LATER_RECORD}.md: input `rtl/\\x00dut.v` cannot be read from the working tree (",
+            stale_diagnostic(LATER_RECORD, V2_RTL, DUMMY_RTL),
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
         ),
     ),
     (
@@ -1474,6 +1543,55 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     return problems
 
 
+UNLINK_AFTER_HASH_DRIVER = """\
+import sys
+
+import check_records as linter
+
+sha256_of = linter.sha256_of
+
+
+def sha256_of_then_unlink(path, *args, **kwargs):
+    digest = sha256_of(path, *args, **kwargs)
+    path.unlink()
+    return digest
+
+
+linter.sha256_of = sha256_of_then_unlink
+sys.exit(linter.main())
+"""
+
+
+def check_input_deleted_after_hashing_is_reported(repo: Path) -> list[str]:
+    """Sharing a digest does not share the verdict that the file is there.
+    Two live records cite the committed RTL and both recorded its hash.
+    `UNLINK_AFTER_HASH_DRIVER` deletes the file as soon as the first record
+    has hashed it: that record read the bytes it recorded and passes, while
+    the second, which reuses the digest, must still report the file gone
+    rather than pass on a digest alone (issue #1898)."""
+    _add_record(
+        repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
+    )
+    driver = repo / "verification" / "unlink_after_hash.py"
+    driver.write_text(UNLINK_AFTER_HASH_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+
+    problems = []
+    if exit_code != 1:
+        problems.append(f"exit {exit_code}, expected 1: {output.strip()}")
+    if (repo / "rtl" / "dut.v").exists():
+        problems.append("fixture did not delete rtl/dut.v: the driver never hashed it")
+    for substring in (
+        "OK:   verification/records/demo/records/20260101-000000-abc1234.md",
+        "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        "OK: no append-only violations",
+        "FAIL: 1 record-lint error(s)",
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
+    return problems
+
+
 SEARCH_COUNTING_DRIVER = """\
 import check_records as linter
 
@@ -1570,6 +1688,10 @@ EXTRA_CHECKS = [
     (
         "an input shared by several live records is hashed once per run",
         check_shared_input_hashed_once_per_run,
+    ),
+    (
+        "an input deleted after it was hashed is reported by the next record citing it",
+        check_input_deleted_after_hashing_is_reported,
     ),
 ]
 

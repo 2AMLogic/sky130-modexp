@@ -38,7 +38,9 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    SHA-256, recomputed from the working tree once per run for each cited
    path and shared by every record citing it, and must match. A live
    record whose cited source has since changed is a stale record -- exactly
-   the case this check exists to catch. Superseded records are exempt (they
+   the case this check exists to catch. A cited file that is missing or cannot
+   be read (a directory at its path, no read permission) fails each live record
+   citing it too, and the run goes on. Superseded records are exempt (they
    are frozen history, not a claim about current sources). Superseded
    means named in the `supersedes` of a record in the *same* experiment
    directory: record ids are unique per experiment, not repo-wide, so a
@@ -441,18 +443,37 @@ def check_input_freshness(
     digest instead of reading the bytes again. Only the digest is shared:
     each record's own recorded hash is compared against it and keeps its own
     diagnostic, so two live records minted against different revisions of
-    one file go stale independently. A missing path never enters the lookup;
-    it is checked and reported per record."""
+    one file go stale independently.
+
+    Hashing a file is also the check that it is there (issue #1898): the
+    first record to cite a file reads it without asking first whether it
+    exists, and only a digest that was computed enters the lookup. A path
+    that is missing or cannot be read therefore never does; it is tried
+    again, and reported, for each record citing it. A record that reuses a
+    digest still checks that the file is there, so one deleted since it was
+    hashed is reported rather than passed on the digest alone."""
     rel_path = item["path"]
     recorded_hash = item["content_hash"]
     if not rel_path or not recorded_hash:
         return []
     src = REPO_ROOT / rel_path
-    if not src.exists():
-        return [f"{path}: input `{rel_path}` no longer exists in the working tree"]
     current_hash = current_hashes.get(src)
-    if current_hash is None:
-        current_hash = current_hashes[src] = sha256_of(src)
+    try:
+        if current_hash is None:
+            current_hash = current_hashes[src] = sha256_of(src)
+        else:
+            src.stat()  # hashed for an earlier record: is it still there?
+    except (FileNotFoundError, NotADirectoryError):
+        return [f"{path}: input `{rel_path}` no longer exists in the working tree"]
+    except (OSError, ValueError) as exc:
+        # Anything else that stops the read: a directory at the path, no
+        # read permission, or -- the `ValueError`, which has no `strerror`
+        # -- a path no file can have (one holding a NUL).
+        reason = getattr(exc, "strerror", None) or exc
+        return [
+            f"{path}: input `{rel_path}` cannot be read from the working tree "
+            f"({reason})"
+        ]
     if current_hash != recorded_hash:
         return [
             f"{path}: provenance hash for `{rel_path}` is stale -- "
