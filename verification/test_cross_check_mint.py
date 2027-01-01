@@ -1226,8 +1226,9 @@ def test_cli_rejects_repeated_widths() -> None:
     the mint's manifest lists each transcript's own bytes once, under the
     minted record's id (issue #1866), while the record's Links print each
     transcript's full object name in the order the WIDTHs ran (issue
-    #1903). The distinct run asks for the wider WIDTH first, so that a
-    manifest or record sorted by file name rather than run order fails."""
+    #1903). The distinct run asks for the wider WIDTH first, so that Links
+    sorted by file name rather than run order fail; the manifest's entries
+    may come in any order."""
     dup, distinct = 4, 6
     order = [distinct, dup]
     expected = [f"width-{w}.jsonl" for w in order]
@@ -1296,9 +1297,10 @@ def test_cli_rejects_repeated_widths() -> None:
                 check(f"distinct --widths ({label}): manifest lists each transcript once, under its own name",
                       len(listed) == len(expected) and listed == sorted(wanted),
                       f"listed {listed}, wanted {wanted}")
+                # Names only: a row whose size or digest text is off is still
+                # a printed link, and must count here.
                 linked = re.findall(
-                    r"^    - `([^`]+)`: \d+ bytes, sha256 `[0-9a-f]+`$",
-                    _bullet(records[0].read_text(), "Links"), re.M,
+                    r"^    - `([^`]+)`: ", _bullet(records[0].read_text(), "Links"), re.M
                 ) if once else []
                 check(f"distinct --widths ({label}): the record links each transcript once, in run order, under the minted record's id",
                       len(linked) == len(expected) and linked == [name for name, _ in wanted],
