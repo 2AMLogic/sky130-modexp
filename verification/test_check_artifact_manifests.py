@@ -104,7 +104,7 @@ def run_case(
         if manifest is not None or raw is not None:
             write_manifest(root, raw if raw is not None else json.dumps(manifest))
         if tracked is not None:
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "init", "-q", "--template=", str(root)], check=True)
             for rel, data in tracked.items():
                 (root / rel).write_bytes(data)
             subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
@@ -162,7 +162,7 @@ def run_base_case(
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
-        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(base)
@@ -199,7 +199,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
-        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
         (root / "legacy.jsonl").write_bytes(BLOB)
         (root / "gone.jsonl").write_bytes(BLOB)
         (root / replaced).symlink_to("untracked.jsonl")

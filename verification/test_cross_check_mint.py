@@ -121,7 +121,7 @@ def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
     commit. With `head_file`, a file named `HEAD` sits in its root: the one
     case in which plain `git rev-parse HEAD` exits 0 there, printing `HEAD`
     (issue #1895). `root` must not already exist."""
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
     (root / "rtl").mkdir()
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
     if head_file:
