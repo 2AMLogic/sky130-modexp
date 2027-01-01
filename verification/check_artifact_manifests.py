@@ -2,6 +2,7 @@
 """Validate `manifests/artifacts/*.manifest.json` (fleet artifact store).
 
 Checks, per manifest:
+  - encoding: the file's bytes are UTF-8;
   - schema: `klt artifact` manifest v1 (`schema_version`, `entries[]` with
     exactly `sha256`, `size`, `kind`, `producer`, `uri`, optional `name` /
     `media_type`);
@@ -66,15 +67,27 @@ PRODUCER_KEYS = {"tool", "version", "loom.repo", "commit"}
 LEAK = re.compile(r"s3://|arn:aws:|https?://", re.IGNORECASE)
 
 
-def check_manifest(text: str) -> tuple[list[str], list[dict]]:
-    """Check one manifest's text: `(diagnostics, entries)`.
+def check_manifest(data: bytes) -> tuple[list[str], list[dict]]:
+    """Check one manifest's bytes, as read from the file: `(diagnostics, entries)`.
 
     `diagnostics` lists every violation, empty for a valid manifest.
     `entries` is the manifest's entries as decoded, for callers that need
     them (the CLI's collision check, the writer's name filter) so that only
     this check knows where they live in the document. A manifest with any
     diagnostic yields no entries: none of them is accepted.
+
+    The bytes are decoded here and nowhere else (issue #1871), so bytes that
+    are not UTF-8 are a diagnostic like any other instead of an exception
+    in each caller, and that diagnostic is then the only one: nothing else
+    can be checked. The decode is strict, and CRLF and CR are read as line
+    feeds, which is what reading the file in text mode gave: a JSON error is
+    located by the same line and column either way.
     """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"not valid UTF-8 at byte {exc.start}"], []
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     errors: list[str] = []
     if LEAK.search(text):
         errors.append("contains a storage/broker location (s3://, arn:aws:, http(s)://)")
@@ -209,8 +222,7 @@ def main() -> int:
     sizes: set[int] = set()
     manifests = sorted(root.glob(MANIFEST_GLOB))
     for m in manifests:
-        text = m.read_text(encoding="utf-8")
-        errs, accepted = check_manifest(text)
+        errs, accepted = check_manifest(m.read_bytes())
         for err in errs:
             print(f"FAIL {m.relative_to(root)}: {err}")
         failures += len(errs)

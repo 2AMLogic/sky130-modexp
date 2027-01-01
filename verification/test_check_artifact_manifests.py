@@ -16,6 +16,15 @@ equal, so an entry carrying it would hide its own committed bytes from the
 collision scan. That case runs with the blob tracked beside the manifest, so
 accepting the value reports OK and exits 0 instead.
 
+Decoding belongs to the check (issue #1871): the CLI hands it each file's
+bytes, so a manifest that is not UTF-8 is a `FAIL` line naming the first bad
+byte, and the manifests after it are still checked. `run_undecodable_case`
+puts such a file ahead of one that is not JSON and expects both findings;
+reading the file outside the check used to end the run at the first with a
+traceback and no `FAIL` line. Two controls pin what text mode used to give:
+UTF-8 beyond ASCII is accepted, and CR line endings still count as lines when
+a syntax error is located.
+
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
 A blob already present *unchanged* at the base does not collide; one
@@ -67,11 +76,13 @@ def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.Comple
     return subprocess.run(argv, capture_output=True, text=True)
 
 
-def write_manifest(root: Path, text: str) -> None:
-    """Write `text` as the manifest file the checker discovers under `root`."""
+def write_manifest(root: Path, data: str | bytes, name: str = "t.manifest.json") -> None:
+    """Write `data` as the manifest file `name` the checker discovers under
+    `root`. Text is written as UTF-8; bytes are written as given, so a case
+    can hold a sequence no text encodes to."""
     d = root / "manifests" / "artifacts"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "t.manifest.json").write_text(text)
+    (d / name).write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
 
 
 def run_case(
@@ -104,6 +115,30 @@ def run_case(
         or any(line.startswith("FAIL ") and want_fail in line for line in proc.stdout.splitlines())
     )
     check(f"{label} (rc={rc}, want {want_rc})", ok)
+    if not ok:
+        print(proc.stdout + proc.stderr)
+
+
+def run_undecodable_case(label: str) -> None:
+    """Two bad manifests in one run (issue #1871): the first in the checker's
+    sorted order is not UTF-8, the second is not JSON. Each must be reported
+    under its own name with its own finding, and nothing may escape as a
+    traceback. The exit code cannot tell the two outcomes apart: an uncaught
+    exception exits 1 as well."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write_manifest(root, b"\xff", "a.manifest.json")
+        write_manifest(root, "{nope", "b.manifest.json")
+        proc = run_checker(root)
+    hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
+    ok = (
+        proc.returncode == 1
+        and len(hits) == 2
+        and hits[0] == "FAIL manifests/artifacts/a.manifest.json: not valid UTF-8 at byte 0"
+        and hits[1].startswith("FAIL manifests/artifacts/b.manifest.json: not valid JSON: ")
+        and "Traceback" not in proc.stderr
+    )
+    check(f"{label} (rc={proc.returncode}, want 1)", ok)
     if not ok:
         print(proc.stdout + proc.stderr)
 
@@ -236,6 +271,34 @@ def main() -> int:
     for label, want_fail, mutate in invalid:
         run_case(label, 1, mutated(mutate), want_fail=want_fail)
     run_case("not json", 1, raw="{nope", want_fail="not valid JSON")
+
+    # Decoding is part of the check (issue #1871).
+    run_undecodable_case("undecodable manifest ahead of a non-JSON one: both reported")
+    good = json.dumps(GOOD)
+    cut = good.index('"name"')  # `good` is ASCII: a character offset is a byte offset
+    run_case(
+        "invalid byte inside an otherwise valid manifest",
+        1,
+        raw=good[:cut].encode() + b"\xff" + good[cut:].encode(),
+        want_fail=f"not valid UTF-8 at byte {cut}",
+    )
+    run_case(
+        "non-ASCII name stored as UTF-8",
+        0,
+        raw=json.dumps(
+            mutated(lambda m: m["entries"][0].update(name="r/\u00e9\u4e2d.jsonl")),
+            ensure_ascii=False,
+        ),
+        tracked={},
+    )
+    # CR-only line endings count as lines, as they did when the file was
+    # read in text mode: the position is reported on line 3, not line 1.
+    run_case(
+        "CR line endings: a syntax error is located by line",
+        1,
+        raw=b'{\r"schema_version": 1,\rnope',
+        want_fail=": line 3 column 1 (char 23)",
+    )
     run_case(
         "sha256 followed by a line feed, its blob tracked beside it",
         1,

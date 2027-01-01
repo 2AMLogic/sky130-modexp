@@ -1413,9 +1413,16 @@ def test_cli_refuses_a_rejected_manifest() -> None:
 
     An entry whose `sha256` ends in a line feed is refused the same way
     (issue #1874): the check used to accept it, and the mint copied the line
-    feed into the record's links."""
+    feed into the record's links.
+
+    So is a manifest that is not UTF-8 (issue #1871): the writer decoded it
+    ahead of the check, so the mint died on a `UnicodeDecodeError` traceback
+    instead of reporting a store failure."""
     mint = ["--mint-record", "--author", "cli-test (issue #755)"]
-    cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "shalf", "brokerurl")}
+    cases = {
+        mode: REJECTED[mode]
+        for mode in ("notutf8", "schema2", "nosize", "shalf", "brokerurl")
+    }
     # Every path these runs hand to `klt` sits under a directory whose name
     # contains `--help`, so the upload checks below also show that a path
     # cannot make an upload look like the capability probe (issue #1846).
