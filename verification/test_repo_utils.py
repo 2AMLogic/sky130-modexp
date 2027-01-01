@@ -79,7 +79,9 @@ testing anything checker-specific. So the contracts live here, once:
     requested width as an integer -- naming the first offending row, what
     it reports and how many rows report the same when one does not. A row
     with no `width`, or the right digits in another JSON type, is not that
-    evidence; a missing transcript stays the completeness check's finding.
+    evidence -- not even behind a valid integer row it compares equal to
+    in Python (`4 == 4.0`, `1 == True`; issue #1963); a missing transcript
+    stays the completeness check's finding.
     14. `run_klt_functional_verification()` (issue #753): the one
     `klt functional-verification` invocation and stdout decode, which
     `run_klt_cross_check()` and `interface_check.run_klt()` both call so
@@ -653,6 +655,21 @@ def case_transcript_width_error() -> None:
                    err is not None and err.startswith(
                        f"transcript row 1 reports width {shown}, expected width {expected} "),
                    repr(err))
+
+        # Nor may a valid integer row in front hide one (issue #1963): a
+        # reader grouping on the decoded value would fold row 2 into row 1's
+        # group, and the judge would only ever be shown the valid first row.
+        for label, value, expected, shown in (
+            ("float", 4.0, 4, "4.0"),
+            ("boolean", True, 1, "true"),
+        ):
+            pair = [row(0, width=expected), row(1, width=value)]
+            err = transcript_width_error(observed(pair), expected)
+            record(f"a valid integer row does not hide a later {label} width",
+                   err is not None and err.startswith(
+                       f"transcript row 2 reports width {shown}, expected width {expected} "
+                       f"(1 of 2 rows report width {shown}): ")
+                   and err.endswith(json.dumps(pair[1], sort_keys=True)), repr(err))
 
         # Bounded like every other diagnostic the drivers print: a row
         # carrying something huge cannot flood the gate's output, and the

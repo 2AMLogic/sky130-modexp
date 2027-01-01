@@ -226,7 +226,10 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     """WIDTH=4 passes, WIDTH=8 fails: exit 1, counts unchanged, detail
     printed, failing run's evidence kept, passing run's evidence deleted."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = _scratch(Path(tmp), "scratch")
+        # The scratch dir is named after the failing run dir, so a listing
+        # check that matched `klt-width8` anywhere in a path would count the
+        # transcript's line too (issue #1964).
+        scratch = _scratch(Path(tmp), "klt-width8-scratch")
         stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
@@ -271,15 +274,10 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
             check("failing transcript kept", (root / "width-8.jsonl").is_file())
             check("passing run dir deleted", not (root / "klt-width4").exists())
             check("passing transcript deleted", not (root / "width-4.jsonl").exists())
-            kept_lines = [
-                line.strip()
-                for line in out.splitlines()
-                if line.strip().startswith(str(root)) and "klt-width8" in line
-            ]
-            check("kept run dir path printed", kept_lines == [str(root / "klt-width8")],
-                  str(kept_lines))
-            check("kept transcript path printed",
-                  str(root / "width-8.jsonl") in out, out[-400:])
+            listed = _listed(out, root)
+            check("exactly the failing run dir and transcript are listed",
+                  listed == [str(root / "klt-width8"), str(root / "width-8.jsonl")],
+                  repr(listed))
 
 
 def test_all_pass_cleans_up_unchanged() -> None:

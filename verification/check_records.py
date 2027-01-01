@@ -7,7 +7,9 @@ script and the README ever disagree, fix the script.
 
 Zero dependencies beyond the Python 3 standard library and `git`. Reads
 tracked files only (`git ls-files`), so untracked scratch runs are never
-linted.
+linted. A tracked record that cannot be read (missing from the working tree,
+a directory at its path, not valid UTF-8) is one finding under its own path,
+and the run goes on to the remaining records and the append-only check.
 
 Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
 
@@ -166,9 +168,9 @@ def _tracked_record_files() -> list[Path]:
 
 
 def _extract_meta_block(text: str, path: Path) -> tuple[dict | None, str | None]:
-    """The two fields `_LoadedRecord` keeps: `(meta, None)` when the block
-    holds a JSON object (`{}` included), else `(None, diagnostic)` -- the
-    block is missing, is not valid JSON, or is JSON of any other type."""
+    """`(meta, None)` when the block holds a JSON object (`{}` included),
+    else `(None, diagnostic)` -- the block is missing, is not valid JSON, or
+    is JSON of any other type."""
     match = re.search(r"<!--\s*record-meta\s*(.*?)-->", text, re.DOTALL)
     if not match:
         return None, f"{path}: missing `<!-- record-meta ... -->` block"
@@ -182,21 +184,21 @@ def _extract_meta_block(text: str, path: Path) -> tuple[dict | None, str | None]
 
 
 class _LoadedRecord(NamedTuple):
-    """One tracked record, read and parsed once: either the parsed
-    record-meta (`meta`) or, when that block is missing or malformed, the
-    diagnostic (`meta_error`) in its place; and, given parsed metadata, the
-    prose bullet fields (`prose`) and either the normalized `supersedes`
-    ids (`supersedes`) or, when that field is malformed, the diagnostic
-    (`supersedes_error`) in its place. Every later pass reuses these results
-    rather than reading, parsing and normalizing the file again. The file's
-    text is not kept."""
+    """One tracked record, read and parsed once. Loading stops at its first
+    failure and keeps that one diagnostic (`error`), leaving unset the
+    fields it had not reached: all of them when the file cannot be read or
+    its record-meta block is missing or malformed, `supersedes` alone when
+    that field is malformed. A record that loads in full has the parsed
+    record-meta (`meta`), the prose bullet fields (`prose`) and the
+    normalized `supersedes` ids (`supersedes`), and no `error`. Every later
+    pass reuses these results rather than reading, parsing and normalizing
+    the file again. The file's text is not kept."""
 
     path: Path
-    prose: dict[str, str] | None
-    meta: dict | None
-    meta_error: str | None
-    supersedes: list[str] | None
-    supersedes_error: str | None
+    error: str | None = None
+    prose: dict[str, str] | None = None
+    meta: dict | None = None
+    supersedes: list[str] | None = None
 
     @property
     def experiment(self) -> str:
@@ -207,18 +209,24 @@ class _LoadedRecord(NamedTuple):
 
 
 def _load_record(path: Path) -> _LoadedRecord:
-    text = path.read_text(encoding="utf-8")
-    meta, meta_error = _extract_meta_block(text, path)
-    if meta_error is not None:
-        return _LoadedRecord(path, None, None, meta_error, None, None)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        # Missing from the working tree, a directory, no read permission
+        # or -- the decode error, which has no `strerror` -- not UTF-8.
+        reason = getattr(exc, "strerror", None) or exc
+        return _LoadedRecord(
+            path, f"{path}: record cannot be read from the working tree ({reason})"
+        )
+    meta, error = _extract_meta_block(text, path)
+    if error is not None:
+        return _LoadedRecord(path, error)
     prose = _extract_prose_fields(text)
     try:
         supersedes = normalize_supersedes(meta.get("supersedes"))
     except ValueError as exc:
-        return _LoadedRecord(
-            path, prose, meta, None, None, f"{path}: invalid `supersedes`: {exc}"
-        )
-    return _LoadedRecord(path, prose, meta, None, supersedes, None)
+        return _LoadedRecord(path, f"{path}: invalid `supersedes`: {exc}", prose, meta)
+    return _LoadedRecord(path, None, prose, meta, supersedes)
 
 
 def _extract_prose_fields(text: str) -> dict:
@@ -369,10 +377,11 @@ def lint_record(
     if not re.fullmatch(_RECORD_ID_PATTERN, stem, re.ASCII):
         errors.append(f"{path}: filename `{path.name}` is not a valid record-id")
 
-    if record.meta_error is not None:
-        errors.append(record.meta_error)
-        return errors  # nothing further to check without metadata
     meta = record.meta
+    # `is None`: an empty object is metadata, and earns the schema findings.
+    if meta is None:
+        errors.append(record.error)
+        return errors  # nothing further to check without metadata
 
     for key in REQUIRED_META_KEYS:
         if key not in meta:
@@ -419,8 +428,10 @@ def lint_record(
         elif value.strip().lower() in _PLACEHOLDER_VALUES:
             errors.append(f"{path}: required field `{field}` is empty/placeholder")
 
-    if record.supersedes_error is not None:
-        errors.append(record.supersedes_error)
+    # The metadata loaded, so the only load error left is a malformed
+    # `supersedes`.
+    if record.error is not None:
+        errors.append(record.error)
     else:
         supersedes = record.supersedes
         known_ids = all_record_ids_by_experiment.get(experiment, set())
@@ -582,9 +593,10 @@ def main() -> int:
     # Both indexes in one traversal, each keyed by the record's own
     # experiment directory (the same identity `lint_record` resolves its
     # targets against): an id a record supersedes freezes that record there,
-    # not a same-id record in another experiment. A record with malformed
-    # metadata or `supersedes` has `supersedes` unset -- its diagnostic is
-    # reported by lint_record -- so a malformed value freezes nothing.
+    # not a same-id record in another experiment. A record that failed to
+    # load -- unreadable, or with malformed metadata or `supersedes` -- has
+    # `supersedes` unset and its diagnostic is reported by lint_record, so
+    # it freezes nothing.
     all_ids_by_experiment: defaultdict[str, set[str]] = defaultdict(set)
     superseded_ids_by_experiment: defaultdict[str, set[str]] = defaultdict(set)
     for record in records:

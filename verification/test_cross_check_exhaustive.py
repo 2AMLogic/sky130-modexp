@@ -61,11 +61,14 @@ VECTOR_KEYS = ["base", "case", "exp", "got", "mod", "want", "width"]
 # Counted by hand in the issue and re-derived three ways below.
 EXPECTED_COUNTS = {4: 1904, 5: 15840}
 
-# A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
-# prove a usage error is raised before the CLI invokes any `klt` at all.
+# A `klt` that appends its argv to `klt-calls.log` under $TMPDIR and nothing
+# else: used to prove a usage error is raised before the CLI invokes any
+# `klt` at all. `_cli` points TMPDIR at the case's own scratch directory, so
+# a call is recorded against the case that made it and no later one.
 RECORDING_KLT = """#!/usr/bin/env python3
 import os, sys
-open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
+log = os.path.join(os.environ["TMPDIR"], "klt-calls.log")
+open(log, "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(0)
 """
 
@@ -333,7 +336,6 @@ def test_cli_usage_errors_run_nothing() -> None:
     """Flag conflicts and unsupported WIDTHs stop before any `klt` call."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp), RECORDING_KLT)
-        call_log = Path(tmp) / "klt-calls.log"
         for index, (label, args, needle) in enumerate((
             ("--mint-record", ["--mint-record", "--author", "a (issue #670)"], "--mint-record"),
             ("--cases", ["--cases", "10"], "--cases"),
@@ -345,8 +347,8 @@ def test_cli_usage_errors_run_nothing() -> None:
             ("WIDTH=3", ["--widths", "3"], "3"),
         )):
             scratch = _scratch(Path(tmp), f"scratch-{index}")
-            proc = _cli(["--exhaustive", *args], stub_bin, scratch,
-                        extra_env={"KLT_CALL_LOG": str(call_log)})
+            call_log = scratch / "klt-calls.log"
+            proc = _cli(["--exhaustive", *args], stub_bin, scratch)
             check(f"--exhaustive with {label} exits 2 (usage error)",
                   proc.returncode == 2, f"rc={proc.returncode} {proc.stdout[-200:]}")
             check(f"--exhaustive with {label} prints a usage message naming it",
