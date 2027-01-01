@@ -216,9 +216,13 @@ def _calls(log: Path) -> list[str]:
 
 
 def _uploads(calls: list[str]) -> list[str]:
-    """The `klt artifact put` calls that store a file (`store_files()`'s
-    `artifact put --help` capability probe uploads nothing)."""
-    return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
+    """The `klt artifact put` calls that store a file. `store_files()` opens
+    every upload with `--manifest`, and its `artifact put --help` capability
+    probe, which uploads nothing, does not. Matching that prefix rather than
+    searching the line for `--help` keeps the count independent of the paths
+    an upload names: a temporary directory may itself contain `--help`
+    (issue #1846)."""
+    return [c for c in calls if c.startswith("artifact put --manifest ")]
 
 
 def _head_revision(root: Path) -> str:
@@ -804,7 +808,7 @@ def test_cli_mints_repeated_supersedes() -> None:
               "artifact put --help" in selected_calls, repr(selected_calls))
         check(
             "selected klt uploads the transcript",
-            any(c.startswith("artifact put --manifest ") for c in selected_calls),
+            bool(_uploads(selected_calls)),
             repr(selected_calls),
         )
         check("$PATH klt is never invoked", not path_calls, repr(path_calls))
@@ -1232,7 +1236,10 @@ def test_cli_refuses_a_rejected_manifest() -> None:
     accepts must still mint and pass the real checker."""
     mint = ["--mint-record", "--author", "cli-test (issue #755)"]
     cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "brokerurl")}
-    with tempfile.TemporaryDirectory() as tmp:
+    # Every path these runs hand to `klt` sits under a directory whose name
+    # contains `--help`, so the upload checks below also show that a path
+    # cannot make an upload look like the capability probe (issue #1846).
+    with tempfile.TemporaryDirectory(prefix="mint--help-") as tmp:
         tmp_p = Path(tmp)
 
         for mode, finding in cases.items():
