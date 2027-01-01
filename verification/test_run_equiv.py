@@ -31,8 +31,9 @@ Cases:
 7.  `--negative-control`, mutant is reported `equivalent` -> exit 1;
 8.  `--negative-control`, mutant ends `inconclusive` on a timeout -> exit 1
     (a timeout says nothing about the mutant); likewise with no `$equiv`
-    tally, or one with 0 cells unproven (the engine is not known to have
-    examined the mutant);
+    tally -- klt's, which is none for a stage 1 that did not complete,
+    whatever its log says -- or one with 0 cells unproven (the engine is
+    not known to have examined the mutant);
 9.  `--negative-control`, mutant run exits without a verdict -> exit 1;
 10. `--negative-control` on a gate netlist with no cell to mutate -> exit 1;
 11. a request whose liberty is not a string, or is a path naming no file ->
@@ -280,10 +281,6 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
                 reset_log_path=str(out / "equiv_seq_reset.log"),
                 reset_script_path=str(out / "equiv_seq_reset.ys"),
                 reset_design_path=str(out / "equiv_seq_reset_design.json"))
-    (out / "stage1.commit.json").write_text(
-        json.dumps({"blacklist": ["w"] * unproven, "refinements": unproven, "stage": 1}),
-        encoding="utf-8",
-    )
     codes = override.get("diagnostics") or os.environ.get(
         "STUB_MUTANT_DIAGNOSTICS" if mutant else "STUB_DIAGNOSTICS", "")
     # `klt equiv` prefers $KLT_YOSYS_BINARY to the `yosys` on $PATH.
@@ -295,6 +292,10 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
         "diagnostics": [{"severity": "warning", "code": c, "message": c}
                         for c in codes.split(",") if c],
         "artifacts": artifacts,
+        # As klt reports it: the stage-1 tally, `null` when stage 1 did not
+        # complete, whatever its log holds.
+        "coverage": {"equiv_cells": None if tally in ("none", "log-only") else {
+            "total": 7, "proven": 7 - unproven, "unproven": unproven}},
         "provenance": {"klt_version": "9.9-stub",
                        "input": {"content_hash": "sha256:stub", "role": "source"}},
     }
@@ -581,7 +582,10 @@ def case_control_timeout(fx: Fixture) -> None:
 
 
 def case_control_unexamined(fx: Fixture) -> None:
-    for tally, says in (("none", "no `$equiv` tally"), ("proven", "0 cells unproven")):
+    # `log-only`: the Yosys log shows a tally and klt reports none, as it does
+    # for a stage 1 that did not complete. The tally is klt's to report.
+    for tally, says in (("none", "no `$equiv` tally"), ("proven", "0 cells unproven"),
+                        ("log-only", "no `$equiv` tally")):
         rc, out, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
                               STUB_MUTANT_TALLY=tally)
         check(f"8 control tally {tally}: exit 1, says why",
