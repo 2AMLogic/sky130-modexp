@@ -60,7 +60,10 @@ What this wrapper adds to a bare `klt equiv`
    and whether the toolchain is the pinned one (`--require-pins` makes an
    off-pin toolchain a failure, for a run that will be minted as a record).
    Each run's Yosys logs are copied beside its envelope, since klt keeps
-   only the latest run's per request directory.
+   only the latest run's per request directory. Under `--out`, a request
+   writes to `<name>/` and each of its controls to `<name>/controls/<control>/`
+   (`<name>-<hash of its path>/` for requests that share a name), so no run
+   overwrites another's evidence.
 
 5. **A request's checks.** `checks-<name>.json` beside
    `request-<name>.json` holds two things. It is optional for a request with
@@ -85,7 +88,9 @@ What this wrapper adds to a bare `klt equiv`
    the named synthesis request, which must synthesize the request's gold
    side, and copies the map klt writes. No map is committed, so an RTL edit
    that moves an FSM state cannot leave a stale one behind. The summary
-   carries the map's sha256, and a copy is kept with the logs.
+   carries the map's sha256, and a copy is kept with the logs. Synthesis
+   maps to the liberty the request's gate side names, the same bytes the
+   proof reads, so it looks up no PDK of its own.
 6. **The reset base case, for a request with an FSM map.** Exit 0 needs
    `reset_check.status: "proven"` and, in klt's reset log, one distinct
    imported assert per paired signal that is not an input port. The pairs
@@ -128,7 +133,11 @@ Usage:
 
 `klt` is `$KLT`, else `<repo root>/.venv/bin/klt`, else the one on `$PATH`.
 The directory holding it is put first on the `klt` subprocess's `$PATH`, so
-the `yosys` provisioned beside the pinned klt is the one that runs.
+the `yosys` provisioned beside the pinned klt is the one that runs, unless
+`$KLT_YOSYS_BINARY` names another. `klt equiv` reads that variable and
+`klt synthesize` does not, so the Yosys chosen is bound to both: the map and
+every proof come from the one build the pin check looks at. A request that
+names its own `yosys_binary` is refused.
 
 Exit codes: 0 every request (and control, if asked for) passed; 1 otherwise.
 """
@@ -141,6 +150,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -188,6 +198,10 @@ MUTATE_TO = "sky130_fd_sc_hd__nor2_1"
 # that the engine examined the mutant and declined to call it equivalent.
 TIMEOUT_CODES = frozenset({"process_timeout", "solver_timeout"})
 
+# The verdicts `klt equiv` defines, each with its exit code. Any other pair is
+# not a verdict, whatever the envelope says.
+VERDICTS = (("equivalent", 0), ("counterexample", 3), ("inconclusive", 4))
+
 TALLY = re.compile(
     r"Found (\d+) \$equiv cells in [^\n]*\n\s*Of those cells (\d+) are proven and (\d+) are unproven"
 )
@@ -199,6 +213,8 @@ IMPORTED_ASSERT = re.compile(r"^Import proof for assert: (\S+)", re.M)
 # A control named in a request's `checks-*.json`. `name` is part of file names.
 CONTROL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 CONTROL_EDITS = ("gold", "gate", "fsm_encoding")
+# The name of the scratch PDK `klt synthesize` is given (`generate_fsm_encoding`).
+SCRATCH_PDK = "request-liberty"
 # What a control must end as: `unproven` is a verdict other than `equivalent`
 # that examined the mutant; `reset_check_failed` is every `$equiv` cell proven
 # and the reset base case failed on a mismatch.
@@ -281,6 +297,51 @@ def run_klt(klt: str, args: list[str], env: dict) -> subprocess.CompletedProcess
         raise cannot_run_klt(klt, exc) from None
 
 
+def bind_yosys(env: dict, shim_dir: Path) -> None:
+    """Make every `klt` command given `env` run the same Yosys.
+
+    `klt equiv` takes `$KLT_YOSYS_BINARY`, else the `yosys` on `$PATH`;
+    `klt synthesize` only ever takes the one on `$PATH`. Left alone, the FSM
+    map can come from a build the pin check never sees. The binary `klt equiv`
+    would take is written back to the variable, and a `yosys` that runs it is
+    put first on `$PATH`. With no Yosys at all, `env` is left for klt to
+    report on.
+    """
+    named = env.get("KLT_YOSYS_BINARY")
+    yosys = shutil.which(named or "yosys", path=env.get("PATH"))
+    if yosys is None:
+        if named:
+            raise EquivRunError(f"$KLT_YOSYS_BINARY names no runnable Yosys: {named}")
+        return
+    yosys = os.path.abspath(yosys)
+    # A script, not a link: Yosys finds its data files from the path it is run by.
+    shim = shim_dir / "yosys"
+    try:
+        shim_dir.mkdir(parents=True, exist_ok=True)
+        shim.unlink(missing_ok=True)
+        shim.write_text(f'#!/bin/sh\nexec {shlex.quote(yosys)} "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+    except OSError as exc:
+        raise EquivRunError(f"cannot write the Yosys launcher: {exc}") from None
+    env["KLT_YOSYS_BINARY"] = yosys
+    env["PATH"] = os.pathsep.join([str(shim_dir), env.get("PATH", "")])
+
+
+def path_key(path: Path) -> str:
+    """A short name for `path`, to tell apart requests that share a file name."""
+    return hashlib.sha256(str(path).encode()).hexdigest()[:12]
+
+
+def output_labels(requests: list[Path]) -> list[str]:
+    """The directory under `--out` each request writes to: its name without
+    `request-`, plus its path's key when another request has the same one."""
+    labels = [path.stem.removeprefix("request-") for path in requests]
+    return [
+        label if labels.count(label) == 1 else f"{label}-{path_key(path)}"
+        for label, path in zip(labels, requests)
+    ]
+
+
 def load_request(path: Path) -> dict:
     try:
         request = json.loads(path.read_text(encoding="utf-8"))
@@ -299,6 +360,11 @@ def load_request(path: Path) -> dict:
                     f"{display(path)}: {side}.{key} is {liberty!r}; it must be a bare "
                     "`pdk-<name>.lib` file name or a path"
                 )
+    if request.get("yosys_binary") is not None:
+        raise EquivRunError(
+            f"{display(path)}: a request cannot name its own yosys_binary, since one Yosys "
+            "generates the FSM maps and runs every proof; set $KLT_YOSYS_BINARY instead"
+        )
     encoding = request.get("fsm_encoding")
     if encoding is not None and not (
         isinstance(encoding, str) and MAP_NAME.fullmatch(encoding)
@@ -508,9 +574,10 @@ def prepare_request(
     staging = work_dir is not None or needs_staging(request, request_path)
     run_path = request_path
     if staging:
-        key = hashlib.sha256(str(request_path).encode()).hexdigest()[:12]
         root = work_dir if work_dir is not None else HERE / ".klt"
-        run_path = root / "staged" / f"{request_path.stem}-{key}" / request_path.name
+        run_path = (
+            root / "staged" / f"{request_path.stem}-{path_key(request_path)}" / request_path.name
+        )
     # Only staging rewrites paths; an in-place run just reads the request.
     staged = copy.deepcopy(request) if staging else request
     inputs: dict = {"gold": [], "gate": [], "liberty": []}
@@ -565,6 +632,10 @@ def klt_equiv(klt: str, request_path: Path, env: dict) -> tuple[dict | None, int
         envelope = None
     if not isinstance(envelope, dict) or "status" not in envelope:
         return None, done.returncode, klt_error_message(done.stderr) or "no output"
+    if (envelope["status"], done.returncode) not in VERDICTS:
+        return None, done.returncode, (
+            f"status {envelope['status']!r} with that exit code is not a verdict klt defines"
+        )
     return envelope, done.returncode, ""
 
 
@@ -670,8 +741,9 @@ def reset_failure(run: dict) -> str | None:
     return None
 
 
-def keep_logs(envelope: dict, out_dir: Path, prefix: str) -> list[str]:
-    """Copy the run's Yosys logs and cut-point blacklist beside its envelope.
+def keep_logs(envelope: dict, out_dir: Path, run_dir: Path) -> list[str]:
+    """Copy the run's Yosys logs and cut-point blacklist to `run_dir`, beside
+    its envelope. Returns their paths relative to `out_dir`.
 
     klt writes them to one `.klt/equiv/` per request directory, so the next
     request run from the same directory overwrites them. The proof tally in
@@ -686,10 +758,10 @@ def keep_logs(envelope: dict, out_dir: Path, prefix: str) -> list[str]:
     ):
         source = artifacts.get(key)
         if source and Path(source).is_file():
-            target = out_dir / f"{prefix}-{Path(source).name}"
+            target = run_dir / Path(source).name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-            kept.append(target.name)
+            kept.append(target.relative_to(out_dir).as_posix())
     return kept
 
 
@@ -712,13 +784,21 @@ def generate_fsm_encoding(
     files the proof reads, and the map it writes is copied beside the
     request under the name the request gives. Only `sources` is rewritten,
     so any other path in the synthesis request must be absolute.
+
+    `klt synthesize` takes its liberty from an installed PDK only, which it
+    would look up by `$PDK`. It is given a scratch one instead, whose
+    descriptor maps the library and corner the synthesis request names to a
+    copy of the gate side's liberty. Synthesis then reads the bytes the proof
+    reads, whichever PDK or path they came from.
     """
     synthesis = prepared.checks.fsm_encoding_from
     try:
         document = json.loads(synthesis.read_text(encoding="utf-8"))
         sources = [(synthesis.parent / entry).resolve() for entry in document["sources"]]
         top = document["hdl_toplevel"]
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        library = str(document["pdk"]["cell_library"])
+        corner = str(document["pdk"].get("corner") or "request")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return None, f"cannot read the synthesis request {display(synthesis)}: {exc!r}"
     gold = prepared.request["gold"]
     # `display()` wrote each path relative to the repository root, or absolute.
@@ -732,16 +812,35 @@ def generate_fsm_encoding(
             f"{display(synthesis)} does not synthesize the request's gold side (the same "
             "sources, top, parameters and defines), so its FSM map is not this request's"
         )
+    gate = prepared.request["gate"]
+    liberty = next((gate[key] for key in LIBERTY_KEYS if gate.get(key)), None)
+    if liberty is None:
+        return None, (
+            "the request's gate side names no liberty for `klt synthesize` to map to (a "
+            "`liberty_fallback` is enough)"
+        )
     request_dir = prepared.run_path.parent
     stage_dir = request_dir / ".klt" / "fsm-encoding" / prepared.run_path.stem
     shutil.rmtree(stage_dir, ignore_errors=True)
+    pdk_root = stage_dir / "pdk"
+    stage_input(request_dir / liberty, pdk_root / "gate.lib", "gate liberty")
+    write_json(pdk_root / "klt-pdk.json", {
+        "schema_version": 1, "variant": SCRATCH_PDK, "assets": {},
+        "liberty": {library: {corner: "gate.lib"}},
+    })
     read = side_sources(prepared.request, request_dir, "gold")
     write_json(stage_dir / "synthesize.json", {**document, "sources": [str(p) for p in read]})
-    done = run_klt(klt, ["synthesize", str(stage_dir / "synthesize.json"), "--format", "json"], env)
+    done = run_klt(
+        klt,
+        ["synthesize", str(stage_dir / "synthesize.json"), "--pdk", SCRATCH_PDK,
+         "--pdk-root", str(pdk_root), "--format", "json"],
+        env,
+    )
     try:
-        run_id = json.loads(done.stdout)["run_id"]
-    except (ValueError, KeyError, TypeError):
-        run_id = None
+        response = json.loads(done.stdout)
+        run_id, engine_version = response["run_id"], response.get("engine_version")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        run_id = engine_version = None
     # klt writes `<top>_fsm.enc` in the run directory beside the request it
     # was given, and reports no path for a request outside a repository.
     fresh = stage_dir / ".klt" / "synthesize" / str(run_id) / f"{top}_fsm.enc"
@@ -758,6 +857,7 @@ def generate_fsm_encoding(
         "sha256": sha256_of(target),
         "synthesis_request": display(synthesis),
         "synthesis_request_sha256": sha256_of(synthesis),
+        "engine_version": engine_version,
     }, None
 
 
@@ -903,10 +1003,11 @@ def control_failure(block: dict, expect: str) -> str | None:
 
 
 def run_control(
-    klt: str, prepared: Prepared, env: dict, out_dir: Path, label: str,
+    klt: str, prepared: Prepared, env: dict, out_dir: Path, run_dir: Path,
     control: Control, mutation: Mutation,
 ) -> tuple[dict, str | None]:
-    """Run one control's mutant. Returns (summary block, failure or None)."""
+    """Run one control's mutant, keeping its evidence in `run_dir`.
+    Returns (summary block, failure or None)."""
     mutant_request_path, block = build_control(prepared, control.name, mutation)
     block["expect"] = control.expect
     envelope, exit_code, error = klt_equiv(klt, mutant_request_path, env)
@@ -914,23 +1015,24 @@ def run_control(
     if envelope is None:
         block["status"] = None
         return block, f"`klt equiv` gave no verdict (exit {exit_code}): {error}"
-    prefix = f"{label}-{control.name}"
-    envelope_path = out_dir / f"{prefix}-envelope.json"
+    envelope_path = run_dir / "envelope.json"
     write_json(envelope_path, envelope)
     block.update(describe(envelope))
-    block["envelope"] = envelope_path.name
-    block["logs"] = keep_logs(envelope, out_dir, prefix)
+    block["envelope"] = envelope_path.relative_to(out_dir).as_posix()
+    block["logs"] = keep_logs(envelope, out_dir, run_dir)
     return block, control_failure(block, control.expect)
 
 
 def run_request(
-    klt: str, prepared: Prepared, env: dict, out_dir: Path, control: tuple[str, str] | None
+    klt: str, prepared: Prepared, env: dict, out_dir: Path, label: str,
+    control: tuple[str, str] | None,
 ) -> tuple[dict, list[str]]:
     """Run one request and, given the default control's cell pair, its
-    controls: the ones its checks name, else the cell swap.
+    controls: the ones its checks name, else the cell swap. The evidence goes
+    to `out_dir/label/`, each control's to its own directory there.
     Returns (summary, failures)."""
     request_path = prepared.run_path
-    label = prepared.source.stem.removeprefix("request-")
+    run_dir = out_dir / label
     run: dict = {
         "request": display(prepared.source),
         "request_sha256": sha256_of(prepared.source),
@@ -944,10 +1046,10 @@ def run_request(
             run["status"] = None
             return run, [f"{failure}; without the map there is nothing to prove"]
         # The map this run proved with, kept beside its envelope.
-        kept = out_dir / f"{label}-{generated['path']}"
+        kept = run_dir / generated["path"]
         kept.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(request_path.parent / generated["path"], kept)
-        run["fsm_encoding"] = {**generated, "kept": kept.name}
+        run["fsm_encoding"] = {**generated, "kept": kept.relative_to(out_dir).as_posix()}
 
     envelope, exit_code, error = klt_equiv(klt, request_path, env)
     run["exit_code"] = exit_code
@@ -960,12 +1062,17 @@ def run_request(
                 f"are {display(prepared.source)}'s sources)"
             )
         return run, [f"`klt equiv` gave no verdict (exit {exit_code}): {error}{staged}"]
-    envelope_path = out_dir / f"{label}-envelope.json"
+    envelope_path = run_dir / "envelope.json"
     write_json(envelope_path, envelope)
     run.update(describe(envelope))
-    run["envelope"] = envelope_path.name
-    run["logs"] = keep_logs(envelope, out_dir, label)
+    run["envelope"] = envelope_path.relative_to(out_dir).as_posix()
+    run["logs"] = keep_logs(envelope, out_dir, run_dir)
     run["yosys_binary"] = envelope.get("yosys_binary")
+    if mapped and run["fsm_encoding"]["engine_version"] != run["engine_version"]:
+        failures.append(
+            f"the FSM map was generated by Yosys {run['fsm_encoding']['engine_version']} and "
+            f"proved with Yosys {run['engine_version']}; one build must do both"
+        )
     if envelope["status"] != "equivalent":
         failures.append(
             f"status is {envelope['status']!r}, not 'equivalent' "
@@ -997,7 +1104,9 @@ def run_request(
             try:
                 locate = locate_edit if named else locate_cell_swap
                 mutation = locate(prepared, item)
-                block, failure = run_control(klt, prepared, env, out_dir, label, item, mutation)
+                block, failure = run_control(
+                    klt, prepared, env, out_dir, run_dir / "controls" / item.name, item, mutation
+                )
             except EquivRunError as exc:
                 block, failure = {"name": item.name, "status": None}, str(exc)
             run["negative_controls"].append(block)
@@ -1124,7 +1233,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--mutate-cells needs two different cells")
 
     try:
-        requests = [p.resolve() for p in args.request or sorted(HERE.glob("request-*.json"))]
+        requests = list(dict.fromkeys(
+            p.resolve() for p in args.request or sorted(HERE.glob("request-*.json"))
+        ))
         if not requests:
             raise EquivRunError(f"no request-*.json found in {display(HERE)}")
         klt = resolve_klt(preferred=Path(REPO_ROOT) / ".venv" / "bin" / "klt")
@@ -1137,12 +1248,14 @@ def main(argv: list[str] | None = None) -> int:
         # klt elaborates a `--check` of a run with an FSM map in the temp
         # directory, and the WASI Yosys cannot read the host's: without this,
         # klt 0.10.15 reports an unchanged envelope as `drifted`.
-        temp_dir = (work_dir if work_dir is not None else HERE / ".klt") / "tmp"
+        scratch = work_dir if work_dir is not None else HERE / ".klt"
+        temp_dir = scratch / "tmp"
         try:
             temp_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise EquivRunError(f"cannot create klt's temp directory: {exc}") from None
         env["TMPDIR"] = str(temp_dir)
+        bind_yosys(env, scratch / "bin")
         version = run_klt(klt, ["--version"], env)
         klt_version = version.stdout.strip().removeprefix("klt ").strip()
         loaded = {path: load_request(path) for path in requests}
@@ -1174,10 +1287,10 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = args.out.resolve()
     runs: list[dict] = []
     failed = False
-    for item in prepared:
+    for item, label in zip(prepared, output_labels(requests)):
         try:
             run, failures = run_request(
-                klt, item, env, out_dir, mutate_cells if args.negative_control else None
+                klt, item, env, out_dir, label, mutate_cells if args.negative_control else None
             )
         except EquivRunError as exc:
             print(f"FATAL: {exc}", file=sys.stderr)

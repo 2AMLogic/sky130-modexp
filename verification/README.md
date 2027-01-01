@@ -621,13 +621,18 @@ sequence the mapped registers, `done` and `result` among them, stay equal.
 - **The map is generated on every run.** `fsm_encoding_from` names the
   synthesis request the map comes from, `flow/synthesize-modexp.json`, which
   must synthesize the request's gold side. The runner runs `klt synthesize`
-  on a scratch copy of it, reading the same RTL file the proof reads, and
-  copies the `modexp_fsm.enc` klt writes to beside the request. No map is
+  on a scratch copy of it, reading the same RTL file and the same liberty
+  the proof reads (not a PDK looked up by `$PDK`), and copies the `modexp_fsm.enc` klt writes to beside the request. No map is
   committed, so an RTL edit that moves an FSM state cannot leave a stale one
   behind, and a map already beside the request is replaced, not read. The
   runner refuses a request whose map is not a bare `synth-<name>.enc`, or
   that has no `fsm_encoding_from`. The summary carries the map's sha256, and
   a copy is kept beside the envelope.
+- **One Yosys does all of it.** `klt equiv` takes `$KLT_YOSYS_BINARY` over
+  the `yosys` on `$PATH`; `klt synthesize` only looks on `$PATH`. The runner
+  binds both to the one `klt equiv` would take, which is the one
+  `--require-pins` checks, and fails the run if klt reports different Yosys
+  versions for the map and the proof.
 - **The reset check covers every pair.** The run fails unless
   `reset_check.status` is `proven` and klt's reset log imports one distinct
   assert per paired signal that is not an input port: 13 for the `synth`
@@ -752,14 +757,17 @@ beside `request-mine.json`:
 `fsm_encoding_from` is a `klt synthesize` request, relative to the checks
 file, whose `sources` and `hdl_toplevel` are the request's gold side; the
 runner generates the map from it. It rewrites only that request's `sources`,
-so any other path in it must be absolute. Each control's `find` must occur exactly once in the input it
+so any other path in it must be absolute. The library and corner it names are
+read from the liberty the request's gate side names, never from an installed
+PDK, so that side needs a `liberty` or `liberty_fallback`. Each control's `find` must occur exactly once in the input it
 edits, and `expect` is optional. The committed `gate-*` controls name
 instances of `layout/modexp.v` and sky130 cells, so another netlist needs
 its own. A control that cannot be built fails the run.
 
 Caller-supplied files are copied to where the WASI Yosys can read them, so
 they may live outside the repository; the summary names the originals with
-the hashes of the bytes read. With a liberty by path the summary reports no
+the hashes of the bytes read. Requests in separate directories may share a
+name: each then writes to its own directory under `--out`. With a liberty by path the summary reports no
 PDK for it and the PDK pin unmet, so `--require-pins` fails: such a run is
 an experiment, not evidence for the records below.
 
