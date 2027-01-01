@@ -83,27 +83,9 @@ need a concrete schema to be checkable rather than aspirational:
 - `_exec_stub.py` — the executable-stub writer the offline self-tests share
   (issue #885): one place that writes a stub `klt` / `iverilog` and sets
   its owner execute bit. Its module docstring describes it.
-- `_check.py` — the `check()` helper and `failures` list the offline
-  self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
-  line and records a failing check's label, where each suite once carried
-  its own copy. `summarize_checks()` prints the stock final summary and
-  returns the exit status for the suites whose footer is exactly that one
-  (issue #1429); the others keep their own.
-  `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
-  runs; `test_interface_check.py` keeps a private copy, and the module
-  docstring says why. It also holds
-  `capture_main()`, the in-process CLI capture that `test_run_equiv.py`
-  and `test_gate_level_klt_resolution.py` share (issues #910, #1190),
-  `vendor_nested_copies()`, the `verification/common/` directory the
-  nested-copy cases of `test_repo_utils.py`, `test_check_pins.py` and
-  `test_check_records.py` put their vendored copies in (issue #1940), and
-  `FIXTURE_ADD` and `FIXTURE_COMMIT`, the `git add` and `git commit` arguments
-  `test_check_artifact_manifests.py` and `test_cross_check_mint.py` build
-  their throwaway repositories with (`test_check_records.py` stages with
-  `FIXTURE_ADD` too): the first so a rule in the caller's Git excludes file
-  cannot keep a fixture file out of the index (issue #1938), the second so a
-  signing configuration without a working signer cannot fail a fixture commit
-  (issue #1967).
+- `_check.py` — what the offline self-tests share: the `check()` line and
+  `failures` list, the stock footer, in-process CLI capture and a few
+  fixture helpers. Each function's docstring states its contract.
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
