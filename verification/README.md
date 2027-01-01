@@ -118,7 +118,9 @@ need a concrete schema to be checkable rather than aspirational:
   override environments, checking that the summary's image and digest are the
   reference every `docker run` named; plus the whole `docker run` argv, the
   `openroad` symlink route, a query that is forwarded and a malformed
-  reference refused. Its module docstring lists the cases.
+  reference refused. It also checks that the wrapper refuses a PDK tree at
+  another revision than the pin when started through that symlink, as it
+  does when run directly (issue #1937). Its module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;

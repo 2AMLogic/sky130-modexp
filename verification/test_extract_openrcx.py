@@ -16,6 +16,8 @@ checkout -- one synthetic design, a synthetic PDK tree at the pin the scratch
 `setup-env.sh` declares -- against a stub `docker` that logs every argv it is
 given and writes a synthetic SPEF where the generated script says, and a stub
 `klt` that answers `pdk find`. No real Docker, PDK or OpenROAD is invoked.
+It also covers the wrapper's PDK revision check with the default pin file,
+by how the wrapper is started (issue #1937).
 The reference with no override is read from the wrapper itself, so a re-pin
 does not touch this file; the override values are hand-written.
 
@@ -38,7 +40,8 @@ Cases:
     and `klt` executables that are never called (this is also case 1's query
     with neither override set);
  4. the query and the version call through the `openroad` symlink
-    `scripts/setup-env.sh` installs, with an override;
+    `scripts/setup-env.sh` installs, with an override; the version call
+    prints no notice that the PDK revision check was skipped;
  5. `--print-image-reference` with another argument is forwarded to OpenROAD
     unchanged;
  6. a wrapper whose query answers with no `@`, with no image before it, no
@@ -57,7 +60,13 @@ Cases:
     first-occurrence order, which the `corners:` line, the `docker run`
     calls and the summary all follow;
 12. a missing rule file for the last selected corner -> exit 1 with `FATAL:`
-    naming it, no corner run, and case 11's artifacts unchanged.
+    naming it, no corner run, and case 11's artifacts unchanged;
+13. a PDK tree at another revision than the pin, with `OPENROAD_PIN_FILE`
+    unset: the wrapper run directly, through the setup symlink, through that
+    symlink with a `readlink` that takes no options, and by a relative path
+    to an absolute link to that symlink -> each exit 1 with the mismatch
+    against the scratch `setup-env.sh` pin and no `docker run`; a copy of
+    the wrapper with no `setup-env.sh` beside it -> the notice, then Docker.
 
 Usage: python3 verification/test_extract_openrcx.py
 Exit codes: 0 all cases behave as specified, 1 at least one did not.
@@ -154,6 +163,17 @@ import os, sys
 with open(os.environ["STUB_TRIPWIRE_LOG"], "a", encoding="utf-8") as log:
     log.write(sys.argv[0] + " " + " ".join(sys.argv[1:]) + "\n")
 sys.exit("tripwire: this executable must not be called")
+'''
+
+# A `readlink` that takes one operand and no options, as on a macOS release
+# without `readlink -f`: the wrapper must follow its links without one.
+STUB_READLINK = r'''#!/usr/bin/env python3
+import os, sys
+
+argv = sys.argv[1:]
+if len(argv) != 1 or argv[0].startswith("-"):
+    sys.exit(f"stub readlink: illegal option or operand count {argv}")
+print(os.readlink(argv[0]))
 '''
 
 # Answers the standalone query with whatever $STUB_IMAGE_REF holds, so the
@@ -418,10 +438,11 @@ def main() -> int:
         rc, out, err = run(["openroad", "-version"], environment)
         transcript = read_stub_calls(docker_log, missing_ok=True)
         lines = out.splitlines()
-        check("symlink: the version call reaches Docker with the default reference",
+        check("symlink: the version call reaches Docker with the default reference, the PDK check not skipped",
               rc == 0 and bool(lines) and lines[-1] == VERSION
-              and docker_runs(transcript) == [(default_ref, ["-version"])],
-              json.dumps(transcript))
+              and docker_runs(transcript) == [(default_ref, ["-version"])]
+              and "NOTICE" not in err,
+              f"{json.dumps(transcript)} stderr={err[-300:]}")
 
         # 5. The query is recognised alone only.
         rc, out, err = run([str(wrapper), "--print-image-reference", "-version"], env([stubs]))
@@ -457,6 +478,42 @@ def main() -> int:
                   rc == expected_rc and refs == ([] if expected_rc else [default_ref])
                   and ("PDK revision mismatch" in err) == bool(expected_rc),
                   f"rc={rc} refs={refs} stderr={err[-300:]}")
+
+        # 13. The default pin file is the one beside the wrapper's own file,
+        # however the wrapper was started (issue #1937). The PDK tree here is
+        # at another revision than the scratch setup-env.sh pin. Run before
+        # case 6, which replaces the wrapper.
+        off_pin = root / "pdk-off-pin"
+        (off_pin / "sky130A").mkdir(parents=True)
+        (off_pin / "sky130A" / "SOURCES").write_text(f"open_pdks {'0' * len(PIN_REV)}\n", encoding="utf-8")
+        off_pin_env = {"PDK_ROOT": str(off_pin), "STUB_PDK_ROOT": str(off_pin)}
+        plain_readlink = root / "plain-readlink"
+        write_executable(plain_readlink / "readlink", STUB_READLINK)
+        # An absolute link to the setup symlink, whose own target is relative.
+        (root / "hop").mkdir()
+        os.symlink(symlink, root / "hop" / "openroad")
+        for label, command, path, cwd in (
+                ("run directly", [str(wrapper), "-version"], [stubs], "/"),
+                ("through the setup symlink", ["openroad", "-version"], [stubs, symlink.parent], "/"),
+                ("through the setup symlink, readlink taking no options", ["openroad", "-version"],
+                 [plain_readlink, stubs, symlink.parent], "/"),
+                ("by a relative path to a link to the setup symlink", ["hop/openroad", "-version"],
+                 [stubs], str(root))):
+            rc, _, err = run(command, env(path, **off_pin_env), cwd=cwd)
+            calls = docker_runs(read_stub_calls(docker_log, missing_ok=True))
+            check(f"off-pin PDK, {label}: exit 1 with the mismatch against the setup-env.sh pin, no docker run",
+                  rc == 1 and "FATAL: PDK revision mismatch" in err
+                  and f"is not open_pdks {PIN_REV} " in err and "NOTICE" not in err and not calls,
+                  f"rc={rc} calls={calls} stderr={err[-300:]}")
+        vendored = root / "vendored" / WRAPPER.name
+        vendored.parent.mkdir()
+        shutil.copy(wrapper, vendored)
+        rc, _, err = run([str(vendored), "-version"], env([stubs], **off_pin_env))
+        calls = docker_runs(read_stub_calls(docker_log, missing_ok=True))
+        check("off-pin PDK, a copy with no setup-env.sh beside it: the check is skipped with a NOTICE, Docker runs",
+              rc == 0 and "NOTICE: no PDK pin file" in err and "PDK revision mismatch" not in err
+              and calls == [(default_ref, ["-version"])],
+              f"rc={rc} calls={calls} stderr={err[-300:]}")
 
         # 11. A repeated corner keeps its first position. Run before case 6,
         # which replaces the wrapper.
