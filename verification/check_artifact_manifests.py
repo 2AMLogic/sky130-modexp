@@ -9,16 +9,19 @@ Checks, per manifest:
   - no storage location leaks: no `s3://`, `arn:aws:` or `http(s)://` string
     anywhere in the file (the broker URL must never be committed);
   - no entry's bytes are *newly* committed: a tracked file whose sha256
-    equals an entry's `sha256` fails the check when that file was added or
-    modified relative to the merge-base with `--base-ref`.
+    equals an entry's `sha256` fails the check when that file was added,
+    modified or changed in type relative to the merge-base with `--base-ref`.
 
 Why the collision check is scoped to the diff, not to every tracked file
 -----------------------------------------------------------------------
 The rule exists to stop a *new* run's raw bytes being committed beside the
 manifest that is supposed to replace them. Scoping it to the merge-base diff
-keeps exactly that: anything this branch adds or modifies is still checked,
-and a copy or rename of legacy bytes to a new path still fails (the diff is
-taken with `--no-renames`, so the new path counts as an addition).
+keeps exactly that: anything this branch adds, modifies or changes in type
+(a symlink replaced by a regular file) is still checked, and a copy or
+rename of legacy bytes to a new path still fails (the diff is taken with
+`--no-renames`, so the new path counts as an addition). Only deletions are
+left out: a deleted path is no longer committed, and a tool may since have
+recreated it untracked on disk.
 
 What it deliberately stops catching is evidence that already existed,
 unchanged, at the merge-base. `verification/records/*/artifacts/` holds
@@ -121,10 +124,15 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
 def candidate_paths(root: Path, base_ref: str) -> list[str]:
     """Repo-relative tracked paths the collision check should consider.
 
-    Normally the files this branch added or modified since its merge-base
-    with `base_ref` -- see the module docstring for why the check is scoped
-    that way. Renames are disabled so a legacy blob copied or moved to a new
-    path is reported as an addition and still checked.
+    Normally every path this branch changed since its merge-base with
+    `base_ref` except deletions -- see the module docstring for why the check
+    is scoped that way. A type change counts (issue #1893): a symlink replaced
+    by a regular file is reported by `git diff` as `T`, which an added /
+    modified filter hid. A deletion is excluded because the path is no longer
+    committed, even if a tool has recreated it untracked on disk. Renames are
+    disabled so a legacy blob copied or moved to a new path is reported as an
+    addition and still checked. Which listed paths can hold evidence -- a
+    regular file, not a symlink -- is left to the caller's `lstat`.
 
     Falls back to *every* tracked file (the strict, pre-scoping behavior)
     when the merge-base or the diff cannot be computed -- an unresolvable
@@ -138,7 +146,7 @@ def candidate_paths(root: Path, base_ref: str) -> list[str]:
     else:
         base = merge_base.stdout.decode("utf-8", "replace").strip()
         diff = _git(
-            root, "diff", "--name-only", "--no-renames", "-z", "--diff-filter=AM", base
+            root, "diff", "--name-only", "--no-renames", "-z", "--diff-filter=d", base
         )
         if diff.returncode == 0:
             return _split_z(diff.stdout)
@@ -159,7 +167,7 @@ def _split_z(raw: bytes) -> list[str]:
 def committed_blob_collisions(
     root: Path, shas: set[str], sizes: set[int], base_ref: str
 ) -> list[str]:
-    """Added/modified tracked files whose sha256 matches a manifest entry.
+    """Changed (not deleted) tracked files whose sha256 matches a manifest entry.
 
     `shas` and `sizes` are the accepted entries' digests and sizes, checked
     independently: a file is hashed when its size is in `sizes` and reported

@@ -24,7 +24,10 @@ modified to match after the base does. A newly added file is covered by
 the base commit, so this also rejects a copy of legacy bytes to a new path. Its
 fallback run shows that an unresolvable base ref checks every tracked file,
 including a blob unchanged since the base. The fallback run also leaves the
-added file unmerged in the index: each path is still reported once.
+added file unmerged in the index: each path is still reported once. The same
+case replaces a symlink of the base with a matching regular file (issue #1893:
+a type change, which an added / modified filter hid) and recreates a deleted
+path untracked: the replacement is reported, the recreated file is not.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -144,27 +147,38 @@ def run_base_case(
 
 
 def run_symlink_case(label: str, *, base_ref: str) -> None:
-    """A tracked symlink to matching but untracked bytes, beside two tracked
-    regular matches, one unchanged since the base and a copy of its bytes added
-    after it. A `HEAD^` base reports only the added copy; any other ref must
-    fall back and report both regular files. The symlink is never reported.
+    """A tracked symlink to matching but untracked bytes, beside three tracked
+    regular matches: one unchanged since the base, a copy of its bytes added
+    after it, and a symlink of the base replaced by a regular file (issue
+    #1893: `git diff` reports that as a type change, `T`, which an added /
+    modified filter left out). A path deleted after the base is recreated
+    untracked. A `HEAD^` base reports the added copy and the replacement; any
+    other ref must fall back and also report the unchanged file. The symlink
+    and the recreated file are never reported.
 
     For the fallback run the added copy is also unmerged, in the index once per
     stage (1, 2, 3); it must still be reported once, in Git's order."""
     scoped = base_ref == "HEAD^"
     added = "a added.jsonl"
+    replaced = "replaced.jsonl"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
         subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
         (root / "legacy.jsonl").write_bytes(BLOB)
+        (root / "gone.jsonl").write_bytes(BLOB)
+        (root / replaced).symlink_to("untracked.jsonl")
         commit_all(git, "base")
 
         write_manifest(root, json.dumps(GOOD))
         (root / added).write_bytes(BLOB)
         (root / "link.jsonl").symlink_to("untracked.jsonl")
+        (root / replaced).unlink()
+        (root / replaced).write_bytes(BLOB)
+        (root / "gone.jsonl").unlink()
         commit_all(git, "branch work")
         (root / "untracked.jsonl").write_bytes(BLOB)
+        (root / "gone.jsonl").write_bytes(BLOB)
         if not scoped:
             oid = subprocess.run(
                 git + ["rev-parse", f"HEAD:{added}"],
@@ -176,7 +190,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
 
         proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
-    names = [added] if scoped else [added, "legacy.jsonl"]
+    names = [added, replaced] if scoped else [added, "legacy.jsonl", replaced]
     want = [f"FAIL {name} is committed but its bytes belong in the artifact store" for name in names]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
     ok = proc.returncode == 1 and hits == want and fell_back != scoped

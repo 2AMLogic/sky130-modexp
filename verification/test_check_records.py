@@ -10,11 +10,12 @@ linter, so each violation class the convention names in
 Method: build a throwaway git repo in a temp dir, copy the *real*
 `check_records.py` into its `verification/` directory (the linter resolves
 its repo root from `__file__`, so the copy lints the fixture repo), and run
-it as a subprocess exactly the way `npm run lint` and CI do. Nothing is
-monkeypatched, so this exercises the shipped entry point rather than a
-stand-in. That repo is built once and every case and every check below gets
-a private copy of it (`.git` included), since each starts from the same
-seed commit and base ref.
+it as a subprocess exactly the way `npm run lint` and CI do -- minus the
+caller's `$REPO_ROOT`, which would override that lookup and aim the copy at
+the caller's checkout. Nothing is monkeypatched, so this exercises the
+shipped entry point rather than a stand-in. That repo is built once and
+every case and every check below gets a private copy of it (`.git`
+included), since each starts from the same seed commit and base ref.
 
 Two checks look inside that black box: to prove each record is read, its
 metadata parsed and -- whenever it is a JSON object -- its `supersedes`
@@ -25,6 +26,8 @@ and runs the shipped `main()` with the flags CI uses. A second driver wraps
 the content hash the same way: an input several live records cite is hashed
 once per invocation, every record is still compared against its own recorded
 hash, and a later `main()` call in the same process hashes the file again.
+A third deletes an input as soon as it has been hashed: the digest is reused,
+but the next record citing that file still finds it gone.
 
 Merge-queue cases (issue #390): a `merge_group` event supplies the
 append-only base as an explicit full sha
@@ -43,6 +46,7 @@ Exit codes: 0 all cases behave as specified, 1 at least one did not.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -51,6 +55,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -71,7 +76,11 @@ SEED_RECORD_EDITED = (
     "append-only violation: `M` on "
     "verification/records/demo/records/20260101-000000-abc1234.md relative to"
 )
-MALFORMED_INPUT = "record-meta.provenance.inputs entries need `path` and `content_hash`"
+MALFORMED_INPUT = (
+    "record-meta.provenance.inputs entries must be objects "
+    "with non-empty `path` and `content_hash` strings"
+)
+MALFORMED_INPUTS = "record-meta.provenance.inputs must be a non-empty list"
 
 
 def _sha256_text(text: str) -> str:
@@ -133,13 +142,20 @@ def run_linter(
     cwd: Path,
     base_ref: str = BASE_REF,
     script: Path | None = None,
-    env: dict[str, str] | None = None,
+    root: Path | None = None,
 ) -> tuple[int, str]:
     """Run the linter from `cwd` with the flags CI uses; returns its exit code
     and combined output. The linter is the copy in the fixture repo at `cwd`
     unless `script` names another one (a nested copy, or a driver placed
-    beside it). `env`, if given, replaces the inherited environment. Either
-    way stdout takes only ASCII, so a report that is not ASCII raises."""
+    beside it). The child never inherits the caller's `$REPO_ROOT`: that
+    beats the git lookup, so it would point the copy -- and a driver's edits
+    -- at the caller's checkout instead of the fixture. `root`, if given, is
+    exported as the child's `$REPO_ROOT` instead. Either way stdout takes
+    only ASCII, so a report that is not ASCII raises."""
+    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    env["PYTHONIOENCODING"] = "ascii"
+    if root is not None:
+        env["REPO_ROOT"] = str(root)
     result = subprocess.run(
         [
             sys.executable,
@@ -151,7 +167,7 @@ def run_linter(
         cwd=cwd,
         capture_output=True,
         text=True,
-        env={**(os.environ if env is None else env), "PYTHONIOENCODING": "ascii"},
+        env=env,
     )
     return result.returncode, result.stdout + result.stderr
 
@@ -176,6 +192,13 @@ def stale_diagnostic(
         f"{where}: provenance hash for `rtl/dut.v` is stale -- "
         f"recorded {_sha256_text(recorded)}, current {_sha256_text(current)}"
     )
+
+
+# What the linter says of an input with a directory at its path. The reason
+# is the platform's own text for that failed read.
+DIRECTORY_UNREADABLE = (
+    f"cannot be read from the working tree ({os.strerror(errno.EISDIR)})"
+)
 
 
 # --- cases -----------------------------------------------------------------
@@ -257,15 +280,18 @@ def case_committed_edit_nulls_provenance(repo: Path) -> None:
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
 
-def case_committed_edit_adds_null_input_beside_stale(repo: Path) -> None:
-    """A null entry in `provenance.inputs` costs that entry its digest
-    comparison and nothing else: the complete input beside it still goes
-    stale, and the run still reaches the next record and the append-only
-    diff (issue #1830)."""
+def case_committed_edit_adds_null_and_directory_inputs_beside_stale(repo: Path) -> None:
+    """An input the linter cannot compare costs that input its digest
+    comparison and nothing else. A null entry is a schema finding (issue
+    #1830); an entry that is complete, but whose path is a directory, is a
+    read failure and a finding of its own (issue #1898). The complete input
+    after both still goes stale, and the run still reaches the next record
+    and the append-only diff."""
     (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    directory = {"path": "rtl", "content_hash": _sha256_text(DUMMY_RTL)}
     _edit_committed_record(
-        repo, _rewrite_meta(_malformed_input_first(None)),
-        "fixture: edit a null entry into a record's inputs",
+        repo, _rewrite_meta(_inputs_first(None, directory)),
+        "fixture: edit a null entry and a directory into a record's inputs",
     )
     _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
 
@@ -299,6 +325,67 @@ def case_stale_digest_follows_schema_findings(repo: Path) -> None:
     )
 
 
+def case_empty_input_hash_fails(repo: Path) -> None:
+    """An input whose `content_hash` is empty pins nothing, so it is a
+    schema finding -- not an input quietly excused from the freshness check
+    (issue #1890). The run reaches the append-only diff, which is clean."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with an empty input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "")),
+    )
+
+
+def case_blank_input_hash_fails(repo: Path) -> None:
+    """Whitespace is an empty value here, as it is for a `supersedes` id."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with a blank input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "  ")),
+    )
+
+
+def case_non_list_inputs_fail(repo: Path) -> None:
+    """A `provenance.inputs` that is not a list is one schema finding, in
+    place of the crash a loop over it would raise (issue #1890)."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record whose inputs are a number",
+        corrupt=_rewrite_meta(_replace_inputs(1)),
+    )
+
+
+def case_list_valued_input_path_beside_stale(repo: Path) -> None:
+    """A list-valued `path` is a malformed entry like any other: it earns the
+    entry finding in place of the crash the digest lookup would raise, the
+    complete input beside it still goes stale, and the run still reaches the
+    next record and the append-only diff (issue #1890)."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _edit_committed_record(
+        repo,
+        _rewrite_meta(
+            _malformed_input_first(
+                {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
+            )
+        ),
+        "fixture: edit a list-valued path into a record's inputs",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+
+
+def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
+    """The value check is part of the schema, so frozen history keeps it: a
+    superseded record with an empty hash beside an input that has since
+    changed reports the entry and no stale digest."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _write_record(
+        repo, LATER_RECORD, None,
+        corrupt=_rewrite_meta(_malformed_input_first({"path": "rtl/dut.v", "content_hash": ""})),
+    )
+    _add_record(
+        repo, "20260123-000000-abc1234",
+        ["20260101-000000-abc1234", LATER_RECORD],
+        "fixture: supersede a record with an empty input hash", rtl=V2_RTL,
+    )
+
+
 def case_deleted_existing_record(repo: Path) -> None:
     _git(
         repo,
@@ -327,6 +414,25 @@ def case_missing_input_reported_per_record(repo: Path) -> None:
         repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
     )
     (repo / "rtl" / "dut.v").unlink()
+
+
+def case_unreadable_input_reported_per_record(repo: Path) -> None:
+    """A directory where a cited file was is reported the same way: by
+    every live record citing it, each under its own record path, and the
+    run goes on to the append-only diff (issue #1898)."""
+    case_missing_input_reported_per_record(repo)
+    (repo / "rtl" / "dut.v").mkdir()
+
+
+def case_input_path_no_file_can_have(repo: Path) -> None:
+    """A path holding a NUL names no file, and opening it raises
+    `ValueError` rather than `OSError`. It is one more input that cannot be
+    read: a finding, beside a complete input that is still compared."""
+    entry = {"path": "rtl/\0dut.v", "content_hash": _sha256_text(DUMMY_RTL)}
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: input path holding a NUL",
+        rtl=V2_RTL, corrupt=_rewrite_meta(_inputs_first(entry)),
+    )
 
 
 def case_bad_record_id_grammar(repo: Path) -> None:
@@ -561,12 +667,42 @@ def _null_provenance(meta: dict) -> None:
     meta["provenance"] = None
 
 
+def _inputs_first(*entries):
+    """Put `entries`, in order, ahead of the record's own complete input.
+    An entry here may be complete itself -- an object with a path and a
+    well-formed digest -- and still be one the linter cannot read."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][:0] = entries
+
+    return rewrite
+
+
 def _malformed_input_first(entry):
     """Put `entry` -- something that is not a complete input -- ahead of the
     record's own complete input, which stays in the list beside it."""
 
     def rewrite(meta: dict) -> None:
         meta["provenance"]["inputs"].insert(0, entry)
+
+    return rewrite
+
+
+def _set_first_input(key: str, value):
+    """Set `key` of the record's own input to `value`, leaving the entry an
+    object that has both keys -- only the value is malformed."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][0][key] = value
+
+    return rewrite
+
+
+def _replace_inputs(value):
+    """Replace the whole `provenance.inputs` container with `value`."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"] = value
 
     return rewrite
 
@@ -913,15 +1049,18 @@ CASES = [
         ),
     ),
     (
-        "a null input beside a stale one reports both, the next record and the edit",
-        case_committed_edit_adds_null_input_beside_stale,
+        "a null input and a directory beside a stale one report all three, "
+        "the next record and the edit",
+        case_committed_edit_adds_null_and_directory_inputs_beside_stale,
         1,
         (
             f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            f"20260101-000000-abc1234.md: input `rtl` {DIRECTORY_UNREADABLE}",
             stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
             LATER_RECORD_OK,
             SEED_RECORD_EDITED,
-            "FAIL: 3 record-lint error(s)",
+            # the null entry, the directory, the stale digest and the edit
+            "FAIL: 4 record-lint error(s)",
         ),
     ),
     (
@@ -948,6 +1087,61 @@ CASES = [
             + " (source changed since this record; mint a new record)\n"
             "\n== append-only check ==",
             "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with an empty content_hash is a schema finding, not skipped",
+        case_empty_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: it was not compared, nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with a whitespace-only content_hash is a schema finding",
+        case_blank_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "provenance.inputs that is not a list is one schema finding, not a crash",
+        case_non_list_inputs_fail,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUTS}",
+            "OK: no append-only violations",
+            # the one error is the container: it has no entries to report
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "a list-valued input path beside a stale one reports both, the next record and the edit",
+        case_list_valued_input_path_beside_stale,
+        1,
+        (
+            f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "a superseded record's empty input hash is reported, its stale sibling exempt",
+        case_superseded_record_keeps_input_value_check,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: nothing went stale
+            "FAIL: 1 record-lint error(s)",
         ),
     ),
     (
@@ -999,6 +1193,29 @@ CASES = [
         (
             "20260101-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
             "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        ),
+    ),
+    (
+        "a directory at a cited input's path is reported by each record citing it",
+        case_unreadable_input_reported_per_record,
+        1,
+        (
+            f"20260101-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            f"20260120-000000-abc1234.md: input `rtl/dut.v` {DIRECTORY_UNREADABLE}",
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input path no file can have is reported, its stale sibling too",
+        case_input_path_no_file_can_have,
+        1,
+        (
+            # the reason after it is the interpreter's own wording
+            f"{LATER_RECORD}.md: input `rtl/\\x00dut.v` cannot be read from the working tree (",
+            stale_diagnostic(LATER_RECORD, V2_RTL, DUMMY_RTL),
+            "OK: no append-only violations",
+            "FAIL: 2 record-lint error(s)",
         ),
     ),
     (
@@ -1206,26 +1423,26 @@ def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
     nested.mkdir()
     shutil.copyfile(LINTER, nested / "check_records.py")
     shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
-    env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    # A root with no records dir: linting it fails, so each probe below
+    # shows which root its child resolved.
+    empty = repo.parent / "empty"
+    empty.mkdir()
 
     # Run from outside the repo: git toplevel comes from the script's own
     # directory, not the caller's cwd, and the enclosing repo is linted.
-    rc, out = run_linter(repo.parent, script=nested / "check_records.py", env=env)
+    # The caller's own $REPO_ROOT names the empty root meanwhile, so a pass
+    # also shows `run_linter` kept an inherited root from the child.
+    with mock.patch.dict(os.environ, {"REPO_ROOT": str(empty)}):
+        rc, out = run_linter(repo.parent, script=nested / "check_records.py")
     if (
         rc != 0
         or "verification/records/demo/records/20260101-000000-abc1234.md" not in out
         or "PASS: all records valid" not in out
     ):
         problems.append(f"nested copy run from outside the repo failed (exit {rc}): {out.strip()}")
-    # $REPO_ROOT beats the git lookup: pointing it at a repo with no
-    # records dir must fail, proving the override is honoured.
-    empty = repo.parent / "empty"
-    empty.mkdir()
-    rc, out = run_linter(
-        repo,
-        script=nested / "check_records.py",
-        env={**env, "REPO_ROOT": str(empty)},
-    )
+    # $REPO_ROOT beats the git lookup: handing the child that root
+    # explicitly must fail, proving the override is honoured.
+    rc, out = run_linter(repo, script=nested / "check_records.py", root=empty)
     if rc == 0:
         problems.append("REPO_ROOT override was ignored (lint passed against an empty root)")
     return problems
@@ -1465,6 +1682,55 @@ def check_shared_input_hashed_once_per_run(repo: Path) -> list[str]:
     return problems
 
 
+UNLINK_AFTER_HASH_DRIVER = """\
+import sys
+
+import check_records as linter
+
+sha256_of = linter.sha256_of
+
+
+def sha256_of_then_unlink(path, *args, **kwargs):
+    digest = sha256_of(path, *args, **kwargs)
+    path.unlink()
+    return digest
+
+
+linter.sha256_of = sha256_of_then_unlink
+sys.exit(linter.main())
+"""
+
+
+def check_input_deleted_after_hashing_is_reported(repo: Path) -> list[str]:
+    """Sharing a digest does not share the verdict that the file is there.
+    Two live records cite the committed RTL and both recorded its hash.
+    `UNLINK_AFTER_HASH_DRIVER` deletes the file as soon as the first record
+    has hashed it: that record read the bytes it recorded and passes, while
+    the second, which reuses the digest, must still report the file gone
+    rather than pass on a digest alone (issue #1898)."""
+    _add_record(
+        repo, "20260120-000000-abc1234", None, "fixture: second record citing the RTL",
+    )
+    driver = repo / "verification" / "unlink_after_hash.py"
+    driver.write_text(UNLINK_AFTER_HASH_DRIVER, encoding="utf-8")
+    exit_code, output = run_linter(repo, script=driver)
+
+    problems = []
+    if exit_code != 1:
+        problems.append(f"exit {exit_code}, expected 1: {output.strip()}")
+    if (repo / "rtl" / "dut.v").exists():
+        problems.append("fixture did not delete rtl/dut.v: the driver never hashed it")
+    for substring in (
+        "OK:   verification/records/demo/records/20260101-000000-abc1234.md",
+        "20260120-000000-abc1234.md: input `rtl/dut.v` no longer exists in the working tree",
+        "OK: no append-only violations",
+        "FAIL: 1 record-lint error(s)",
+    ):
+        if substring not in output:
+            problems.append(f"output missing {substring!r}")
+    return problems
+
+
 SEARCH_COUNTING_DRIVER = """\
 import check_records as linter
 
@@ -1561,6 +1827,10 @@ EXTRA_CHECKS = [
     (
         "an input shared by several live records is hashed once per run",
         check_shared_input_hashed_once_per_run,
+    ),
+    (
+        "an input deleted after it was hashed is reported by the next record citing it",
+        check_input_deleted_after_hashing_is_reported,
     ),
 ]
 

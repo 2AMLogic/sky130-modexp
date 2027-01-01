@@ -116,14 +116,24 @@ def _log_call_to(log: Path) -> str:
     return f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
 
 
-def _build_seed(root: Path) -> None:
-    """The committed base checkout every case copies."""
-    git = ["git", "-C", str(root)]
+def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
+    """Create `root` as a new repository holding the stub design and no
+    commit. With `head_file`, a file named `HEAD` sits in its root: the one
+    case in which plain `git rev-parse HEAD` exits 0 there, printing `HEAD`
+    (issue #1895). `root` must not already exist."""
     subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
-    subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-    subprocess.run(git + ["config", "user.name", "test"], check=True)
     (root / "rtl").mkdir()
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
+    if head_file:
+        (root / "HEAD").write_text("a file, not a revision\n")
+
+
+def _build_seed(root: Path) -> None:
+    """The committed base checkout every case copies."""
+    _init_unborn_repo(root)
+    git = ["git", "-C", str(root)]
+    subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
+    subprocess.run(git + ["config", "user.name", "test"], check=True)
     subprocess.run(git + ["add", "-A"], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
 
@@ -240,10 +250,13 @@ def _head_revision(root: Path) -> str:
     ).stdout.strip()
 
 
-def _meta(record: Path) -> dict:
+def _read_record(record: Path) -> tuple[dict, str]:
+    """One read of a minted record: its `record-meta` JSON and the text that
+    JSON was cut from, so a check of the metadata and a check of the prose
+    describe the same file contents. Every call reads the file afresh."""
     text = record.read_text(encoding="utf-8")
     block = text.split("<!-- record-meta", 1)[1].split("-->", 1)[0]
-    return json.loads(block)
+    return json.loads(block), text
 
 
 def _bullet(text: str, name: str) -> str:
@@ -293,8 +306,7 @@ def test_mint_with_supersedes() -> None:
         record = _mint(
             root, klt, summaries, now=_tick(0), author="test-author (issue #315)"
         )
-        meta = _meta(record)
-        text = record.read_text(encoding="utf-8")
+        meta, text = _read_record(record)
         check("plain mint: supersedes is null in metadata", meta["supersedes"] is None,
               repr(meta["supersedes"]))
         check("plain mint: Supersedes bullet is 'none'", "- **Supersedes**: none" in text)
@@ -323,8 +335,7 @@ def test_mint_with_supersedes() -> None:
             root, klt, summaries, now=_tick(1), author="other (issue #315)",
             supersedes=prior_id,
         )
-        meta2 = _meta(superseding)
-        text2 = superseding.read_text(encoding="utf-8")
+        meta2, text2 = _read_record(superseding)
         check("superseding mint: metadata carries the id",
               meta2["supersedes"] == prior_id, repr(meta2["supersedes"]))
         check("superseding mint: Supersedes bullet carries the id",
@@ -340,13 +351,12 @@ def test_mint_with_supersedes() -> None:
             root, klt, summaries, now=_tick(2), author="third (issue #336)",
             supersedes=[prior_id, id2],
         )
-        meta3 = _meta(multi)
-        text3 = multi.read_text(encoding="utf-8")
+        meta3, text3 = _read_record(multi)
         check("multi-supersede mint: metadata carries a list",
               meta3["supersedes"] == [prior_id, id2], repr(meta3["supersedes"]))
         check("multi-supersede mint: bullet lists both ids",
               f"- **Supersedes**: {prior_id}, {id2}" in text3)
-        single = _meta(_mint(
+        single, _ = _read_record(_mint(
             root, klt, summaries, now=_tick(3), author="fourth (issue #336)",
             supersedes=[prior_id],
         ))
@@ -450,7 +460,8 @@ def test_mint_refuses_taken_record_id() -> None:
                       supersedes=first_id)
         check("later-second retry: mints its own record",
               retry.stem == f"20260102-030406-{sha}" and retry != first, retry.stem)
-        retry_supersedes = _meta(retry)["supersedes"]
+        retry_meta, _ = _read_record(retry)
+        retry_supersedes = retry_meta["supersedes"]
         check("later-second retry: supersedes the first",
               retry_supersedes == first_id, repr(retry_supersedes))
         check("later-second retry: both records exist, the first byte-identical",
@@ -571,8 +582,7 @@ def test_mint_cites_one_revision() -> None:
                 author="one-revision (issue #728)",
             )
 
-        meta = _meta(record)
-        text = record.read_text(encoding="utf-8")
+        meta, text = _read_record(record)
         cited = re.search(r"@ `([0-9a-f]+)`", _bullet(text, "Design provenance"))
         provenance = cited.group(1) if cited else ""
         check("one revision: HEAD advanced during the store",
@@ -586,6 +596,39 @@ def test_mint_cites_one_revision() -> None:
         check("one revision: the mint looked the revision up once",
               revision_lookup.call_count == 1,
               f"{revision_lookup.call_count} lookups")
+
+
+def test_mint_refuses_a_head_without_a_commit() -> None:
+    """`mint_record()` looks the revision up itself and refuses a `HEAD`
+    that names no commit (issue #1895). This calls it directly, so no
+    banner lookup is involved: the checkout has a commit, and `HEAD` is
+    pointed at a branch with none before the mint -- the state a mint
+    finds when `HEAD` moves there after the run has started. The lookup
+    used to answer `unknown` and the mint went on to upload under an id
+    ending in `-unknown`, which the record linter rejects. It must now
+    raise before it claims an id or asks `klt` for anything."""
+    with _store_checkout(LOGGING_STUB) as (root, klt):
+        summaries = _summaries(root)
+        subprocess.run(
+            ["git", "-C", str(root), "symbolic-ref", "HEAD", "refs/heads/unborn"],
+            check=True,
+        )
+        try:
+            _mint(root, klt, summaries, now=_tick(0),
+                  author="no-commit (issue #1895)")
+        except cross_check.RecordRevisionError as exc:
+            check("unborn HEAD at the mint: refused for its revision", True)
+            check("unborn HEAD at the mint: the error names HEAD and the checkout",
+                  "HEAD does not name a commit" in str(exc) and str(root) in str(exc),
+                  str(exc))
+        else:
+            check("unborn HEAD at the mint: refused for its revision", False,
+                  "the mint went ahead")
+        calls = _calls(klt.parent / "calls.log")
+        check("unborn HEAD at the mint: no klt call at all", not calls, repr(calls))
+        check("unborn HEAD at the mint: no staging directory, so no id was claimed",
+              not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+        _check_no_mint("unborn HEAD at the mint:", root)
 
 
 RECORD_LINTER = SCRIPT_DIR / "check_records.py"
@@ -655,7 +698,8 @@ def test_mint_pins_shared_dut_driver() -> None:
                 author="driver (issue #696)",
             )
 
-        inputs = _meta(record)["provenance"]["inputs"]
+        meta, text = _read_record(record)
+        inputs = meta["provenance"]["inputs"]
         recorded = {item["path"]: item["content_hash"] for item in inputs}
         check("DUT driver mint: the record's inputs name the shared DUT driver",
               DUT_DRIVER_REL in recorded, repr(sorted(recorded)))
@@ -674,7 +718,7 @@ def test_mint_pins_shared_dut_driver() -> None:
               len(recorded) == len(inputs),
               repr([item["path"] for item in inputs]))
         check("DUT driver mint: the record's Links name the helper",
-              f"`{DUT_DRIVER_REL}`" in record.read_text(encoding="utf-8"))
+              f"`{DUT_DRIVER_REL}`" in text)
 
         # Commit the evidence the way a mint PR does (record + manifest), then
         # lint against the pre-mint commit: the record is a pure addition.
@@ -822,8 +866,7 @@ def test_cli_mints_repeated_supersedes() -> None:
         check("exactly one new record file", len(minted) == 1,
               ", ".join(p.name for p in minted))
         if len(minted) == 1:
-            meta = _meta(minted[0])
-            text = minted[0].read_text(encoding="utf-8")
+            meta, text = _read_record(minted[0])
             check(
                 "minted meta supersedes is the two-id list",
                 meta["supersedes"] == [prior_a, prior_b],
@@ -1217,6 +1260,57 @@ def test_cli_reports_taken_record_id() -> None:
               "artifacts kept" not in proc.stdout, proc.stdout[-300:])
 
 
+def test_cli_mint_requires_a_head_commit() -> None:
+    """The real CLI in a repository with no commit (issue #1895). A mint
+    there used to exit 0 having uploaded a transcript and written a record
+    and manifest whose id ended in `-unknown`, or in `-HEAD` when a file of
+    that name sat in the root; the record linter rejects both ids. It must
+    now report `FATAL: no record minted` naming HEAD and exit 1 with nothing
+    asked of the artifact store, nothing staged and nothing written.
+
+    The same repository without `--mint-record` is the control: a run that
+    mints nothing needs no commit, so it still passes, and its banner says
+    `unknown` -- with a file named `HEAD` too, where it used to say `HEAD`."""
+    mint = ["--mint-record", "--author", "cli-test (issue #1895)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+        for label, slug, head_file in (
+            ("no commit", "unborn", False),
+            ("no commit, a file named HEAD", "unborn-head-file", True),
+        ):
+            control = tmp_p / f"{slug}-control"
+            _init_unborn_repo(control, head_file=head_file)
+            proc, _ = _launch_cli(control, [])
+            check(f"{label}: without --mint-record the run passes",
+                  proc.returncode == 0 and "RESULT: PASS" in proc.stdout,
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: without --mint-record the banner says `unknown`",
+                  "git revision: unknown\n" in proc.stdout, proc.stdout[:200])
+            _check_no_mint(f"{label}: without --mint-record", control)
+
+            root = tmp_p / f"{slug}-mint"
+            _init_unborn_repo(root, head_file=head_file)
+            proc, log = _launch_cli(root, mint)
+            calls = _calls(log)
+            check(f"{label}: the cross-check itself ran and passed",
+                  "RESULT: PASS" in proc.stdout
+                  and any(c.startswith("functional-verification") for c in calls),
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: the mint exits 1", proc.returncode == 1,
+                  f"rc={proc.returncode}")
+            check(f"{label}: FATAL names HEAD as the reason no record was minted",
+                  "FATAL: no record minted -- HEAD does not name a commit"
+                  in proc.stderr, proc.stderr[-400:])
+            check(f"{label}: no traceback", "Traceback" not in proc.stderr,
+                  proc.stderr[-400:])
+            artifact_calls = [c for c in calls if c.startswith("artifact ")]
+            check(f"{label}: no artifact call, not even the capability probe",
+                  not artifact_calls, repr(artifact_calls))
+            check(f"{label}: no staging directory, so no id was claimed",
+                  not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+            _check_no_mint(f"{label}:", root)
+
+
 def test_cli_rejects_repeated_widths() -> None:
     """A WIDTH's seed and transcript path both derive from the width alone,
     so a repeated `--widths` value is the same run twice: the TOTAL counts
@@ -1344,9 +1438,10 @@ def test_cli_refuses_a_rejected_manifest() -> None:
         # The real CLI with nothing patched (issue #696): the helper it pins is
         # the real one, the file beside the testbench it hands to the simulator.
         if len(records) == 1:
+            meta, _ = _read_record(records[0])
             cli_recorded = {
                 item["path"]: item["content_hash"]
-                for item in _meta(records[0])["provenance"]["inputs"]
+                for item in meta["provenance"]["inputs"]
             }
             check(
                 "DUT driver CLI mint: the recorded digest is the real helper's on disk",

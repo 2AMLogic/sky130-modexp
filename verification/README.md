@@ -881,6 +881,15 @@ private and manifests are public, so a manifest is safe to commit.
     the filename stems in that experiment's `records/`, the same ids
     `check_records.py` resolves `supersedes` against: a path to the record,
     such as `./RECORD_ID`, is not its id and is refused the same way.
+  - The mint needs a commit to cite: the id, the metadata's `git_revision`
+    and the **Design provenance** bullet all name it. It looks `HEAD` up
+    itself, once, before it claims the id, with
+    `git rev-parse --verify 'HEAD^{commit}'`. If `HEAD` names no commit -- a
+    repository or a branch with none -- the mint exits nonzero with
+    `FATAL: no record minted`, stages and uploads nothing, and writes no
+    record or manifest (issue #1895). A run without `--mint-record` needs no
+    commit; the `git revision:` line it prints says `unknown` there, and
+    that text is never written into a record.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest
@@ -912,8 +921,11 @@ private and manifests are public, so a manifest is safe to commit.
   entry. The writer (`artifact_store.py`) runs the same check before it
   copies a stored manifest into the checkout, so a mint and this lint hold
   one manifest contract.
-  - "Newly" means added or modified relative to the merge-base with
-    `--base-ref` (default `origin/main`). The rule is there to stop a new
+  - "Newly" means changed relative to the merge-base with `--base-ref`
+    (default `origin/main`): added, modified, or changed in type, such as a
+    symlink replaced by a regular file (issue #1893). Only deletions are
+    left out -- a deleted path is no longer committed, even if a tool has
+    recreated it untracked. The rule is there to stop a new
     run's raw bytes being committed beside the manifest that replaces them,
     and that is exactly what the diff covers: a copy or rename of legacy
     bytes to a new path still fails, because the diff is taken with
@@ -1004,7 +1016,10 @@ the claim was measured against. `check_records.py` recomputes those hashes
 from the current working tree for every **live** record (a record no other
 record's `supersedes` field names) and fails if they no longer match — the
 RTL changed since the record was minted, so the record's claim can no longer
-be trusted at `HEAD` and a fresh record is required. Superseded records are
+be trusted at `HEAD` and a fresh record is required. A cited file that is
+gone, or that cannot be read (a directory now sits at its path, say), fails
+each live record citing it the same way: the linter reports it and goes on
+to the remaining records and the append-only check. Superseded records are
 exempt from this re-check: they are frozen history describing what was true
 at the commit they cite, not a live claim about the current tree.
 Supersession is scoped the way `supersedes` itself is — to the same
@@ -1145,7 +1160,8 @@ Python 3 and `git`, reads tracked files only, and fails on:
   within a list, or a value that is not `null`/`"none"`/a record id/a list of
   record ids;
 - a live record whose `provenance.inputs[].content_hash` no longer matches
-  the current working tree (see "Provenance staleness" above);
+  the current working tree, or whose cited input is missing from it or
+  cannot be read there (see "Provenance staleness" above);
 - **append-only violations**: any file under `verification/records/`
   modified, renamed, or deleted relative to the merge base with
   `origin/main` (`--base-ref` to override, `--require-append-only` to turn
