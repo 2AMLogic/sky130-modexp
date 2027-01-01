@@ -37,7 +37,8 @@ resolve and diff exactly like the ref name does, and an empty or
 unresolvable base must FAIL under `--require-append-only` (never SKIP,
 never silently pass).
 
-Zero dependencies beyond the Python 3 standard library and `git`.
+Zero dependencies beyond the Python 3 standard library, `git` and the
+sibling `_check.py`, which builds the nested-copy directory.
 
 Usage:
     python3 verification/test_check_records.py
@@ -56,6 +57,8 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
+
+from _check import vendor_nested_copies
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -1434,14 +1437,13 @@ def merge_queue_cases(seed_sha: str) -> list[tuple]:
 
 
 def check_nested_copy_resolves_toplevel(repo: Path) -> list[str]:
-    """The linter and `_repo_utils.py`, copied one directory deeper (as a
-    vendored `common/` copy would sit), must still lint the enclosing repo
-    -- not the copy's parent directory -- and `$REPO_ROOT` must override."""
+    """The linter and `_repo_utils.py`, copied into the repo's
+    `verification/common/` (a vendored copy, one directory deeper than the
+    pair sits here), must still lint the enclosing repo -- not a directory
+    a fixed number of levels above the copy -- and `$REPO_ROOT` must
+    override."""
     problems = []
-    nested = repo / "common"
-    nested.mkdir()
-    shutil.copyfile(LINTER, nested / "check_records.py")
-    shutil.copyfile(REPO_UTILS, nested / "_repo_utils.py")
+    nested = vendor_nested_copies(repo, LINTER, REPO_UTILS)
     # A root with no records dir: linting it fails, so each probe below
     # shows which root its child resolved.
     empty = repo.parent / "empty"
