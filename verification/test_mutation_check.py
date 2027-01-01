@@ -98,8 +98,8 @@ import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 import mutation_check  # noqa: E402
 from _check import check, failures  # noqa: E402
-from _exec_stub import write_executable  # noqa: E402
 from mutation_check import Mutant  # noqa: E402
+from test_cross_check_fail import _stub_bin  # noqa: E402
 
 # A `klt` that answers `--version`, then for `functional-verification` reads
 # the request from the `-o` run dir, logs which source, testbench module and
@@ -175,13 +175,6 @@ print(json.dumps(envelope))
 sys.exit(3)
 '''
 
-STUB_IVERILOG = '''#!/usr/bin/env python3
-import sys
-if sys.argv[1:2] == ["-V"]:
-    print("Icarus Verilog 0.0-stub")
-sys.exit(0)
-'''
-
 # Never compiled: the stub klt only reads it for markers. `ANCHOR-TWICE`
 # occurs twice on purpose (a stale-table case).
 FIXTURE_RTL = """\
@@ -236,9 +229,11 @@ class Fixture:
         self.rtl_bytes = self.rtl.read_bytes()
         self.scratch = tmp / "scratch"
         self.scratch.mkdir()
-        self.stub_bin = tmp / "stub-bin"
-        for name, text in (("klt", STUB_KLT), ("iverilog", STUB_IVERILOG)):
-            write_executable(self.stub_bin / name, text)
+        # `test_cross_check_fail.py`'s installer writes that suite's stub
+        # `iverilog` beside the `klt` it is handed. That is `STUB_KLT`, never
+        # the installer's default, which reads no source marker and logs no
+        # request.
+        self.stub_bin = _stub_bin(tmp, klt=STUB_KLT)
         self.log = tmp / "requests.jsonl"
         self.tempfile_asked = False
 
