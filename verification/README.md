@@ -1165,6 +1165,10 @@ local use) and once in the `records` job in `.github/workflows/ci.yml`,
 under `--require-append-only` against the event base. It needs nothing but
 Python 3 and `git`, reads tracked files only, and fails on:
 
+- a tracked record that cannot be read from the working tree (deleted
+  there, a directory at its path, not valid UTF-8): it is reported under
+  its own path, supersedes nothing, and the remaining records and the
+  append-only check still run;
 - a record missing a required field (metadata key or prose bullet), or with
   a placeholder/empty value;
 - a filename or metadata `record_id` that is not a well-formed

@@ -206,8 +206,8 @@ def stale_diagnostic(
     )
 
 
-# What the linter says of an input with a directory at its path. The reason
-# is the platform's own text for that failed read.
+# What the linter says of an input, or of a record, with a directory at its
+# path. The reason is the platform's own text for that failed read.
 DIRECTORY_UNREADABLE = (
     f"cannot be read from the working tree ({os.strerror(errno.EISDIR)})"
 )
@@ -285,6 +285,29 @@ def case_committed_edit_makes_meta_an_array(repo: Path) -> None:
         repo, LATER_RECORD, None,
         "fixture: edit a record's metadata into an array, add a later record",
     )
+
+
+def case_unreadable_records_reported_run_goes_on(repo: Path) -> None:
+    """A record that cannot be read is a finding under its own path, not the
+    end of the run, whichever way the read fails: the committed seed gains a
+    byte that is not UTF-8, and a directory replaces a second committed
+    record in the working tree. The record after both is still linted and
+    the append-only diff still names the edit (issue #1957)."""
+    _append_non_utf8_byte(_edit_seed_record(repo))
+    second = _write_record(repo, "20260102-000000-abc1234", None)
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: append a non-UTF-8 byte to a record, add two later records",
+    )
+    second.unlink()
+    second.mkdir()
+
+
+def _append_non_utf8_byte(path: Path) -> None:
+    """Leave the record at `path` unreadable as text: `0xff` is part of no
+    UTF-8 sequence."""
+    with path.open("ab") as record:
+        record.write(b"\xff")
 
 
 def case_empty_meta_object_reports_missing_keys(repo: Path) -> None:
@@ -721,6 +744,21 @@ def case_malformed_supersedes_exempts_nothing(repo: Path) -> None:
     )
 
 
+def case_unreadable_successor_exempts_nothing(repo: Path) -> None:
+    """Nor does a successor that cannot be read: its `supersedes` names the
+    seed record, which has gone stale, but nothing is taken from a file that
+    is not UTF-8 -- the stale record must still fail freshness (issue
+    #1957)."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _append_non_utf8_byte(
+        _write_record(
+            repo, LATER_RECORD, "20260101-000000-abc1234",
+            inputs=[_dut_input(V2_RTL)],
+        )
+    )
+    _commit_all(repo, "fixture: unreadable successor naming a stale record")
+
+
 def case_same_id_superseded_only_in_another_experiment(repo: Path) -> None:
     """Record ids are unique per experiment, not repo-wide (`drc-lvs` and
     `gate-level-sim` both hold a `20260816-174310-5e656e5`). `demo`'s copy of
@@ -1007,6 +1045,20 @@ CASES = [
         ),
     ),
     (
+        "records that cannot be read are each reported, then the next record and the edit",
+        case_unreadable_records_reported_run_goes_on,
+        1,
+        (
+            "20260101-000000-abc1234.md: record cannot be read from the working tree "
+            "('utf-8' codec can't decode byte 0xff in position ",
+            f"20260102-000000-abc1234.md: record {DIRECTORY_UNREADABLE}",
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # the two failed reads, plus the edit
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
         "an empty metadata object is an object: its missing keys are reported",
         case_empty_meta_object_reports_missing_keys,
         1,
@@ -1272,6 +1324,18 @@ CASES = [
         (
             "`none` is not valid inside a supersedes list",
             stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, DUMMY_RTL + "// v3\n"),
+        ),
+    ),
+    (
+        "a successor that cannot be read names no exemption: the stale record still fails",
+        case_unreadable_successor_exempts_nothing,
+        1,
+        (
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            f"{LATER_RECORD}.md: record cannot be read from the working tree (",
+            "OK: no append-only violations",
+            # the stale digest and the failed read
+            "FAIL: 2 record-lint error(s)",
         ),
     ),
     (
