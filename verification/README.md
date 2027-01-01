@@ -1085,8 +1085,9 @@ since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
   verification, `flow/` and `scripts/` scripts.
 - **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
   `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
-  PDK; then a reduced-case re-run with `--transcript-dir`, asserting the
-  two runs' vector transcripts are byte-identical — the pinned seed is
+  PDK, its transcripts kept with `--transcript-dir`; then a second
+  500-case run at `WIDTH` = 4 and 6, asserting that its vector transcripts
+  and the first run's are byte-identical at both — the pinned seed is
   verified, not just asserted. Then the exhaustive in-domain sweep at
   `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
   transcripts compared byte for byte; then the interface-contract regression
