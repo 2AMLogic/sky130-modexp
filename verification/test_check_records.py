@@ -63,6 +63,17 @@ V2_RTL = DUMMY_RTL + "// v2\n"
 V3_RTL = V2_RTL + "// v3\n"
 
 
+# A record id sorting after the fixture's seed record, for the cases that
+# prove the run goes on past a malformed record.
+LATER_RECORD = "20260122-000000-abc1234"
+LATER_RECORD_OK = f"OK:   verification/records/demo/records/{LATER_RECORD}.md"
+SEED_RECORD_EDITED = (
+    "append-only violation: `M` on "
+    "verification/records/demo/records/20260101-000000-abc1234.md relative to"
+)
+MALFORMED_INPUT = "record-meta.provenance.inputs entries need `path` and `content_hash`"
+
+
 def _sha256_text(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -211,6 +222,59 @@ def case_committed_edit_drops_meta_block(repo: Path) -> None:
 def case_committed_edit_breaks_meta_json(repo: Path) -> None:
     _edit_committed_record(
         repo, _break_meta_json, "fixture: commit malformed metadata JSON",
+    )
+
+
+def case_committed_edit_nulls_provenance(repo: Path) -> None:
+    """Malformed provenance must not end the run either: the committed
+    record reports its schema findings, the record after it is still linted
+    and the append-only diff still names the edit (issue #1830)."""
+    _edit_committed_record(
+        repo, _rewrite_meta(_null_provenance),
+        "fixture: edit a record's provenance to null",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_committed_edit_adds_null_input_beside_stale(repo: Path) -> None:
+    """A null entry in `provenance.inputs` costs that entry its digest
+    comparison and nothing else: the complete input beside it still goes
+    stale, and the run still reaches the next record and the append-only
+    diff (issue #1830)."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _edit_committed_record(
+        repo, _rewrite_meta(_malformed_input_first(None)),
+        "fixture: edit a null entry into a record's inputs",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+
+
+def case_superseded_record_keeps_input_schema_check(repo: Path) -> None:
+    """Frozen history is exempt from the freshness re-check, not from the
+    schema: a superseded record with a null entry beside an input that has
+    since changed reports the entry and no stale digest."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _write_record(
+        repo, LATER_RECORD, None,
+        corrupt=_rewrite_meta(_malformed_input_first(None)),
+    )
+    _add_record(
+        repo, "20260123-000000-abc1234",
+        ["20260101-000000-abc1234", LATER_RECORD],
+        "fixture: supersede a record with a malformed input", rtl=V2_RTL,
+    )
+
+
+def case_stale_digest_follows_schema_findings(repo: Path) -> None:
+    """A record's freshness finding is its last diagnostic, after every
+    schema finding -- the one the malformed entry earns (a bare path where
+    an entry object belongs) and the one a missing prose field earns later
+    in the schema check alike."""
+    _add_record(
+        repo, LATER_RECORD, None,
+        "fixture: malformed input, stale input and missing Claim",
+        rtl=V2_RTL, omit_field="Claim",
+        corrupt=_rewrite_meta(_malformed_input_first("rtl/dut.v")),
     )
 
 
@@ -398,6 +462,36 @@ def _strip_meta_block(text: str) -> str:
 def _break_meta_json(text: str) -> str:
     """Keep the block but make its JSON invalid (a trailing comma)."""
     return text.replace('"supersedes": null', '"supersedes": null,', 1)
+
+
+def _rewrite_meta(rewrite):
+    """A record-text edit that hands the parsed record-meta to `rewrite`,
+    which changes it in place, and writes the result back into the block:
+    the JSON stays valid, so what reaches the linter is the malformed value
+    itself rather than a parse failure."""
+
+    def corrupt(text: str) -> str:
+        start = text.index("<!-- record-meta") + len("<!-- record-meta")
+        end = text.index("-->", start)
+        meta = json.loads(text[start:end])
+        rewrite(meta)
+        return text[:start] + "\n" + json.dumps(meta, indent=2) + "\n" + text[end:]
+
+    return corrupt
+
+
+def _null_provenance(meta: dict) -> None:
+    meta["provenance"] = None
+
+
+def _malformed_input_first(entry):
+    """Put `entry` -- something that is not a complete input -- ahead of the
+    record's own complete input, which stays in the list beside it."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"].insert(0, entry)
+
+    return rewrite
 
 
 def case_empty_list_supersedes(repo: Path) -> None:
@@ -703,6 +797,57 @@ CASES = [
         case_committed_edit_breaks_meta_json,
         1,
         ("record-meta block is not valid JSON", "append-only violation"),
+    ),
+    (
+        "committed edit that nulls provenance reports it, the next record and the edit",
+        case_committed_edit_nulls_provenance,
+        1,
+        (
+            "20260101-000000-abc1234.md: record-meta `provenance` must be an object",
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # `provenance` is not an object, its four keys are missing and so
+            # is `inputs`: six schema findings, plus the edit.
+            "FAIL: 7 record-lint error(s)",
+        ),
+    ),
+    (
+        "a null input beside a stale one reports both, the next record and the edit",
+        case_committed_edit_adds_null_input_beside_stale,
+        1,
+        (
+            f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "a superseded record's malformed input is reported, its stale sibling exempt",
+        case_superseded_record_keeps_input_schema_check,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the malformed entry: nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "a record's stale digest is reported after all of its schema findings",
+        case_stale_digest_follows_schema_findings,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            f"{LATER_RECORD}.md: missing required field bullet `- **Claim**:`",
+            # the stale digest closes the record's block: the append-only
+            # section starts right after it
+            stale_diagnostic(LATER_RECORD, V2_RTL, DUMMY_RTL)
+            + " (source changed since this record; mint a new record)\n"
+            "\n== append-only check ==",
+            "FAIL: 3 record-lint error(s)",
+        ),
     ),
     (
         "deleted existing record fails (append-only)",
