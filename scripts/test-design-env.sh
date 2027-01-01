@@ -383,9 +383,9 @@ FATAL: 'klt pdk find --pdk sky130A' failed${advice}"
 
 # The generated `klt pdk find` reports, written in one interpreter run: the two
 # usable ones (reply-space.json, reply-newline.json), the one with no version,
-# and one per field and character Bash cannot be handed intact. The text ahead
-# of each bad character names the installed PDK tree, so a truncated path would
-# be linked.
+# the one that is not JSON, the one whose libs.ref is not a string, and one per
+# field and character Bash cannot be handed intact. The text ahead of each bad
+# character names the installed PDK tree, so a truncated path would be linked.
 python3 - "${GL}" "${GL_LIBS_SPACE}" "${GL_LIBS_NEWLINE}" <<'PY'
 import json
 import sys
@@ -404,6 +404,8 @@ def write(name, libs_ref, version="stub v1"):
 write("reply-space.json", space)
 write("reply-newline.json", newline)
 write("reply-no-version.json", space, version=None)
+(out / "reply-not-json.json").write_text("{not json")
+write("reply-libs-ref-not-a-path.json", 42)
 for kind, char in (("NUL", "\0"), ("surrogate", "\ud800")):
     write(f"reply-libs_ref-{kind}.json", space + char + "suffix")
     write(f"reply-version-{kind}.json", space, "stub v1" + char + "suffix")
@@ -414,11 +416,9 @@ PY
 expect_gate_level_stops "run-gate-level-sim.sh: a reply with a libs.ref and no version" \
   "${GL}/reply-no-version.json" 0 \
   'the report has no `version` key'
-printf '{not json' > "${GL}/reply-not-json.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply that is not JSON" \
   "${GL}/reply-not-json.json" 0 \
   'klt exited 0 without a JSON report on stdout'
-printf '{"assets": {"libs_ref": 42}, "version": "stub v1"}' > "${GL}/reply-libs-ref-not-a-path.json"
 expect_gate_level_stops "run-gate-level-sim.sh: a reply whose libs.ref is not a string" \
   "${GL}/reply-libs-ref-not-a-path.json" 0 \
   'the report names no `assets.libs_ref`'
