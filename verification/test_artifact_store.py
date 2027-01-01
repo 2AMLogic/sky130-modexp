@@ -40,9 +40,14 @@ from _exec_stub import write_executable  # noqa: E402
 from artifact_store import ArtifactStoreError, store_files  # noqa: E402
 from check_artifact_manifests import check_manifest  # noqa: E402
 
-STUB = '''#!/usr/bin/env python3
+# The stub `klt` in two parts: the header every variant starts with and
+# the `artifact put` handler every variant ends with. `klt_stub()` is the
+# only place that joins them, so nothing outside this module depends on
+# how many lines the header is.
+_STUB_HEADER = '''#!/usr/bin/env python3
 import hashlib, json, os, sys
-mode = os.environ.get("STUB_MODE", "ok")
+'''
+_ARTIFACT_PUT = '''mode = os.environ.get("STUB_MODE", "ok")
 a = sys.argv[1:]
 if a[:2] != ["artifact", "put"]:
     sys.exit(2)
@@ -80,6 +85,20 @@ if mode in ("crlf", "cr"):
     sys.exit(0)
 json.dump(doc, open(manifest, "w"))
 '''
+
+
+def klt_stub(*commands: str) -> str:
+    """The stub `klt` script: the header, then each of `commands` in the
+    order given, then the `artifact put` handler.
+
+    A command snippet is Python source that runs on every invocation, with
+    the header's imports in scope and ahead of the handler: it must exit
+    for any command it answers itself, or the handler refuses that command."""
+    return _STUB_HEADER + "".join(f"{c}\n" for c in commands) + _ARTIFACT_PUT
+
+
+# The plain store-only executable.
+STUB = klt_stub()
 
 REJECTED = {
     "notjson": "not valid JSON",
