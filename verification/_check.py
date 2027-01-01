@@ -118,10 +118,25 @@ with the `-c` option, so it goes where the subcommand would
 paths to stage, or nothing for the whole working tree.
 `test_check_artifact_manifests.py`, `test_check_records.py` and
 `test_cross_check_mint.py` use it for every `git add` they run; each keeps
-its own launcher, committer identity and commits. Nothing else about Git is
-pinned here: a fixture's own `.gitignore` or `info/exclude` would still
-apply, and no fixture in those suites has either (`git init --template=`,
-issue #1900).
+its own launcher and commits. Nothing else about staging is pinned here: a
+fixture's own `.gitignore` or `info/exclude` would still apply, and no
+fixture in those suites has either (`git init --template=`, issue #1900).
+
+`FIXTURE_COMMIT` holds the `git` arguments two suites commit their
+throwaway repositories with (issue #1967): the identity `t@example.invalid`
+/ `test`, `--no-gpg-sign` and `-q`. Each used to carry its own copy of that
+identity and otherwise commit however the caller's Git configuration said,
+so `commit.gpgSign=true` with no working signer made every fixture commit
+fail and aborted the suite at its first one: the manifest suite after 17
+checks, the mint suite before any. Like `FIXTURE_ADD` the tuple begins with
+the `-c` option, so it goes where the subcommand would (`git -C <repo>
+*FIXTURE_COMMIT`), and it ends with `-q`; a caller appends `-m <message>`
+and whatever else that one commit needs (`--allow-empty`, `-a`). Signing is
+pinned off for the one command only, so a developer's Git configuration and
+the production commands are untouched. `test_check_artifact_manifests.py`
+and `test_cross_check_mint.py` use it for every commit they run;
+`test_check_records.py` keeps its own launcher, which sets the same identity
+and `commit.gpgsign=false` on every command it runs.
 
 This module is a plain sibling import (`from _check import capture_main,
 check, failures`), not a self-test itself: its name is outside the
@@ -145,6 +160,13 @@ failures: list[str] = []
 # `git` arguments that stage a fixture repository whatever the caller's
 # excludes file says; paths, if any, go after the final `--`.
 FIXTURE_ADD = ("-c", f"core.excludesFile={os.devnull}", "add", "-A", "--")
+
+# `git` arguments that commit a fixture repository whatever the caller's
+# signing configuration says; `-m <message>` goes after the final `-q`.
+FIXTURE_COMMIT = (
+    "-c", "user.email=t@example.invalid", "-c", "user.name=test",
+    "commit", "--no-gpg-sign", "-q",
+)
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:

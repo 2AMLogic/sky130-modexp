@@ -97,10 +97,13 @@ need a concrete schema to be checkable rather than aspirational:
   `vendor_nested_copies()`, the `verification/common/` directory the
   nested-copy cases of `test_repo_utils.py`, `test_check_pins.py` and
   `test_check_records.py` put their vendored copies in (issue #1940), and
-  `FIXTURE_ADD`, the `git add` arguments `test_check_artifact_manifests.py`,
-  `test_check_records.py` and `test_cross_check_mint.py` stage their
-  throwaway repositories with, so a rule in the caller's Git excludes file
-  cannot keep a fixture file out of the index (issue #1938).
+  `FIXTURE_ADD` and `FIXTURE_COMMIT`, the `git add` and `git commit` arguments
+  `test_check_artifact_manifests.py` and `test_cross_check_mint.py` build
+  their throwaway repositories with (`test_check_records.py` stages with
+  `FIXTURE_ADD` too): the first so a rule in the caller's Git excludes file
+  cannot keep a fixture file out of the index (issue #1938), the second so a
+  signing configuration without a working signer cannot fail a fixture commit
+  (issue #1967).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the

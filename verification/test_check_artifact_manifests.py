@@ -52,7 +52,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _check import FIXTURE_ADD, check, failures
+from _check import FIXTURE_ADD, FIXTURE_COMMIT, check, failures
 
 CHECKER = Path(__file__).resolve().parent / "check_artifact_manifests.py"
 BLOB = b"raw evidence bytes\n"
@@ -65,7 +65,6 @@ GOOD = {
         "uri": f"artifact:evidence/o__r/{SHA[:2]}/{SHA}", "name": "r/a.jsonl",
     }],
 }
-IDENTITY = ["-c", "user.email=t@example.invalid", "-c", "user.name=test"]
 
 
 def run_checker(root: Path, *, base_ref: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -144,9 +143,9 @@ def run_undecodable_case(label: str) -> None:
 
 
 def commit_all(git: list[str], message: str) -> None:
-    """Stage everything with `FIXTURE_ADD` and commit it under `IDENTITY`."""
+    """Stage everything with `FIXTURE_ADD` and commit it with `FIXTURE_COMMIT`."""
     subprocess.run(git + [*FIXTURE_ADD], check=True)
-    subprocess.run(git + IDENTITY + ["commit", "-qm", message], check=True)
+    subprocess.run([*git, *FIXTURE_COMMIT, "-m", message], check=True)
 
 
 def run_base_case(
