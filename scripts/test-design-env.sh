@@ -658,9 +658,9 @@ run_installer() { # $1 = a shared CI installer, run against the stubs under conf
 run_setup_env() { # setup-env.sh up to its first package install (the stub pip refuses it), under the same conflicting ambient pin variables; $1 = sandbox repo, $2... = words `env` gets ahead of the script, e.g. `bash -O <option>` to run it with a shell option set (default: none, the script's own shebang)
   local sb="$1"
   shift
-  ( cd "${sb}" && env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
+  env -i PATH="${sb}/stub-bin:/usr/bin:/bin" HOME="${sb}" \
     COCOTB_VERSION="0.0.0-ambient" KLT_VERSION="0.0.0-ambient" \
-    "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
+    "$@" "${sb}/scripts/setup-env.sh" 2>&1
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
   awk -v package="$1" '
@@ -931,7 +931,7 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
     launcher_stub "${bin}/${spec%%=*}" "${spec#*=}"
     [ "${spec%%=*}" = "${want}" ] && picked_version="${spec#*=}"
   done
-  out="$(cd "${SETUP_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${SETUP_SB}" \
+  out="$(env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${SETUP_SB}" \
     LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${SETUP_SB}/.venv" \
     "${BASH}" "${SETUP_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
   venv_calls="$(sed -n "s/^${LAUNCH_TRACE}//p" <<<"${out}")"
