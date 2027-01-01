@@ -1233,9 +1233,13 @@ def test_cli_refuses_a_rejected_manifest() -> None:
     then rejected, and one without an entry's `size` died on a `KeyError`
     after the manifest had already been copied into the checkout. Each must
     now be reported like every other store failure, and a manifest the check
-    accepts must still mint and pass the real checker."""
+    accepts must still mint and pass the real checker.
+
+    An entry whose `sha256` ends in a line feed is refused the same way
+    (issue #1874): the check used to accept it, and the mint copied the line
+    feed into the record's links."""
     mint = ["--mint-record", "--author", "cli-test (issue #755)"]
-    cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "brokerurl")}
+    cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "shalf", "brokerurl")}
     # Every path these runs hand to `klt` sits under a directory whose name
     # contains `--help`, so the upload checks below also show that a path
     # cannot make an upload look like the capability probe (issue #1846).

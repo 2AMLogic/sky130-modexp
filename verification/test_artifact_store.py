@@ -10,8 +10,9 @@ Rejected-manifest cases: before the manifest is copied into the checkout
 the writer runs the repository's own manifest check
 (`check_artifact_manifests.check_manifest`, the one `npm run lint` runs),
 so a `klt` whose manifest is not JSON, is at `schema_version` 2, drops an
-entry's `size`, points an entry at `file:///`, or leaks an `https://`
-location is refused like any other store failure: `ArtifactStoreError`
+entry's `size`, ends an entry's `sha256` with a line feed, points an entry
+at `file:///`, or leaks an `https://` location is refused like any other
+store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
@@ -81,6 +82,8 @@ if mode == "schema2":
     doc["schema_version"] = 2
 elif mode == "nosize":
     del entry["size"]
+elif mode == "shalf":
+    entry["sha256"] = sha + "\\n"
 elif mode == "fileuri":
     entry["uri"] = "file:///dummy"
 elif mode == "brokerurl":
@@ -114,6 +117,7 @@ REJECTED = {
     "notjson": "not valid JSON",
     "schema2": "schema_version must be 1",
     "nosize": "do not match the v1 schema",
+    "shalf": "sha256 is not 64 lowercase hex digits",
     "fileuri": "uri must start with 'artifact:'",
     "brokerurl": "contains a storage/broker location",
 }
