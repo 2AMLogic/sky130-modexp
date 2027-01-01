@@ -315,15 +315,15 @@ def prepare_request(
     inputs: dict = {"gold": [], "gate": [], "liberty": []}
     path_liberty = False
     for side in ("gold", "gate"):
-        for index, source in enumerate(side_sources(request, request_path.parent, side)):
+        for index, entry in enumerate(request[side]["sources"]):
+            input_path = request_path.parent / entry
+            source = input_path.resolve()
             used = source
             if staging:
                 # klt picks the Verilog front end from the extension.
                 suffix = source.suffix if source.suffix.lower() in (".sv", ".svh") else ".v"
                 used = stage_input(
-                    request_path.parent / request[side]["sources"][index],
-                    run_path.parent / f"{side}-{index}{suffix}",
-                    f"{side} netlist",
+                    input_path, run_path.parent / f"{side}-{index}{suffix}", f"{side} netlist"
                 )
                 staged[side]["sources"][index] = used.name
             inputs[side].append({"path": display(source), "sha256": sha256_of(used)})
