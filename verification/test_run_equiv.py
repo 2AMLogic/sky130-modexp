@@ -124,7 +124,9 @@ if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
 if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     request_path = Path(argv[1])
     request = json.loads(request_path.read_text(encoding="utf-8"))
-    mutant = "negative-control" in request_path.parts
+    # Where the runner writes a control's request; a directory further up
+    # that happens to carry the name says nothing.
+    mutant = request_path.match(".klt/negative-control/*/request.json")
     status = os.environ.get("STUB_MUTANT_STATUS" if mutant else "STUB_STATUS", "equivalent")
     if status == "error":
         print(json.dumps({"schema_version": 1,
@@ -328,14 +330,15 @@ def case_control_inconclusive(fx: Fixture) -> None:
                         STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
     check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
+    control_path = fx.req_dir / ".klt" / "negative-control" / fx.request.stem / "request.json"
     runs = equiv_runs(read_stub_calls(fx.log))
     check("5 control inconclusive: two equiv runs, the second on a mutant request",
-          len(runs) == 2 and "negative-control" in Path(runs[1][1]).parts, repr(runs))
+          [Path(r[1]) for r in runs] == [fx.request, control_path], repr(runs))
     control = read_run_summary(fx.out)["runs"][0]["negative_control"]
     check("5 control inconclusive: status, exit code and diagnostics recorded",
           (control["status"], control["exit_code"], control["diagnostics"])
           == ("inconclusive", 4, ["unproven_by_induction"]), repr(control))
-    mutant_request = json.loads(Path(runs[1][1]).read_text(encoding="utf-8"))
+    mutant_request = json.loads(control_path.read_text(encoding="utf-8"))
     mutant = Path(mutant_request["gate"]["sources"][0])
     check("5 control inconclusive: mutant staged under the request dir's .klt/",
           fx.req_dir / ".klt" in mutant.parents, str(mutant))
@@ -623,7 +626,9 @@ def case_work_dir(fx: Fixture) -> None:
     request = _caller_request(fx)
     with tempfile.TemporaryDirectory(prefix="run-equiv-work-") as tmp:
         outside = Path(tmp).resolve()
-        work, fx.out = outside / "work", outside / "out"
+        # Named like the control's staging directory: the stub must not take an
+        # ordinary request under it for a mutant (issue #1847).
+        work, fx.out = outside / "negative-control", outside / "out"
         for label, source in (("committed", fx.request), ("caller", request)):
             before = _tree(fx.root, fx.log)
             rc, _, err = fx.run("--work-dir", str(work), "--negative-control",
