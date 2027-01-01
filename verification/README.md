@@ -104,15 +104,9 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
 - `test_extract_openrcx.py` — the OpenRCX extractor's self-test
-  (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
-  `--print-image-reference`, issue #837): the real extractor and wrapper in a
-  scratch checkout against a stub `docker` that logs its argv, over the five
-  override environments, checking that the summary's image and digest are the
-  reference every `docker run` named; plus the whole `docker run` argv, the
-  `openroad` symlink route, a query that is forwarded and a malformed
-  reference refused. It also checks that the wrapper refuses a PDK tree at
-  another revision than the pin when started through that symlink, as it
-  does when run directly (issue #1937). Its module docstring lists the cases.
+  (`flow/extract-openrcx.sh` and the wrapper it calls,
+  `scripts/openroad-docker.sh`), driving both against a stub `docker`. Its
+  module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;
@@ -1184,41 +1178,14 @@ since a checker that silently stops catching a violation is worse than none:
   the freshness re-check), driving the real linter as a subprocess against
   a throwaway fixture repo. Adding a new rule to this document means
   adding its negative case there.
-- `verification/check_pins.py` (self-test `test_check_pins.py`) — validates the
-  shared release declarations `KLT_VERSION` in `scripts/klt-pin.sh` (an exact
-  PyPI release) and `COCOTB_VERSION` in `scripts/cocotb-pin.sh` (both
-  side-effect-free, neither duplicated in `scripts/setup-env.sh`) and fails if
-  either, or any pin constant in `scripts/setup-env.sh`'s pinned-versions
-  block (`CIEL_VERSION`, `CIEL_SKY130_VERSION`,
-  `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`), is missing from
-  `docs/environment.md`'s "Pinned versions" table, or if that table names a
-  revision, digest or pinned-package version the pin files do not pin. In
-  `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
-  and a `cocotb==<version>` install that hard-codes a version: CI takes both
-  releases from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
-  since #558, which retires #365's three-way version comparison), each
-  through its one shared installer (`scripts/install-klt.sh` since #596,
-  `scripts/install-cocotb.sh` since #582), and
-  `scripts/test-design-env.sh` proves the consumers honour them: it bumps
-  each pin file in a sandbox and watches `scripts/setup-env.sh` and that
-  pin's installer (run directly against stubbed `pip` and `klt`) move, holds
-  every shell consumer of a pin -- both installers, `scripts/setup-env.sh`
-  and `verification/signoff/run-signoff.sh`, which read it through the one
-  sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
-  before any tool runs when that pin file is missing, declares no version,
-  or declares an empty one, and holds each CI job (`cross-check`,
-  `signoff`) to invoking each installer exactly once. It also executes the
-  retry command `scripts/setup-env.sh` prints when its package install
-  fails, from a checkout path containing a space and a backslash -- once
-  more with the script's `echo` expanding backslash escapes (`xpg_echo`) --
-  and holds it to the same venv `pip` and the same exact requirements, each
-  an argument of its own, as the failed install, minus `--quiet` (issue
-  #692).
-  `docs/environment.md`'s table is part of the pin's mechanism: a reader
-  who trusts it while the script provisions something else is running an
-  unidentified tool (issue #141). Frozen evidence artifacts that restate a
-  pin (e.g. `rerun-pinned-synthesis.sh` under a record's `artifacts/`) are
-  deliberately **not** checked — they are frozen at the build they measured.
+- `verification/check_pins.py` (self-test `test_check_pins.py`) — holds the
+  pin files, `docs/environment.md`'s "Pinned versions" table and
+  `.github/workflows/ci.yml` to the same versions. Its module docstring lists
+  the checks and says why frozen evidence artifacts are exempt.
+- `scripts/test-design-env.sh` — the suite for the shell scripts that read
+  those pins or resolve `$DESIGN` and `$KLT`: `scripts/setup-env.sh`, the CI
+  installers and the runners, against stub tools. Its `-- … --` output lines
+  name each part.
 - `verification/gate-level/test_spice_to_verilog.py` — the post-route
   netlist converter's own self-test: a converter that silently stops
   noticing that its output disagrees with the layout extraction would
