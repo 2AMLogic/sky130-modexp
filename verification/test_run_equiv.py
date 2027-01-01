@@ -129,6 +129,12 @@ from _check import capture_main, check, failures, read_run_summary, read_stub_ca
 from _check import expected_sha256 as _sha  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
+# `STUB_LIBS_REF` alone says whether a PDK is installed: the directory
+# `pdk find` reports, or empty for none. With none the query prints nothing
+# on stdout and exits 1, its stderr being `STUB_PDK_FIND_STDERR` or, with
+# that empty too, a line saying the lookup was made. With a directory,
+# `STUB_PDK_FIND_STDERR` and `STUB_PDK_FIND_EXIT` are what klt adds beside the
+# report. `Fixture.run()` sets all of them, and `STUB_PDK`, on every call.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -143,14 +149,13 @@ if argv == ["--version"]:
     print("klt 9.9-stub")
     sys.exit(0)
 
-if argv == ["pdk", "find", "--pdk", os.environ.get("STUB_PDK", "sky130A"), "--format", "json"]:
-    if os.environ.get("STUB_PDK_FORBIDDEN"):
-        sys.exit("stub klt: PDK resolution was called")
-    if os.environ.get("STUB_PDK_FIND_REPORT", "yes") == "yes":
-        print(json.dumps({"assets": {"libs_ref": os.environ["STUB_LIBS_REF"]},
-                          "version": "stub-pdk 1"}))
-    sys.stderr.write(os.environ.get("STUB_PDK_FIND_STDERR", ""))
-    sys.exit(int(os.environ.get("STUB_PDK_FIND_EXIT", "0")))
+if argv == ["pdk", "find", "--pdk", os.environ["STUB_PDK"], "--format", "json"]:
+    libs_ref = os.environ["STUB_LIBS_REF"]
+    if not libs_ref:
+        sys.exit(os.environ["STUB_PDK_FIND_STDERR"] or "stub klt: PDK resolution was called")
+    print(json.dumps({"assets": {"libs_ref": libs_ref}, "version": "stub-pdk 1"}))
+    sys.stderr.write(os.environ["STUB_PDK_FIND_STDERR"])
+    sys.exit(int(os.environ["STUB_PDK_FIND_EXIT"]))
 
 if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
         and argv[4:] == ["--format", "json"]):
@@ -181,7 +186,9 @@ if len(argv) == 4 and argv[0] == "synthesize" and argv[2:] == ["--format", "json
 if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     request_path = Path(argv[1])
     request = json.loads(request_path.read_text(encoding="utf-8"))
-    mutant = "negative-control" in request_path.parts
+    # Where the runner writes a control's request; a directory further up
+    # that happens to carry the name says nothing.
+    mutant = request_path.match(".klt/negative-control/*/*/request.json")
     # A named control's own outcome, keyed by the directory it is staged in.
     override = json.loads(os.environ.get("STUB_CONTROLS", "{}")).get(
         request_path.parent.name, {}) if mutant else {}
@@ -361,7 +368,10 @@ class Fixture:
         stub_overrides = {
             "KLT": klt or str(self.stub),
             "STUB_LOG": str(self.log),
+            "STUB_PDK": "sky130A",
             "STUB_LIBS_REF": str(self.libs_ref),
+            "STUB_PDK_FIND_STDERR": "",
+            "STUB_PDK_FIND_EXIT": "0",
             "STUB_FSM_MAP": MAP,
             **stub_env,
         }
@@ -463,14 +473,16 @@ def case_control_inconclusive(fx: Fixture) -> None:
                         STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
     check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
+    control_path = (fx.req_dir / ".klt" / "negative-control" / fx.request.stem
+                    / "cell-swap" / "request.json")
     runs = equiv_runs(read_stub_calls(fx.log))
     check("5 control inconclusive: two equiv runs, the second on a mutant request",
-          len(runs) == 2 and "negative-control" in Path(runs[1][1]).parts, repr(runs))
+          [Path(r[1]) for r in runs] == [fx.request, control_path], repr(runs))
     control = read_run_summary(fx.out)["runs"][0]["negative_controls"][0]
     check("5 control inconclusive: status, exit code and diagnostics recorded",
           (control["status"], control["exit_code"], control["diagnostics"])
           == ("inconclusive", 4, ["unproven_by_induction"]), repr(control))
-    mutant_request = json.loads(Path(runs[1][1]).read_text(encoding="utf-8"))
+    mutant_request = json.loads(control_path.read_text(encoding="utf-8"))
     mutant = Path(mutant_request["gate"]["sources"][0])
     check("5 control inconclusive: mutant staged under the request dir's .klt/",
           fx.req_dir / ".klt" in mutant.parents, str(mutant))
@@ -569,7 +581,7 @@ def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
 def case_caller_inputs(fx: Fixture) -> None:
     request = _caller_request(fx)
     rc, _, err = fx.run("--negative-control", request=request,
-                          STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
+                          STUB_LIBS_REF="", STUB_MUTANT_STATUS="inconclusive")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
     check("17 caller inputs, no PDK: PDK resolution not called",
@@ -606,7 +618,7 @@ def case_caller_inputs(fx: Fixture) -> None:
     check("17 caller inputs: negative control ran on the caller's gate netlist",
           run["negative_controls"][0]["mutation"]["instance"] == "_1_",
           repr(run["negative_controls"][0]))
-    rc, _, err = fx.run("--require-pins", request=request, STUB_PDK_FORBIDDEN="1")
+    rc, _, err = fx.run("--require-pins", request=request, STUB_LIBS_REF="")
     check("17 caller liberty under --require-pins: exit 1, says why",
           rc == 1 and "a liberty was supplied by path" in err, err)
 
@@ -701,13 +713,13 @@ NO_PDK_MESSAGE = (
 
 
 def case_no_pdk(fx: Fixture) -> None:
-    # Indented, as klt prints it: the document spans several lines.
+    # Indented, as klt prints it: the document spans several lines. The stub
+    # exits with it, which adds the newline klt ends it with.
     document = json.dumps(
         {"schema_version": 1, "error": {"command": "pdk find", "message": NO_PDK_MESSAGE}},
         indent=2,
-    ) + "\n"
-    rc, _, err = fx.run(STUB_PDK_FIND_REPORT="no", STUB_PDK_FIND_EXIT="1",
-                        STUB_PDK_FIND_STDERR=document)
+    )
+    rc, _, err = fx.run(STUB_LIBS_REF="", STUB_PDK_FIND_STDERR=document)
     check("15 no PDK: exit 1", rc == 1, f"rc={rc}")
     check("15 no PDK: one FATAL line carries klt's message and the setup-env hint",
           err == "FATAL: `klt pdk find --pdk sky130A` did not resolve a PDK "
@@ -760,7 +772,9 @@ def case_work_dir(fx: Fixture) -> None:
     request = _caller_request(fx)
     with tempfile.TemporaryDirectory(prefix="run-equiv-work-") as tmp:
         outside = Path(tmp).resolve()
-        work, fx.out = outside / "work", outside / "out"
+        # Named like the control's staging directory: the stub must not take an
+        # ordinary request under it for a mutant (issue #1847).
+        work, fx.out = outside / "negative-control", outside / "out"
         for label, source in (("committed", fx.request), ("caller", request)):
             before = _tree(fx)
             rc, _, err = fx.run("--work-dir", str(work), "--negative-control",
@@ -1097,7 +1111,7 @@ def case_mapped_caller(fx: Fixture) -> None:
         work, fx.out = Path(tmp).resolve() / "work", Path(tmp).resolve() / "out"
         before = _tree(fx)
         rc, _, err = fx.run("--work-dir", str(work), "--negative-control", request=request,
-                            STUB_PDK_FORBIDDEN="1", STUB_MUTANT_STATUS="inconclusive")
+                            STUB_LIBS_REF="", STUB_MUTANT_STATUS="inconclusive")
         check("35 caller's mapped request under --work-dir: exit 0", rc == 0, f"rc={rc} {err}")
         after = _tree(fx)
         changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))

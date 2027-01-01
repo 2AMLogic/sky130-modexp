@@ -144,7 +144,15 @@ from unittest.mock import patch
 
 from _check import check as report_check, failures, read_stub_calls
 from _path_standins import launches, standins_on_parent_path
-from check_pins import ParseError, read_pin
+from check_pins import (
+    CI_REL,
+    COCOTB_PIN_REL,
+    DOC_REL,
+    KLT_PIN_REL,
+    SCRIPT_REL,
+    ParseError,
+    read_pin,
+)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -152,8 +160,6 @@ STAGER = Path("flow/stage-par-corners-fleet.py")
 RUNNER = Path("flow/run-par-corners-fleet.py")
 REQUEST = Path("flow/par-modexp-corners.json")
 CHECKER = Path("verification/check_pins.py")
-SETUP_REL = Path("scripts/setup-env.sh")
-KLT_PIN_REL = Path("scripts/klt-pin.sh")
 VARIANT = "sky130A"
 ARCHIVE = Path("source.tar.gz")
 SUBMITTER = "infra/aws/repo-script-submit.py"
@@ -168,7 +174,10 @@ CELL_LIBRARY: str = REQUEST_DOC["pdk"]["cell_library"]
 CORNERS: list[str] = REQUEST_DOC["pdk"]["rebuild_corners"]
 
 # What the stager copies into its payload or reads a pin from, plus what the
-# pin lint reads: a checkout carrying these is one both can run in.
+# pin lint reads: a checkout carrying these is one both can run in. The pin
+# inputs here and in `LINT_FILES` are named by the checker's own constants
+# (issue #1842), the ones it and the stager open, so one that moves is
+# renamed in `check_pins.py` and not here as well.
 CHECKOUT_FILES = (
     STAGER,
     RUNNER,
@@ -176,16 +185,12 @@ CHECKOUT_FILES = (
     NETLIST_REL,
     CHECKER,
     Path("verification/_repo_utils.py"),
-    SETUP_REL,
+    SCRIPT_REL,
     KLT_PIN_REL,
 )
 
 # What only the pin lint reads: copied for the cases that launch it.
-LINT_FILES = (
-    Path("scripts/cocotb-pin.sh"),
-    Path("docs/environment.md"),
-    Path(".github/workflows/ci.yml"),
-)
+LINT_FILES = (COCOTB_PIN_REL, DOC_REL, CI_REL)
 
 STUB_KLT = """\
 import json
@@ -249,7 +254,7 @@ def _pin(name: str, rel: Path) -> str:
 
 
 KLT_VER = _pin("KLT_VERSION", KLT_PIN_REL)
-CIEL_REV = _pin("CIEL_SKY130_VERSION", SETUP_REL)
+CIEL_REV = _pin("CIEL_SKY130_VERSION", SCRIPT_REL)
 OTHER_REV = "0123456789abcdef0123456789abcdef01234567"
 NO_PDK_MESSAGE = (
     f"no supported-layout PDK install providing variant '{VARIANT}' was found. "
@@ -317,29 +322,29 @@ CASES = [
     Case(
         "an indented CIEL_SKY130_VERSION passes the lint and stages",
         True,
-        mutation=_edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
+        mutation=_edit(SCRIPT_REL, _indent("CIEL_SKY130_VERSION")),
         lints=True,
         quoted_dir=("a space", "corner run"),
     ),
     Case(
         "a missing CIEL_SKY130_VERSION fails before an archive",
         False,
-        f"no CIEL_SKY130_VERSION pin in {SETUP_REL}",
-        _edit(SETUP_REL, lambda s: re.sub(_line("CIEL_SKY130_VERSION"), "", s, count=1, flags=re.MULTILINE)),
+        f"no CIEL_SKY130_VERSION pin in {SCRIPT_REL}",
+        _edit(SCRIPT_REL, lambda s: re.sub(_line("CIEL_SKY130_VERSION"), "", s, count=1, flags=re.MULTILINE)),
         lints=False,
     ),
     Case(
         "an empty CIEL_SKY130_VERSION fails before an archive",
         False,
-        f"{SETUP_REL}: pin CIEL_SKY130_VERSION is empty",
-        _edit(SETUP_REL, _empty("CIEL_SKY130_VERSION")),
+        f"{SCRIPT_REL}: pin CIEL_SKY130_VERSION is empty",
+        _edit(SCRIPT_REL, _empty("CIEL_SKY130_VERSION")),
         lints=False,
     ),
     Case(
-        "a setup-env.sh with no pinned-versions marker fails without a traceback",
+        f"a {SCRIPT_REL.name} with no pinned-versions marker fails without a traceback",
         False,
-        f"{SETUP_REL}: no '# --- pinned versions' marker",
-        _edit(SETUP_REL, lambda s: re.sub(r"^#\s*---\s*pinned versions\b", "# --- versions", s, count=1, flags=re.MULTILINE | re.IGNORECASE)),
+        f"{SCRIPT_REL}: no '# --- pinned versions' marker",
+        _edit(SCRIPT_REL, lambda s: re.sub(r"^#\s*---\s*pinned versions\b", "# --- versions", s, count=1, flags=re.MULTILINE | re.IGNORECASE)),
         lints=False,
     ),
     Case(
@@ -364,7 +369,7 @@ CASES = [
         lints=False,
     ),
     Case(
-        "a missing scripts/klt-pin.sh fails without a traceback",
+        f"a missing {KLT_PIN_REL} fails without a traceback",
         False,
         f"cannot read the pin file {KLT_PIN_REL}",
         lambda root: (root / KLT_PIN_REL).unlink(),

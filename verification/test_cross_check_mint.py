@@ -216,9 +216,13 @@ def _calls(log: Path) -> list[str]:
 
 
 def _uploads(calls: list[str]) -> list[str]:
-    """The `klt artifact put` calls that store a file (`store_files()`'s
-    `artifact put --help` capability probe uploads nothing)."""
-    return [c for c in calls if c.startswith("artifact put ") and "--help" not in c]
+    """The `klt artifact put` calls that store a file. `store_files()` opens
+    every upload with `--manifest`, and its `artifact put --help` capability
+    probe, which uploads nothing, does not. Matching that prefix rather than
+    searching the line for `--help` keeps the count independent of the paths
+    an upload names: a temporary directory may itself contain `--help`
+    (issue #1846)."""
+    return [c for c in calls if c.startswith("artifact put --manifest ")]
 
 
 def _head_revision(root: Path) -> str:
@@ -804,7 +808,7 @@ def test_cli_mints_repeated_supersedes() -> None:
               "artifact put --help" in selected_calls, repr(selected_calls))
         check(
             "selected klt uploads the transcript",
-            any(c.startswith("artifact put --manifest ") for c in selected_calls),
+            bool(_uploads(selected_calls)),
             repr(selected_calls),
         )
         check("$PATH klt is never invoked", not path_calls, repr(path_calls))
@@ -824,7 +828,10 @@ def _launch_cli(
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
     call-logging stubs. Returns the completed process and the tools' call log.
-    `extra_env` is laid over the child's environment.
+    `extra_env` is laid over the child's environment, last, so a case's own
+    `STUB_MODE` or `STUB_ROW_WIDTHS` reaches the stubs; without one they run
+    on their defaults, since `main()` drops both from the inherited
+    environment.
 
     The child's `TMPDIR` is `<root>-tmp`, beside the repo, unless `extra_env`
     replaces it: the runner keeps a red run's build root under it (issue
@@ -843,7 +850,6 @@ def _launch_cli(
         "KLT_CALL_LOG": str(log),
         "REPO_ROOT": str(root),
         "KLT_ARTIFACT_BROKER": "stub-broker",
-        "STUB_MODE": "ok",
         "CROSS_CHECK_NO_REEXEC": "1",
         **extra_env,
     }
@@ -1230,7 +1236,10 @@ def test_cli_refuses_a_rejected_manifest() -> None:
     accepts must still mint and pass the real checker."""
     mint = ["--mint-record", "--author", "cli-test (issue #755)"]
     cases = {mode: REJECTED[mode] for mode in ("schema2", "nosize", "brokerurl")}
-    with tempfile.TemporaryDirectory() as tmp:
+    # Every path these runs hand to `klt` sits under a directory whose name
+    # contains `--help`, so the upload checks below also show that a path
+    # cannot make an upload look like the capability probe (issue #1846).
+    with tempfile.TemporaryDirectory(prefix="mint--help-") as tmp:
         tmp_p = Path(tmp)
 
         for mode, finding in cases.items():
@@ -1296,7 +1305,16 @@ def _own_tests() -> list:
 
 def main() -> int:
     global _seed
-    with tempfile.TemporaryDirectory() as tmp:
+    # The stubs' two settings are dropped for the whole run and the caller's
+    # environment is restored on exit (issue #1845): an inherited `STUB_MODE`
+    # or `STUB_ROW_WIDTHS` would otherwise steer the store and simulator
+    # stubs of both mint paths, the in-process one included, whose fixture
+    # runs the simulator before any per-case patch is in place. Each stub
+    # then falls back to its own default, and a case that wants another
+    # value passes it through `extra_env`.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+        os.environ.pop("STUB_MODE", None)
+        os.environ.pop("STUB_ROW_WIDTHS", None)
         _seed = Path(tmp) / "seed"
         _build_seed(_seed)
         for test in _own_tests():

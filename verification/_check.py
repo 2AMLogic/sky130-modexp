@@ -23,7 +23,8 @@ module appends to are one list.
 module-level list is still private to one suite. Where a suite imports a
 fixture from another, the imported names are constants or helpers that
 never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
-`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`, and
+`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`,
+`test_mutation_check.py` takes `_stub_bin` from it too, and
 `test_cross_check_mint.py` takes `REJECTED`, `STUB` and `klt_stub` from
 `test_artifact_store.py`. A fixture that did call `check()` would be
 recorded in the importing suite's tally, not the defining suite's.
