@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -99,11 +100,9 @@ def normalize_supersedes(value) -> list[str]:
     )
 
 
-# The record-id syntax, shared by both matchers: filenames anchor it, prose
-# mentions bound it on word boundaries.
+# The record-id syntax, shared by both matchers: a filename stem must match
+# it in full and in ASCII digits, prose mentions bound it on word boundaries.
 _RECORD_ID_PATTERN = r"\d{8}-\d{6}-[0-9a-f]{7,40}"
-
-RECORD_ID_RE = re.compile(r"^" + _RECORD_ID_PATTERN + r"$")
 
 # Record ids mentioned anywhere in a **Supersedes** bullet's value, and the
 # phrasing ("does **not** supersede", "not superseded by", ...) that marks a
@@ -141,11 +140,25 @@ REQUIRED_PROSE_FIELDS = (
 _PLACEHOLDER_VALUES = {"", "tbd", "todo", "fixme", "(fill in)", "(fill me in)"}
 
 
+def _printable(text: str) -> str:
+    """`text` as one line of ASCII, distinct for distinct texts: control and
+    non-ASCII characters and backslashes become Python escapes.
+
+    Filenames and metadata values reach the report verbatim. Printed raw, one
+    that stdout cannot encode would end the run before the append-only check."""
+    return text.encode("unicode_escape").decode("ascii")
+
+
 def _tracked_record_files() -> list[Path]:
-    out = run_git("ls-files", "--", "verification/records/**/records/*.md")
+    # `-z`: each name verbatim and NUL-terminated. Without it git prints a
+    # name holding a quote, a backslash, a control character or a non-ASCII
+    # byte as a quoted C string, which names no file.
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "verification/records/**/records/*.md"],
+        cwd=REPO_ROOT,
+    )
     # An unmerged path is listed once per index stage; keep one of each.
-    paths = dict.fromkeys(out.splitlines())
-    return sorted(REPO_ROOT / line for line in paths if line.strip())
+    return sorted({REPO_ROOT / os.fsdecode(p) for p in raw.split(b"\0") if p})
 
 
 def _extract_meta_block(text: str, path: Path) -> tuple[dict | None, str | None]:
@@ -335,7 +348,8 @@ def lint_record(
     experiment = record.experiment
     stem = path.stem
 
-    if not RECORD_ID_RE.match(stem):
+    # `re.ASCII`: `\d` would otherwise take any Unicode decimal digit.
+    if not re.fullmatch(_RECORD_ID_PATTERN, stem, re.ASCII):
         errors.append(f"{path}: filename `{path.name}` is not a valid record-id")
 
     if record.meta_error is not None:
@@ -552,12 +566,13 @@ def main() -> int:
         errors = lint_record(
             record, all_ids_by_experiment, superseded_ids_by_experiment, current_hashes
         )
+        shown = _printable(str(record.path.relative_to(REPO_ROOT)))
         if errors:
-            print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
+            print(f"FAIL: {shown}")
             for e in errors:
-                print(f"  - {e}")
+                print(f"  - {_printable(e)}")
         else:
-            print(f"OK:   {record.path.relative_to(REPO_ROOT)}")
+            print(f"OK:   {shown}")
         error_count += len(errors)
 
     print()
