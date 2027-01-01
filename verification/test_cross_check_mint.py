@@ -1290,6 +1290,60 @@ def test_cli_refuses_a_rejected_manifest() -> None:
               (verified.stdout + verified.stderr)[-400:])
 
 
+def test_cli_refuses_a_reused_transcript_name() -> None:
+    """The store must return an entry under every transcript name the mint
+    asked it to store (issue #1857). Before the writer compared the names, a
+    `klt` that answered the second WIDTH's upload under the first WIDTH's
+    name minted a record linking `width-4.jsonl` twice and `width-6.jsonl`
+    never, beside a manifest the repository's check accepts: the count of
+    entries matched the count of names. That reply must now be reported like
+    every other store failure, and a mint whose names come back as asked
+    must still link each WIDTH's transcript once, in the order they ran."""
+    mint = ["--mint-record", "--author", "cli-test (issue #1857)"]
+    widths = [4, 6]
+    expected = [f"width-{w}.jsonl" for w in widths]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+
+        proc, root, log = _fresh_repo_cli(
+            tmp_p, "reused-name", mint, extra_env={"STUB_MODE": "reusename"},
+            widths=widths,
+        )
+        out = proc.stdout + proc.stderr
+        calls = _calls(log)
+        asked = [
+            c.split(" --name ", 1)[1].split(" ", 1)[0].rsplit("/", 1)[-1]
+            for c in _uploads(calls)
+        ]
+        check("reused name: the cross-check itself ran and passed",
+              "RESULT: PASS" in proc.stdout
+              and sum(c.startswith("functional-verification") for c in calls) == 2,
+              out[-400:])
+        check("reused name: each transcript was uploaded under its own name",
+              asked == expected, repr(calls))
+        check("reused name: exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("reused name: FATAL reports the missing entry",
+              "FATAL: no record minted -- manifest is missing entries for stored files"
+              in proc.stderr, proc.stderr[-400:])
+        check("reused name: no traceback", "Traceback" not in proc.stderr,
+              proc.stderr[-400:])
+        _check_no_mint("reused name:", root)
+        check("reused name: no staging left behind",
+              not any((root / cross_check.ARTIFACT_STAGING_DIR).glob("*")))
+
+        proc, root, _ = _fresh_repo_cli(tmp_p, "names-as-asked", mint, widths=widths)
+        records, manifests = _minted(root)
+        check("names as asked: passes and mints one record and one manifest",
+              proc.returncode == 0 and len(records) == 1 and len(manifests) == 1,
+              (proc.stdout + proc.stderr)[-400:])
+        linked = (
+            re.findall(r"^    - `[^`]*/(width-\d+\.jsonl)`: ", records[0].read_text(), re.M)
+            if len(records) == 1 else []
+        )
+        check("names as asked: the record links each transcript once, in run order",
+              linked == expected, repr(linked))
+
+
 def _own_tests() -> list:
     """This module's `test_*` functions, in definition order. Being defined
     here is what makes a function a case: no list names them. A `test_*`

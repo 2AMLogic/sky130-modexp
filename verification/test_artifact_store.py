@@ -21,6 +21,14 @@ A manifest the check accepts is stored and merged as before, and the
 entries it returns with that verdict are the stored manifest's own; a
 manifest it rejects yields none.
 
+Reused-name case (issue #1857): the check above accepts a manifest whose
+second entry came back under the first file's name, so the writer itself
+must notice that a requested name has no entry. Two entries under one name
+must not pass for two requested names: the store is refused, a fresh
+destination left absent and an existing one byte-identical. Two files whose
+names come back as asked are returned in request order, and storing a name
+the manifest already lists returns every entry under it.
+
 Usage: python3 verification/test_artifact_store.py
 Exit codes: 0 all pass, 1 otherwise.
 """
@@ -77,6 +85,8 @@ elif mode == "fileuri":
     entry["uri"] = "file:///dummy"
 elif mode == "brokerurl":
     entry["producer"]["commit"] = "https://broker.example.invalid/evidence"
+elif mode == "reusename" and doc["entries"]:
+    entry["name"] = doc["entries"][0]["name"]
 doc["entries"].append(entry)
 if mode in ("crlf", "cr"):
     eol = b"\\r\\n" if mode == "crlf" else b"\\r"
@@ -178,6 +188,43 @@ def test_rejected_manifest(
         )
 
 
+def test_reused_name(
+    tmp_p: Path, klt: str, base: dict, first: list, second: list, valid: bytes
+) -> None:
+    """Every requested name needs its own entry (issue #1857). Each case
+    stores `first` and `second` in one call, into a fresh destination and
+    into a copy of `valid`, a stored manifest holding `first`'s entry."""
+    both = first + second
+    names = [name for _, name in both]
+
+    def destinations(case: str) -> tuple[Path, Path]:
+        fresh = tmp_p / case / "fresh" / "x.manifest.json"
+        merged = tmp_p / case / "merged" / "x.manifest.json"
+        merged.parent.mkdir(parents=True)
+        merged.write_bytes(valid)
+        return fresh, merged
+
+    # The controls: each name comes back as asked.
+    fresh, merged = destinations("names-as-asked")
+    got = [e["name"] for e in store_files(both, fresh, klt=klt, env=base)]
+    check("two files in one store: both entries, in request order", got == names, repr(got))
+    got = [e["name"] for e in store_files(both, merged, klt=klt, env=base)]
+    check(
+        "a name the manifest already lists: every entry under it is returned",
+        got == names[:1] + names, repr(got),
+    )
+
+    # The second file comes back under the first file's name.
+    reused = {**base, "STUB_MODE": "reusename"}
+    finding = "manifest is missing entries for stored files"
+    fresh, merged = destinations("reusename")
+    expect_rejected("reused name: fresh destination", fresh, both, klt, reused, finding)
+    expect_rejected(
+        "reused name: merge into a valid manifest", merged, both, klt,
+        reused, finding, before=valid,
+    )
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
@@ -227,6 +274,7 @@ def main() -> int:
         check("cr: stored bytes published unchanged", out.read_bytes() == want)
 
         test_rejected_manifest(tmp_p, klt, base, files, second, valid)
+        test_reused_name(tmp_p, klt, base, files, second, valid)
     return 1 if failures else 0
 
 
