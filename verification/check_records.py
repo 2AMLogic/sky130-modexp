@@ -15,7 +15,7 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    block's `record_id` must both match `YYYYMMDD-HHMMSS-<7-40 hex chars>`
    and must agree with each other.
 2. **Required fields present** -- the `<!-- record-meta ... -->` JSON block
-   must be valid JSON with the required keys (see `REQUIRED_META_KEYS`), and
+   must be a JSON object with the required keys (see `REQUIRED_META_KEYS`), and
    every field in `REQUIRED_PROSE_FIELDS` must appear as a non-empty
    top-level markdown bullet (`- **Field**: <non-empty value>`).
 3. **Supersedes integrity** -- `supersedes` is `null`/`"none"`, a single
@@ -141,10 +141,6 @@ REQUIRED_PROSE_FIELDS = (
 _PLACEHOLDER_VALUES = {"", "tbd", "todo", "fixme", "(fill in)", "(fill me in)"}
 
 
-class LintError(Exception):
-    pass
-
-
 def _tracked_record_files() -> list[Path]:
     out = run_git("ls-files", "--", "verification/records/**/records/*.md")
     # An unmerged path is listed once per index stage; keep one of each.
@@ -152,14 +148,20 @@ def _tracked_record_files() -> list[Path]:
     return sorted(REPO_ROOT / line for line in paths if line.strip())
 
 
-def _extract_meta_block(text: str, path: Path) -> dict:
+def _extract_meta_block(text: str, path: Path) -> tuple[dict | None, str | None]:
+    """The two fields `_LoadedRecord` keeps: `(meta, None)` when the block
+    holds a JSON object (`{}` included), else `(None, diagnostic)` -- the
+    block is missing, is not valid JSON, or is JSON of any other type."""
     match = re.search(r"<!--\s*record-meta\s*(.*?)-->", text, re.DOTALL)
     if not match:
-        raise LintError(f"{path}: missing `<!-- record-meta ... -->` block")
+        return None, f"{path}: missing `<!-- record-meta ... -->` block"
     try:
-        return json.loads(match.group(1))
+        meta = json.loads(match.group(1))
     except json.JSONDecodeError as exc:
-        raise LintError(f"{path}: record-meta block is not valid JSON: {exc}") from exc
+        return None, f"{path}: record-meta block is not valid JSON: {exc}"
+    if not isinstance(meta, dict):
+        return None, f"{path}: record-meta block must be a JSON object"
+    return meta, None
 
 
 class _LoadedRecord(NamedTuple):
@@ -189,10 +191,9 @@ class _LoadedRecord(NamedTuple):
 
 def _load_record(path: Path) -> _LoadedRecord:
     text = path.read_text(encoding="utf-8")
-    try:
-        meta = _extract_meta_block(text, path)
-    except LintError as exc:
-        return _LoadedRecord(path, None, None, str(exc), None, None)
+    meta, meta_error = _extract_meta_block(text, path)
+    if meta_error is not None:
+        return _LoadedRecord(path, None, None, meta_error, None, None)
     prose = _extract_prose_fields(text)
     try:
         supersedes = normalize_supersedes(meta.get("supersedes"))
