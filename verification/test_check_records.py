@@ -18,7 +18,7 @@ every case and every check below gets a private copy of it (`.git`
 included), since each starts from the same seed commit and base ref.
 
 Two checks look inside that black box: to prove each record is read, its
-metadata parsed and -- whenever that metadata parses -- its `supersedes`
+metadata parsed and -- whenever it is a JSON object -- its `supersedes`
 field normalized exactly once per invocation, a small driver imports the
 copied linter, wraps its file read, metadata parser and `supersedes`
 normalizer in pass-through counters (they count and delegate, nothing else)
@@ -143,8 +143,10 @@ def run_linter(
     beside it). The child never inherits the caller's `$REPO_ROOT`: that
     beats the git lookup, so it would point the copy -- and a driver's edits
     -- at the caller's checkout instead of the fixture. `root`, if given, is
-    exported as the child's `$REPO_ROOT` instead."""
+    exported as the child's `$REPO_ROOT` instead. Either way stdout takes
+    only ASCII, so a report that is not ASCII raises."""
     env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
+    env["PYTHONIOENCODING"] = "ascii"
     if root is not None:
         env["REPO_ROOT"] = str(root)
     result = subprocess.run(
@@ -230,6 +232,26 @@ def case_committed_edit_drops_meta_block(repo: Path) -> None:
 def case_committed_edit_breaks_meta_json(repo: Path) -> None:
     _edit_committed_record(
         repo, _break_meta_json, "fixture: commit malformed metadata JSON",
+    )
+
+
+def case_committed_edit_makes_meta_an_array(repo: Path) -> None:
+    """Metadata that is valid JSON but not an object is one more malformed
+    block, not a crash: the committed record reports it, the record after
+    it is still linted and the append-only diff still names the edit
+    (issue #1875)."""
+    _edit_committed_record(
+        repo, _set_meta([]), "fixture: edit a record's metadata into an array",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_empty_meta_object_reports_missing_keys(repo: Path) -> None:
+    """`{}` is falsy, but it is an object: the record earns the schema
+    findings of its missing keys, not the not-an-object diagnostic."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with an empty metadata object",
+        corrupt=_set_meta({}),
     )
 
 
@@ -326,6 +348,49 @@ def case_bad_record_id_without_metadata(repo: Path) -> None:
     _add_record(
         repo, "not-a-record-id", None, "fixture: bad record id without metadata",
         corrupt=_strip_meta_block,
+    )
+
+
+# (malformed record id, the same id as the report shows it)
+UNUSUAL_BAD_RECORD_IDS = (
+    # git prints this path quoted unless asked for `-z`; the quoted text names
+    # no file
+    ('20260102-000000-abc"1234', '20260102-000000-abc"1234'),
+    # `$` also matches just before a final newline
+    ("20260102-000000-abc1234\n", r"20260102-000000-abc1234\n"),
+    # shown apart from the newline above, as is a literal backslash and `n`
+    ("20260102-000000-abc1234\r", r"20260102-000000-abc1234\r"),
+    (r"20260102-000000-abc1234\n", r"20260102-000000-abc1234\\n"),
+    # `\d` also matches a decimal digit outside ASCII
+    (
+        "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234",
+        r"2026010\uff12-000000-abc1234",
+    ),
+)
+
+
+def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
+    """One record per `UNUSUAL_BAD_RECORD_IDS` row, each with metadata that
+    agrees with its filename, so the filename is its only finding. The
+    committed edit and the later valid record show the run going on past all
+    of them (issue #1870)."""
+    for rid, _ in UNUSUAL_BAD_RECORD_IDS:
+        _write_record(repo, rid, None)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
+    case_edited_existing_record(repo)
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record")
+
+
+def case_non_ascii_metadata_id(repo: Path) -> None:
+    """A metadata value reaches the report as verbatim as a filename does."""
+
+    def rewrite(meta: dict) -> None:
+        meta["record_id"] = "2026010\N{FULLWIDTH DIGIT TWO}-000000-abc1234"
+
+    _add_record(
+        repo, "20260102-000000-abc1234", None, "fixture: non-ASCII metadata id",
+        corrupt=_rewrite_meta(rewrite),
     )
 
 
@@ -470,6 +535,19 @@ def _strip_meta_block(text: str) -> str:
 def _break_meta_json(text: str) -> str:
     """Keep the block but make its JSON invalid (a trailing comma)."""
     return text.replace('"supersedes": null', '"supersedes": null,', 1)
+
+
+def _set_meta(value):
+    """A record-text edit that replaces the whole record-meta with `value`,
+    written as JSON: the block stays valid JSON, so what reaches the linter
+    is a value of that type rather than a parse failure."""
+
+    def corrupt(text: str) -> str:
+        start = text.index("<!-- record-meta") + len("<!-- record-meta")
+        end = text.index("-->", start)
+        return text[:start] + "\n" + json.dumps(value) + "\n" + text[end:]
+
+    return corrupt
 
 
 def _rewrite_meta(rewrite):
@@ -807,6 +885,30 @@ CASES = [
         ("record-meta block is not valid JSON", "append-only violation"),
     ),
     (
+        "committed edit that makes the metadata an array reports it, the next record and the edit",
+        case_committed_edit_makes_meta_an_array,
+        1,
+        (
+            "20260101-000000-abc1234.md: record-meta block must be a JSON object",
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # the one schema finding, plus the edit
+            "FAIL: 2 record-lint error(s)",
+        ),
+    ),
+    (
+        "an empty metadata object is an object: its missing keys are reported",
+        case_empty_meta_object_reports_missing_keys,
+        1,
+        (
+            f"{LATER_RECORD}.md: record-meta missing required key `record_id`",
+            "OK: no append-only violations",
+            # five missing keys, a `record_id` that disagrees with the
+            # filename, four missing provenance keys and no `inputs`
+            "FAIL: 11 record-lint error(s)",
+        ),
+    ),
+    (
         "committed edit that nulls provenance reports it, the next record and the edit",
         case_committed_edit_nulls_provenance,
         1,
@@ -919,6 +1021,35 @@ CASES = [
         case_bad_record_id_without_metadata,
         1,
         ("is not a valid record-id", "missing `<!-- record-meta ... -->` block"),
+    ),
+    (
+        "malformed record ids in unusual filenames each fail, then the next record and the edit",
+        case_bad_record_ids_in_unusual_filenames,
+        1,
+        (
+            *(
+                f"FAIL: verification/records/demo/records/{shown}.md\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
+            ),
+            *(
+                f"filename `{shown}.md` is not a valid record-id\n"
+                for _, shown in UNUSUAL_BAD_RECORD_IDS
+            ),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            # One finding per filename plus the edit. Only a run that reached
+            # its end prints the footer, so no name raised.
+            "FAIL: 6 record-lint error(s)",
+        ),
+    ),
+    (
+        "a non-ASCII metadata record id is reported escaped",
+        case_non_ascii_metadata_id,
+        1,
+        (
+            r"record_id `2026010\uff12-000000-abc1234` disagrees with filename",
+            "FAIL: 1 record-lint error(s)",
+        ),
     ),
     (
         "seven invalid supersedes values each fail with their own diagnostic",
@@ -1148,10 +1279,24 @@ print("SUPERSEDES_NORMALIZES=" + str(normalizes))
 sys.exit(status)
 """
 
+# Valid JSON that is not an object, one of each kind a block could hold in
+# an object's place -- falsy and truthy alike (issue #1875).
+NON_OBJECT_META = ([], [{}], "", "none", 0, 1.5, True, False, None)
+
+
+def _non_object_meta_records():
+    """One `MALFORMED_RECORDS` row per `NON_OBJECT_META` value. The rows
+    share a message, so each names its own record."""
+    for day, value in enumerate(NON_OBJECT_META, start=6):
+        rid = f"202601{day:02d}-000000-abc1234"
+        yield rid, _set_meta(value), f"{rid}.md: record-meta block must be a JSON object"
+
+
 # (record id, how its metadata is malformed, the diagnostic the linter reports)
 MALFORMED_RECORDS = (
     ("20260103-000000-abc1234", _strip_meta_block, "missing `<!-- record-meta ... -->` block"),
     ("20260104-000000-abc1234", _break_meta_json, "record-meta block is not valid JSON"),
+    *_non_object_meta_records(),
 )
 
 # (record id, its malformed `supersedes` value, the diagnostic the linter reports)
@@ -1166,10 +1311,10 @@ MALFORMED_SUPERSEDES = (
 
 def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     """Every tracked record is read and its metadata parsed exactly once per
-    invocation -- including a record whose metadata fails to parse: its
+    invocation -- including a record whose metadata is malformed: its
     diagnostic is kept from that one attempt and reused, not re-derived by
     each later pass reading and parsing the file again -- and `supersedes`
-    is normalized exactly once per record whose metadata did parse, the
+    is normalized exactly once per record with a metadata object, the
     record with a malformed field included: its diagnostic is kept from that
     one attempt and reused by the schema check and the freshness-exemption
     index alike. `COUNTING_DRIVER` is written beside the copied linter so
@@ -1190,7 +1335,8 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
     if exit_code != 1:
         problems.append(
             f"instrumented run exited {exit_code}, expected 1 "
-            f"(three malformed records): {output.strip()}"
+            f"({len(MALFORMED_RECORDS) + len(MALFORMED_SUPERSEDES)} malformed "
+            f"records): {output.strip()}"
         )
     for _, _, diagnostic in MALFORMED_RECORDS + MALFORMED_SUPERSEDES:
         if diagnostic not in output:
@@ -1210,8 +1356,8 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
                 f"{key.replace('_', ' ').lower()}: {seen}; "
                 f"expected each of {expected} exactly once"
             )
-    # Metadata that does not parse has no `supersedes` to normalize;
-    # every record whose metadata did parse has exactly one.
+    # A record without a metadata object has no `supersedes` to normalize;
+    # every record with one is normalized exactly once.
     readable = len(expected) - len(MALFORMED_RECORDS)
     if counted.get("SUPERSEDES_NORMALIZES") != str(readable):
         problems.append(
