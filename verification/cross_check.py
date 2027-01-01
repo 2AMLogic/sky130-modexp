@@ -136,24 +136,6 @@ def records_dir() -> Path:
     return REPO_ROOT / "verification" / "records" / EXPERIMENT_SLUG / "records"
 
 
-def resolve_supersedes(record_id: str) -> Path:
-    """Path of the record `record_id` names, or raise `ValueError`.
-
-    Called from `main()` before the simulation runs so a typo'd id fails
-    before `klt artifact put` stores anything permanently and before any
-    manifest or record file is written.
-    """
-    path = records_dir() / f"{record_id}.md"
-    if not path.is_file():
-        known = sorted(q.stem for q in records_dir().glob("*.md"))
-        raise ValueError(
-            f"--supersedes {record_id!r}: no such record in "
-            f"{records_dir().relative_to(REPO_ROOT)} "
-            f"(known: {', '.join(known) if known else 'none'})"
-        )
-    return path
-
-
 def _git_revision() -> str:
     try:
         return run_git("rev-parse", "HEAD")
@@ -682,11 +664,20 @@ def main() -> int:
         if len(set(args.supersedes)) != len(args.supersedes):
             print("FATAL: --supersedes given the same record id twice", file=sys.stderr)
             return 1
+        # An id is a record's filename stem and is compared as one, exactly:
+        # the argument is written into the record as given, and the linter
+        # matches it against the stems the same way. Testing that
+        # `<id>.md` exists would also pass `./<id>`, which names the file
+        # and is not its id (issue #1861).
+        known = {p.stem for p in records_dir().glob("*.md") if p.is_file()}
         for rid in args.supersedes:
-            try:
-                resolve_supersedes(rid)
-            except ValueError as exc:
-                print(f"FATAL: {exc}", file=sys.stderr)
+            if rid not in known:
+                print(
+                    f"FATAL: --supersedes {rid!r}: no such record in "
+                    f"{records_dir().relative_to(REPO_ROOT)} "
+                    f"(known: {', '.join(sorted(known)) if known else 'none'})",
+                    file=sys.stderr,
+                )
                 return 1
 
     if not RTL_SOURCE.exists():
