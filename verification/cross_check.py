@@ -91,6 +91,15 @@ class RecordIdCollisionError(RuntimeError):
     """
 
 
+class RecordRevisionError(RuntimeError):
+    """`HEAD` names no commit, so a mint has no revision to cite.
+
+    A record's id, its `git_revision` and its **Design provenance** bullet
+    all cite the commit the run was made against. Raised by `mint_record()`
+    before it claims an id, stages or uploads anything (issue #1895).
+    """
+
+
 def _failing_test_entries(envelope: dict) -> list[dict]:
     """The response envelope's failed testcase entries, trimmed to what a
     red gate must surface: the testcase name, cocotb's `error_type` and the
@@ -137,10 +146,15 @@ def records_dir() -> Path:
 
 
 def _git_revision() -> str:
-    try:
-        return run_git("rev-parse", "HEAD")
-    except subprocess.CalledProcessError:
-        return "unknown"
+    """The full id of the commit `HEAD` names.
+
+    Raises `subprocess.CalledProcessError` when it names none. `--verify`
+    with `^{commit}` is what makes that an error: in a repository with no
+    commits, plain `git rev-parse HEAD` exits 0 and prints `HEAD` whenever
+    a file of that name sits in the worktree root (issue #1895). What a
+    failed lookup means is the caller's to say.
+    """
+    return run_git("rev-parse", "--verify", "HEAD^{commit}")
 
 
 def _tool_versions(klt: str) -> dict:
@@ -376,7 +390,8 @@ def mint_record(
     record linking it. Raises `ArtifactStoreError` (writing nothing) if the
     store is unavailable -- raw bytes are never committed. Raises
     `RecordIdCollisionError` (staging and uploading nothing) if this
-    second's record id is already taken. Returns the record's path.
+    second's record id is already taken, and `RecordRevisionError` (the
+    same) if `HEAD` names no commit. Returns the record's path.
 
     `author` is written verbatim into the record's **Timestamp / author**
     bullet. `supersedes` is the `record_id` this record retires (`None` for
@@ -400,7 +415,16 @@ def mint_record(
     if isinstance(supersedes, list):
         supersedes = supersedes[0] if len(supersedes) == 1 else (supersedes or None)
     now = _utc_now()
-    revision = _git_revision()
+    try:
+        revision = _git_revision()
+    except subprocess.CalledProcessError as exc:
+        raise RecordRevisionError(
+            f"HEAD does not name a commit in {REPO_ROOT} "
+            f"(`{' '.join(exc.cmd)}` exited {exc.returncode}: "
+            f"{(exc.stderr or '').strip() or 'no diagnostic'}); nothing was "
+            "staged or uploaded. A record cites the revision it was produced "
+            "against: commit the design, then re-run."
+        ) from None
     short_sha = revision[:7]
     record_id = f"{now:%Y%m%d-%H%M%S}-{short_sha}"
 
@@ -712,7 +736,13 @@ def main() -> int:
 
     tool_versions = _tool_versions(klt)
     print("== multi-WIDTH cross-check ==", flush=True)
-    print(f"git revision: {_git_revision()}", flush=True)
+    # `unknown` is display text for this line alone: a run that mints
+    # nothing needs no commit, and a mint looks the revision up itself.
+    try:
+        banner_revision = _git_revision()
+    except subprocess.CalledProcessError:
+        banner_revision = "unknown"
+    print(f"git revision: {banner_revision}", flush=True)
     print(f"tool versions: {tool_versions}", flush=True)
     if args.exhaustive:
         print(
@@ -838,7 +868,9 @@ def main() -> int:
                     klt=klt,
                     supersedes=args.supersedes,
                 )
-            except (ArtifactStoreError, RecordIdCollisionError) as exc:
+            except (
+                ArtifactStoreError, RecordIdCollisionError, RecordRevisionError
+            ) as exc:
                 print(f"\nFATAL: no record minted -- {exc}", file=sys.stderr)
                 return 1
             print(f"\nMinted record: {record_path.relative_to(REPO_ROOT)}")
