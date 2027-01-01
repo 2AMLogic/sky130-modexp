@@ -32,7 +32,7 @@ import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 from _check import check, expected_sha256, failures  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
-from test_artifact_store import REJECTED, STUB  # noqa: E402
+from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
 
 # A `klt` that *simulates*: a passing `functional-verification` (writes
@@ -41,10 +41,11 @@ from test_check_artifact_manifests import run_checker  # noqa: E402
 # completion -- and to `--mint-record` -- against a throwaway repo without a
 # simulator (issue #421), and so the offline mint fixture can have the real
 # runner produce its summaries (issue #778). The simulated commands are
-# spliced into the plain STUB ahead of its `artifact put` handling: one fake
-# store command for both mint paths. Each row reports the WIDTH the request
-# asked for, as an honest elaboration does; $STUB_ROW_WIDTHS (a JSON list,
-# one entry per row) makes the rows report something else (issue #676).
+# handed to the artifact fixture's `klt_stub()`, which runs them ahead of
+# its `artifact put` handling: one fake store command for both mint paths.
+# Each row reports the WIDTH the request asked for, as an honest elaboration
+# does; $STUB_ROW_WIDTHS (a JSON list, one entry per row) makes the rows
+# report something else (issue #676).
 SIMULATED_COMMANDS = """a = sys.argv[1:]
 if a[:1] == ["--version"]:
     print("klt 0.0-simstub")
@@ -58,8 +59,7 @@ if a[:1] == ["functional-verification"]:
             f.write(json.dumps({"width": widths[i], "got": i, "want": i}) + "\\n")
     print(json.dumps({"status": "pass", "test_count": 1}))
     sys.exit(0)"""
-_SHEBANG, _IMPORTS, _ARTIFACT_PUT = STUB.split("\n", 2)
-SIM_KLT_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
+SIM_KLT_STUB = klt_stub(SIMULATED_COMMANDS)
 
 # Call-logging variants of the tool stubs: each appends its argv and the
 # `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
@@ -74,14 +74,12 @@ _LOG_CALL = (
     'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
     ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
 )
-LOGGING_SIM_KLT_STUB = (
-    f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{SIMULATED_COMMANDS}\n{_ARTIFACT_PUT}"
-)
+LOGGING_SIM_KLT_STUB = klt_stub(_LOG_CALL, SIMULATED_COMMANDS)
 LOGGING_IVERILOG_STUB = (
-    f"{_SHEBANG}\nimport os, sys\n{_LOG_CALL}\n"
+    f"#!/usr/bin/env python3\nimport os, sys\n{_LOG_CALL}\n"
     'print("Icarus Verilog version 0.0-stub")\n'
 )
-LOGGING_STUB = f"{_SHEBANG}\n{_IMPORTS}\n{_LOG_CALL}\n{_ARTIFACT_PUT}"
+LOGGING_STUB = klt_stub(_LOG_CALL)
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
@@ -102,15 +100,13 @@ CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 def _tick(seconds: int) -> datetime.datetime:
     return CLOCK + datetime.timedelta(seconds=seconds)
 
-def _with_call_log(stub: str, log: Path) -> str:
-    """A STUB-derived script with a call log spliced in behind its imports:
-    every invocation appends its argv to `log`. The log path is baked into
-    the text rather than read from the environment (as `LOGGING_STUB` does)
-    so two stubs in one run -- the selected `klt` and a decoy on `$PATH` --
-    each keep their own record (issue #673)."""
-    shebang, imports, rest = stub.split("\n", 2)
-    line = f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
-    return f"{shebang}\n{imports}\n{line}\n{rest}"
+def _log_call_to(log: Path) -> str:
+    """A `klt_stub()` command snippet that logs calls: every invocation
+    appends its argv to `log`. The log path is baked into the text rather
+    than read from the environment (as `_LOG_CALL` does) so two stubs in
+    one run -- the selected `klt` and a decoy on `$PATH` -- each keep their
+    own record (issue #673)."""
+    return f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
 
 
 def _build_seed(root: Path) -> None:
@@ -755,7 +751,7 @@ def test_cli_mints_repeated_supersedes() -> None:
         # record whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
         path_log = path_dir / "calls.log"
-        write_executable(path_dir / "klt", _with_call_log(STUB, path_log))
+        write_executable(path_dir / "klt", klt_stub(_log_call_to(path_log)))
         search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
         proc, selected_log = _launch_cli(
             root,
