@@ -42,7 +42,10 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    are frozen history, not a claim about current sources). Superseded
    means named in the `supersedes` of a record in the *same* experiment
    directory: record ids are unique per experiment, not repo-wide, so a
-   successor in another experiment exempts nothing here.
+   successor in another experiment exempts nothing here. Only a complete
+   entry is compared: one that check 2 rejects (not an object, or without
+   `path`/`content_hash`) is reported there and skipped here, and the
+   complete entries beside it are still compared.
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -300,7 +303,32 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     return errors
 
 
-def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> list[str]:
+def lint_record(
+    record: _LoadedRecord,
+    all_record_ids_by_experiment: dict,
+    superseded_ids_by_experiment: dict[str, set[str]],
+    current_hashes: dict[Path, str],
+) -> list[str]:
+    """Every finding for one record: its schema findings, then -- for a live
+    record -- the freshness findings of its complete inputs.
+
+    The loop that validates `provenance.inputs` is the only walk over those
+    entries. It hands each complete entry of a live record straight to
+    `check_input_freshness`, so the digest comparison never sees a value the
+    schema check rejected: a malformed entry is a finding, its complete
+    siblings are still compared, and the run goes on to the next record and
+    the append-only check.
+
+    `superseded_ids_by_experiment` maps an experiment directory name to the
+    ids records *in that experiment* supersede; the directory is identified
+    exactly as the supersedes reference check below identifies it. Record
+    ids are unique only within an experiment (`drc-lvs` and `gate-level-sim`
+    both hold a `20260816-174310-5e656e5`), so only a successor in the
+    record's own experiment freezes it -- one elsewhere exempts nothing. A
+    frozen record keeps every schema check; only the comparison is skipped.
+
+    `current_hashes` is the digest lookup the invocation owns; see
+    `check_input_freshness`."""
     errors = []
     path = record.path
     experiment = record.experiment
@@ -336,11 +364,19 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
     if not inputs:
         errors.append(f"{path}: record-meta.provenance.inputs is missing or empty")
         inputs = []
+    # A superseded record is frozen history, exempt from freshness.
+    live = meta.get("record_id") not in superseded_ids_by_experiment.get(
+        experiment, set()
+    )
+    # Kept apart so they are reported after every schema finding below.
+    freshness_errors = []
     for item in inputs:
         if not isinstance(item, dict) or "path" not in item or "content_hash" not in item:
             errors.append(
                 f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
             )
+        elif live:
+            freshness_errors.extend(check_input_freshness(path, item, current_hashes))
 
     prose = record.prose
     for field in REQUIRED_PROSE_FIELDS:
@@ -369,23 +405,19 @@ def lint_record(record: _LoadedRecord, all_record_ids_by_experiment: dict) -> li
                 )
         errors.extend(check_supersedes_bullet(path, prose.get("Supersedes"), supersedes))
 
+    errors.extend(freshness_errors)
     return errors
 
 
-def check_hash_freshness(
-    record: _LoadedRecord,
-    superseded_ids_by_experiment: dict[str, set[str]],
-    current_hashes: dict[Path, str],
+def check_input_freshness(
+    path: Path, item: dict, current_hashes: dict[Path, str]
 ) -> list[str]:
-    """Freshness of one record's cited inputs against the working tree.
+    """Freshness of one complete input of the live record at `path` against
+    the working tree: no finding, or the one it earns.
 
-    `superseded_ids_by_experiment` maps an experiment directory name to the
-    ids records *in that experiment* supersede; the directory is identified
-    exactly as the supersedes reference check in `lint_record` identifies
-    it. Record ids are unique only within an experiment (`drc-lvs` and
-    `gate-level-sim` both hold a `20260816-174310-5e656e5`), so only a
-    successor in the record's own experiment freezes it -- one elsewhere
-    exempts nothing.
+    `item` is an entry `lint_record` has validated: an object with both
+    `path` and `content_hash`. An entry with either value empty is not
+    compared.
 
     `current_hashes` is the digest lookup the invocation owns, keyed by
     working-tree path (issue #591). Live records routinely cite the same
@@ -396,38 +428,23 @@ def check_hash_freshness(
     diagnostic, so two live records minted against different revisions of
     one file go stale independently. A missing path never enters the lookup;
     it is checked and reported per record."""
-    errors = []
-    path = record.path
-    if record.meta_error is not None:
-        return errors  # already reported by lint_record
-    meta = record.meta
-
-    experiment = record.experiment
-    record_id = meta.get("record_id")
-    if record_id in superseded_ids_by_experiment.get(experiment, set()):
-        return errors  # frozen history, exempt from freshness
-
-    for item in meta.get("provenance", {}).get("inputs", []) or []:
-        rel_path = item.get("path")
-        recorded_hash = item.get("content_hash")
-        if not rel_path or not recorded_hash:
-            continue
-        src = REPO_ROOT / rel_path
-        if not src.exists():
-            errors.append(
-                f"{path}: input `{rel_path}` no longer exists in the working tree"
-            )
-            continue
-        current_hash = current_hashes.get(src)
-        if current_hash is None:
-            current_hash = current_hashes[src] = sha256_of(src)
-        if current_hash != recorded_hash:
-            errors.append(
-                f"{path}: provenance hash for `{rel_path}` is stale -- "
-                f"recorded {recorded_hash}, current {current_hash} "
-                f"(source changed since this record; mint a new record)"
-            )
-    return errors
+    rel_path = item["path"]
+    recorded_hash = item["content_hash"]
+    if not rel_path or not recorded_hash:
+        return []
+    src = REPO_ROOT / rel_path
+    if not src.exists():
+        return [f"{path}: input `{rel_path}` no longer exists in the working tree"]
+    current_hash = current_hashes.get(src)
+    if current_hash is None:
+        current_hash = current_hashes[src] = sha256_of(src)
+    if current_hash != recorded_hash:
+        return [
+            f"{path}: provenance hash for `{rel_path}` is stale -- "
+            f"recorded {recorded_hash}, current {current_hash} "
+            f"(source changed since this record; mint a new record)"
+        ]
+    return []
 
 
 def check_append_only(base_ref: str, require: bool) -> list[str]:
@@ -531,9 +548,8 @@ def main() -> int:
     # in one process -- hashes the tree it actually sees (issue #591).
     current_hashes: dict[Path, str] = {}
     for record in records:
-        errors = lint_record(record, all_ids_by_experiment)
-        errors += check_hash_freshness(
-            record, superseded_ids_by_experiment, current_hashes
+        errors = lint_record(
+            record, all_ids_by_experiment, superseded_ids_by_experiment, current_hashes
         )
         if errors:
             print(f"FAIL: {record.path.relative_to(REPO_ROOT)}")
