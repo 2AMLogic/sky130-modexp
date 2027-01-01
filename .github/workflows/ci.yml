@@ -130,18 +130,21 @@ jobs:
       - name: Install klt at the pinned release (drives the cross-check)
         run: ./scripts/install-klt.sh
 
+      # This run's transcripts are kept (`--transcript-dir`) so the next step
+      # compares against them, instead of two extra short runs made only to
+      # have something to compare (issue #1902).
       - name: Cross-check WIDTH = 4, 6, 8, 16 (npm run test)
-        run: npm run test
+        run: npm run test -- --transcript-dir "$RUNNER_TEMP/determinism-a"
 
-      - name: Re-run and assert byte-identical vectors (seed is pinned)
+      # A second 500-case run at WIDTH = 4 and 6. Each transcript must match
+      # the run above byte for byte, all 500 rows.
+      - name: Re-run WIDTH = 4, 6 and assert byte-identical vectors (seed is pinned)
         run: |
           set -euo pipefail
-          python3 verification/cross_check.py --widths 4 6 --cases 40 \
-            --transcript-dir /tmp/determinism-a > /dev/null
-          python3 verification/cross_check.py --widths 4 6 --cases 40 \
-            --transcript-dir /tmp/determinism-b > /dev/null
+          python3 verification/cross_check.py --widths 4 6 \
+            --transcript-dir "$RUNNER_TEMP/determinism-b" > /dev/null
           for w in 4 6; do
-            cmp "/tmp/determinism-a/width-$w.jsonl" "/tmp/determinism-b/width-$w.jsonl"
+            cmp "$RUNNER_TEMP/determinism-a/width-$w.jsonl" "$RUNNER_TEMP/determinism-b/width-$w.jsonl"
             echo "WIDTH=$w: transcripts byte-identical across runs"
           done
 
