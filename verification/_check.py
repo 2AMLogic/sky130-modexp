@@ -34,6 +34,13 @@ failures: list[str] = []
 # excludes file says; paths, if any, go after the final `--`.
 FIXTURE_ADD = ("-c", f"core.excludesFile={os.devnull}", "add", "-A", "--")
 
+# `git` arguments that commit a fixture repository whatever the caller's
+# signing configuration says; `-m <message>` goes after the final `-q`.
+FIXTURE_COMMIT = (
+    "-c", "user.email=t@example.invalid", "-c", "user.name=test",
+    "commit", "--no-gpg-sign", "-q",
+)
+
 
 def check(label: str, ok: bool, detail: str = "") -> None:
     """Print one result line for a check; record a failing one's label in `failures`.

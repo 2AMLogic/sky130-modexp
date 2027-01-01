@@ -30,7 +30,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import FIXTURE_ADD, check, expected_sha256, failures, read_stub_calls  # noqa: E402
+from _check import FIXTURE_ADD, FIXTURE_COMMIT, check, expected_sha256, failures, read_stub_calls  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
@@ -129,10 +129,8 @@ def _build_seed(root: Path) -> None:
     """The committed base checkout every case copies."""
     _init_unborn_repo(root)
     git = ["git", "-C", str(root)]
-    subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-    subprocess.run(git + ["config", "user.name", "test"], check=True)
     subprocess.run(git + [*FIXTURE_ADD], check=True)
-    subprocess.run(git + ["commit", "-qm", "base"], check=True)
+    subprocess.run(git + [*FIXTURE_COMMIT, "-m", "base"], check=True)
 
 
 # Set by `main()`, which owns the temporary directory holding it.
@@ -560,7 +558,7 @@ def test_mint_cites_one_revision() -> None:
         def advancing_store(*args, **kwargs):
             entries = real_store(*args, **kwargs)
             subprocess.run(
-                ["git", "-C", str(root), "commit", "--allow-empty", "-qm",
+                ["git", "-C", str(root), *FIXTURE_COMMIT, "--allow-empty", "-m",
                  "advance HEAD during the store"],
                 check=True,
             )
@@ -677,7 +675,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         helper = root / DUT_DRIVER_REL
         helper.write_text("# stand-in DUT driver\n")
         subprocess.run(git + [*FIXTURE_ADD, "verification"], check=True)
-        subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
+        subprocess.run(git + [*FIXTURE_COMMIT, "-m", "testbench and its driver"], check=True)
         base = _head_revision(root)
 
         bin_dir = root / "stub-bin"
@@ -719,7 +717,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         # Commit the evidence the way a mint PR does (record + manifest), then
         # lint against the pre-mint commit: the record is a pure addition.
         subprocess.run(git + [*FIXTURE_ADD, "verification", "manifests"], check=True)
-        subprocess.run(git + ["commit", "-qm", "mint a record"], check=True)
+        subprocess.run(git + [*FIXTURE_COMMIT, "-m", "mint a record"], check=True)
         fresh = _lint_records(root, base)
         fresh_out = fresh.stdout + fresh.stderr
         check("DUT driver mint: the record linter passes straight after the mint",
@@ -1009,7 +1007,7 @@ def test_seed_copies_are_isolated() -> None:
         first = Path(tmp) / "first"
         _init_repo(first)
         (first / "rtl" / "modexp.v").write_text("// changed\n")
-        subprocess.run(["git", "-C", str(first), "commit", "-qam", "change"], check=True)
+        subprocess.run(["git", "-C", str(first), *FIXTURE_COMMIT, "-am", "change"], check=True)
         (first / "untracked").write_text("x\n")
         second = Path(tmp) / "second"
         _init_repo(second)
