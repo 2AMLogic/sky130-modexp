@@ -26,9 +26,8 @@ PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json
 #    fixed in the pinned klt, which emits real sky130_fd_sc_hd__conb_1 tie
 #    cells itself, so this finds no bare literal and copies the netlist
 #    through unchanged. Still run it: flow/par-modexp.json names the
-#    _tied.v path as its input (as does flow/run-corner-sweep.sh), and
-#    those bytes are hashed by live evidence records. See "Known upstream
-#    gaps" below.
+#    _tied.v path as its input, and live evidence records hash that
+#    request. See "Known upstream gaps" below.
 python3 flow/tie_constants.py \
   flow/.klt/synthesize/modexp_synth.v \
   flow/.klt/synthesize/modexp_synth_tied.v
@@ -346,86 +345,28 @@ not restate it.
 
 ## Known upstream gaps (friction protocol, `CLAUDE.md`)
 
-Both gaps below were filed and **fixed upstream** at
-`2AMLogic/klayout-tools`, in commits later than the pin that was in force
-when they were written (`af5791b557fc7c669c3981335a294256ccf37e6f`,
-2026-08-04) — so each bullet describes a local workaround this repo needed
-at *that* pin.
+This flow hit two klayout-tools gaps. Both are fixed at the current pin, and
+neither workaround is still needed.
 
-**Both gaps are now closed at the current pin.** `docs/environment.md` pins
-`klt` to PyPI release `0.10.15` (commit `1b91a1d15f44`), several re-pins past
-both fixes. The per-bullet `Update` notes below record what that means for
-each workaround; neither workaround is still required for correctness. Read
-the rest of each bullet as the historical account of the gap, not as a
-current requirement.
+- **`klt synthesize` left constants as bare literals, which detailed routing
+  rejects (`DRT-0305`).**
+  [klayout-tools#854](https://github.com/2AMLogic/klayout-tools/issues/854),
+  fixed by [#864](https://github.com/2AMLogic/klayout-tools/pull/864).
+  `flow/tie_constants.py` was the workaround: it replaced each literal with a
+  net driven by one added `sky130_fd_sc_hd__conb_1` tie cell, and its
+  docstring has the full account. It now changes nothing. It stays until the
+  next re-mint of the live records that hash it, or that hash
+  `flow/par-modexp.json`, which names the `modexp_synth_tied.v` file it
+  writes.
+- **One `klt place-and-route` request covered one liberty corner.**
+  [klayout-tools#949](https://github.com/2AMLogic/klayout-tools/issues/949),
+  fixed by [#955](https://github.com/2AMLogic/klayout-tools/pull/955), with
+  per-corner rebuilds added in
+  [#3550](https://github.com/2AMLogic/klayout-tools/pull/3550). The early
+  corner sweeps therefore ran a full, independent build at each corner with
+  the archived `flow/run-corner-sweep.sh`. Use `flow/sta-modexp.json` to time
+  one layout at every corner and `flow/par-modexp-corners.json` to rebuild at
+  each corner. Both are described above.
 
-- **`klt synthesize` emits unroutable bare constant-tie literals**
-  ([klayout-tools#854](https://github.com/2AMLogic/klayout-tools/issues/854),
-  fixed by [klayout-tools#864](https://github.com/2AMLogic/klayout-tools/pull/864),
-  merged 2026-08-12). `rtl/modexp.v`'s zero-extension of the reduction
-  datapath (`mm_p2`/`mm_m1`/`mm_m2`) constant-propagates through Yosys's
-  `synth`/`abc` passes to a bare `1'h0`/`2'h0` Verilog literal in the mapped
-  netlist. OpenROAD's `link_design` accepts that literal as an implicit,
-  unnamed net without complaint, but `detailed_route` (TritonRoute)
-  classifies it as an inferred power/ground *special* net and refuses to
-  route it (`[ERROR DRT-0305] Net zero_ of signal type GROUND is not
-  routable by TritonRoute`) — four stages after the netlist that caused it,
-  with no pointer back to the actual cause. `flow/tie_constants.py` was the
-  local, interim substitute for the now-merged upstream fix: it rewrites
-  every bare literal into a reference to a real
-  `sky130_fd_sc_hd__conb_1` tie-cell instance, bit by bit, before the
-  netlist reaches `klt place-and-route`.
-
-  **Update (issue #308, 2026-11-13): this gap is closed at the current pin.**
-  `klt synthesize` emits real `sky130_fd_sc_hd__conb_1` tie cells itself at
-  `klt` 0.8.0 (the pin at that update), so `flow/tie_constants.py` has nothing left to rewrite. Run
-  against the netlist behind the committed layout
-  (`verification/records/place-and-route/artifacts/20261027-013900-98bf55d/modexp_synth_tied.v`)
-  it prints "no bare literal constants found, copied unchanged" and writes a
-  byte-identical file; that netlist carries four `sky130_fd_sc_hd__conb_1`
-  instances and none of the script's `_tie_cell_` / `_tie_zero_` /
-  `_tie_one_` markers. `layout/README.md` and
-  `verification/signoff/evidence/design-sources.md` record the same finding
-  for the run that produced it. The DRT-0305 failure described above is
-  therefore no longer reachable from this flow, and cold-start step 2 is a
-  no-op. The script is retained for now not because the flow needs it, but
-  because live evidence records hash its bytes and because
-  `flow/par-modexp.json` and `flow/run-corner-sweep.sh` name the
-  `modexp_synth_tied.v` path it writes: dropping it means re-pointing those
-  at `modexp_synth.v`, which stales every live record that hashes them, so
-  it waits for the next record re-mint rather than a run of its own.
-
-- **No multi-corner timing sweep in `klt place-and-route`**
-  ([klayout-tools Epic #700](https://github.com/2AMLogic/klayout-tools/issues/700)
-  Phase 3, [klayout-tools#949](https://github.com/2AMLogic/klayout-tools/issues/949),
-  fixed by [klayout-tools#955](https://github.com/2AMLogic/klayout-tools/pull/955),
-  merged 2026-08-14). One `klt
-  place-and-route` request used to resolve exactly one liberty corner
-  (`request.pdk.corner`), with no way to re-run only the post-route STA
-  stage against an already-routed design at a different corner, so
-  `flow/run-corner-sweep.sh`'s N-independent-full-builds loop (each corner
-  a full `floorplan → place → cts → route` run) was the local interim
-  substitute. **Closed at `klayout-tools==0.8.0`** on
-  both halves: `klt sta`'s `pdk.corners` list re-times one physical build
-  at N corners in a single request (`flow/sta-modexp.json`, in
-  [Multi-corner STA of the committed layout](#multi-corner-sta-of-the-committed-layout)
-  above), and one `klt place-and-route` request
-  carrying `pdk.rebuild_corners` (from
-  [klayout-tools#3550](https://github.com/2AMLogic/klayout-tools/pull/3550);
-  verified against the `0.8.0` release's `docs/cli/place-and-route.md`,
-  "Physical rebuild per corner") re-runs the whole flow once per named
-  corner into one aggregated `corner_runs[]` report. The script's loop is
-  therefore an interim substitute whose exit condition is met; the loop is
-  archived, and the run that supersedes it is dispatched from [Fleet run of
-  the corner rebuild](#fleet-run-of-the-corner-rebuild-par-modexp-cornersjson)
-  above, which is this page's only description of how to run it. The
-  caveat once noted here is now measured (record
-  [`20261219-181017-9a0e7d6`](../verification/records/place-and-route/records/20261219-181017-9a0e7d6.md)):
-  at the pinned klt the aggregated `rebuild_corners` response carries no
-  per-corner wall-clock, where the archived script computed `elapsed_s`
-  itself, so only each shard's `klt` wall time is on record.
-
-The gate-level re-simulation (issue #9) found further upstream gaps —
-netlist/SDF export, compile-time defines, testbench search path, and the
-Icarus version — and their residuals; those filings are documented once,
-in `verification/gate-level/README.md`'s "Known upstream gaps" table.
+Gaps found by the gate-level re-simulation are listed in
+`verification/gate-level/README.md`, under "Known upstream gaps".
