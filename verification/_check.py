@@ -1,6 +1,6 @@
 """The per-check line, failure list, in-process CLI capture, expected file
-digest, output readers and fixture staging arguments the offline self-tests
-share.
+digest, output readers, nested-copy directory and fixture staging arguments
+the offline self-tests share.
 
 `failures` and `check()` are what thirteen suites under `verification/` each
 used to carry a byte-identical copy of: print one `PASS <label>` line per
@@ -81,6 +81,25 @@ handed ahead of their arguments, issue #1891). A malformed line raises in
 either mode. The summary's filename is spelled out here rather than taken
 from a runner, so a runner that stopped writing that file is still caught.
 
+`vendor_nested_copies()` is the directory three suites each used to build by
+hand for their nested-copy case (issue #1940). `test_repo_utils.py`,
+`test_check_pins.py` and `test_check_records.py` copy `_repo_utils.py`, alone
+or beside a checker, into a fixture repository and require the copy to
+resolve that repository's root. Each put the copy in `<root>/common/`,
+exactly as deep as this repo's own `verification/`, so a lookup hard-coded
+to the parent of the module's directory
+(`Path(__file__).resolve().parent.parent`) found the fixture root in both
+layouts and passed all three. The helper puts the copies in
+`<root>/verification/common/`, one directory deeper than this repo's layout,
+where that lookup answers `<root>/verification` instead. It creates the
+directory, copies the files it is handed under their own names and returns
+the directory; the repository, working directory, subprocesses and
+assertions stay in each suite. It lives here, not in `_repo_utils.py` or a
+checker, because those are the files a consumer vendors and only the
+self-tests need it. None of the three takes `check()` or `failures` from
+this module: each prints and tallies its results in a format of its own,
+which those do not serve.
+
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
 script's module-level path overrides and their restoration in a `finally` stay
 in each fixture, since those differ per script, and the `finally` runs whether
@@ -116,6 +135,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import traceback
 from pathlib import Path
 from typing import Callable
@@ -182,3 +202,17 @@ def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
 def read_run_summary(out_dir: Path) -> dict:
     """The parsed `run-summary.json` a runner wrote under `out_dir`."""
     return json.loads((out_dir / "run-summary.json").read_text(encoding="utf-8"))
+
+
+def vendor_nested_copies(root: Path, *sources: Path) -> Path:
+    """Copy `sources` into a new `root/verification/common/`; return that directory.
+
+    Each file keeps its own name. Missing parents are created; the directory
+    itself must not exist yet. It is one level deeper than this repo keeps
+    the same files, so its parent is not `root`.
+    """
+    nested = root / "verification" / "common"
+    nested.mkdir(parents=True)
+    for source in sources:
+        shutil.copyfile(source, nested / source.name)
+    return nested

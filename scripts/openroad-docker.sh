@@ -129,6 +129,12 @@ fi
 # explicit $OPENROAD_PIN_FILE that is unreadable is fatal; with no pin file
 # at all (e.g. a vendored copy whose directory has no setup-env.sh) the check
 # is skipped with an explicit notice, never silently.
+#
+# "Next to this script" means next to the file itself, not next to a link it
+# was started through: scripts/setup-env.sh installs .venv/bin/openroad as a
+# symlink to it, and .venv/bin holds no pin file (issue #1937). Each link is
+# followed with plain `readlink`, since older macOS releases have no
+# `readlink -f`; a relative target is relative to the directory of its link.
 PIN_FILE="${OPENROAD_PIN_FILE:-}"
 if [ -n "${PIN_FILE}" ]; then
   if [ ! -r "${PIN_FILE}" ]; then
@@ -136,7 +142,15 @@ if [ -n "${PIN_FILE}" ]; then
     exit 1
   fi
 else
-  DEFAULT_PIN_FILE="$(dirname "${BASH_SOURCE[0]}")/setup-env.sh"
+  SCRIPT_PATH="${BASH_SOURCE[0]}"
+  while [ -L "${SCRIPT_PATH}" ]; do
+    LINK_TARGET="$(readlink "${SCRIPT_PATH}")"
+    case "${LINK_TARGET}" in
+      /*) SCRIPT_PATH="${LINK_TARGET}" ;;
+      *) SCRIPT_PATH="$(dirname "${SCRIPT_PATH}")/${LINK_TARGET}" ;;
+    esac
+  done
+  DEFAULT_PIN_FILE="$(dirname "${SCRIPT_PATH}")/setup-env.sh"
   if [ -r "${DEFAULT_PIN_FILE}" ]; then
     PIN_FILE="${DEFAULT_PIN_FILE}"
   else

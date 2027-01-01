@@ -93,7 +93,10 @@ need a concrete schema to be checkable rather than aspirational:
   runs; `test_interface_check.py` keeps a private copy, and the module
   docstring says why. It also holds
   `capture_main()`, the in-process CLI capture that `test_run_equiv.py`
-  and `test_gate_level_klt_resolution.py` share (issues #910, #1190), and
+  and `test_gate_level_klt_resolution.py` share (issues #910, #1190),
+  `vendor_nested_copies()`, the `verification/common/` directory the
+  nested-copy cases of `test_repo_utils.py`, `test_check_pins.py` and
+  `test_check_records.py` put their vendored copies in (issue #1940), and
   `FIXTURE_ADD`, the `git add` arguments `test_check_artifact_manifests.py`,
   `test_check_records.py` and `test_cross_check_mint.py` stage their
   throwaway repositories with, so a rule in the caller's Git excludes file
@@ -122,7 +125,9 @@ need a concrete schema to be checkable rather than aspirational:
   override environments, checking that the summary's image and digest are the
   reference every `docker run` named; plus the whole `docker run` argv, the
   `openroad` symlink route, a query that is forwarded and a malformed
-  reference refused. Its module docstring lists the cases.
+  reference refused. It also checks that the wrapper refuses a PDK tree at
+  another revision than the pin when started through that symlink, as it
+  does when run directly (issue #1937). Its module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;

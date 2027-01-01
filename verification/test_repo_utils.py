@@ -11,9 +11,10 @@ testing anything checker-specific. So the contracts live here, once:
 1. `$REPO_ROOT` wins over git, and is returned resolved.
 2. With `$REPO_ROOT` unset, the root is `git rev-parse --show-toplevel` run
    from *this module's own directory* -- not the caller's cwd, and not the
-   importing script's depth. Proved by copying `_repo_utils.py` one
-   directory deeper into a fixture repo and importing it from outside that
-   repo entirely.
+   importing script's depth. Proved by copying `_repo_utils.py` into a
+   fixture repo's `verification/common/` -- one directory deeper than it
+   sits here, so no fixed number of parents is right for both layouts --
+   and importing it from outside that repo entirely.
 3. `strict=True` (the default) exits when neither resolves; `strict=False`
    returns `None` instead. The two CLIs that offer `--repo-root`
    (`check_pins.py`, `check_artifact_manifests.py`) depend on the second,
@@ -131,6 +132,7 @@ MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 GATE_LEVEL_DRIVER = MODULE.parent / "gate-level" / "gate_level_cross_check.py"
 
 sys.path.insert(0, str(MODULE.parent))
+from _check import vendor_nested_copies  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 failures: list[str] = []
@@ -178,20 +180,20 @@ def repo_utils_imports(tree: ast.Module) -> set[str]:
 
 
 def case_env_override_and_git_fallback() -> None:
-    """Both probes import one fixture repo's copy of the module (one
-    directory deeper) from outside that repo: $REPO_ROOT beats the git
-    lookup and comes back resolved; unset, that repo's toplevel wins."""
+    """Both probes import one fixture repo's copy of the module (in its
+    `verification/common/`, one directory deeper than the module sits
+    here) from outside that repo: $REPO_ROOT beats the git lookup and
+    comes back resolved; unset, that repo's toplevel wins."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
-        (repo / "common").mkdir(parents=True)
+        nested = vendor_nested_copies(repo, MODULE)
         subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
-        shutil.copyfile(MODULE, repo / "common" / "_repo_utils.py")
         target = Path(tmp) / "elsewhere"
         (target / "sub").mkdir(parents=True)
 
         def probe(repo_root: str | None) -> tuple[int, str]:
             return run_probe(
-                repo / "common",
+                nested,
                 "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
                 cwd=Path(tmp),  # outside the fixture repo on purpose
                 repo_root=repo_root,
@@ -211,11 +213,15 @@ def case_env_override_and_git_fallback() -> None:
             ok,
             f"exit {rc}, want {want}: {out}",
         )
-        # The copy's own parent directory is NOT the answer: if it were, the
-        # assertion above would be vacuous.
+        # Neither the copy's own directory nor that directory's parent is the
+        # answer: if either were, the assertion above would be vacuous. The
+        # second is what a lookup hard-coded to this repo's own depth
+        # (`Path(__file__).resolve().parent.parent`) returns.
         record(
             "fixture is shaped so the parent-dir answer would differ",
-            want != str((repo / "common").resolve()) and want != str(Path(tmp).resolve()),
+            want != str(nested.resolve())
+            and want != str(nested.parent.resolve())
+            and want != str(Path(tmp).resolve()),
             f"toplevel {want}",
         )
 
