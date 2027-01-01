@@ -81,7 +81,9 @@ Requests with an FSM map (`fsm_encoding`), and a request's checks file:
     request from one `klt synthesize` of a scratch request, the summary
     carries the map's hash, the reset check and its assert coverage, the
     map, reset script and log are kept, and every `klt` call gets the
-    runner's temp directory;
+    runner's temp directory. A synthesis request rewritten or deleted
+    while `klt synthesize` runs -> exit 0 all the same, and the summary
+    carries the digest of the bytes the map was generated from;
 28. the map is generated on every run: one already beside the request is
     replaced, not read. A failed synthesis, or a synthesis request of
     another source, top or parameters -> exit 1 with nothing proved; a map
@@ -944,6 +946,43 @@ def case_mapped(fx: Fixture) -> None:
           and any("--check" in c for c in calls), repr(seen))
 
 
+def case_synthesis_request_replaced(fx: Fixture) -> None:
+    fx.make_mapped()
+    # A CRLF ending: the digest is of the file's bytes, not of its decoded text.
+    with fx.synthesis.open("ab") as handle:
+        handle.write(b"\r\n")
+    synthesized = fx.synthesis.read_bytes()
+    expected = {
+        "path": "synth-t_fsm.enc", "sha256": _text_sha(MAP),
+        "synthesis_request": str(fx.synthesis),
+        "synthesis_request_sha256": _sha(fx.synthesis),
+        "engine_version": "beside-klt",
+        "kept": "fixture/synth-t_fsm.enc"}
+    run_klt = run_equiv.run_klt
+
+    def replaced_by(replace):
+        def run(klt: str, args: list[str], env: dict):
+            done = run_klt(klt, args, env)
+            if args[:1] == ["synthesize"]:
+                replace()
+            return done
+        return run
+
+    for label, replace, replaced in (
+        ("rewritten", lambda: fx.synthesis.write_bytes(b"{}"),
+         lambda: fx.synthesis.read_bytes() == b"{}"),
+        ("deleted", fx.synthesis.unlink, lambda: not fx.synthesis.exists()),
+    ):
+        fx.synthesis.write_bytes(synthesized)
+        with mock.patch.object(run_equiv, "run_klt", replaced_by(replace)):
+            rc, _, err = fx.run()
+        check(f"27 synthesis request {label} while `klt synthesize` runs: exit 0, and the "
+              "summary carries the digest of the bytes the map was generated from",
+              rc == 0 and replaced()
+              and read_run_summary(fx.out)["runs"][0]["fsm_encoding"] == expected,
+              f"rc={rc} {err!r}")
+
+
 def case_map_regenerated(fx: Fixture) -> None:
     fx.make_mapped()
     fx.map.write_text("a map left by an earlier run\n", encoding="utf-8")
@@ -1381,6 +1420,7 @@ def main() -> int:
          liberty="pdk-fakelib__tt.lib\n")
     case_crlf_klt_pin()
     case("27 mapped request", case_mapped)
+    case("27 synthesis request replaced mid-run", case_synthesis_request_replaced)
     case("28 map regenerated", case_map_regenerated)
     case("28 map with no synthesis request", case_map_without_source)
     case("29 reset asserts", case_reset_asserts)

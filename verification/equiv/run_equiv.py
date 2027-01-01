@@ -785,6 +785,10 @@ def generate_fsm_encoding(
     request under the name the request gives. Only `sources` is rewritten,
     so any other path in the synthesis request must be absolute.
 
+    The synthesis request is read once. The scratch copy is written from
+    those bytes and the summary's digest is of them, so the two name one
+    request whatever is at that path by the time synthesis returns.
+
     `klt synthesize` takes its liberty from an installed PDK only, which it
     would look up by `$PDK`. It is given a scratch one instead, whose
     descriptor maps the library and corner the synthesis request names to a
@@ -792,14 +796,16 @@ def generate_fsm_encoding(
     reads, whichever PDK or path they came from.
     """
     synthesis = prepared.checks.fsm_encoding_from
+    shown = display(synthesis)
     try:
-        document = json.loads(synthesis.read_text(encoding="utf-8"))
+        raw = synthesis.read_bytes()
+        document = json.loads(raw.decode("utf-8"))
         sources = [(synthesis.parent / entry).resolve() for entry in document["sources"]]
         top = document["hdl_toplevel"]
         library = str(document["pdk"]["cell_library"])
         corner = str(document["pdk"].get("corner") or "request")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        return None, f"cannot read the synthesis request {display(synthesis)}: {exc!r}"
+        return None, f"cannot read the synthesis request {shown}: {exc!r}"
     gold = prepared.request["gold"]
     # `display()` wrote each path relative to the repository root, or absolute.
     root = Path(REPO_ROOT).resolve()
@@ -809,7 +815,7 @@ def generate_fsm_encoding(
     )
     if not same_design:
         return None, (
-            f"{display(synthesis)} does not synthesize the request's gold side (the same "
+            f"{shown} does not synthesize the request's gold side (the same "
             "sources, top, parameters and defines), so its FSM map is not this request's"
         )
     gate = prepared.request["gate"]
@@ -846,7 +852,7 @@ def generate_fsm_encoding(
     fresh = stage_dir / ".klt" / "synthesize" / str(run_id) / f"{top}_fsm.enc"
     if done.returncode != 0 or not fresh.is_file():
         return None, (
-            f"`klt synthesize` of {display(synthesis)} wrote no FSM map (exit "
+            f"`klt synthesize` of {shown} wrote no FSM map (exit "
             f"{done.returncode}): {klt_error_message(done.stderr) or 'no error text'}"
         )
     target = request_dir / prepared.request["fsm_encoding"]
@@ -855,8 +861,9 @@ def generate_fsm_encoding(
     return {
         "path": target.name,
         "sha256": sha256_of(target),
-        "synthesis_request": display(synthesis),
-        "synthesis_request_sha256": sha256_of(synthesis),
+        "synthesis_request": shown,
+        # Of the snapshot, not of a second read: the file may have changed.
+        "synthesis_request_sha256": f"sha256:{hashlib.sha256(raw).hexdigest()}",
         "engine_version": engine_version,
     }, None
 
