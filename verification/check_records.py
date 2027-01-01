@@ -18,6 +18,8 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    must be a JSON object with the required keys (see `REQUIRED_META_KEYS`), and
    every field in `REQUIRED_PROSE_FIELDS` must appear as a non-empty
    top-level markdown bullet (`- **Field**: <non-empty value>`).
+   `provenance.inputs` must be a non-empty list of objects, each with a
+   non-empty string `path` and `content_hash`.
 3. **Supersedes integrity** -- `supersedes` is `null`/`"none"`, a single
    record id (legacy scalar spelling), or a list of record ids (one fresh
    record clearing several live ancestors). Every id must name a record
@@ -44,8 +46,8 @@ Checks, per record `verification/records/<experiment>/records/<record-id>.md`:
    directory: record ids are unique per experiment, not repo-wide, so a
    successor in another experiment exempts nothing here. Only a complete
    entry is compared: one that check 2 rejects (not an object, or without
-   `path`/`content_hash`) is reported there and skipped here, and the
-   complete entries beside it are still compared.
+   a non-empty string `path` and `content_hash`) is reported there and
+   skipped here, and the complete entries beside it are still compared.
 5. **Append-only** -- every path under `verification/records/` must be
    either untracked-before (a pure addition) or unchanged, relative to the
    merge-base with `origin/main` (or `--base-ref`). Any modification,
@@ -317,6 +319,18 @@ def check_supersedes_bullet(path: Path, bullet: str | None, meta_ids: list[str])
     return errors
 
 
+def _complete_input(item) -> bool:
+    """Whether a `provenance.inputs` entry is complete: an object whose
+    `path` and `content_hash` are non-empty strings (whitespace alone is
+    empty, as `normalize_supersedes` reads it)."""
+    if not isinstance(item, dict):
+        return False
+    return all(
+        isinstance(item.get(key), str) and item[key].strip()
+        for key in ("path", "content_hash")
+    )
+
+
 def lint_record(
     record: _LoadedRecord,
     all_record_ids_by_experiment: dict,
@@ -326,12 +340,13 @@ def lint_record(
     """Every finding for one record: its schema findings, then -- for a live
     record -- the freshness findings of its complete inputs.
 
-    The loop that validates `provenance.inputs` is the only walk over those
-    entries. It hands each complete entry of a live record straight to
-    `check_input_freshness`, so the digest comparison never sees a value the
-    schema check rejected: a malformed entry is a finding, its complete
-    siblings are still compared, and the run goes on to the next record and
-    the append-only check.
+    A `provenance.inputs` that is not a non-empty list is one finding and is
+    not walked. The loop that validates it is the only walk over those
+    entries: it hands each complete entry (`_complete_input`) of a live
+    record straight to `check_input_freshness`, so the digest comparison
+    never sees a value the schema check rejected: a malformed entry is a
+    finding, its complete siblings are still compared, and the run goes on
+    to the next record and the append-only check.
 
     `superseded_ids_by_experiment` maps an experiment directory name to the
     ids records *in that experiment* supersede; the directory is identified
@@ -376,8 +391,8 @@ def lint_record(
             errors.append(f"{path}: record-meta.provenance missing required key `{key}`")
 
     inputs = provenance.get("inputs")
-    if not inputs:
-        errors.append(f"{path}: record-meta.provenance.inputs is missing or empty")
+    if not isinstance(inputs, list) or not inputs:
+        errors.append(f"{path}: record-meta.provenance.inputs must be a non-empty list")
         inputs = []
     # A superseded record is frozen history, exempt from freshness.
     live = meta.get("record_id") not in superseded_ids_by_experiment.get(
@@ -386,9 +401,10 @@ def lint_record(
     # Kept apart so they are reported after every schema finding below.
     freshness_errors = []
     for item in inputs:
-        if not isinstance(item, dict) or "path" not in item or "content_hash" not in item:
+        if not _complete_input(item):
             errors.append(
-                f"{path}: record-meta.provenance.inputs entries need `path` and `content_hash`"
+                f"{path}: record-meta.provenance.inputs entries must be objects "
+                f"with non-empty `path` and `content_hash` strings"
             )
         elif live:
             freshness_errors.extend(check_input_freshness(path, item, current_hashes))
@@ -430,9 +446,8 @@ def check_input_freshness(
     """Freshness of one complete input of the live record at `path` against
     the working tree: no finding, or the one it earns.
 
-    `item` is an entry `lint_record` has validated: an object with both
-    `path` and `content_hash`. An entry with either value empty is not
-    compared.
+    `item` is an entry `lint_record` has validated: an object whose `path`
+    and `content_hash` are non-empty strings.
 
     `current_hashes` is the digest lookup the invocation owns, keyed by
     working-tree path (issue #591). Live records routinely cite the same
@@ -445,8 +460,6 @@ def check_input_freshness(
     it is checked and reported per record."""
     rel_path = item["path"]
     recorded_hash = item["content_hash"]
-    if not rel_path or not recorded_hash:
-        return []
     src = REPO_ROOT / rel_path
     if not src.exists():
         return [f"{path}: input `{rel_path}` no longer exists in the working tree"]
