@@ -56,7 +56,8 @@
 #      inherited one, exported empty included, still does (issue #842), and a
 #      failed lookup exits 1 as not a git work tree with nothing run
 #   L. an unmerged path, listed by Git once per index stage, runs once, in its
-#      place among the others (issue #1756)
+#      place among the others (issue #1756); A's spaced file name is such a
+#      path
 #
 # Exit 0 = all pass, 1 = one or more failures.
 
@@ -97,7 +98,7 @@ new_sandbox() { # a fresh empty git repo, "$TMPROOT/$1"; its index is the runner
 }
 
 # ---------------------------------------------------------------------------
-echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path, (J) repo root"
+echo "(A) happy path, (B) cocotb module, (E) untracked, (F) records/, (I) spaces in the path, (J) repo root, (L) unmerged path"
 new_sandbox "repo with spaces"
 guarded verification/test_zeta.py zeta
 guarded verification/test_alpha.py alpha
@@ -127,7 +128,16 @@ write_py verification/test_root.py \
     '        real(os.environ["OLDPWD"]) != real(root))' \
     '    print("RAN root", root)'
 # `-f`: a global excludes file on the host must not empty the index.
-git -C "$SANDBOX" add -f -- verification
+unmerged="verification/test_with space.py"
+git -C "$SANDBOX" add -f -- verification ":(exclude)$unmerged"
+# (L) That one path goes into the index at stages 1, 2 and 3 only; the
+# working-tree file is left as it is.
+blob="$(git -C "$SANDBOX" hash-object -w -- "$unmerged")"
+for stage in 1 2 3; do
+    printf '100644 %s %s\t%s\n' "$blob" "$stage" "$unmerged"
+done | git -C "$SANDBOX" update-index --index-info
+assert_eq "(bf) the fixture's index lists the unmerged path three times" 3 \
+    "$(git -C "$SANDBOX" ls-files -- "$unmerged" | wc -l | tr -d ' ')"
 # Created after staging, so it stays untracked.
 guarded verification/test_untracked.py untracked
 # A relative $REPO_ROOT, given from inside the sandbox.
@@ -302,32 +312,6 @@ for inherited in "$SANDBOX" ""; do
     assert_contains "(bd) ...with $label reported as the work-tree failure it is" "FAIL: not inside a git work tree" "$out"
     assert_not_contains "(be) ...and with $label nothing ran" "RAN hidden" "$out"
 done
-
-# ---------------------------------------------------------------------------
-echo "(L) an unmerged path runs once"
-new_sandbox unmerged
-middle="verification/test_bbb un merged.py"
-guarded verification/test_aaa_first.py first
-guarded "$middle" unmerged
-guarded verification/test_ccc_last.py last
-git -C "$SANDBOX" add -f -- verification/test_aaa_first.py verification/test_ccc_last.py
-# The middle path goes into the index at stages 1, 2 and 3 only; the
-# working-tree file is left as it is.
-blob="$(git -C "$SANDBOX" hash-object -w -- "$middle")"
-for stage in 1 2 3; do
-    printf '100644 %s %s\t%s\n' "$blob" "$stage" "$middle"
-done | git -C "$SANDBOX" update-index --index-info
-assert_eq "(bf) the fixture's index lists the unmerged path three times" 3 \
-    "$(git -C "$SANDBOX" ls-files -- "$middle" | wc -l | tr -d ' ')"
-run_runner
-assert_eq "(bg) exit 0" 0 "$rc"
-assert_eq "(bh) each file is launched once, the unmerged one in its place" \
-    "== python3 verification/test_aaa_first.py
-RAN first
-== python3 $middle
-RAN unmerged
-== python3 verification/test_ccc_last.py
-RAN last" "$out"
 
 # ---------------------------------------------------------------------------
 finish_runner_checks
