@@ -663,8 +663,8 @@ run_setup_env() { # setup-env.sh up to its first package install (the stub pip r
     "$@" "${sb}/scripts/setup-env.sh" 2>&1 )
 }
 pip_args() { # $1 = a package, $2 = a stub transcript; the pip argument(s) naming that package the stubs recorded in it, one per line
-  printf '%s\n' "$2" | awk -v package="$1" '
-    /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }'
+  awk -v package="$1" '
+    /^(python3|venv-python3) / { n = split($0, arg, "[ ]"); for (i = 1; i <= n; i++) if (index(arg[i], package)) print arg[i] }' <<<"$2"
 }
 
 CI_YML="${REPO_ROOT}/.github/workflows/ci.yml"
@@ -725,7 +725,7 @@ for installer in "${CI_INSTALLERS[@]}"; do
     expected=(plain "${WIRING_REJECTED[@]}")
   fi
   w="$(wiring_failures "${WIRING_FIXTURE}" "${installer}" "${WIRING_JOBS[@]}")"
-  if [ "$(printf '%s\n' "${w}" | cut -d' ' -f1)" = "$(printf '%s\n' "${expected[@]}")" ]; then
+  if [ "$(cut -d' ' -f1 <<<"${w}")" = "$(printf '%s\n' "${expected[@]}")" ]; then
     ok "wiring check of ${installer} rejects exactly the fixture jobs ${expected[*]}"
   else
     no "wiring check of ${installer} rejects exactly the fixture jobs ${expected[*]}" "got: ${w:-<pass>}"
@@ -934,7 +934,7 @@ check_launcher() { # $1 = case label, $2 = launcher setup must select (empty: no
   out="$(cd "${SETUP_SB}" && env -i PATH="${bin}:${LAUNCH_TOOLS}" HOME="${SETUP_SB}" \
     LAUNCH_EXPECT_BIN="${bin}/${want}" LAUNCH_EXPECT_DIR="${SETUP_SB}/.venv" \
     "${BASH}" "${SETUP_SB}/scripts/setup-env.sh" 2>&1 3>&1)"; rc=$?
-  venv_calls="$(printf '%s\n' "${out}" | sed -n "s/^${LAUNCH_TRACE}//p")"
+  venv_calls="$(sed -n "s/^${LAUNCH_TRACE}//p" <<<"${out}")"
   if [ -z "${want}" ]; then
     [ -z "${venv_calls}" ] &&
       grep -q 'FATAL: no Python <= 3.13 interpreter found' <<<"${out}" && good=1
@@ -1063,7 +1063,7 @@ check_retry_hint() { # $1 = case label, $2... = the refused install's exact requ
   # pip's diagnostics are hidden) and when the printed retry re-runs it.
   quiet_line="$(venv_python_call -m pip install --quiet "$@")"
   retry_line="$(venv_python_call -m pip install "$@")"
-  install_line="$(printf '%s\n' "${RETRY_CALLS}" | grep -F -- "${RETRY_REFUSED}==")"
+  install_line="$(grep -F -- "${RETRY_REFUSED}==" <<<"${RETRY_CALLS}")"
   if [ "${RETRY_RC}" -eq 1 ] && [ "${install_line}" = "${quiet_line}" ]; then
     ok "setup-env.sh (${label}) quietly installs exactly ${reqs} with the venv's Python -m pip and exits 1 when that fails"
   else
