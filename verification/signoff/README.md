@@ -67,32 +67,42 @@ duplicating it.
   (issue #204): the human statement, its graded JSON form (one entry per spec
   row), and a JSON row index of `spec/modexp.md` whose `source_hash` pins the
   spec. `run-signoff.sh` fails if the spec, index and statement disagree. Cited
-  by the manifest (item 6) — see the item 6 row below.
+  by the manifest (item 6).
 - `run-signoff.sh` — the runner (and the `--check` gate CI runs). Uses `$KLT`,
   else `klt` on `PATH`, and refuses any build whose `--version` is not
   `klt <KLT_VERSION>` (sourced from `scripts/klt-pin.sh` — the shared PyPI
   release pin read by `scripts/setup-env.sh`, CI, and `flow/stage-par-corners-fleet.py`;
   a `.devN+g<sha>` git build is refused too).
 
-## Current verdict (this manifest)
+## Current verdict
 
-**10 of 11 T1 items met, 1 not applicable; `tier: "T1"`** (was 9 of 11 before issue #520's DR-0021 re-grade, 8 of 11 before issue #235, 6 of 11 before issue #232, 5 of 11 before issue #205, and 2 of 11 before issue #165). This is the honest graded state —
-an all-`unmet` manifest would have been a correct result too (issue #130);
-nothing here inflates a row to green.
+`tier-report.json` is the verdict, and this page keeps no copy of it. To read
+it as text, with each item's status, cited evidence and hash check, run this
+from the repository root on the pinned klt:
 
-| Item | Status | Why |
-|---|---|---|
-| 3 DRC clean | **met** | `layout/drc/modexp-drc-report.json`: `status: clean`, 0 violations, input pinned by `content_hash` (freshness verified by the grader). Coverage disclosure below. The report was produced by the pinned klt 0.10.15 (record `drc-lvs/20261230-194227-db460aa`), and the citation's `deck_drift.state` is `current`: cited and running deck hashes are equal. |
-| 4 LVS clean | **met** | `layout/lvs/modexp_lvs_report.json`: `status: match`, `power_connectivity.status: match` (issue #233, against the as-built netlist). The envelope pins its netlist input by `provenance.input.content_hash`; see "Citation policy" below. |
-| 7 Post-layout verification | **met** | The cited gate-level `klt functional-verification` run (record `20261229-064000-2f0c1e7`, issue #921, on the committed layout) passes **with** `environment.sdf.annotated: true` — the SDF-annotated post-layout regression item 7 requires (issue #138). Its own disclosure rides with it: the annotation is `partial`. Cell (`IOPATH`) delays are annotated; every `INTERCONNECT` entry in the SDF is zero, so **no net delay is exercised** (49 of those zero entries are removed because Icarus cannot attach them); and the `TIMINGCHECK` sections are dropped, so `$setup`/`$hold` run against the cell library's placeholder limits. A separate `timing_checks` run on klt 0.10.14, recorded there but not cited here, found no violation in the 650 of 1,170 checks it evaluated. **The cited run is not timing-check verification** — the setup/hold question is item 5's. |
-| 5 Corner verification | **met** | **Cited and passing at all 18 ratified corners under DR-0021** (issue #520). `block-manifest.json` cites two envelopes: the DR-0021 propagated-clock STA re-grade run `verification/records/sta-corner-sweep/artifacts/20261214-060400-cf4ab83/sta-dr0021-results.json` (record `20261214-060400-cf4ab83`, produced by klt 0.10.0 in a throwaway environment since klt 0.8.0, the pin at the time, rejects a per-corner period map) and the existing item 7 functional-verification envelope `verification/records/gate-level-sim/artifacts/20261229-064000-2f0c1e7/klt-functional-verification-sdf-run1.json`. **The verdict carries disclosed limitations**, and the measured slack is not copied into this row: see "Item 5's timing disclosure" below. |
-| 11 Power delivery (structural) | **met** (issue #235) | Compound entry: `layout/erc/modexp-erc-supply-report.json` (`erc_finding_count: 0`, `VPWR`/`VGND` one island each, the `nwell_tap` tie in `erc_coverage.checked`, input pinned to the current GDS) + the item-4 LVS report (`power_connectivity.status: match`) + the item-2 flow run's P&R envelope `20261027-013900-98bf55d/par-run1-output.json` (`power.pdn: true`, `tapcell_master: sky130_fd_sc_hd__tapvpwrvgnd_1`, straps met1/met4/met5 inside the spec's stackup). **Disclosure:** the ERC and LVS parts show `deck_drift.state: "unverifiable"` with null cited and running deck hashes, so the grader cannot say their runs match the current deck (neither was re-run with item 3's DRC). Only the n-well tie is computed; the p-substrate tie is not expressible non-degenerately on this klt (see `layout/erc/README.md`). |
-| 1 Design sources | **met** | Tool-produced attestation `evidence/item-1-design-sources.json` (`attestation.producer: klt signoff --attest`), bound to `inventory-item1.json` (RTL + flow recipe + the two netlists derived from it). Re-attested by `klt signoff --attest 1` over `inventory-item1.json` (issue #266): sources present, and both derived netlists pass `check_netlist_freshness.py` (hash-binding, not re-synthesis; see above). |
-| 2 Layout | **met** | `evidence/item-2-layout.json`, bound to `layout/modexp.gds` (same hash the DRC citation pins). Issue #232 regenerated `layout/modexp.{def,gds,v}` from the committed flow and **observed** reproduction: two sequential `flow/run-par.sh` runs gave byte-identical GDS, DEF and as-built netlist (record `verification/records/place-and-route/records/20261027-013900-98bf55d.md`). The claim is bounded to one host and OpenROAD build; it is not a cross-host claim. The envelope's `status: pass` is the repo's own hand-written attestation of that audit, unlike items 1/9/10's tool-produced `--attest` envelopes (see "Citation policy" below). |
-| 9 Testbenches shipped | **met** | `evidence/item-9-testbenches.json`, bound to `inventory-item9.json` (testbenches present, a reduced cold-start run of the cross-check that exits 0, PDK and tool pins). `evidence/testbenches.md` remains the human-readable claim-to-testbench map. Tool-run checks (DRC/LVS/STA) are outside the claim. The gate-level simulation is not in the cold start (needs the PDK). |
-| 10 Repo hygiene | **met** | `evidence/item-10-repo-hygiene.json`, bound to `inventory-item10.json` (README, LICENSE, spec, environment doc, CI workflow present; `check_pins.py`, `check_records.py` and `bash -n scripts/setup-env.sh` exit 0). `evidence/repo-hygiene.md` remains the human-readable checklist. CI-run success is not an inventoried check (it needs forge access). |
-| 6 Monte Carlo | `not_applicable` (`t1_not_applicable_count: 1`) | This block's ratified spec has **no statistical spec row** (functional correctness, Fmax, timing closure — none statistical), stated explicitly per the tier doc rather than left implicit; there is no Monte-Carlo claim to evidence. The manifest cites the bound spec row index (`evidence/modexp-spec-rows.json`) and statement (`evidence/item-6-na-statement.json`) by content hash, graded by the pinned klt (klayout-tools#2865, PR #3200). `run-signoff.sh` also refuses to run if `spec/modexp.md` changed without re-deriving the index, or if spec and statement row ids differ. If a statistical spec row is ever ratified, this item must be re-evaluated. |
-| 8 Characterization | **met** | `evidence/item-8-characterization.json`, bound to `evidence/characterization.md` (issue #205): every row of the ratified spec table with a verdict or "reported, no ratified bound" and its record id, Fmax and setup/hold slack at all 18 corners, synthesized and routed area, and a workload power estimate at `tt_025C_1v80` with global-activity and no-SPEF controls (record [`power-estimate/20270101-132226-8e30d16`](../records/power-estimate/records/20270101-132226-8e30d16.md)). The report carries the item 5 DR-0021 per-corner pass with its thin-margin / no-SPEF / no-clock-uncertainty caveats, and states the item 4 LVS `match` read from the committed report with its engine and scope caveats (netgen's gate-level leg, and `power_connectivity` being pin-to-net consistency rather than rail continuity). The envelope is generated and checked by `gen_characterization_envelope.py`. |
+```bash
+klt signoff --manifest verification/signoff/block-manifest.json
+```
+
+What the verdicts do not cover:
+
+- **Item 2:** reproduction was observed on one host and one OpenROAD build
+  (`layout/README.md`).
+- **Item 3:** see "Item 3's DRC coverage disclosure" below.
+- **Items 4 and 11:** LVS shows pin-to-net connectivity, not rail continuity,
+  and the grader cannot tell whether the cited LVS and ERC runs match the
+  current deck (`docs/signoff-claim.md`). Item 11 checks the n-well tie but not
+  the p-substrate tie (`layout/erc/README.md`).
+- **Item 5:** see "Item 5's timing disclosure" below.
+- **Item 6** is `not_applicable`, not `met`: the ratified spec has no
+  statistical row (`evidence/item-6-no-statistical-rows.md`). A new statistical
+  row would reopen it.
+- **Item 7:** the cited run exercises no net delay and is not timing-check
+  verification (`verification/gate-level/README.md`).
+- **Item 9:** the cold start is a 5-case cross-check at `WIDTH=4`. It runs no
+  gate-level simulation, DRC, LVS or STA.
+- **Item 10:** whether CI passed is not checked, because that needs forge
+  access.
 
 ## Citation policy (what is cited, and why the rest is deliberately not)
 
@@ -105,7 +115,7 @@ klayout-tools 0.7.0 (klayout-tools#2718) accepts an **artifact-anchored
 `generic` envelope** for these four: it declares `t1_item`, names the audited
 artifact in `provenance.input.path` with its `content_hash`, and the manifest
 pins the same hash; the grader re-hashes the artifact (`input_verified`), so
-editing the audited bytes turns the row `stale_evidence` and the CI `--check`
+editing the audited bytes turns the item `stale_evidence` and the CI `--check`
 fails.
 
 - **Item 1 / 9 / 10** are bound to the attestation inventories
@@ -131,10 +141,7 @@ fails.
 - **Items 6 and 8** are both cited now, each pinned by `content_hash` in
   `block-manifest.json`: item 6 by a `not_applicable` block naming
   `evidence/modexp-spec-rows.json` and `evidence/item-6-na-statement.json`,
-  item 8 by `evidence/item-8-characterization.json`. They grade
-  `not_applicable` and **met** respectively — `not_applicable` is not `met`,
-  and **items 4, 5, and 11** grade **met**, reaching **tier `T1`** (10 met, 1 not applicable). Reasons for all five are in the table
-  above.
+  item 8 by `evidence/item-8-characterization.json`.
 
 Freshness pins (`content_hash`) are set on every citation whose envelope
 carries a checkable input hash. Item 3 pins the DRC report's input layout
@@ -173,14 +180,14 @@ point: one source of truth instead of a copy that silently rots.
 
 Item 7's `body_bias` disclosure does not apply to the current citation:
 that field rides a `klt pex` report, and item 7's citation here is a
-`functional-verification` envelope (the dropped-`TIMINGCHECK` caveat in the
-table above is this item's honest disclosure instead).
+`functional-verification` envelope (the item 7 limits above are this item's
+honest disclosure instead).
 
 ## Item 5's timing disclosure (reported, not graded — read it here)
 
 The grader renders item 5 `met` on the cited STA and functional-verification
 envelopes. What the verdict does **not** carry, and what anything citing this
-row must:
+item must:
 
 - **The measured result and its limits are stated in the signoff claim and
   are not hand-copied here.** Read the "Multi-corner timing (T1 item 5)"
