@@ -75,9 +75,10 @@ afresh on every call and, by default, let a missing or malformed file raise.
 The one exception is opt-in: `read_stub_calls(log, missing_ok=True)` returns
 an empty list for a log that does not exist, for a caller whose stub may never
 have launched (`test_extract_openrcx.py` and `test_stage_par_corners_fleet.py`,
-issue #1549). A malformed line raises in either mode. The summary's
-filename is spelled out here rather than taken from a runner, so a runner that
-stopped writing that file is still caught.
+issue #1549; `test_cross_check_mint.py`, whose stubs put the seed they were
+handed ahead of their arguments, issue #1891). A malformed line raises in
+either mode. The summary's filename is spelled out here rather than taken
+from a runner, so a runner that stopped writing that file is still caught.
 
 Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
 script's module-level path overrides and their restoration in a `finally` stay
