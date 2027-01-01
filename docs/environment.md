@@ -72,45 +72,18 @@ below name *previous* pins on purpose and are not checked; neither are frozen
 evidence artifacts under `verification/records/` that restate the pin they ran
 against.
 
-**`klayout` engine skew (issue #193, 2026-10-15)**: `klayout` is not pinned
-here. A fresh venv resolved `klayout==0.30.12`, while the pinned `klt`
-(`0.6.0+gdac2b5daceb6`) warns it was tested against `0.30.10`. Decision: keep
-`klayout` unpinned. The committed records were produced with whatever resolved
-at the time and that is not re-derivable; pinning would change the engine
-behind `klt drc` and could invalidate comparison with recorded DRC results
-without a re-run. No verdict was observed to change. If pinning is wanted it is
-a separate reproducibility decision, to be filed as its own issue.
+**`klayout` is not pinned (issue #193).** `pip` resolves it when `klt` is
+installed. Pinning it would change the engine behind `klt drc` and could break
+comparison with the recorded DRC results, so that would be its own decision. A
+`klt drc` report shows a mismatch: `provenance.klayout_version` is the version
+it ran on, and `provenance.klayout_version_mismatch` says whether that differs
+from the one this `klt` was tested against.
 
-**Pin rationale (history)**: until #246 (next paragraph) the `klt` pin was a
-`2AMLogic/klayout-tools` `main` git SHA, moved forward once per issue as the
-upstream fixes this repo's evidence depended on landed: #55 (2026-08-16,
-`a482d393`), #78 (2026-09-09, `f77036bf`), #133 (2026-09-23, `dac2b5da`),
-#206 (2026-10-17, `36956c68`) and #217 (2026-10-23, `d1dc0fc0`). #141
-(2026-09-24) deliberately did not move the pin: its re-spin needed
-`constraints.dont_use`, which `dac2b5da` lacked, so it ran in a throwaway venv
-at `c66f18fd` and is recorded in
-`verification/records/sta-corner-sweep/records/20260924-134500-1a8313b.md`
-(reproduction recipe: the sibling artifact
-`artifacts/20260924-182806-3193e11/rerun-pinned-synthesis.sh`). Which upstream
-PRs each bump picked up, and each bump's verification, are in
-`git log -- docs/environment.md` and the append-only records.
-
-**One klt pin for both legs (issue #246, 2026-10-27).** Before #246 the
-signoff-report leg (`verification/signoff/`, the CI `signoff` job) carried its
-own, newer klt pin from the PDK-heavy evidence legs: first a release
-(`0.7.0`, issue #165), then a git SHA (issue #218) because the item 6
-`not_applicable` grader (klayout-tools#2865) was in no release yet. Release
-`0.8.0` contains it, so both legs now install `klayout-tools==0.8.0` from PyPI
-and the SHA-form pins (`KLT_REV`, `SIGNOFF_KLT_SHA`) are collapsed into the one
-`KLT_VERSION` constant. Since issue #551 `KLT_VERSION` lives in a single
-side-effect-free shell file (`scripts/klt-pin.sh`) read directly by
-`scripts/setup-env.sh`, `scripts/install-klt.sh` (the CI klt install both
-jobs of `.github/workflows/ci.yml` invoke, since issue #596),
-`verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py`;
-`verification/check_pins.py` validates `scripts/klt-pin.sh` and keeps it in
-sync with the table above. Committed DRC/LVS/ERC/P&R records keep citing the
-`0.7.1.dev1127+gd1dc0fc090d4` build that produced them; they are append-only
-evidence and were not regenerated.
+**Pin rationale (`klt`).** Every leg has shared the one pin above since issue
+#246. Before that, the signoff leg had its own pin. `git log --
+docs/environment.md` has each bump and its reason. A bump does not regenerate
+committed evidence, so a report or record can come from an older build; its own
+`klt_version` says which.
 
 `klt` in turn resolves `iverilog`/`openroad` and the PDK itself from the
 host — it does not vendor them (`yosys` is the exception: `scripts/setup-env.sh`
