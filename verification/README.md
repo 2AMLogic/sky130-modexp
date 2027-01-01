@@ -921,8 +921,11 @@ private and manifests are public, so a manifest is safe to commit.
   entry. The writer (`artifact_store.py`) runs the same check before it
   copies a stored manifest into the checkout, so a mint and this lint hold
   one manifest contract.
-  - "Newly" means added or modified relative to the merge-base with
-    `--base-ref` (default `origin/main`). The rule is there to stop a new
+  - "Newly" means changed relative to the merge-base with `--base-ref`
+    (default `origin/main`): added, modified, or changed in type, such as a
+    symlink replaced by a regular file (issue #1893). Only deletions are
+    left out -- a deleted path is no longer committed, even if a tool has
+    recreated it untracked. The rule is there to stop a new
     run's raw bytes being committed beside the manifest that replaces them,
     and that is exactly what the diff covers: a copy or rename of legacy
     bytes to a new path still fails, because the diff is taken with
