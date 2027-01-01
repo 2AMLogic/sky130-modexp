@@ -764,13 +764,17 @@ def main() -> int:
         build_root = Path(tempfile.mkdtemp(prefix="modexp-cross-check-"))
     keep_build = args.transcript_dir is not None
     summaries = []
-    overall_ok = True
     # Summaries of the WIDTHs that passed the full check. On a red gate the
     # `finally` below removes only their run dirs and transcripts from the
     # temp build root, so whatever a WIDTH that did not pass wrote -- with a
-    # verdict (issue #361) or without one (issue #1868) -- is left to
-    # diagnose instead of counts only.
+    # verdict (issue #361), without one (issue #1868), or before an
+    # exception ended the run (issue #1921) -- is left to diagnose instead
+    # of counts only.
     passed: list[dict] = []
+    # The gate is green only once every requested WIDTH is in `passed`,
+    # which is decided once, after the loop. Until then it is red, so an
+    # exception that leaves the loop early is cleaned up as a failure.
+    overall_ok = False
     try:
         for width in args.widths:
             # Distinct, deterministic per-width seed derived from the base
@@ -796,7 +800,6 @@ def main() -> int:
                 # No verdict at all, so no summary either: what the attempt
                 # left behind (request.json, a transcript klt wrote first)
                 # is kept like a failing verdict's evidence.
-                overall_ok = False
                 continue
             summaries.append(summary)
             status = (
@@ -810,7 +813,6 @@ def main() -> int:
             if status == "PASS":
                 passed.append(summary)
             else:
-                overall_ok = False
                 # klt's own verdict detail, bounded: the failing testcase
                 # name(s) and cocotb's assertion text -- the two things a
                 # counts-only report used to swallow -- plus any stderr klt
@@ -843,6 +845,11 @@ def main() -> int:
                 f"({drawn}{verdict})",
                 flush=True,
             )
+
+        # Each requested WIDTH ran once (repeats are refused above), so the
+        # gate passed iff all of them did. Counted against the request, not
+        # `summaries`: a WIDTH with no verdict has no summary to miss.
+        overall_ok = len(passed) == len(args.widths)
 
         if not summaries:
             print("\nFATAL: no WIDTH runs completed")
@@ -883,9 +890,11 @@ def main() -> int:
             # copies under REPO_ROOT, never inside build_root.
             shutil.rmtree(build_root, ignore_errors=True)
         else:
-            # A red gate keeps its evidence (issues #361, #1868): only the
-            # passing WIDTHs' artifacts go, so a WIDTH that did not pass
-            # keeps everything it wrote. The listing is what is on disk.
+            # A red gate keeps its evidence (issues #361, #1868), and so
+            # does a run an exception ended before the gate was decided
+            # (issue #1921): only the passing WIDTHs' artifacts go, so a
+            # WIDTH that did not pass keeps everything it wrote. The listing
+            # is what is on disk.
             for summary in passed:
                 shutil.rmtree(summary["klt_run_dir"], ignore_errors=True)
                 summary["transcript_path"].unlink(missing_ok=True)

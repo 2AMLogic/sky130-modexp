@@ -152,7 +152,8 @@ from _exec_stub import write_executable  # noqa: E402
 # on stdout and exits 1, its stderr being `STUB_PDK_FIND_STDERR` or, with
 # that empty too, a line saying the lookup was made. With a directory,
 # `STUB_PDK_FIND_STDERR` and `STUB_PDK_FIND_EXIT` are what klt adds beside the
-# report. `Fixture.run()` sets all of them, and `STUB_PDK`, on every call.
+# report. `Fixture.run()` sets these and every other `STUB_*` reply on every
+# call and the stub reads each without a default, so none comes from the shell.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, shutil, subprocess, sys
 from pathlib import Path
@@ -180,7 +181,7 @@ if argv == ["pdk", "find", "--pdk", os.environ["STUB_PDK"], "--format", "json"]:
 
 if (len(argv) == 6 and argv[0] == "equiv" and argv[2] == "--check"
         and argv[4:] == ["--format", "json"]):
-    status = os.environ.get("STUB_CHECK", "match")
+    status = os.environ["STUB_CHECK"]
     print(json.dumps({"schema_version": 1, "mode": "check", "status": status, "checks": []}))
     sys.exit(0 if status == "match" else 3)
 
@@ -199,7 +200,7 @@ if (len(argv) == 8 and argv[0] == "synthesize" and argv[2] == "--pdk"
     version = yosys_version("yosys")
     with open(os.environ["STUB_LOG"] + ".synth", "a", encoding="utf-8") as log:
         log.write(json.dumps({"yosys": version, "liberty": liberty.read_text()}) + "\n")
-    if os.environ.get("STUB_SYNTH") == "error":
+    if os.environ["STUB_SYNTH"] == "error":
         print(json.dumps({"schema_version": 1,
                           "error": {"command": "synthesize", "message": "stub: synth exploded"}}),
               file=sys.stderr)
@@ -213,7 +214,7 @@ if (len(argv) == 8 and argv[0] == "synthesize" and argv[2] == "--pdk"
         os.environ["STUB_FSM_MAP"], encoding="utf-8")
     # As klt reports a run directory its repository ignores.
     print(json.dumps({"schema_version": 1, "status": "ok", "run_id": "run-stub",
-                      "engine_version": os.environ.get("STUB_SYNTH_VERSION") or version,
+                      "engine_version": os.environ["STUB_SYNTH_VERSION"] or version,
                       "fsm_encoding_path": {"path": None, "scope": "external"}}))
     sys.exit(0)
 
@@ -224,10 +225,10 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     # that happens to carry the name says nothing.
     mutant = request_path.match(".klt/negative-control/*/*/request.json")
     # A named control's own outcome, keyed by the directory it is staged in.
-    override = json.loads(os.environ.get("STUB_CONTROLS", "{}")).get(
+    override = json.loads(os.environ["STUB_CONTROLS"]).get(
         request_path.parent.name, {}) if mutant else {}
-    status = override.get("status") or os.environ.get(
-        "STUB_MUTANT_STATUS" if mutant else "STUB_STATUS", "equivalent")
+    status = override.get("status") or os.environ[
+        "STUB_MUTANT_STATUS" if mutant else "STUB_STATUS"]
     if status == "error":
         print(json.dumps({"schema_version": 1,
                           "error": {"command": "equiv", "message": "stub: yosys exploded"}}),
@@ -243,7 +244,7 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     out = request_path.parent / ".klt" / "equiv"
     out.mkdir(parents=True, exist_ok=True)
     unproven = override.get("unproven", 0 if status == "equivalent" else 2)
-    tally = os.environ.get("STUB_MUTANT_TALLY") if mutant else None
+    tally = os.environ["STUB_MUTANT_TALLY"] if mutant else ""
     if tally == "proven":
         unproven = 0
     log_path = out / "equiv_seq_stage1.log"
@@ -259,12 +260,12 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
     )
     artifacts = {"log_path": str(log_path)}
     reset_check = None
-    reset = override.get("reset") if mutant else os.environ.get("STUB_RESET", "proven")
+    reset = override.get("reset") if mutant else os.environ["STUB_RESET"]
     if mapped and reset and (mutant or status == "equivalent"):
         reset_check = {"status": reset, "signals": ["state"], "resets": {"rst_n": "0"},
                        "reason": None if reset == "proven" else "stub", "elapsed_s": 0.1}
-        if os.environ.get("STUB_RESET_ARTIFACTS", "yes") == "yes":
-            asserts = int(os.environ.get("STUB_RESET_ASSERTS", "2"))
+        if os.environ["STUB_RESET_ARTIFACTS"] == "yes":
+            asserts = int(os.environ["STUB_RESET_ASSERTS"])
             # klt imports each assert once per time step: two steps here.
             (out / "equiv_seq_reset.log").write_text("".join(
                 f"Import proof for assert: $auto$Eqx${n} when 1'1.\n"
@@ -284,8 +285,8 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
         json.dumps({"blacklist": ["w"] * unproven, "refinements": unproven, "stage": 1}),
         encoding="utf-8",
     )
-    codes = override.get("diagnostics") or os.environ.get(
-        "STUB_MUTANT_DIAGNOSTICS" if mutant else "STUB_DIAGNOSTICS", "")
+    codes = override.get("diagnostics") or os.environ[
+        "STUB_MUTANT_DIAGNOSTICS" if mutant else "STUB_DIAGNOSTICS"]
     # `klt equiv` prefers $KLT_YOSYS_BINARY to the `yosys` on $PATH.
     yosys = shutil.which(os.environ.get("KLT_YOSYS_BINARY") or "yosys")
     envelope = {
@@ -302,7 +303,7 @@ if len(argv) == 4 and argv[0] == "equiv" and argv[2:] == ["--format", "json"]:
         envelope["reset_check"] = reset_check
     print(json.dumps(envelope))
     # Exit 1 for a status klt does not define, unless the case asks for another.
-    code = os.environ.get("STUB_MUTANT_EXIT" if mutant else "STUB_EXIT")
+    code = os.environ["STUB_MUTANT_EXIT" if mutant else "STUB_EXIT"]
     sys.exit(int(code) if code else
              {"equivalent": 0, "counterexample": 3, "inconclusive": 4}.get(status, 1))
 
@@ -428,6 +429,23 @@ class Fixture:
             "STUB_PDK_FIND_STDERR": "",
             "STUB_PDK_FIND_EXIT": "0",
             "STUB_FSM_MAP": MAP,
+            "STUB_SYNTH": "",
+            "STUB_SYNTH_VERSION": "",
+            "STUB_STATUS": "equivalent",
+            "STUB_EXIT": "",
+            "STUB_DIAGNOSTICS": "",
+            "STUB_CHECK": "match",
+            "STUB_RESET": "proven",
+            "STUB_RESET_ARTIFACTS": "yes",
+            "STUB_RESET_ASSERTS": "2",
+            # A requested control ends `inconclusive`. The case's own value comes
+            # before this one, and a control's reply in `STUB_CONTROLS` before both.
+            "STUB_MUTANT_STATUS":
+                "inconclusive" if "--negative-control" in flags else "equivalent",
+            "STUB_MUTANT_EXIT": "",
+            "STUB_MUTANT_DIAGNOSTICS": "",
+            "STUB_MUTANT_TALLY": "",
+            "STUB_CONTROLS": "{}",
             **stub_env,
         }
         argv = ["--request", str(request or self.request), "--out", str(self.out), *flags]
@@ -530,8 +548,7 @@ def case_klt_error(fx: Fixture) -> None:
 
 def case_control_inconclusive(fx: Fixture) -> None:
     gate_before = fx.gate.read_bytes()
-    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
-                        STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_DIAGNOSTICS="unproven_by_induction")
     check("5 control inconclusive: exit 0", rc == 0, f"rc={rc} err={err!r}")
     check("5 control inconclusive: gate netlist untouched", fx.gate.read_bytes() == gate_before)
     control_path = (fx.req_dir / ".klt" / "negative-control" / fx.request.stem
@@ -582,16 +599,14 @@ def case_control_missed(fx: Fixture) -> None:
 
 
 def case_control_timeout(fx: Fixture) -> None:
-    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
-                        STUB_MUTANT_DIAGNOSTICS="process_timeout")
+    rc, _, err = fx.run("--negative-control", STUB_MUTANT_DIAGNOSTICS="process_timeout")
     check("8 control timeout: exit 1", rc == 1, f"rc={rc}")
     check("8 control timeout: names the timeout", "timeout" in err, err)
 
 
 def case_control_unexamined(fx: Fixture) -> None:
     for tally, says in (("none", "no `$equiv` tally"), ("proven", "0 cells unproven")):
-        rc, out, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive",
-                              STUB_MUTANT_TALLY=tally)
+        rc, out, err = fx.run("--negative-control", STUB_MUTANT_TALLY=tally)
         check(f"8 control tally {tally}: exit 1, says why",
               rc == 1 and says in err and "RESULT: FAIL" in out, f"rc={rc} {err!r}")
 
@@ -641,8 +656,7 @@ def _caller_request(fx: Fixture, gate: str = "../netlists/gate.v") -> Path:
 
 def case_caller_inputs(fx: Fixture) -> None:
     request = _caller_request(fx)
-    rc, _, err = fx.run("--negative-control", request=request,
-                          STUB_LIBS_REF="", STUB_MUTANT_STATUS="inconclusive")
+    rc, _, err = fx.run("--negative-control", request=request, STUB_LIBS_REF="")
     check("17 caller inputs, no PDK: exit 0", rc == 0, f"rc={rc} err={err!r}")
     calls = read_stub_calls(fx.log)
     check("17 caller inputs, no PDK: PDK resolution not called",
@@ -729,8 +743,7 @@ def case_pdk_option(fx: Fixture) -> None:
 
 def case_mutate_cells(fx: Fixture) -> None:
     pair = ("sky130_fd_sc_hd__and2_1", "other__or2")
-    rc, _, err = fx.run("--negative-control", "--mutate-cells", *pair,
-                        STUB_MUTANT_STATUS="inconclusive")
+    rc, _, err = fx.run("--negative-control", "--mutate-cells", *pair)
     control = read_run_summary(fx.out)["runs"][0]["negative_controls"][0]
     check("21 --mutate-cells: swaps the given pair",
           rc == 0 and (control["mutation"]["from"], control["mutation"]["to"]) == pair,
@@ -807,8 +820,7 @@ def case_two_requests(fx: Fixture) -> None:
     second = fx.req_dir / "request-second.json"
     second.write_bytes(fx.request.read_bytes())
     with mock.patch.object(run_equiv, "load_request", wraps=run_equiv.load_request) as load:
-        rc, _, err = fx.run("--request", str(second), "--negative-control",
-                            STUB_MUTANT_STATUS="inconclusive")
+        rc, _, err = fx.run("--request", str(second), "--negative-control")
     check("22 two requests: each request is loaded once",
           [c.args[0] for c in load.call_args_list] == [fx.request, second],
           repr(load.call_args_list))
@@ -840,8 +852,7 @@ def case_work_dir(fx: Fixture) -> None:
         work, fx.out = outside / "negative-control", outside / "out"
         for label, source in (("committed", fx.request), ("caller", request)):
             before = _tree(fx)
-            rc, _, err = fx.run("--work-dir", str(work), "--negative-control",
-                                request=source, STUB_MUTANT_STATUS="inconclusive")
+            rc, _, err = fx.run("--work-dir", str(work), "--negative-control", request=source)
             check(f"23 --work-dir, {label} request: exit 0", rc == 0, f"rc={rc} {err}")
             after = _tree(fx)
             changed = sorted(k for k in before.keys() | after.keys()
@@ -871,7 +882,7 @@ def case_work_dir_shared_stem(fx: Fixture) -> None:
         (other / name).write_bytes((fx.req_dir / name).read_bytes())
     work = fx.root / "work"
     rc, _, err = fx.run("--work-dir", str(work), "--request", str(other / fx.request.name),
-                        "--negative-control", STUB_MUTANT_STATUS="inconclusive")
+                        "--negative-control")
     runs = [Path(r[1]) for r in equiv_runs(read_stub_calls(fx.log))]
     check("24 shared stem: exit 0, two requests and two mutants in distinct directories",
           rc == 0 and len(runs) == 4 and len({r.parent for r in runs}) == 4,
@@ -1024,7 +1035,7 @@ def case_named_controls(fx: Fixture) -> None:
     before = {p: p.read_bytes() for p in (fx.gold, fx.gate)}
     answers = json.dumps({"reset-x": RESET_X_FAILS})
     rc, out, err = fx.run("--negative-control", "--mutate-cells", "other__absent", "other__or2",
-                          STUB_MUTANT_STATUS="inconclusive", STUB_CONTROLS=answers)
+                          STUB_CONTROLS=answers)
     check("30 named controls: exit 0, --mutate-cells not consulted", rc == 0,
           f"rc={rc} err={err!r}")
     check("30 named controls: the inputs and the generated map are untouched",
@@ -1111,7 +1122,7 @@ def case_control_site(fx: Fixture) -> None:
     twice = {**GOLD_EDIT, "name": "twice", "find": "sky130_fd_sc_hd__nand2_1"}
     absent = {**GOLD_EDIT, "name": "absent", "find": "no such text"}
     fx.make_mapped([twice, absent, GOLD_EDIT])
-    rc, out, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive")
+    rc, out, err = fx.run("--negative-control")
     check("32 control text found twice or never: exit 1, each named with its count",
           rc == 1 and "negative control twice: expected exactly one" in err and "found 2" in err
           and "negative control absent: expected exactly one" in err and "found 0" in err, err)
@@ -1154,7 +1165,7 @@ def case_bad_checks(fx: Fixture) -> None:
     fx.checks.write_text(json.dumps({"controls": [
         {"name": "gate-edit", "edit": "gate", "find": "wire unused;", "replace": "wire other;"}
     ]}), encoding="utf-8")
-    rc, _, err = fx.run("--negative-control", STUB_MUTANT_STATUS="inconclusive")
+    rc, _, err = fx.run("--negative-control")
     control = read_run_summary(fx.out)["runs"][0]["negative_controls"][0]
     check("34 a named control on a request with no map: exit 0, the gate netlist is edited",
           rc == 0 and (control["name"], control["edit"], control["status"])
@@ -1180,7 +1191,7 @@ def case_mapped_caller(fx: Fixture) -> None:
         work, fx.out = Path(tmp).resolve() / "work", Path(tmp).resolve() / "out"
         before = _tree(fx)
         rc, _, err = fx.run("--work-dir", str(work), "--negative-control", request=request,
-                            STUB_LIBS_REF="", PDK="gf180mcuA", STUB_MUTANT_STATUS="inconclusive")
+                            STUB_LIBS_REF="", PDK="gf180mcuA")
         check("35 caller's mapped request under --work-dir: exit 0", rc == 0, f"rc={rc} {err}")
         check("35 caller's mapped request, no PDK installed: synthesis reads the caller's liberty "
               "and no PDK is looked up",
@@ -1232,7 +1243,7 @@ def case_one_yosys(fx: Fixture) -> None:
     # A space in the path: the launcher the runner writes has to quote it.
     named, digest = _yowasp(fx.root / "named build", "named")
     flags = ("--require-pins", "--negative-control")
-    env = {"KLT_YOSYS_BINARY": str(named), "STUB_MUTANT_STATUS": "inconclusive"}
+    env = {"KLT_YOSYS_BINARY": str(named)}
     pins = {"klt": "9.9-stub", "yowasp_yosys_wasm_sha256": digest, "pdk": "stub-pdk 1"}
     with mock.patch.object(run_equiv, "read_pins", return_value=pins):
         rc, _, err = fx.run(*flags, **env)
@@ -1249,7 +1260,7 @@ def case_one_yosys(fx: Fixture) -> None:
         check("36 klt reports another Yosys for the map than for the proof: exit 1, names both",
               rc == 1 and "map was generated by Yosys other and proved with Yosys named" in err,
               f"rc={rc} {err!r}")
-        rc, _, err = fx.run(*flags, STUB_MUTANT_STATUS="inconclusive")
+        rc, _, err = fx.run(*flags)
         ran = [*(s["yosys"] for s in fx.synthesized()),
                read_run_summary(fx.out)["runs"][0]["engine_version"]]
         check("36 no $KLT_YOSYS_BINARY, and the Yosys beside klt is not the pinned one: both run "
@@ -1307,7 +1318,7 @@ def case_distinct_evidence(fx: Fixture) -> None:
     for label, second in (("a request named like the first one's control", lookalike),
                           ("a request of the same name in another directory", same_name)):
         rc, _, err = fx.run("--request", str(second), "--request", str(fx.request),
-                            "--negative-control", STUB_MUTANT_STATUS="inconclusive")
+                            "--negative-control")
         runs = read_run_summary(fx.out)["runs"]
         check(f"38 {label}: exit 0, and the request given twice is run once",
               rc == 0 and [r["request"] for r in runs] == [str(fx.request), str(second)],
