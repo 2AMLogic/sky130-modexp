@@ -37,7 +37,9 @@ stub that searched a whole path for the name would answer for every variant
 `python3`, a symlink in the stub directory: the script looks for `klt` beside
 its interpreter before `$PATH`, so a `klt` installed beside the Python running
 this suite is never reached (issue #1922). `prepare_work_dir()` is exercised
-in-process against a real git repository for the ignore check. A live Icarus
+in-process against a real git repository for the ignore check, created with
+`_check.py`'s `FIXTURE_INIT` so that no Git template's `info/exclude` adds
+ignore rules to the fixture's own `.gitignore` (issue #1969). A live Icarus
 elaboration of the real RTL and two of its shuffles runs when `iverilog` is on
 `$PATH` and is reported as SKIP otherwise (the CI `records` job installs
 none).
@@ -62,7 +64,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
-from _check import check, summarize_checks  # noqa: E402
+from _check import FIXTURE_INIT, check, summarize_checks  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
@@ -382,7 +384,7 @@ def work_dir_cases() -> None:
     with tempfile.TemporaryDirectory(prefix="sos-workdir-") as td:
         root = Path(td) / "repo"
         (root / "rtl").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         (root / ".gitignore").write_text(".klt/\n", encoding="utf-8")
         rtl = root / "rtl" / "tiny.v"
         sos.prepare_work_dir(root, root / ".klt" / "run", rtl)

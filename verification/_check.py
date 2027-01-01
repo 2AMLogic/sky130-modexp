@@ -30,6 +30,11 @@ from typing import Callable
 
 failures: list[str] = []
 
+# `git` arguments that create a fixture repository with a work tree whatever
+# the caller's template directory and default branch are; the directory, if
+# any, goes last.
+FIXTURE_INIT = ("init", "-q", "--template=", "-b", "main")
+
 # `git` arguments that stage a fixture repository whatever the caller's
 # excludes file says; paths, if any, go after the final `--`.
 FIXTURE_ADD = ("-c", f"core.excludesFile={os.devnull}", "add", "-A", "--")

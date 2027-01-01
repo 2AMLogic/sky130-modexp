@@ -30,7 +30,15 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import FIXTURE_ADD, FIXTURE_COMMIT, check, expected_sha256, failures, read_stub_calls  # noqa: E402
+from _check import (  # noqa: E402
+    FIXTURE_ADD,
+    FIXTURE_COMMIT,
+    FIXTURE_INIT,
+    check,
+    expected_sha256,
+    failures,
+    read_stub_calls,
+)
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
@@ -118,7 +126,7 @@ def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
     commit. With `head_file`, a file named `HEAD` sits in its root: the one
     case in which plain `git rev-parse HEAD` exits 0 there, printing `HEAD`
     (issue #1895). `root` must not already exist."""
-    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
     (root / "rtl").mkdir()
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
     if head_file:
