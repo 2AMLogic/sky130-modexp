@@ -31,7 +31,8 @@ as committed, so they do not launch the checker again:
 
 1. the committed pin files stage the request: the payload carries the
    request, the runner, the netlist and the pruned deck byte-for-byte, and
-   the submit command carries `--pip "klayout-tools==<KLT_VERSION>"`;
+   the submit command hands the submitter `klayout-tools==<KLT_VERSION>` as
+   its `--pip` argument;
 2. an indented `CIEL_SKY130_VERSION` passes the lint and stages a payload
    whose paths and bytes equal case 1's;
 3. a missing `CIEL_SKY130_VERSION` fails naming the pin, before an archive;
@@ -312,12 +313,11 @@ class Case:
 
 
 CASES = [
-    Case("the committed pin files stage the request", True, f'--pip "klayout-tools=={KLT_VER}"', lints=True),
+    Case("the committed pin files stage the request", True, lints=True),
     Case(
         "an indented CIEL_SKY130_VERSION passes the lint and stages",
         True,
-        f'--pip "klayout-tools=={KLT_VER}"',
-        _edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
+        mutation=_edit(SETUP_REL, _indent("CIEL_SKY130_VERSION")),
         lints=True,
         quoted_dir=("a space", "corner run"),
     ),
@@ -409,28 +409,24 @@ CASES = [
     Case(
         "a $KLT path through a directory symlink and `..` launches the file the OS resolves, not the lexical one",
         True,
-        f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-abs",
         quoted_dir=("a single quote and a $", "corner 'run' $HOME"),
     ),
     Case(
         "a bare $KLT found through a $PATH entry with a symlink and `..` launches the file the OS resolves",
         True,
-        f'--pip "klayout-tools=={KLT_VER}"',
         klt="symlink-bare",
         quoted_dir=("a newline", "corner\nrun"),
     ),
     Case(
         "an unset $KLT stages through the checkout .venv's klt",
         True,
-        f'--pip "klayout-tools=={KLT_VER}"',
         klt="venv",
         quoted_dir=("a backslash before a newline", "corner\\\nrun"),
     ),
     Case(
         "an unset $KLT stages through the klt on $PATH when the checkout .venv's lacks its execute bit",
         True,
-        f'--pip "klayout-tools=={KLT_VER}"',
         klt="path",
         quoted_dir=("a carriage return", "corner\rrun"),
     ),
