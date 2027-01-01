@@ -91,9 +91,9 @@ if verdict_spec.startswith("fail:"):
     verdict = "fail" if width == int(verdict_spec.split(":", 1)[1]) else "pass"
 else:
     verdict = verdict_spec
-wrong_at = {int(x) for x in os.environ.get("STUB_MISMATCH_AT", "").split(",") if x}
+wrong_at = {int(x) for x in os.environ["STUB_MISMATCH_AT"].split(",") if x}
 
-tmode = os.environ.get("STUB_TRANSCRIPT", "full")  # full|none|short|long
+tmode = os.environ["STUB_TRANSCRIPT"]  # full|none|short|long
 rows = {"full": cases, "none": -1, "short": max(cases - 2, 0), "long": cases + 2}[tmode]
 if tmode == "none":
     rows = 0
@@ -128,9 +128,21 @@ base.update({
                "error_message": os.environ["STUB_FAIL_MESSAGE"]}],
 })
 print(json.dumps(base))
-sys.stderr.write(os.environ.get("STUB_STDERR", ""))
+sys.stderr.write(os.environ["STUB_STDERR"])
 sys.exit(3)
 '''
+
+# Every input `STUB_KLT` reads, at the value of a plain passing run. Both
+# launch paths -- `_cli` and the in-process `run_width` case -- lay all five
+# over the inherited environment and the stub reads each one directly, so the
+# ambient shell cannot steer a run; a case overrides only what it is about.
+STUB_DEFAULTS = {
+    "STUB_VERDICT": "pass",
+    "STUB_FAIL_MESSAGE": "unreached",
+    "STUB_STDERR": "",
+    "STUB_MISMATCH_AT": "",
+    "STUB_TRANSCRIPT": "full",
+}
 
 # `_tool_versions` runs `iverilog -V` with check=True before anything else.
 STUB_IVERILOG = '''#!/usr/bin/env python3
@@ -162,11 +174,10 @@ def _cli(
     # drive the real klt instead of this stub (issue #580).
     env = {
         **os.environ,
+        **STUB_DEFAULTS,
         "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
         "KLT": str(stub_bin / "klt"),
         "CROSS_CHECK_NO_REEXEC": "1",
-        "STUB_VERDICT": "pass",
-        "STUB_FAIL_MESSAGE": "unreached",
         "TMPDIR": str(scratch),  # `mkdtemp` build root lands where the test can inspect it
     }
     env.update(extra_env or {})
@@ -383,14 +394,9 @@ def test_first_mismatch_is_opt_in() -> None:
         stub_bin = Path(tmp) / "stub-bin"
         klt = str(write_executable(stub_bin / "klt", STUB_KLT))
         build_root = Path(tmp) / "build"
-        # The defaults `_cli` gives a CLI run, plus a value for every other
-        # stub input, so the ambient shell cannot steer this in-process call.
-        stub_defaults = {"STUB_VERDICT": "pass", "STUB_FAIL_MESSAGE": "unreached",
-                         "STUB_STDERR": "", "STUB_MISMATCH_AT": "",
-                         "STUB_TRANSCRIPT": "full"}
 
         def run(options: dict | None = None, **env: str) -> dict:
-            with patch.dict(os.environ, stub_defaults, **env):
+            with patch.dict(os.environ, STUB_DEFAULTS, **env):
                 return cross_check.run_width(8, 10, 11, build_root, klt, **(options or {}))
 
         opt_in = {"include_first_mismatch": True}
