@@ -217,9 +217,27 @@ def _build_root(scratch: Path) -> Path | None:
     return min(scratch.glob("modexp-cross-check-*"), default=None)
 
 
-def _listed(out: str, root: Path) -> list[str]:
-    """The paths under `root` a run's closing keep note listed, in order."""
-    return [line.strip() for line in out.splitlines() if line.startswith(f"  {root}")]
+KEEP_HEADING = "\n(failing-run artifacts kept -- diagnose before deleting):\n"
+
+
+def _check_kept(label: str, out: str, root: Path, names: list[str]) -> None:
+    """`names`, in sorted order, are all that is left in `root` and all that
+    the run's closing keep note lists.
+
+    The directory and the report are each compared with `names`, never with
+    each other. The report is the heading, then one indented path per name
+    and nothing after it, with no path under `root` listed above the
+    heading. It is compared as text, not line by line, so a line break
+    inside `root` cannot hide a path.
+    """
+    kept = sorted(path.name for path in root.iterdir())
+    check(f"{label}: the build root holds exactly {', '.join(names)}",
+          kept == names, repr(kept))
+    before, heading, listing = out.partition(KEEP_HEADING)
+    check(f"{label}: the keep note lists exactly {', '.join(names)}, after its heading",
+          bool(heading)
+          and listing == "".join(f"  {root / name}\n" for name in names)
+          and f"  {root}" not in before, out)
 
 
 def test_failing_width_keeps_evidence_and_prints_detail() -> None:
@@ -228,8 +246,9 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         # The scratch dir is named after the failing run dir, so a listing
         # check that matched `klt-width8` anywhere in a path would count the
-        # transcript's line too (issue #1964).
-        scratch = _scratch(Path(tmp), "klt-width8-scratch")
+        # transcript's line too (issue #1964). Its name also breaks the line,
+        # so every listed path spans two (issue #1990).
+        scratch = _scratch(Path(tmp), "klt-width8\nscratch")
         stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
@@ -267,17 +286,9 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
         root = _build_root(scratch)
         check("build root kept for diagnosis", root is not None)
         if root is not None:
-            check("kept note printed",
-                  "(failing-run artifacts kept -- diagnose before deleting):" in out,
-                  out[-400:])
             check("failing run dir kept", (root / "klt-width8").is_dir())
             check("failing transcript kept", (root / "width-8.jsonl").is_file())
-            check("passing run dir deleted", not (root / "klt-width4").exists())
-            check("passing transcript deleted", not (root / "width-4.jsonl").exists())
-            listed = _listed(out, root)
-            check("exactly the failing run dir and transcript are listed",
-                  listed == [str(root / "klt-width8"), str(root / "width-8.jsonl")],
-                  repr(listed))
+            _check_kept("mixed run", out, root, ["klt-width8", "width-8.jsonl"])
 
 
 def test_all_pass_cleans_up_unchanged() -> None:
@@ -406,18 +417,15 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
             if root is None:
                 continue
             transcript = root / "width-4.jsonl"
-            listed = _listed(out, root)
             if transcript_mode == "none":
-                check(f"{mode} stdout, no transcript written: none appears",
-                      not transcript.exists())
-                check(f"{mode} stdout, no transcript written: the run dir is listed alone",
-                      listed == [str(root / "klt-width4")], repr(listed))
+                _check_kept(f"{mode} stdout, no transcript written", out, root,
+                            ["klt-width4"])
             else:
                 rows = transcript.read_text().splitlines() if transcript.is_file() else None
                 check(f"{mode} stdout, transcript written first: its one row is kept",
                       rows is not None and len(rows) == 1, repr(rows))
-                check(f"{mode} stdout, transcript written first: listed beside the run dir",
-                      listed == [str(root / "klt-width4"), str(transcript)], repr(listed))
+                _check_kept(f"{mode} stdout, transcript written first", out, root,
+                            ["klt-width4", "width-4.jsonl"])
 
 
 def test_partial_last_row_keeps_its_width() -> None:
@@ -457,19 +465,10 @@ def test_partial_last_row_keeps_its_width() -> None:
         root = _build_root(scratch)
         check("partial row: build root kept for diagnosis", root is not None)
         if root is not None:
-            check("partial row: kept note printed",
-                  "(failing-run artifacts kept -- diagnose before deleting):" in out,
-                  out[-400:])
             check("partial row: its run dir is kept",
                   (root / "klt-width8" / "request.json").is_file())
             check_partial("partial row", root / "width-8.jsonl")
-            check("partial row: the passing WIDTH's run dir and transcript are removed",
-                  not (root / "klt-width4").exists()
-                  and not (root / "width-4.jsonl").exists())
-            listed = _listed(out, root)
-            check("partial row: exactly its run dir and transcript are listed",
-                  listed == [str(root / "klt-width8"), str(root / "width-8.jsonl")],
-                  repr(listed))
+            _check_kept("partial row", out, root, ["klt-width8", "width-8.jsonl"])
 
         # An explicit --transcript-dir keeps every WIDTH's files, pass or
         # not, and builds nothing in a temp dir -- unchanged.
@@ -520,11 +519,7 @@ def test_pass_beside_no_verdict_is_red_in_either_order() -> None:
             root = _build_root(scratch)
             check(f"{label}: build root kept for diagnosis", root is not None)
             if root is not None:
-                listed = _listed(out, root)
-                check(f"{label}: only the no-verdict WIDTH's evidence is kept and listed",
-                      listed == [str(root / "klt-width8"), str(root / "width-8.jsonl")]
-                      and sorted(p.name for p in root.iterdir())
-                      == ["klt-width8", "width-8.jsonl"], repr(listed))
+                _check_kept(label, out, root, ["klt-width8", "width-8.jsonl"])
 
 
 def test_failing_tests_block_is_bounded() -> None:
