@@ -7,11 +7,12 @@ URI per object) to commit. See `verification/README.md` ("Artifact store").
 Before the completed manifest is copied into the checkout it must pass
 `check_artifact_manifests.check_manifest` -- the validation `npm run lint`
 runs on every committed manifest -- so a mint cannot leave behind a record
-beside a manifest the repository then rejects. The JSON, v1 schema,
+beside a manifest the repository then rejects. The UTF-8, JSON, v1 schema,
 `artifact:` URI and storage-location rules live in that one check, at this
 boundary and at CI's, and so does the knowledge of where the entries sit in
 the document: the entries `store_files()` returns are the ones that check
-accepted. This module does not decode the manifest itself.
+accepted. This module does not decode the manifest itself, neither its
+bytes nor its JSON: it hands the check the bytes it read.
 
 Fail closed: if `$KLT_ARTIFACT_BROKER` is unset, `klt` lacks `artifact put`,
 the broker refuses / is unreachable, or the stored manifest fails that
@@ -94,11 +95,9 @@ def store_files(
                 raise ArtifactStoreError(
                     f"`klt artifact put` failed for {name} (exit {proc.returncode}): {detail[0]}"
                 )
-        # One read: the bytes checked are the bytes published. The checker
-        # gets them as text mode would read them (universal newlines).
+        # One read: the bytes checked are the bytes published.
         payload = work.read_bytes()
-        text = payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        errors, stored = check_manifest(text)
+        errors, stored = check_manifest(payload)
         if errors:
             raise ArtifactStoreError(
                 "`klt artifact put` wrote a manifest that `check_artifact_manifests.py` "

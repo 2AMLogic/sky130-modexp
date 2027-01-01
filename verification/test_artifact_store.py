@@ -9,10 +9,11 @@ second file merges into the same manifest.
 Rejected-manifest cases: before the manifest is copied into the checkout
 the writer runs the repository's own manifest check
 (`check_artifact_manifests.check_manifest`, the one `npm run lint` runs),
-so a `klt` whose manifest is not JSON, is at `schema_version` 2, drops an
-entry's `size`, ends an entry's `sha256` with a line feed, points an entry
-at `file:///`, or leaks an `https://` location is refused like any other
-store failure: `ArtifactStoreError`
+so a `klt` whose manifest is not JSON, is not UTF-8 (issue #1871: the check
+is handed the bytes and decodes them itself), is at `schema_version` 2,
+drops an entry's `size`, ends an entry's `sha256` with a line feed, points
+an entry at `file:///`, or leaks an `https://` location is refused like any
+other store failure: `ArtifactStoreError`
 naming the checker's finding, a fresh destination left absent and an
 existing one byte-identical. The check covers the whole merged document,
 so a valid store into a manifest that was already invalid is refused too.
@@ -69,6 +70,9 @@ manifest, name, path = a[a.index("--manifest") + 1], a[a.index("--name") + 1], a
 if mode == "notjson":
     open(manifest, "w").write("{nope")
     sys.exit(0)
+if mode == "notutf8":
+    open(manifest, "wb").write(b"\\xff")
+    sys.exit(0)
 data = open(path, "rb").read()
 sha = hashlib.sha256(data).hexdigest()
 try:
@@ -115,6 +119,7 @@ STUB = klt_stub()
 
 REJECTED = {
     "notjson": "not valid JSON",
+    "notutf8": "not valid UTF-8 at byte 0",
     "schema2": "schema_version must be 1",
     "nosize": "do not match the v1 schema",
     "shalf": "sha256 is not 64 lowercase hex digits",
@@ -180,11 +185,12 @@ def test_rejected_manifest(
         "schema_version must be 1", before=stale.read_bytes(),
     )
 
-    for label, text in (
-        ("document", '{"schema_version": 2, "entries": []}'),
-        ("entry", '{"schema_version": 1, "entries": [5]}'),
+    for label, data in (
+        ("encoding", b"\xff"),
+        ("document", b'{"schema_version": 2, "entries": []}'),
+        ("entry", b'{"schema_version": 1, "entries": [5]}'),
     ):
-        errors, accepted = check_manifest(text)
+        errors, accepted = check_manifest(data)
         check(
             f"checker rejects a bad {label} and yields no entries",
             bool(errors) and not accepted,
@@ -250,7 +256,7 @@ def main() -> int:
         check("uri is artifact:", entries[0]["uri"].startswith("artifact:"))
         check("sha256 matches bytes", entries[0]["sha256"] == hashlib.sha256(b"one\n").hexdigest())
         valid = m.read_bytes()
-        errors, accepted = check_manifest(valid.decode())
+        errors, accepted = check_manifest(valid)
         check("stored manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the stored entries", accepted == entries, repr(accepted))
 
@@ -262,7 +268,7 @@ def main() -> int:
         doc = json.loads(merged_bytes.decode())
         check("second file merges into manifest", len(doc["entries"]) == 2)
         check("merge returns only the new file's entry", [e["name"] for e in merged] == ["x/b.jsonl"])
-        errors, accepted = check_manifest(merged_bytes.decode())
+        errors, accepted = check_manifest(merged_bytes)
         check("merged manifest passes the checker", not errors, "; ".join(errors))
         check("checker returns the merged entries", accepted == doc["entries"], repr(accepted))
 
