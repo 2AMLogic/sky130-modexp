@@ -41,7 +41,7 @@ from check_pins import (
     KLT_PIN_REL,
     SCRIPT_REL,
     parse_pin_block,
-    read_pin_file,
+    parse_pin_file,
 )
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -58,10 +58,15 @@ def _source(rel: Path) -> Path:
     return path
 
 
+# Read once: the mutation values below and every fixture root in this run come
+# from the same bytes.
+INPUTS = {rel: _source(rel).read_bytes() for rel in FIXTURE_FILES}
+
+
 def _pin(name: str, rel: Path) -> str:
     """Read one assignment from a standalone version file."""
-    _source(rel)
-    value = read_pin_file(REPO_ROOT, rel, name)
+    # Decoded from bytes, so the parser still sees (and rejects) carriage returns.
+    value = parse_pin_file(INPUTS[rel].decode("utf-8"), rel, name)
     if value is None:
         raise RuntimeError(f"{rel} has no {name}=; self-test fixture cannot be built")
     return value
@@ -81,7 +86,7 @@ COCOTB_DEV = "2.2.0.dev4" if COCOTB_VER != "2.2.0.dev4" else "2.2.0.dev5"
 # The shared CI cocotb install each job invokes; a job that swaps this call
 # for a literal spec is the "second copy of the version" drift.
 CI_COCOTB_INSTALL = "./scripts/install-cocotb.sh"
-SETUP_PINS = parse_pin_block(_source(SCRIPT_REL).read_text(encoding="utf-8"))
+SETUP_PINS = parse_pin_block(INPUTS[SCRIPT_REL].decode("utf-8"))
 
 
 def _setup_pin(name: str) -> str:
@@ -504,16 +509,14 @@ def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
 
 def main() -> int:
     failures = 0
-    # Read once, so every fixture root in this run starts from the same bytes.
-    inputs = {rel: _source(rel).read_bytes() for rel in FIXTURE_FILES}
     for name, mutation, want_rc, want_text in CASES:
-        rc, out = run_case(mutation, inputs)
+        rc, out = run_case(mutation, INPUTS)
         ok = rc == want_rc and (want_text is None or want_text in out)
         print(f"{'PASS' if ok else 'FAIL'}: {name} (exit {rc}, want {want_rc})")
         if not ok:
             failures += 1
             print("  checker output:\n    " + out.strip().replace("\n", "\n    "))
-    ok, why = run_nested_copy_case(inputs)
+    ok, why = run_nested_copy_case(INPUTS)
     print(f"{'PASS' if ok else 'FAIL'}: nested copy resolves the repo root via git; REPO_ROOT overrides")
     if not ok:
         failures += 1
