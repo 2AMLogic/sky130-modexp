@@ -30,7 +30,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import check, expected_sha256, failures, read_stub_calls  # noqa: E402
+from _check import FIXTURE_ADD, check, expected_sha256, failures, read_stub_calls  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
@@ -131,7 +131,7 @@ def _build_seed(root: Path) -> None:
     git = ["git", "-C", str(root)]
     subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
     subprocess.run(git + ["config", "user.name", "test"], check=True)
-    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + [*FIXTURE_ADD], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
 
 
@@ -676,7 +676,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         (root / TESTBENCH_REL).write_text("# stand-in testbench\n")
         helper = root / DUT_DRIVER_REL
         helper.write_text("# stand-in DUT driver\n")
-        subprocess.run(git + ["add", "verification"], check=True)
+        subprocess.run(git + [*FIXTURE_ADD, "verification"], check=True)
         subprocess.run(git + ["commit", "-qm", "testbench and its driver"], check=True)
         base = _head_revision(root)
 
@@ -718,7 +718,7 @@ def test_mint_pins_shared_dut_driver() -> None:
 
         # Commit the evidence the way a mint PR does (record + manifest), then
         # lint against the pre-mint commit: the record is a pure addition.
-        subprocess.run(git + ["add", "verification", "manifests"], check=True)
+        subprocess.run(git + [*FIXTURE_ADD, "verification", "manifests"], check=True)
         subprocess.run(git + ["commit", "-qm", "mint a record"], check=True)
         fresh = _lint_records(root, base)
         fresh_out = fresh.stdout + fresh.stderr

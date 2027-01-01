@@ -37,7 +37,10 @@ resolve and diff exactly like the ref name does, and an empty or
 unresolvable base must FAIL under `--require-append-only` (never SKIP,
 never silently pass).
 
-Zero dependencies beyond the Python 3 standard library and `git`.
+Zero dependencies beyond the Python 3 standard library, `git` and the
+sibling `_check.py`: every `git add` here takes its arguments from that
+module's `FIXTURE_ADD`, so a rule in the caller's Git excludes file cannot
+leave a fixture file out of a commit (issue #1938).
 
 Usage:
     python3 verification/test_check_records.py
@@ -56,6 +59,8 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
+
+from _check import FIXTURE_ADD
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -108,6 +113,12 @@ def _git(repo: Path, *args: str) -> str:
             f"git {' '.join(args)} failed in {repo}: {result.stderr.strip()}"
         )
     return result.stdout
+
+
+def _commit_all(repo: Path, msg: str) -> None:
+    """Stage the whole working tree with `FIXTURE_ADD` and commit it."""
+    _git(repo, *FIXTURE_ADD)
+    _git(repo, "commit", "--quiet", "-m", msg)
 
 
 def build_fixture_repo(tmp: Path) -> Path:
@@ -473,8 +484,7 @@ def case_bad_record_ids_in_unusual_filenames(repo: Path) -> None:
     of them (issue #1870)."""
     for rid, _ in UNUSUAL_BAD_RECORD_IDS:
         _write_record(repo, rid, None)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: unusual record filenames")
+    _commit_all(repo, "fixture: unusual record filenames")
     case_edited_existing_record(repo)
     _add_record(repo, LATER_RECORD, None, "fixture: a later record")
 
@@ -537,8 +547,7 @@ def case_invalid_supersedes(repo: Path) -> None:
     in one run; each diagnostic is matched against its record's filename."""
     for rid, supersedes, _ in INVALID_SUPERSEDES:
         _write_record(repo, rid, supersedes)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: invalid supersedes values")
+    _commit_all(repo, "fixture: invalid supersedes values")
 
 
 def _write_record(
@@ -618,8 +627,7 @@ def _write_record(
 def _add_record(repo: Path, rid: str, supersedes, msg: str, **kwargs) -> None:
     """`_write_record`, then commit the fresh record immediately."""
     _write_record(repo, rid, supersedes, **kwargs)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", msg)
+    _commit_all(repo, msg)
 
 
 def _strip_meta_block(text: str) -> str:
@@ -927,8 +935,7 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
     (artifacts / "moved").write_text("moved\n", encoding="utf-8")
     for name in ("result", "result "):
         (artifacts / name).write_text("before\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: commit artifacts")
+    _commit_all(repo, "fixture: commit artifacts")
     _git(repo, "update-ref", BASE_REF, "HEAD")
     # The linter honours this setting; pin it so the rename case is exercised
     # whatever the user's global config says.
@@ -938,8 +945,7 @@ def case_mixed_diff_keeps_pathname_whitespace(repo: Path) -> None:
     for name in ("result", "result "):
         (artifacts / name).write_text("after\n", encoding="utf-8")
     (artifacts / "z").write_text("new\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: edit, rename and add")
+    _commit_all(repo, "fixture: edit, rename and add")
 
 
 def case_edited_unusual_pathnames(repo: Path) -> None:
@@ -1534,8 +1540,7 @@ def check_each_record_read_parsed_normalized_once(repo: Path) -> list[str]:
         _write_record(repo, rid, None, corrupt=corrupt)
     for rid, value, _ in MALFORMED_SUPERSEDES:
         _write_record(repo, rid, value)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "--quiet", "-m", "fixture: read/parse counter records")
+    _commit_all(repo, "fixture: read/parse counter records")
 
     driver = repo / "verification" / "count_record_reads.py"
     driver.write_text(COUNTING_DRIVER, encoding="utf-8")

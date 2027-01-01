@@ -93,7 +93,11 @@ need a concrete schema to be checkable rather than aspirational:
   runs; `test_interface_check.py` keeps a private copy, and the module
   docstring says why. It also holds
   `capture_main()`, the in-process CLI capture that `test_run_equiv.py`
-  and `test_gate_level_klt_resolution.py` share (issues #910, #1190).
+  and `test_gate_level_klt_resolution.py` share (issues #910, #1190), and
+  `FIXTURE_ADD`, the `git add` arguments `test_check_artifact_manifests.py`,
+  `test_check_records.py` and `test_cross_check_mint.py` stage their
+  throwaway repositories with, so a rule in the caller's Git excludes file
+  cannot keep a fixture file out of the index (issue #1938).
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
