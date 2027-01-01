@@ -17,8 +17,8 @@ modified to match after the base does. A newly added file is covered by
 `run_symlink_case` with `HEAD^` as the base: it has the same bytes as a file in
 the base commit, so this also rejects a copy of legacy bytes to a new path. Its
 fallback run shows that an unresolvable base ref checks every tracked file,
-including a blob unchanged since the base. `run_unmerged_case` covers an
-unmerged index in that fallback: each path is reported once.
+including a blob unchanged since the base. The fallback run also leaves the
+added file unmerged in the index: each path is still reported once.
 
 Usage: python3 verification/test_check_artifact_manifests.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -141,7 +141,12 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
     """A tracked symlink to matching but untracked bytes, beside two tracked
     regular matches, one unchanged since the base and a copy of its bytes added
     after it. A `HEAD^` base reports only the added copy; any other ref must
-    fall back and report both regular files. The symlink is never reported."""
+    fall back and report both regular files. The symlink is never reported.
+
+    For the fallback run the added copy is also unmerged, in the index once per
+    stage (1, 2, 3); it must still be reported once, in Git's order."""
+    scoped = base_ref == "HEAD^"
+    added = "a added.jsonl"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         git = ["git", "-C", str(root)]
@@ -150,47 +155,25 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         commit_all(git, "base")
 
         write_manifest(root, json.dumps(GOOD))
-        (root / "genuine.jsonl").write_bytes(BLOB)
+        (root / added).write_bytes(BLOB)
         (root / "link.jsonl").symlink_to("untracked.jsonl")
         commit_all(git, "branch work")
         (root / "untracked.jsonl").write_bytes(BLOB)
+        if not scoped:
+            oid = subprocess.run(
+                git + ["rev-parse", f"HEAD:{added}"],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            entries = f"0 {'0' * len(oid)}\t{added}\n"  # drop stage 0
+            entries += "".join(f"100644 {oid} {stage}\t{added}\n" for stage in (1, 2, 3))
+            subprocess.run(git + ["update-index", "--index-info"], input=entries, text=True, check=True)
 
         proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
-    scoped = base_ref == "HEAD^"
-    names = ["genuine.jsonl"] if scoped else ["genuine.jsonl", "legacy.jsonl"]
+    names = [added] if scoped else [added, "legacy.jsonl"]
     want = [f"FAIL {name} is committed but its bytes belong in the artifact store" for name in names]
     fell_back = "NOTICE: could not resolve base ref" in proc.stdout
     ok = proc.returncode == 1 and hits == want and fell_back != scoped
-    check(f"{label} (rc={proc.returncode}, want 1)", ok)
-    if not ok:
-        print(proc.stdout + proc.stderr)
-
-
-def run_unmerged_case(label: str) -> None:
-    """An unmerged path is in the index once per stage (1, 2, 3). The fallback
-    scan must still report it once, in Git's order beside an ordinary match."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        git = ["git", "-C", str(root)]
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
-        write_manifest(root, json.dumps(GOOD))
-        names = ["a conflicted.jsonl", "b.jsonl"]
-        for name in names:
-            (root / name).write_bytes(BLOB)
-        oid = subprocess.run(
-            git + ["hash-object", "-w", "--", names[0]],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
-        entries = "".join(f"100644 {oid} {stage}\t{names[0]}\n" for stage in (1, 2, 3))
-        entries += f"100644 {oid} 0\t{names[1]}\n"
-        subprocess.run(git + ["update-index", "--index-info"], input=entries, text=True, check=True)
-
-        proc = run_checker(root, base_ref="no/such/ref")
-    hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]
-    want = [f"FAIL {name} is committed but its bytes belong in the artifact store" for name in names]
-    fell_back = "NOTICE: could not resolve base ref" in proc.stdout
-    ok = proc.returncode == 1 and hits == want and fell_back
     check(f"{label} (rc={proc.returncode}, want 1)", ok)
     if not ok:
         print(proc.stdout + proc.stderr)
@@ -264,8 +247,10 @@ def main() -> int:
         base_ref="no/such/ref",
     )
     run_symlink_case("tracked symlink to matching bytes is skipped", base_ref="HEAD^")
-    run_symlink_case("tracked symlink skipped in the whole-tree scan", base_ref="no/such/ref")
-    run_unmerged_case("unmerged path reported once in the whole-tree scan")
+    run_symlink_case(
+        "whole-tree scan skips a symlink and reports an unmerged path once",
+        base_ref="no/such/ref",
+    )
     return 1 if failures else 0
 
 
