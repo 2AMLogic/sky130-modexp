@@ -30,7 +30,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
-from _check import check, expected_sha256, failures  # noqa: E402
+from _check import check, expected_sha256, failures, read_stub_calls  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 from test_artifact_store import REJECTED, STUB, klt_stub  # noqa: E402
 from test_check_artifact_manifests import run_checker  # noqa: E402
@@ -61,9 +61,14 @@ if a[:1] == ["functional-verification"]:
     sys.exit(0)"""
 SIM_KLT_STUB = klt_stub(SIMULATED_COMMANDS)
 
-# Call-logging variants of the tool stubs: each appends its argv and the
-# `$CROSS_CHECK_SEED` it was handed to $KLT_CALL_LOG before doing anything
-# else. For the seed-rule test (issue #674) one log answers both "did a
+# Call-logging variants of the tool stubs: before doing anything else, each
+# appends one JSON line to `calls.log` in its own directory -- the
+# `$CROSS_CHECK_SEED` it was handed, then its argv. Stubs installed together
+# share a log and a stub installed elsewhere keeps its own, so the selected
+# `klt` and a decoy on `$PATH` each leave their own record (issue #673)
+# without being told where to write. The arguments are logged whole: a
+# reader never has to find an option inside a line of joined paths (issue
+# #1891). For the seed-rule test (issue #674) one log answers both "did a
 # rejected run invoke any tool at all?" and "which seed reached the
 # simulator?"; for the record-id collision tests (issue #677) it counts the
 # uploads a mint made. `LOGGING_STUB` is the plain store-only `STUB`, logged.
@@ -71,12 +76,12 @@ SIM_KLT_STUB = klt_stub(SIMULATED_COMMANDS)
 # `shutil.which("iverilog")` and calls `iverilog -V` before running `klt`,
 # and the `evidence records` CI runner does not install Icarus.
 _LOG_CALL = (
-    'open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:])'
-    ' + " seed=" + os.environ.get("CROSS_CHECK_SEED", "-") + "\\n")'
+    'open(os.path.join(os.path.dirname(__file__), "calls.log"), "a").write('
+    'json.dumps([os.environ.get("CROSS_CHECK_SEED", "-"), *sys.argv[1:]]) + "\\n")'
 )
 LOGGING_SIM_KLT_STUB = klt_stub(_LOG_CALL, SIMULATED_COMMANDS)
 LOGGING_IVERILOG_STUB = (
-    f"#!/usr/bin/env python3\nimport os, sys\n{_LOG_CALL}\n"
+    f"#!/usr/bin/env python3\nimport json, os, sys\n{_LOG_CALL}\n"
     'print("Icarus Verilog version 0.0-stub")\n'
 )
 LOGGING_STUB = klt_stub(_LOG_CALL)
@@ -106,14 +111,6 @@ CLOCK = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 
 def _tick(seconds: int) -> datetime.datetime:
     return CLOCK + datetime.timedelta(seconds=seconds)
-
-def _log_call_to(log: Path) -> str:
-    """A `klt_stub()` command snippet that logs calls: every invocation
-    appends its argv to `log`. The log path is baked into the text rather
-    than read from the environment (as `_LOG_CALL` does) so two stubs in
-    one run -- the selected `klt` and a decoy on `$PATH` -- each keep their
-    own record (issue #673)."""
-    return f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
 
 
 def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
@@ -197,10 +194,10 @@ def _store_checkout(stub: str):
 
 
 @contextlib.contextmanager
-def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
-    """Point the module's repo-root globals at `root`, log `klt`'s calls to
-    `calls.log` beside it and freeze the mint clock at `now`; restore the
-    real ones on exit. Callers hand `klt` to `mint_record()` explicitly."""
+def _offline_checkout(root: Path, now: datetime.datetime):
+    """Point the module's repo-root globals at `root` and freeze the mint
+    clock at `now`; restore the real ones on exit. Callers hand `klt` to
+    `mint_record()` explicitly."""
     with (
         mock.patch.multiple(
             cross_check,
@@ -209,10 +206,7 @@ def _offline_checkout(root: Path, klt: Path, now: datetime.datetime):
             _utc_now=lambda: now,
         ),
         mock.patch.object(_repo_utils, "REPO_ROOT", root),
-        mock.patch.dict(os.environ, {
-            "KLT_ARTIFACT_BROKER": "stub-broker",
-            "KLT_CALL_LOG": str(klt.parent / "calls.log"),
-        }),
+        mock.patch.dict(os.environ, {"KLT_ARTIFACT_BROKER": "stub-broker"}),
     ):
         yield
 
@@ -222,25 +216,27 @@ def _mint(
 ) -> Path:
     """Run `mint_record` over `summaries` against the throwaway checkout at
     `root`, with the clock frozen at `now`."""
-    with _offline_checkout(root, klt, now):
+    with _offline_checkout(root, now):
         return cross_check.mint_record(
             summaries, TOOL_VERSIONS, klt=str(klt), **kwargs
         )
 
 
-def _calls(log: Path) -> list[str]:
-    """Every `klt` invocation a logging stub recorded, one argv per entry."""
-    return log.read_text().splitlines() if log.exists() else []
+def _calls(log: Path) -> list[list[str]]:
+    """The argv of every invocation the logging stubs recorded in `log`, in
+    call order and without the seed each entry opens with; none when no
+    stub has written `log`."""
+    return [call[1:] for call in read_stub_calls(log, missing_ok=True)]
 
 
-def _uploads(calls: list[str]) -> list[str]:
+def _uploads(calls: list[list[str]]) -> list[list[str]]:
     """The `klt artifact put` calls that store a file. `store_files()` opens
     every upload with `--manifest`, and its `artifact put --help` capability
-    probe, which uploads nothing, does not. Matching that prefix rather than
-    searching the line for `--help` keeps the count independent of the paths
-    an upload names: a temporary directory may itself contain `--help`
-    (issue #1846)."""
-    return [c for c in calls if c.startswith("artifact put --manifest ")]
+    probe, which uploads nothing, does not. Matching those leading arguments
+    rather than searching the call for `--help` keeps the count independent
+    of the paths an upload names: a temporary directory may itself contain
+    `--help` (issue #1846)."""
+    return [c for c in calls if c[:3] == ["artifact", "put", "--manifest"]]
 
 
 def _head_revision(root: Path) -> str:
@@ -509,7 +505,7 @@ def test_overlapping_mints_claim_one_id() -> None:
                     others_done.set()
 
         with (
-            _offline_checkout(root, klt, _tick(0)),
+            _offline_checkout(root, _tick(0)),
             mock.patch.object(cross_check, "store_files", held_store),
         ):
             threads = [threading.Thread(target=writer, args=(n,)) for n in range(writers)]
@@ -571,7 +567,7 @@ def test_mint_cites_one_revision() -> None:
             return entries
 
         with (
-            _offline_checkout(root, klt, _tick(0)),
+            _offline_checkout(root, _tick(0)),
             mock.patch.object(cross_check, "store_files", advancing_store),
             mock.patch.object(
                 cross_check, "_git_revision", wraps=cross_check._git_revision
@@ -688,7 +684,7 @@ def test_mint_pins_shared_dut_driver() -> None:
         klt = write_executable(bin_dir / "klt", STUB)
         summaries = _summaries(root)
         # This checkout's own testbench and driver, not the real ones.
-        with _offline_checkout(root, klt, _tick(0)), mock.patch.multiple(
+        with _offline_checkout(root, _tick(0)), mock.patch.multiple(
             cross_check,
             TESTBENCH_SOURCE=root / TESTBENCH_REL,
             DUT_DRIVER_SOURCE=helper,
@@ -825,7 +821,7 @@ def test_cli_mints_repeated_supersedes() -> None:
         # record whose provenance names a klt that never stored its bytes.
         path_dir = root / "path-bin"
         path_log = path_dir / "calls.log"
-        write_executable(path_dir / "klt", klt_stub(_log_call_to(path_log)))
+        write_executable(path_dir / "klt", LOGGING_STUB)
         search_path = [str(path_dir), str(root / "stub-bin"), os.environ["PATH"]]
         env = {"PATH": os.pathsep.join(search_path)}
         mint = [
@@ -884,19 +880,17 @@ def test_cli_mints_repeated_supersedes() -> None:
         # Issue #673: every klt call the CLI made went to the selected stub
         # -- the version probe, the WIDTH, the store's capability check and
         # the upload -- and none reached the decoy on `$PATH`.
-        # The launcher's log ends each line with the seed the tool was
-        # handed; drop it so the probes can be matched exactly.
-        selected_calls = [c.rsplit(" seed=", 1)[0] for c in _calls(selected_log)]
+        selected_calls = _calls(selected_log)
         path_calls = _calls(path_log)
-        check("selected klt answers --version", "--version" in selected_calls,
+        check("selected klt answers --version", ["--version"] in selected_calls,
               repr(selected_calls))
         check(
             "selected klt runs the functional-verification WIDTH",
-            any(c.startswith("functional-verification ") for c in selected_calls),
+            any(c[:1] == ["functional-verification"] for c in selected_calls),
             repr(selected_calls),
         )
         check("selected klt answers artifact put --help",
-              "artifact put --help" in selected_calls, repr(selected_calls))
+              ["artifact", "put", "--help"] in selected_calls, repr(selected_calls))
         check(
             "selected klt uploads the transcript",
             bool(_uploads(selected_calls)),
@@ -918,7 +912,8 @@ def _launch_cli(
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run the real CLI (`widths` -- the one `FRESH_REPO_WIDTH` unless given -- at `cases` cases each, 2 unless given) against
     the initialized throwaway repo `root`, whose `klt` and `iverilog` are the
-    call-logging stubs. Returns the completed process and the tools' call log.
+    call-logging stubs. Returns the completed process and the call log the
+    two share, beside them.
     `extra_env` is laid over the child's environment, last, so a case's own
     `STUB_MODE` or `STUB_ROW_WIDTHS` reaches the stubs; without one they run
     on their defaults, since `main()` drops both from the inherited
@@ -932,13 +927,11 @@ def _launch_cli(
     klt_dir = root / "stub-bin"
     klt = write_executable(klt_dir / "klt", LOGGING_SIM_KLT_STUB)
     write_executable(klt_dir / "iverilog", LOGGING_IVERILOG_STUB)
-    log = root / "calls.log"
     extra_env = extra_env or {}
     env = {
         **os.environ,
         "PATH": f"{klt_dir}{os.pathsep}{os.environ['PATH']}",
         "KLT": str(klt),
-        "KLT_CALL_LOG": str(log),
         "REPO_ROOT": str(root),
         "KLT_ARTIFACT_BROKER": "stub-broker",
         "CROSS_CHECK_NO_REEXEC": "1",
@@ -957,7 +950,7 @@ def _launch_cli(
         ],
         capture_output=True, text=True, env=env, check=False,
     )
-    return proc, log
+    return proc, klt_dir / "calls.log"
 
 
 def _fresh_repo_cli(
@@ -1054,7 +1047,8 @@ def test_cli_seed_rule() -> None:
         _check_no_mint("custom --seed with --mint-record", root)
 
         proc, root, log = _fresh_repo_cli(tmp_p, "exploratory", ["--seed", str(custom)])
-        calls = log.read_text() if log.exists() else ""
+        # Read whole: each entry opens with the seed, which `_calls()` drops.
+        seeded = read_stub_calls(log, missing_ok=True)
         records, manifests = _minted(root)
         check("custom --seed exploratory run passes", proc.returncode == 0,
               (proc.stdout + proc.stderr)[-400:])
@@ -1065,11 +1059,10 @@ def test_cli_seed_rule() -> None:
         check(
             "custom --seed exploratory run hands the simulator the derived seed",
             any(
-                line.startswith("functional-verification")
-                and line.endswith(f" seed={custom_row}")
-                for line in calls.splitlines()
+                call[:2] == [str(custom_row), "functional-verification"]
+                for call in seeded
             ),
-            calls,
+            repr(seeded),
         )
         check("custom --seed exploratory run mints nothing", not records and not manifests)
 
@@ -1175,7 +1168,7 @@ def test_cli_zero_cases_never_mint() -> None:
         proc, root, log = _fresh_repo_cli(tmp_p, "zero-mint", mint, cases=0)
         calls = _calls(log)
         check("--cases 0 with --mint-record: the cross-check itself ran",
-              any(c.startswith("functional-verification") for c in calls), calls)
+              any(c[:1] == ["functional-verification"] for c in calls), calls)
         check("--cases 0 with --mint-record exits nonzero", proc.returncode != 0,
               f"rc={proc.returncode}")
         check("--cases 0 with --mint-record prints no 'WIDTH=4: PASS'",
@@ -1234,7 +1227,7 @@ def test_cli_reports_taken_record_id() -> None:
         calls = _calls(log)
         check("taken-id CLI run: the cross-check itself ran and passed",
               "RESULT: PASS" in proc.stdout
-              and any(c.startswith("functional-verification") for c in calls),
+              and any(c[:1] == ["functional-verification"] for c in calls),
               proc.stdout[-300:])
         check("taken-id CLI run exits 1", proc.returncode == 1, f"rc={proc.returncode}")
         check("taken-id CLI run: FATAL names the collision",
@@ -1294,7 +1287,7 @@ def test_cli_mint_requires_a_head_commit() -> None:
             calls = _calls(log)
             check(f"{label}: the cross-check itself ran and passed",
                   "RESULT: PASS" in proc.stdout
-                  and any(c.startswith("functional-verification") for c in calls),
+                  and any(c[:1] == ["functional-verification"] for c in calls),
                   (proc.stdout + proc.stderr)[-400:])
             check(f"{label}: the mint exits 1", proc.returncode == 1,
                   f"rc={proc.returncode}")
@@ -1303,7 +1296,7 @@ def test_cli_mint_requires_a_head_commit() -> None:
                   in proc.stderr, proc.stderr[-400:])
             check(f"{label}: no traceback", "Traceback" not in proc.stderr,
                   proc.stderr[-400:])
-            artifact_calls = [c for c in calls if c.startswith("artifact ")]
+            artifact_calls = [c for c in calls if c[:1] == ["artifact"]]
             check(f"{label}: no artifact call, not even the capability probe",
                   not artifact_calls, repr(artifact_calls))
             check(f"{label}: no staging directory, so no id was claimed",
@@ -1361,7 +1354,7 @@ def test_cli_rejects_repeated_widths() -> None:
             check(f"distinct --widths ({label}) reports four matches",
                   "TOTAL: 4/4 match" in proc.stdout, proc.stdout[-300:])
             check(f"distinct --widths ({label}) runs each WIDTH once",
-                  sum(c.startswith("functional-verification") for c in calls) == 2,
+                  sum(c[:1] == ["functional-verification"] for c in calls) == 2,
                   repr(calls))
             check(f"distinct --widths ({label}) writes two separately named transcripts",
                   len(transcripts) == len(expected)
@@ -1437,7 +1430,7 @@ def test_cli_refuses_a_rejected_manifest() -> None:
             calls = _calls(log)
             check(f"{mode} manifest: the cross-check itself ran and passed",
                   "RESULT: PASS" in proc.stdout
-                  and any(c.startswith("functional-verification") for c in calls),
+                  and any(c[:1] == ["functional-verification"] for c in calls),
                   out[-400:])
             check(f"{mode} manifest: exits 1", proc.returncode == 1,
                   f"rc={proc.returncode}")
@@ -1491,7 +1484,11 @@ def test_cli_refuses_a_reused_transcript_name() -> None:
     mint = ["--mint-record", "--author", "cli-test (issue #1857)"]
     widths = [4, 6]
     expected = [f"width-{w}.jsonl" for w in widths]
-    with tempfile.TemporaryDirectory() as tmp:
+    # The manifest path each upload names ahead of its `--name` sits under a
+    # directory whose own name contains ` --name `, so the names read back
+    # below are the option's values and not a piece of that path (issue
+    # #1891).
+    with tempfile.TemporaryDirectory(prefix="mint --name trap-") as tmp:
         tmp_p = Path(tmp)
 
         proc, root, log = _fresh_repo_cli(
@@ -1501,12 +1498,11 @@ def test_cli_refuses_a_reused_transcript_name() -> None:
         out = proc.stdout + proc.stderr
         calls = _calls(log)
         asked = [
-            c.split(" --name ", 1)[1].split(" ", 1)[0].rsplit("/", 1)[-1]
-            for c in _uploads(calls)
+            c[c.index("--name") + 1].rsplit("/", 1)[-1] for c in _uploads(calls)
         ]
         check("reused name: the cross-check itself ran and passed",
               "RESULT: PASS" in proc.stdout
-              and sum(c.startswith("functional-verification") for c in calls) == 2,
+              and sum(c[:1] == ["functional-verification"] for c in calls) == 2,
               out[-400:])
         check("reused name: each transcript was uploaded under its own name",
               asked == expected, repr(calls))
