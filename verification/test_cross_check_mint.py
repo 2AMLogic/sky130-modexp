@@ -1195,7 +1195,9 @@ def test_cli_rejects_repeated_widths() -> None:
     so a repeated `--widths` value is the same run twice: the TOTAL counts
     one transcript twice and a mint lists it under one name twice (issue
     #705). Both modes must refuse the repeat before any tool runs; distinct
-    widths still run once each, each under its own two-row transcript."""
+    widths still run once each, each under its own two-row transcript, and
+    the mint's manifest lists each transcript's own bytes once, under the
+    minted record's id (issue #1866)."""
     dup, distinct = 4, 6
     expected = [f"width-{dup}.jsonl", f"width-{distinct}.jsonl"]
     modes = (
@@ -1241,17 +1243,25 @@ def test_cli_rejects_repeated_widths() -> None:
                   len(transcripts) == 2 and set(rows.values()) == {2}, repr(rows))
             if extra:
                 records, manifests = _minted(root)
+                once = len(records) == 1 and len(manifests) == 1
                 check(f"distinct --widths ({label}) mints one record and one manifest",
-                      len(records) == 1 and len(manifests) == 1,
-                      f"{len(records)} record(s), {len(manifests)} manifest(s)")
-
-        stored = sorted((tmp_p / "distinct-mint" / "manifests" / "artifacts").glob("*.manifest.json"))
-        names = (
-            sorted(e["name"].rsplit("/", 1)[-1] for e in json.loads(stored[0].read_text())["entries"])
-            if len(stored) == 1 else []
-        )
-        check("distinct --widths (mint): manifest lists each transcript once, under its own name",
-              names == expected, f"{len(stored)} manifest(s), names {names}")
+                      once, f"{len(records)} record(s), {len(manifests)} manifest(s)")
+                # Each entry's full object name and digest, in lists so that
+                # a repeated entry still counts, and never an empty list
+                # against an empty one. The stub stores a bare hex digest;
+                # `expected_sha256()` hashes the transcript the run left in
+                # `build`, independently of what the mint staged.
+                listed = sorted(
+                    (e["name"], "sha256:" + e["sha256"])
+                    for e in json.loads(manifests[0].read_text())["entries"]
+                ) if once else []
+                wanted = sorted(
+                    (f"width-cross-check/{records[0].stem}/{t.name}", expected_sha256(t))
+                    for t in transcripts
+                ) if once else []
+                check(f"distinct --widths ({label}): manifest lists each transcript once, under its own name",
+                      len(listed) == len(expected) and listed == wanted,
+                      f"listed {listed}, wanted {wanted}")
 
 
 def test_cli_refuses_a_rejected_manifest() -> None:
