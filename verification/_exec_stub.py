@@ -9,10 +9,10 @@ permissions took five edits across four files and could drift between them;
 `test_cross_check_exhaustive.py` borrowed the failure suite's copy to avoid
 a sixth (issue #885).
 `test_extract_openrcx.py`, `test_gate_level_klt_resolution.py`,
-`test_run_equiv.py`, `test_run_rtl_equiv.py` and
-`test_synth_order_sensitivity.py` install their stubs through it too (issue
-#904). So did `test_mutation_check.py` (issue #1135), which now reaches it
-through the failure suite's `_stub_bin` (issue #1840).
+`test_run_equiv.py` and `test_synth_order_sensitivity.py` install their
+stubs through it too (issue #904). So did `test_mutation_check.py` (issue
+#1135), which now reaches it through the failure suite's `_stub_bin` (issue
+#1840).
 
 The execute bit is OR-ed into the mode the written file already has, never
 assigned over it, so the other permission bits stay as the process's umask

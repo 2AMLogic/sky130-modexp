@@ -39,11 +39,13 @@ One suite keeps a private copy, and this module does not serve it:
 signoff evidence (`signoff/inventory-item9.json`), so editing it would force
 a re-attestation.
 
-`capture_main()` is what two of the thirteen, `test_run_equiv.py` and
-`test_run_rtl_equiv.py`, each used to carry a byte-identical copy of (issue
-#910), and what `test_gate_level_klt_resolution.py` uses too (issue #1190).
-All three drive a script's `main(argv)` in process and need the same answer to "what would this invocation have printed, and what would it have
-exited with?", so one helper redirects `sys.stdout` and `sys.stderr` into
+`capture_main()` is what two of the thirteen, `test_run_equiv.py` and the
+self-test of the RTL equivalence runner that issue #1844 retired, each used
+to carry a byte-identical copy of (issue #910), and what
+`test_gate_level_klt_resolution.py` uses too (issue #1190). Each drives a
+script's `main(argv)` in process and needs the same answer to "what would
+this invocation have printed, and what would it have exited with?", so one
+helper redirects `sys.stdout` and `sys.stderr` into
 two separate strings, calls `main(argv)` and returns `(status, stdout,
 stderr)`:
 
@@ -60,8 +62,8 @@ fixture's function and the script under test.
 `expected_sha256()` is what the same two suites each used to define as a
 private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
 bytes, which they compare against what a runner recorded. It deliberately
-does not call the production `sha256_of`: both runners use that to produce
-the values under test, so a regression in it would also move the
+does not call the production `sha256_of`: the runner under test uses that to
+produce the values it records, so a regression in it would also move the
 expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
 same reason when comparing the file digests in a minted record.
 
