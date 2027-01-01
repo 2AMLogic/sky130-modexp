@@ -76,7 +76,11 @@ SEED_RECORD_EDITED = (
     "append-only violation: `M` on "
     "verification/records/demo/records/20260101-000000-abc1234.md relative to"
 )
-MALFORMED_INPUT = "record-meta.provenance.inputs entries need `path` and `content_hash`"
+MALFORMED_INPUT = (
+    "record-meta.provenance.inputs entries must be objects "
+    "with non-empty `path` and `content_hash` strings"
+)
+MALFORMED_INPUTS = "record-meta.provenance.inputs must be a non-empty list"
 
 
 def _sha256_text(text: str) -> str:
@@ -318,6 +322,67 @@ def case_stale_digest_follows_schema_findings(repo: Path) -> None:
         "fixture: malformed input, stale input and missing Claim",
         rtl=V2_RTL, omit_field="Claim",
         corrupt=_rewrite_meta(_malformed_input_first("rtl/dut.v")),
+    )
+
+
+def case_empty_input_hash_fails(repo: Path) -> None:
+    """An input whose `content_hash` is empty pins nothing, so it is a
+    schema finding -- not an input quietly excused from the freshness check
+    (issue #1890). The run reaches the append-only diff, which is clean."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with an empty input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "")),
+    )
+
+
+def case_blank_input_hash_fails(repo: Path) -> None:
+    """Whitespace is an empty value here, as it is for a `supersedes` id."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record with a blank input hash",
+        corrupt=_rewrite_meta(_set_first_input("content_hash", "  ")),
+    )
+
+
+def case_non_list_inputs_fail(repo: Path) -> None:
+    """A `provenance.inputs` that is not a list is one schema finding, in
+    place of the crash a loop over it would raise (issue #1890)."""
+    _add_record(
+        repo, LATER_RECORD, None, "fixture: record whose inputs are a number",
+        corrupt=_rewrite_meta(_replace_inputs(1)),
+    )
+
+
+def case_list_valued_input_path_beside_stale(repo: Path) -> None:
+    """A list-valued `path` is a malformed entry like any other: it earns the
+    entry finding in place of the crash the digest lookup would raise, the
+    complete input beside it still goes stale, and the run still reaches the
+    next record and the append-only diff (issue #1890)."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _edit_committed_record(
+        repo,
+        _rewrite_meta(
+            _malformed_input_first(
+                {"path": ["rtl/dut.v"], "content_hash": _sha256_text(DUMMY_RTL)}
+            )
+        ),
+        "fixture: edit a list-valued path into a record's inputs",
+    )
+    _add_record(repo, LATER_RECORD, None, "fixture: a later record", rtl=V2_RTL)
+
+
+def case_superseded_record_keeps_input_value_check(repo: Path) -> None:
+    """The value check is part of the schema, so frozen history keeps it: a
+    superseded record with an empty hash beside an input that has since
+    changed reports the entry and no stale digest."""
+    (repo / "rtl" / "dut.v").write_text(V2_RTL, encoding="utf-8")
+    _write_record(
+        repo, LATER_RECORD, None,
+        corrupt=_rewrite_meta(_malformed_input_first({"path": "rtl/dut.v", "content_hash": ""})),
+    )
+    _add_record(
+        repo, "20260123-000000-abc1234",
+        ["20260101-000000-abc1234", LATER_RECORD],
+        "fixture: supersede a record with an empty input hash", rtl=V2_RTL,
     )
 
 
@@ -619,6 +684,25 @@ def _malformed_input_first(entry):
 
     def rewrite(meta: dict) -> None:
         meta["provenance"]["inputs"].insert(0, entry)
+
+    return rewrite
+
+
+def _set_first_input(key: str, value):
+    """Set `key` of the record's own input to `value`, leaving the entry an
+    object that has both keys -- only the value is malformed."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"][0][key] = value
+
+    return rewrite
+
+
+def _replace_inputs(value):
+    """Replace the whole `provenance.inputs` container with `value`."""
+
+    def rewrite(meta: dict) -> None:
+        meta["provenance"]["inputs"] = value
 
     return rewrite
 
@@ -1003,6 +1087,61 @@ CASES = [
             + " (source changed since this record; mint a new record)\n"
             "\n== append-only check ==",
             "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with an empty content_hash is a schema finding, not skipped",
+        case_empty_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: it was not compared, nothing went stale
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "an input with a whitespace-only content_hash is a schema finding",
+        case_blank_input_hash_fails,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "provenance.inputs that is not a list is one schema finding, not a crash",
+        case_non_list_inputs_fail,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUTS}",
+            "OK: no append-only violations",
+            # the one error is the container: it has no entries to report
+            "FAIL: 1 record-lint error(s)",
+        ),
+    ),
+    (
+        "a list-valued input path beside a stale one reports both, the next record and the edit",
+        case_list_valued_input_path_beside_stale,
+        1,
+        (
+            f"20260101-000000-abc1234.md: {MALFORMED_INPUT}",
+            stale_diagnostic("20260101-000000-abc1234", DUMMY_RTL, V2_RTL),
+            LATER_RECORD_OK,
+            SEED_RECORD_EDITED,
+            "FAIL: 3 record-lint error(s)",
+        ),
+    ),
+    (
+        "a superseded record's empty input hash is reported, its stale sibling exempt",
+        case_superseded_record_keeps_input_value_check,
+        1,
+        (
+            f"{LATER_RECORD}.md: {MALFORMED_INPUT}",
+            "OK: no append-only violations",
+            # the one error is the entry: nothing went stale
+            "FAIL: 1 record-lint error(s)",
         ),
     ),
     (
