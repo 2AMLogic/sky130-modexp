@@ -116,14 +116,24 @@ def _log_call_to(log: Path) -> str:
     return f'open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")'
 
 
-def _build_seed(root: Path) -> None:
-    """The committed base checkout every case copies."""
-    git = ["git", "-C", str(root)]
+def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
+    """Create `root` as a new repository holding the stub design and no
+    commit. With `head_file`, a file named `HEAD` sits in its root: the one
+    case in which plain `git rev-parse HEAD` exits 0 there, printing `HEAD`
+    (issue #1895). `root` must not already exist."""
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-    subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
-    subprocess.run(git + ["config", "user.name", "test"], check=True)
     (root / "rtl").mkdir()
     (root / "rtl" / "modexp.v").write_text("// stub design\n")
+    if head_file:
+        (root / "HEAD").write_text("a file, not a revision\n")
+
+
+def _build_seed(root: Path) -> None:
+    """The committed base checkout every case copies."""
+    _init_unborn_repo(root)
+    git = ["git", "-C", str(root)]
+    subprocess.run(git + ["config", "user.email", "t@example.invalid"], check=True)
+    subprocess.run(git + ["config", "user.name", "test"], check=True)
     subprocess.run(git + ["add", "-A"], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
 
@@ -586,6 +596,39 @@ def test_mint_cites_one_revision() -> None:
         check("one revision: the mint looked the revision up once",
               revision_lookup.call_count == 1,
               f"{revision_lookup.call_count} lookups")
+
+
+def test_mint_refuses_a_head_without_a_commit() -> None:
+    """`mint_record()` looks the revision up itself and refuses a `HEAD`
+    that names no commit (issue #1895). This calls it directly, so no
+    banner lookup is involved: the checkout has a commit, and `HEAD` is
+    pointed at a branch with none before the mint -- the state a mint
+    finds when `HEAD` moves there after the run has started. The lookup
+    used to answer `unknown` and the mint went on to upload under an id
+    ending in `-unknown`, which the record linter rejects. It must now
+    raise before it claims an id or asks `klt` for anything."""
+    with _store_checkout(LOGGING_STUB) as (root, klt):
+        summaries = _summaries(root)
+        subprocess.run(
+            ["git", "-C", str(root), "symbolic-ref", "HEAD", "refs/heads/unborn"],
+            check=True,
+        )
+        try:
+            _mint(root, klt, summaries, now=_tick(0),
+                  author="no-commit (issue #1895)")
+        except cross_check.RecordRevisionError as exc:
+            check("unborn HEAD at the mint: refused for its revision", True)
+            check("unborn HEAD at the mint: the error names HEAD and the checkout",
+                  "HEAD does not name a commit" in str(exc) and str(root) in str(exc),
+                  str(exc))
+        else:
+            check("unborn HEAD at the mint: refused for its revision", False,
+                  "the mint went ahead")
+        calls = _calls(klt.parent / "calls.log")
+        check("unborn HEAD at the mint: no klt call at all", not calls, repr(calls))
+        check("unborn HEAD at the mint: no staging directory, so no id was claimed",
+              not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+        _check_no_mint("unborn HEAD at the mint:", root)
 
 
 RECORD_LINTER = SCRIPT_DIR / "check_records.py"
@@ -1215,6 +1258,57 @@ def test_cli_reports_taken_record_id() -> None:
               not left, repr(left))
         check("taken-id CLI run: no kept-artifacts note",
               "artifacts kept" not in proc.stdout, proc.stdout[-300:])
+
+
+def test_cli_mint_requires_a_head_commit() -> None:
+    """The real CLI in a repository with no commit (issue #1895). A mint
+    there used to exit 0 having uploaded a transcript and written a record
+    and manifest whose id ended in `-unknown`, or in `-HEAD` when a file of
+    that name sat in the root; the record linter rejects both ids. It must
+    now report `FATAL: no record minted` naming HEAD and exit 1 with nothing
+    asked of the artifact store, nothing staged and nothing written.
+
+    The same repository without `--mint-record` is the control: a run that
+    mints nothing needs no commit, so it still passes, and its banner says
+    `unknown` -- with a file named `HEAD` too, where it used to say `HEAD`."""
+    mint = ["--mint-record", "--author", "cli-test (issue #1895)"]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_p = Path(tmp)
+        for label, slug, head_file in (
+            ("no commit", "unborn", False),
+            ("no commit, a file named HEAD", "unborn-head-file", True),
+        ):
+            control = tmp_p / f"{slug}-control"
+            _init_unborn_repo(control, head_file=head_file)
+            proc, _ = _launch_cli(control, [])
+            check(f"{label}: without --mint-record the run passes",
+                  proc.returncode == 0 and "RESULT: PASS" in proc.stdout,
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: without --mint-record the banner says `unknown`",
+                  "git revision: unknown\n" in proc.stdout, proc.stdout[:200])
+            _check_no_mint(f"{label}: without --mint-record", control)
+
+            root = tmp_p / f"{slug}-mint"
+            _init_unborn_repo(root, head_file=head_file)
+            proc, log = _launch_cli(root, mint)
+            calls = _calls(log)
+            check(f"{label}: the cross-check itself ran and passed",
+                  "RESULT: PASS" in proc.stdout
+                  and any(c.startswith("functional-verification") for c in calls),
+                  (proc.stdout + proc.stderr)[-400:])
+            check(f"{label}: the mint exits 1", proc.returncode == 1,
+                  f"rc={proc.returncode}")
+            check(f"{label}: FATAL names HEAD as the reason no record was minted",
+                  "FATAL: no record minted -- HEAD does not name a commit"
+                  in proc.stderr, proc.stderr[-400:])
+            check(f"{label}: no traceback", "Traceback" not in proc.stderr,
+                  proc.stderr[-400:])
+            artifact_calls = [c for c in calls if c.startswith("artifact ")]
+            check(f"{label}: no artifact call, not even the capability probe",
+                  not artifact_calls, repr(artifact_calls))
+            check(f"{label}: no staging directory, so no id was claimed",
+                  not os.path.lexists(root / cross_check.ARTIFACT_STAGING_DIR))
+            _check_no_mint(f"{label}:", root)
 
 
 def test_cli_rejects_repeated_widths() -> None:

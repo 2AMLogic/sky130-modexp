@@ -881,6 +881,15 @@ private and manifests are public, so a manifest is safe to commit.
     the filename stems in that experiment's `records/`, the same ids
     `check_records.py` resolves `supersedes` against: a path to the record,
     such as `./RECORD_ID`, is not its id and is refused the same way.
+  - The mint needs a commit to cite: the id, the metadata's `git_revision`
+    and the **Design provenance** bullet all name it. It looks `HEAD` up
+    itself, once, before it claims the id, with
+    `git rev-parse --verify 'HEAD^{commit}'`. If `HEAD` names no commit -- a
+    repository or a branch with none -- the mint exits nonzero with
+    `FATAL: no record minted`, stages and uploads nothing, and writes no
+    record or manifest (issue #1895). A run without `--mint-record` needs no
+    commit; the `git revision:` line it prints says `unknown` there, and
+    that text is never written into a record.
   - The record id is claimed exclusively before anything is staged or
     stored. The id is `<UTC second>-<short sha>`, so two mints at one
     revision in one second derive the same one. If a record or manifest
