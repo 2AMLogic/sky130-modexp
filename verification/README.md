@@ -498,8 +498,7 @@ requests name).
   the engine
   ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)).
   Leg 2 below covers that step, through an FSM encoding map and with its own
-  limits. Before leg 2, the RTL-to-netlist step rested on the simulation
-  legs above alone.
+  limits.
 - **That the two netlists start out in agreement.** `equiv_induct` proves,
   in Yosys's own words, "that the two circuits will not diverge after they
   produce equal outputs (observable points via $equiv) for at least <N>
@@ -522,34 +521,12 @@ shows the engine examined it. On the committed netlists both mutants end
 That shows the check does not pass a one-cell mutant. It is not a refutation
 of the mutant, and the records do not call it one.
 
-**Leaving the checkout untouched.** By default the runner writes inside
-`verification/equiv/` (gitignored). `--work-dir DIR` runs every request from a
-copy under `DIR`, which then also receives the staged liberty, the negative
-control's mutant and klt's scratch; `--out` moves the envelopes and
-`run-summary.json`. With both outside the checkout, a run writes nothing in it
-(Python's `__pycache__` aside). The pinned WASI Yosys must be able to read
-`DIR`, so it cannot be under the host temp directory
-([`docs/environment.md`](../docs/environment.md), "one sharp edge"):
-
-```bash
-python3 verification/equiv/run_equiv.py --negative-control --require-pins \
-    --work-dir "$HOME/equiv-run/work" --out "$HOME/equiv-run/out"
-```
-
-**Why a wrapper and not a bare `klt equiv`.** The wrapper was written
-against klt 0.8.0, whose `klt equiv` request names its liberty by path only,
-with no PDK block
-([klayout-tools#10194](https://github.com/2AMLogic/klayout-tools/issues/10194)).
-So that the committed requests carry no host path, each names its liberty as
-a bare `pdk-<name>.lib`, and `run_equiv.py` copies that file from the
-resolved PDK to beside the request (gitignored). It is a copy because the
-pinned WASI Yosys cannot open a link with an absolute target
-([klayout-tools#10195](https://github.com/2AMLogic/klayout-tools/issues/10195)).
-klt 0.8.0's envelope hashes the two netlists and not the liberty. 0.10.15
-also hashes the liberty (`provenance.input.aux_content_hash`), and
-`klt equiv --check` exits 3 after a liberty edit. The runner's `run-summary.json` records the sha256 of the liberty bytes
-Yosys read, next to both netlist hashes, the proof tally and whether klt,
-Yosys and the PDK are the pinned builds.
+**The runner.** `run_equiv.py` adds to a bare `klt equiv` the staged liberty,
+the generated FSM map, the verdict and toolchain checks, the negative controls
+and the hashes a record needs. Its module docstring describes each, and the
+options. `--work-dir DIR` with `--out` keeps a run's files out of the checkout;
+`DIR` cannot be under the host temp directory, which the pinned WASI Yosys
+cannot read ([`docs/environment.md`](../docs/environment.md), "one sharp edge").
 
 ### Leg 2: RTL to netlists across the FSM re-encoding, through `klt equiv`
 
@@ -565,28 +542,13 @@ requests do:
 | `request-rtl-vs-as-built.json` | `rtl/modexp.v` | `layout/modexp.v` |
 
 Both name the map as `synth-modexp_fsm.enc`, which the runner writes beside
-them on every run (gitignored, like the staged liberty). Both read
-`tie_cells.v` beside the gate netlist and name the liberty as
-`gate.liberty_fallback`. They sit beside leg 1's requests, so the same
-command runs all four:
+them on every run (gitignored, like the staged liberty). They sit beside leg
+1's requests, so the command above runs all four.
 
-```bash
-python3 verification/equiv/run_equiv.py --negative-control --require-pins
-```
-
-**What klt does with a map.** `equiv_make -encfile` decodes the netlist's
-one-hot `state` to the RTL's code and pairs the other registers by name.
-`equiv_simple -undef` and `equiv_induct -undef -seq 4` then prove every
-`$equiv` cell. A run with a map also gets a reset base case, reported as
-`reset_check` in the envelope. klt pairs the same designs with
-`equiv_make -make_assert -encfile` and proves the re-encoding faithful.
-Then, after `clk2fflogic`, with `rst_n` held low, every register undefined
-and every input a defined value, it proves every assert over 5 steps
-(`sat -seq 5 ... -prove-asserts`), one more than the induction depth. Two
-more queries show that a start exists with the mapped registers defined,
-and none with a bit of them undefined. klt reports `equivalent` for a
-mapped run only when that check is `proven`. `klt equiv`'s own
-documentation, "FSM encoding map", has the recipe in full.
+**What klt does with a map.** It decodes the netlist's one-hot `state` to the
+RTL's code, pairs the other registers by name, proves every `$equiv` cell, and
+then proves a reset base case, reported as `reset_check`. klt's own `equiv`
+documentation, "FSM encoding map", has the recipe.
 
 **What a passing run proves, per pair, at WIDTH = 16.**
 
@@ -603,92 +565,27 @@ documentation, "FSM encoding map", has the recipe in full.
 Together these are an induction over time from reset: for every input
 sequence the mapped registers, `done` and `result` among them, stay equal.
 
-**What the runner requires beyond klt's verdict.** Each request has a
-`checks-<name>.json` beside it, which the runner reads:
+**What the runner requires beyond klt's verdict.** The reset check must be
+`proven` with one assert per paired signal that is not an input port, and each
+negative control in the request's `checks-<name>.json` must end as that file
+expects. The runner generates the map from `flow/synthesize-modexp.json` on
+every run, so an RTL edit cannot leave a stale one behind. Its docstring has the
+rules.
 
-- **The map is generated on every run.** `fsm_encoding_from` names the
-  synthesis request the map comes from, `flow/synthesize-modexp.json`, which
-  must synthesize the request's gold side. The runner runs `klt synthesize`
-  on a scratch copy of it, reading the same RTL file and the same liberty
-  the proof reads (not a PDK looked up by `$PDK`), and copies the `modexp_fsm.enc` klt writes to beside the request. No map is
-  committed, so an RTL edit that moves an FSM state cannot leave a stale one
-  behind, and a map already beside the request is replaced, not read. The
-  runner refuses a request whose map is not a bare `synth-<name>.enc`, or
-  that has no `fsm_encoding_from`. The summary carries the map's sha256, and
-  a copy is kept beside the envelope.
-- **One Yosys does all of it.** `klt equiv` takes `$KLT_YOSYS_BINARY` over
-  the `yosys` on `$PATH`; `klt synthesize` only looks on `$PATH`. The runner
-  binds both to the one `klt equiv` would take, which is the one
-  `--require-pins` checks, and fails the run if klt reports different Yosys
-  versions for the map and the proof.
-- **The reset check covers every pair.** The run fails unless
-  `reset_check.status` is `proven` and klt's reset log imports one distinct
-  assert per paired signal that is not an input port: 13 for the `synth`
-  pair and 12 for `as-built`. The pairs are the stage-1 log's, and the
-  input ports are read from klt's reset design. The reset log and its
-  script are kept beside the envelope.
-- **Each control ends as expected.** See "The negative controls" below.
-- **A readable temp directory.** klt elaborates `--check` of a mapped run
-  in the temp directory, which the WASI Yosys cannot read on the host;
-  klt 0.10.15 then reports an unchanged envelope as `drifted`. The runner
-  gives every `klt` call a temp directory under its own scratch.
+**The negative controls.** Each is one edit of the RTL, the map or the as-built
+netlist, and all but one must leave cells unproven. The exception,
+`rtl-done-reset-x`, resets the RTL's `done` to `1'bx`: every cell is still
+proven, because an undefined gold value constrains nothing, and only the reset
+check refuses it. That shows the reset check can fail. The live record lists
+each edit with its outcome.
 
-**The tie-cell model.** Both netlists tie four nets low with `conb_1`
-cells, and two of those drive only `mm_m1[17:16]`, a wire nothing else in
-the netlist reads. klt runs `opt_clean` before `flatten`, which removes a
-liberty-modelled cell whose output is unread and leaves those bits undriven
+**The tie-cell model.** Both requests read `tie_cells.v` beside the gate netlist
+and name the liberty as `gate.liberty_fallback`, so that the model is the
+definition used. Its header says why it is needed
 ([klayout-tools#12421](https://github.com/2AMLogic/klayout-tools/issues/12421)).
-With the liberty as `gate.liberty` and no model, the `synth` pair ends
-`inconclusive`: 143 cells, all proven, and the reset check fails with
-`fsm_reset_mismatch`. `tie_cells.v` is a `(* keep *)` model of that one
-cell, which `opt_clean` keeps. The liberty is named as `liberty_fallback`,
-which klt reads after the sources, so it supplies every other cell and the
-model is the definition used. The model is not trusted silently: with its
-`LO` value changed to 1, the `synth` pair proves 2 of 20 cells.
-
-**The negative controls.** `--negative-control` runs each control named in
-the request's checks file on a scratch copy; the committed inputs are only
-read. A control names one input (`gold`, `gate` or `fsm_encoding`), a text
-that must occur exactly once in it, its replacement, and the outcome
-expected. The default, `unproven`, is leg 1's rule: the verdict is not
-`equivalent`, is not a timeout, and an `inconclusive` one has at least one
-cell unproven. `reset_check_failed` requires every `$equiv` cell proven,
-`reset_check.status` `failed` and the diagnostic `fsm_reset_mismatch`; any
-other outcome fails the run, including one where the reset check did not
-run.
-
-| control | against | edit | on the committed inputs |
-|---|---|---|---|
-| `rtl-ge-to-gt` | `synth` | the RTL's `mm_sum >= mm_m2` becomes `>` | `inconclusive`, 16 of 129 cells unproven |
-| `rtl-exp-bit-inverted` | `synth` | the RTL's exponent-bit test is inverted | `inconclusive`, 18 of 112 unproven |
-| `map-swapped` | `synth` | the first two codes of the map exchange encodings | `inconclusive`, 18 of 41 unproven |
-| `gate-two-hot` | `as-built` | `_0596_` becomes an `or2_1`, which can set a second FSM bit | `inconclusive`, 3 of 127 unproven |
-| `gate-reset-zero-hot` | `as-built` | state flop `_1293_` resets to 0, not 1 | `inconclusive`, 3 of 127 unproven |
-| `gate-reset-two-hot` | `as-built` | state flop `_1294_` resets to 1, not 0 | `inconclusive`, 3 of 127 unproven |
-| `rtl-done-reset-x` | both | the RTL resets `done` to `1'bx`, not `1'b0` | every cell proven (145 and 127); the reset check fails with `fsm_reset_mismatch` |
-
-The cell totals of the first three differ from the pair's 145 because klt
-stops pairing wires it cannot prove and re-runs (cut-point refinement).
-
-`rtl-done-reset-x` shows the reset check can fail. An undefined gold value
-constrains nothing, so the induction accepts the mutant, and only the
-reset check refuses it.
-
-**What the move onto klt lost.** Records up to `20261230-161947-78b4d5a`
-came from a runner that called the pinned Yosys directly. Two things it
-showed are not shown here:
-
-- `gate-reset-zero-hot`, `gate-reset-two-hot` and `map-swapped` each used
-  to fail their own reset check. klt runs the reset check only when every
-  `$equiv` cell is proven, and the induction already refuses these three.
-  They are still detected, with cells unproven. This opens no gap in what
-  is refused: both checks compare the same pairs, and the asynchronous
-  reset is part of every induction step, so a wrong but defined reset value
-  leaves cells unproven. An undefined one passes the induction and is
-  caught by the reset check, as `rtl-done-reset-x` shows.
-- `gate-two-hot` was also proven without `-undef`, a false pass that
-  showed why undef modelling matters. klt always uses `-undef` for a mapped
-  proof, so that run cannot be repeated through it.
+Without it the `synth` pair ends `inconclusive` with `fsm_reset_mismatch`. With
+its `LO` value changed to 1, that pair proves 2 of 20 cells, so a wrong model
+does not pass.
 
 **What this leg does not prove.**
 
@@ -702,17 +599,6 @@ showed are not shown here:
 - **A different encoding.** The map is `fsm_recode`'s export for this RTL on
   this Yosys build; an RTL edit that moves an FSM state changes the map the
   next run generates, and needs a fresh record.
-
-**The stopgap this replaced.** `CLAUDE.md` directs engines through `klt`.
-klt 0.8.0, the pin when this leg was first built, had no field for the FSM
-encoding map
-([klayout-tools#10176](https://github.com/2AMLogic/klayout-tools/issues/10176)),
-so the leg called the pinned Yosys directly. Champion approved that for
-issue #697 as a bounded stopgap with a retirement condition: once a pinned
-klt supported FSM maps and sound equivalence, with an illegal-state
-negative control, rerun the leg through `klt` with a committed request,
-record the replacement evidence, and retire the runner. klt 0.10.15 meets
-it, and issue #1844 carried it out. The earlier records stay as history.
 
 ### Trying the method on other netlists or another library
 
