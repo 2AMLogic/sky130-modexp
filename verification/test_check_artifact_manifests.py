@@ -10,6 +10,12 @@ cases never reach git. A failing `run_case` must also print its expected
 diagnostic: outside git a wrongly accepted manifest crashes the collision scan,
 which exits 1 too.
 
+The 64-digit rule covers the whole decoded `sha256` value (issue #1874): a
+digest followed by a line feed is 65 characters, which no file's digest can
+equal, so an entry carrying it would hide its own committed bytes from the
+collision scan. That case runs with the blob tracked beside the manifest, so
+accepting the value reports OK and exits 0 instead.
+
 `run_base_case` covers the merge-base scoping of the collision check: a base
 commit, then a branch commit on top, with `--base-ref` pointing at the base.
 A blob already present *unchanged* at the base does not collide; one
@@ -216,6 +222,13 @@ def main() -> int:
     for label, want_fail, mutate in invalid:
         run_case(label, 1, mutated(mutate), want_fail=want_fail)
     run_case("not json", 1, raw="{nope", want_fail="not valid JSON")
+    run_case(
+        "sha256 followed by a line feed, its blob tracked beside it",
+        1,
+        mutated(lambda m: m["entries"][0].update(sha256=SHA + "\n")),
+        tracked={"leak.jsonl": BLOB},
+        want_fail="entries[0]: sha256 is not 64 lowercase hex digits",
+    )
     run_case(
         "size from one entry admits another entry's digest",
         1,
