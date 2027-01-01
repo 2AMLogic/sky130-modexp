@@ -29,6 +29,12 @@ must stand alone as a single file, beside no `_repo_utils.py` to import:
   own `klt pdk find` probes: it is archived into the fleet payload (issues
   #587, #764).
 
+A third, `gate-level/estimate_power.py`, keeps its own repo root, hash,
+`klt pdk find` query and `$KLT` lookup for a different reason. The power
+record pins every repository file that script runs, so while it imported
+this module, any edit here -- a docstring included -- made the record stale
+and forced a re-run that measured nothing new (issue #1897).
+
 `verification/test_check_records.py` has its own `_git`/`_sha256_text` and is
 deliberately NOT migrated to this module: those operate against an arbitrary
 fixture repo path with a pinned test committer identity and hash text rather
