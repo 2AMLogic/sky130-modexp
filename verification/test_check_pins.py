@@ -32,7 +32,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Mapping
 
 from check_pins import (
     CI_REL,
@@ -442,13 +442,13 @@ CASES: list[tuple[str, Mutation, int, str | None]] = [
 
 
 @contextlib.contextmanager
-def _fixture_root() -> Iterator[Path]:
-    """A fresh temp root holding copies of `FIXTURE_FILES`, removed on exit."""
+def _fixture_root(inputs: Mapping[Path, bytes]) -> Iterator[Path]:
+    """A fresh temp root holding *inputs* (relative path -> raw bytes), removed on exit."""
     with tempfile.TemporaryDirectory(prefix="check-pins-selftest-") as tmp:
         root = Path(tmp)
-        for rel in FIXTURE_FILES:
+        for rel, data in inputs.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO_ROOT / rel, root / rel)
+            (root / rel).write_bytes(data)
         yield root
 
 
@@ -466,13 +466,13 @@ def _run_checker(
     return res.returncode, res.stdout + res.stderr
 
 
-def run_case(mutation: Mutation) -> tuple[int, str]:
-    with _fixture_root() as root:
+def run_case(mutation: Mutation, inputs: Mapping[Path, bytes]) -> tuple[int, str]:
+    with _fixture_root(inputs) as root:
         mutation(root)
         return _run_checker(CHECKER, "--repo-root", str(root))
 
 
-def run_nested_copy_case() -> tuple[bool, str]:
+def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
     """The checker copied one directory deeper (a vendored `common/` copy),
     run with no `--repo-root`, must check the enclosing git repo; and
     `$REPO_ROOT` must override that.
@@ -482,7 +482,7 @@ def run_nested_copy_case() -> tuple[bool, str]:
     "the pair travels together". The resolver's own branches are covered
     directly, once, in `test_repo_utils.py`; what this case adds is that
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
-    with _fixture_root() as root:
+    with _fixture_root(inputs) as root:
         (root / "common").mkdir()
         nested = root / "common" / "check_pins.py"
         shutil.copyfile(CHECKER, nested)
@@ -504,14 +504,16 @@ def run_nested_copy_case() -> tuple[bool, str]:
 
 def main() -> int:
     failures = 0
+    # Read once, so every fixture root in this run starts from the same bytes.
+    inputs = {rel: _source(rel).read_bytes() for rel in FIXTURE_FILES}
     for name, mutation, want_rc, want_text in CASES:
-        rc, out = run_case(mutation)
+        rc, out = run_case(mutation, inputs)
         ok = rc == want_rc and (want_text is None or want_text in out)
         print(f"{'PASS' if ok else 'FAIL'}: {name} (exit {rc}, want {want_rc})")
         if not ok:
             failures += 1
             print("  checker output:\n    " + out.strip().replace("\n", "\n    "))
-    ok, why = run_nested_copy_case()
+    ok, why = run_nested_copy_case(inputs)
     print(f"{'PASS' if ok else 'FAIL'}: nested copy resolves the repo root via git; REPO_ROOT overrides")
     if not ok:
         failures += 1
