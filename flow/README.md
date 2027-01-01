@@ -20,16 +20,12 @@ source .venv/bin/activate
 
 # 1. Synthesize (unconstrained). The current pin does not reproduce the
 #    recorded 717 instances (klt 0.6.0) or 682 (klt 0.2.0): docs/baseline.md
-PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json
+synth="$(PDK=sky130A klt synthesize flow/synthesize-modexp.json --format json)"
 
-# 2. Retained no-op at the current pin (issue #308). klayout-tools#854 is
-#    fixed in the pinned klt, which emits real sky130_fd_sc_hd__conb_1 tie
-#    cells itself, so this finds no bare literal and copies the netlist
-#    through unchanged. Still run it: flow/par-modexp.json names the
-#    _tied.v path as its input, and live evidence records hash that
-#    request. See "Known upstream gaps" below.
-python3 flow/tie_constants.py \
-  flow/.klt/synthesize/modexp_synth.v \
+# 2. Copy the netlist to the path flow/par-modexp.json reads. klt writes each
+#    run to its own directory and reports the file as `netlist_path`. The name
+#    ends in _tied.v because live records hash the request that names it.
+cp "$(python3 -c 'import json, sys; print(json.load(sys.stdin)["netlist_path"]["path"])' <<< "$synth")" \
   flow/.klt/synthesize/modexp_synth_tied.v
 
 # 3. Place and route (nominal corner, 100 MHz, seed pinned in the request).
@@ -354,10 +350,11 @@ neither workaround is still needed.
   fixed by [#864](https://github.com/2AMLogic/klayout-tools/pull/864).
   `flow/tie_constants.py` was the workaround: it replaced each literal with a
   net driven by one added `sky130_fd_sc_hd__conb_1` tie cell, and its
-  docstring has the full account. It now changes nothing. It stays until the
-  next re-mint of the live records that hash it, or that hash
-  `flow/par-modexp.json`, which names the `modexp_synth_tied.v` file it
-  writes.
+  docstring has the full account. Nothing runs it now: cold start step 2
+  copies the netlist instead. It stays until the next re-mint of the live
+  records that hash it. `flow/par-modexp.json` still reads the
+  `modexp_synth_tied.v` path the script used to write, because live records
+  hash that request too.
 - **One `klt place-and-route` request covered one liberty corner.**
   [klayout-tools#949](https://github.com/2AMLogic/klayout-tools/issues/949),
   fixed by [#955](https://github.com/2AMLogic/klayout-tools/pull/955), with
