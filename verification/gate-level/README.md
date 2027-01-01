@@ -222,8 +222,8 @@ it.
 - **Net delays are not exercised.** All 1,921 `INTERCONNECT` entries are zero
   in every column. `klt` 0.8.0 removes 49 of them, which Icarus cannot attach.
 - **Timing checks.** Delay annotation drops the `TIMINGCHECK` sections. A
-  separate run with `options.sdf.timing_checks` (`klt` 0.10.14, since the
-  pinned 0.8.0 lacks the option) evaluated 650 of 1,170 declared checks and
+  separate run with `options.sdf.timing_checks` (`klt` 0.10.14, since 0.8.0,
+  the pin then, lacks the option) evaluated 650 of 1,170 declared checks and
   found no violation. It did not evaluate 390 checks with no non-negative
   limit at `min`, `HOLD` and `RECOVERY` limits among them, or 130 whose events
   never occurred.
