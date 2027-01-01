@@ -128,29 +128,26 @@ sys.exit(f"stub klt: unexpected argv {argv}")
 '''
 
 
-def _drive_main(
-    argv: list[str],
-    stub: Path,
-    stub_bin: Path,
-    source: Path,
-    extra_env: dict[str, str] | None = None,
-) -> tuple[int, str, str]:
+# The variables that choose the stub's answer. `main()` drops any the caller
+# exported, so the `reply` of one `_drive_main()` call is the only source of
+# one: the stub tests just whether an error variable is set, so an inherited
+# one -- even an empty one -- would otherwise answer for every case.
+REPLY_KEYS = ("STUB_TRANSCRIPT_SOURCE", "STUB_FV_STDOUT", "STUB_PDK_FIND_STDERR")
+
+
+def _drive_main(argv: list[str], **reply: str) -> tuple[int, str, str]:
     """Run `gl.main()` in-process with `argv` and capture its three outputs.
 
-    The stub is pinned through `$KLT` (the documented recipe), a stub
-    `iverilog` is put first on `$PATH` (the driver only checks that it
-    resolves) and `$STUB_TRANSCRIPT_SOURCE` names what the stub writes as
-    this run's gate-level transcript; `extra_env` overlays further stub
-    controls for one drive. `capture_main()` renders an exception escaping
-    `main()` into the returned stderr with exit code 1, as the real CLI
-    would, rather than aborting the test -- the legs assert on it."""
-    env = {
-        "KLT": str(stub),
-        "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
-        "STUB_TRANSCRIPT_SOURCE": str(source),
-        **(extra_env or {}),
-    }
-    with mock.patch.dict(os.environ, env):
+    `reply` is the stub's whole answer for this one drive, keyed by the
+    `REPLY_KEYS` variable that selects it: `STUB_TRANSCRIPT_SOURCE` names
+    what the stub writes as this run's gate-level transcript, while
+    `STUB_FV_STDOUT` and `STUB_PDK_FIND_STDERR` make it fail before it
+    copies one. It is patched in around this call alone, over the `$KLT`
+    pin and the stub `iverilog` that `main()` sets up once.
+    `capture_main()` renders an exception escaping `main()` into the
+    returned stderr with exit code 1, as the real CLI would, rather than
+    aborting the test -- the legs assert on it."""
+    with mock.patch.dict(os.environ, reply):
         return capture_main(gl.main, argv)
 
 
@@ -182,7 +179,7 @@ def _comparison_line(text: str, marker: str) -> str:
     return ""
 
 
-def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> None:
+def _test_compare_rtl_display_path(tmp: Path) -> None:
     gl_dir = tmp / "gl"
     rtl_dir = tmp / "rtl"
     rtl_dir.mkdir()
@@ -202,7 +199,7 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     # 1. Identical bytes, absolute reference outside the checkout.
     rc, out, err = _drive_main(
         ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(same)],
-        stub, stub_bin, same,
+        STUB_TRANSCRIPT_SOURCE=str(same),
     )
     check("identical / absolute: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
     check(
@@ -222,7 +219,7 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     # 2. Different bytes: same gate-level transcript, other reference bytes.
     rc, out, err = _drive_main(
         ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(differs)],
-        stub, stub_bin, same,
+        STUB_TRANSCRIPT_SOURCE=str(same),
     )
     check("differs / absolute: exits 1", rc == 1, f"rc={rc}")
     check(
@@ -252,7 +249,7 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     with mock.patch.multiple(gl, REPO_ROOT=tmp, NETLIST=netlist):
         rc, out, err = _drive_main(
             ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(rel)],
-            stub, stub_bin, same,
+            STUB_TRANSCRIPT_SOURCE=str(same),
         )
     check("repo-relative control: exits 0", rc == 0, f"rc={rc} stderr tail: {err[-400:]}")
     check(
@@ -276,7 +273,7 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     # 4. Control: a missing external reference keeps the existing diagnostic.
     rc, out, err = _drive_main(
         ["--cases", "1", "--transcript-dir", str(gl_dir), "--compare-rtl", str(missing)],
-        stub, stub_bin, same,
+        STUB_TRANSCRIPT_SOURCE=str(same),
     )
     check("missing / absolute: exits 1", rc == 1, f"rc={rc}")
     check(
@@ -292,7 +289,7 @@ def _test_compare_rtl_display_path(tmp: Path, stub: Path, stub_bin: Path) -> Non
     )
 
 
-def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, stub_bin: Path) -> None:
+def _test_zero_cases_is_not_a_pass(tmp: Path) -> None:
     """`--cases 0` (issue #693): klt passes vacuously and the transcript is
     "complete" at 0 of 0, yet the driver must not report a pass."""
     empty = tmp / "zero" / "empty.jsonl"
@@ -301,7 +298,7 @@ def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, stub_bin: Path) -> Non
     gl_dir = tmp / "gl-zero"
 
     rc, out, err = _drive_main(
-        ["--cases", "0", "--transcript-dir", str(gl_dir)], stub, stub_bin, empty,
+        ["--cases", "0", "--transcript-dir", str(gl_dir)], STUB_TRANSCRIPT_SOURCE=str(empty),
     )
     check("zero cases: exits 1", rc == 1, f"rc={rc}")
     check("zero cases: the transcript the stub wrote is empty",
@@ -316,7 +313,7 @@ def _test_zero_cases_is_not_a_pass(tmp: Path, stub: Path, stub_bin: Path) -> Non
     check("zero cases: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
+def _test_non_object_stdout_is_a_handled_failure(tmp: Path) -> None:
     """klt exits 3 with `[]` / `null` on stdout (issue #753): no verdict, so
     the driver must print its FATAL from the shared runner's
     `KltInvocationError`, naming what klt printed, and exit 1 -- not crash
@@ -325,8 +322,7 @@ def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, stub_bin
 
     for text, printed in (("[]", "list"), ("null", "NoneType")):
         rc, out, err = _drive_main(
-            ["--cases", "1", "--transcript-dir", str(gl_dir)], stub, stub_bin, gl_dir,
-            extra_env={"STUB_FV_STDOUT": text},
+            ["--cases", "1", "--transcript-dir", str(gl_dir)], STUB_FV_STDOUT=text,
         )
         check(f"{printed} stdout: exits 1", rc == 1, f"rc={rc}")
         check(f"{printed} stdout: the FATAL on stderr names what klt printed",
@@ -337,7 +333,7 @@ def _test_non_object_stdout_is_a_handled_failure(tmp: Path, stub: Path, stub_bin
         check(f"{printed} stdout: no traceback", "Traceback" not in out + err, err[-400:])
 
 
-def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: Path) -> None:
+def _test_unresolved_pdk_is_a_handled_failure(tmp: Path) -> None:
     """`klt pdk find` exits 1 with its error document on stderr (issue
     #764): no PDK, so the driver must print one FATAL carrying klt's
     message and the provisioning hint, and exit 1 -- not die in a
@@ -352,8 +348,8 @@ def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: P
     ) + "\n"
 
     rc, out, err = _drive_main(
-        ["--cases", "1", "--transcript-dir", str(tmp / "gl-no-pdk")], stub, stub_bin, tmp,
-        extra_env={"STUB_PDK_FIND_STDERR": document},
+        ["--cases", "1", "--transcript-dir", str(tmp / "gl-no-pdk")],
+        STUB_PDK_FIND_STDERR=document,
     )
     check("no PDK: exits 1", rc == 1, f"rc={rc}")
     check("no PDK: one FATAL on stderr carries klt's own message",
@@ -370,7 +366,12 @@ def _test_unresolved_pdk_is_a_handled_failure(tmp: Path, stub: Path, stub_bin: P
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="klt-resolution-") as td:
+    # One scope owns every environment edit below and puts the caller's
+    # environment back on the way out, whether or not a leg raises.
+    with tempfile.TemporaryDirectory(prefix="klt-resolution-") as td, mock.patch.dict(os.environ):
+        for key in REPLY_KEYS:
+            os.environ.pop(key, None)
+
         tmp = Path(td)
         libs_stub = tmp / "libs_stub"
         stub = write_executable(
@@ -411,10 +412,16 @@ def main() -> int:
         stub_bin = tmp / "stub-bin"
         write_executable(stub_bin / "iverilog", "#!/bin/sh\nexit 0\n")
 
-        _test_compare_rtl_display_path(tmp, stub, stub_bin)
-        _test_zero_cases_is_not_a_pass(tmp, stub, stub_bin)
-        _test_non_object_stdout_is_a_handled_failure(tmp, stub, stub_bin)
-        _test_unresolved_pdk_is_a_handled_failure(tmp, stub, stub_bin)
+        # The four `main()` legs share the pin and the stub `iverilog`, first
+        # on `$PATH`. `pin-bin` is never put on `$PATH`: a fallback lookup
+        # must not be able to stand in for a broken pin.
+        os.environ["KLT"] = str(stub)
+        os.environ["PATH"] = f"{stub_bin}{os.pathsep}{os.environ['PATH']}"
+
+        _test_compare_rtl_display_path(tmp)
+        _test_zero_cases_is_not_a_pass(tmp)
+        _test_non_object_stdout_is_a_handled_failure(tmp)
+        _test_unresolved_pdk_is_a_handled_failure(tmp)
 
     return summarize_checks()
 
