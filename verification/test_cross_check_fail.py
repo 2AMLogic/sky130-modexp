@@ -28,7 +28,10 @@ a stubbed `klt` (+ stub `iverilog`, so nothing simulates) and asserts:
 5. klt exiting 3 with valid JSON that is not an object (`[]`, `null`) is no
    verdict (issue #753): the WIDTH fails by name through the shared
    runner's `KltInvocationError` -- its evidence kept -- never an
-   `AttributeError` traceback from `envelope.get`.
+   `AttributeError` traceback from `envelope.get`. That evidence is
+   whatever the attempt wrote (issue #1868): the run dir, and the
+   transcript too when klt wrote one before answering -- kept and listed,
+   where a run that wrote none lists the run dir alone.
 6. `run_width()`'s `first_mismatch` is opt-in (issue #840), checked
    in-process because the CLI never asks for the key: with
    `include_first_mismatch=True` the summary names the earliest wrong row,
@@ -69,8 +72,10 @@ from _exec_stub import write_executable  # noqa: E402
 # fields `parse_results_xml` produces for a failed testcase (name, status,
 # error_type, error_message) -- exactly what the fix must surface. A
 # $STUB_VERDICT of `list` / `null` prints valid JSON that is not an object
-# and exits 3 instead, with no transcript (issue #753). $STUB_MISMATCH_AT is
-# a comma-separated list of the case indices whose rows differ; empty for none.
+# and exits 3 instead (issue #753) -- after the transcript $STUB_TRANSCRIPT
+# asks for is written, as a klt that simulated and then lost its verdict
+# would (issue #1868). $STUB_MISMATCH_AT is a comma-separated list of the
+# case indices whose rows differ; empty for none.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -84,9 +89,6 @@ width = json.load(open(os.path.join(out_dir, "request.json")))["parameters"]["WI
 cases = int(os.environ["CROSS_CHECK_CASES"])
 transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
 verdict_spec = os.environ["STUB_VERDICT"]  # "pass" | "fail" | "fail:<WIDTH>" | "list" | "null"
-if verdict_spec in ("list", "null"):
-    print("[]" if verdict_spec == "list" else "null")
-    sys.exit(3)
 if verdict_spec.startswith("fail:"):
     verdict = "fail" if width == int(verdict_spec.split(":", 1)[1]) else "pass"
 else:
@@ -103,6 +105,10 @@ if f is not None:
         got = f"mismatch-{i}" if (verdict == "fail" and i in wrong_at) else "ok"
         f.write(json.dumps({"width": width, "case": i, "got": got, "want": "ok"}) + "\n")
     f.close()
+
+if verdict_spec in ("list", "null"):
+    print("[]" if verdict_spec == "list" else "null")
+    sys.exit(3)
 
 base = {
     "schema_version": 1, "engine": "icarus", "hdl_toplevel": "modexp",
@@ -345,13 +351,22 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
     """klt exits 3 with valid JSON that is not an object: no verdict, so the
     WIDTH fails by name through the shared runner's `KltInvocationError`
     (issue #753) -- never an `AttributeError` traceback from `envelope.get`
-    -- and the run's evidence is kept like any other no-verdict run."""
+    -- and the run's evidence is kept like any other no-verdict run.
+
+    The evidence is what the attempt wrote before it answered (issue #1868):
+    `list` answers with no transcript on disk, and keeps and lists the run
+    dir alone; `null` answers after a one-row transcript, which is kept and
+    listed beside the run dir."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
-        for mode, printed in (("list", "list"), ("null", "NoneType")):
+        for mode, printed, transcript_mode in (
+            ("list", "list", "none"),
+            ("null", "NoneType", "short"),
+        ):
             scratch = _scratch(Path(tmp), f"scratch-{mode}")
             proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
-                        extra_env={"STUB_VERDICT": mode})
+                        extra_env={"STUB_VERDICT": mode,
+                                   "STUB_TRANSCRIPT": transcript_mode})
             out = proc.stdout
             check(f"{mode} stdout exits 1", proc.returncode == 1, f"rc={proc.returncode}")
             check(f"{mode} stdout fails the WIDTH by name",
@@ -365,6 +380,22 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
             root = _build_root(scratch)
             check(f"{mode} stdout keeps the run's evidence for diagnosis",
                   root is not None and (root / "klt-width4" / "request.json").is_file())
+            if root is None:
+                continue
+            transcript = root / "width-4.jsonl"
+            listed = [line.strip() for line in out.splitlines()
+                      if line.startswith(f"  {root}")]
+            if transcript_mode == "none":
+                check(f"{mode} stdout, no transcript written: none appears",
+                      not transcript.exists())
+                check(f"{mode} stdout, no transcript written: the run dir is listed alone",
+                      listed == [str(root / "klt-width4")], repr(listed))
+            else:
+                rows = transcript.read_text().splitlines() if transcript.is_file() else None
+                check(f"{mode} stdout, transcript written first: its one row is kept",
+                      rows is not None and len(rows) == 1, repr(rows))
+                check(f"{mode} stdout, transcript written first: listed beside the run dir",
+                      listed == [str(root / "klt-width4"), str(transcript)], repr(listed))
 
 
 def test_failing_tests_block_is_bounded() -> None:
