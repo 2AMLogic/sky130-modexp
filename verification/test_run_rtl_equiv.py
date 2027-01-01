@@ -331,7 +331,7 @@ class Fixture:
         return found
 
 
-def case(name: str, body, **fixture_kwargs) -> None:
+def case(body, **fixture_kwargs) -> None:
     with tempfile.TemporaryDirectory(prefix="run-rtl-equiv-test-") as tmp:
         # Resolved: the runner resolves its paths, and $TMPDIR may be a symlink.
         fx = Fixture(Path(tmp).resolve(), **fixture_kwargs)
@@ -343,7 +343,7 @@ def case(name: str, body, **fixture_kwargs) -> None:
             ):
                 body(fx)
         except Exception:
-            check(f"{name}: no exception", False, traceback.format_exc(limit=3))
+            check(f"{body.__name__}: no exception", False, traceback.format_exc(limit=3))
 
 
 def committed_unchanged(fx: Fixture) -> bool:
@@ -835,13 +835,12 @@ def main() -> int:
         case_genuine_deep_induction, case_reset_asserts_missing, case_control_no_phrase,
         case_control_reset_crash, case_caller_inputs, case_caller_control_sites,
         case_unbuildable_controls, case_refused_inputs, case_caller_labels,
+        case_bad_yosys,
     ):
-        case(body.__name__, body)
-    case(case_bad_yosys.__name__, case_bad_yosys)
-    case(case_missing_pdk_liberty.__name__, case_missing_pdk_liberty, pdk_has_liberty=False)
-    case(case_gate_site_missing.__name__, case_gate_site_missing, gate_text=GATE_SYNTH)
-    case(case_rtl_site_missing.__name__, case_rtl_site_missing,
-         rtl_text=RTL.replace(GE_FIND, "(mm_sum > mm_m2)"))
+        case(body)
+    case(case_missing_pdk_liberty, pdk_has_liberty=False)
+    case(case_gate_site_missing, gate_text=GATE_SYNTH)
+    case(case_rtl_site_missing, rtl_text=RTL.replace(GE_FIND, "(mm_sum > mm_m2)"))
     print(f"{len(failures)} failure(s)")
     for name in failures:
         print("  FAIL " + name)
