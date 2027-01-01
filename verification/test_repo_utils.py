@@ -1106,7 +1106,8 @@ def case_run_klt_pdk_find() -> None:
                        repr(outcome.detail))
 
         # A PDK that resolves: the argv shape, the environment, the report.
-        outcome, call = find()
+        outcome, call = find(stderr="klt: note: 1 alternative variant\n")
+        noted = outcome
         record("[found] returns klt's decoded report", outcome == report, repr(outcome))
         record("[found] argv is pdk find --pdk <variant> --format json",
                call["argv"] == ["pdk", "find", "--pdk", "sky130A", "--format", "json"],
@@ -1119,9 +1120,8 @@ def case_run_klt_pdk_find() -> None:
                repr(call["argv"]))
         record("[found] a given env is what the child runs under",
                call["marker"] == "overlaid" and outcome == report, repr(call))
-        outcome, _ = find(stderr="klt: note: 1 alternative variant\n")
         record("[found] a note on stderr beside an exit-0 report is still a result",
-               outcome == report, repr(outcome))
+               noted == report, repr(noted))
 
         # An install whose revision klt cannot read still resolves: klt
         # reports `"version": null`, and whether that is acceptable is the
