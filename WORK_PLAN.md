@@ -7,10 +7,12 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T23:49:13Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T00:02:04Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
-_None._
+Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
+
+- **#1413**: Define the default venv Python path once in verification/_repo_utils.py *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -44,19 +46,19 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#761**: Retire the #154 Curator pin: the frozen prompt requires a validator that is not installed and never runs curation-complete
-- **#1792**: Drop the host PATH from the design-env KLT fixtures
+- **#1385**: Define the default venv Python path once in verification/_repo_utils.py
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#828**: chore: retire Curator pins and restore the upstream prompt
+- **#828**: chore: retire Curator pins and restore the upstream prompt *(held)*
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#1796**: test: drop the host PATH from the design-env KLT fixtures — closes #1792
+- **#1413**: Define the default venv Python path once in verification/_repo_utils.py — closes #1385 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -103,13 +105,15 @@ Issues carrying `loom:curated`.
 - **#1681**: Write synthesis sensitivity reports through one local helper for all three statuses *(hermit)* *(held)*
 - **#1698**: Retire the manifest-only success fixture *(hermit)* *(held)*
 - **#1727**: Exercise Claim, klt_version, and filename errors together *(hermit)* *(held)*
-- **#1758**: Use the read/parse counter to check missing record metadata and invalid JSON edits *(hermit)*
-
+- **#1758**: Use the read/parse counter to check missing record metadata and invalid JSON edits *(hermit)* *(held)*
+- **#1766**: Unlink dut.v after the v3 hash probe *(hermit)* *(held)*
 - **#1797**: Run the spaced-path discovery fixture once *(hermit)*
 - **#1798**: Read the pin-check self-test’s fixture inputs once *(hermit)*
 - **#1799**: Remove four transcript feeder pipelines from the design-env self-test *(hermit)*
 - **#1800**: Walk each equivalence netlist entry once during request preparation *(hermit)*
 - **#1801**: Cover each YoWASP import and missing-file failure once *(hermit)*
+- **#1803**: Emit the stderr note from the first klt pdk find stub reply *(hermit)*
+- **#1804**: Exercise symlink exclusion with an unmerged artifact index *(hermit)*
 
 ## Epics
 
@@ -119,7 +123,7 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
@@ -128,6 +132,6 @@ _None._
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 4 |
-| Architect / Hermit proposals | 40 |
+| Architect / Hermit proposals | 43 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

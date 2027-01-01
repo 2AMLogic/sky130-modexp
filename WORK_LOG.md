@@ -13,6 +13,8 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 
 ### 2026-12-31
 
+- **Issue #1792** (closed): Drop the host PATH from the design-env KLT fixtures
+- **PR #1796**: test: drop the host PATH from the design-env KLT fixtures
 - **Issue #1789** (closed): Assemble expected klt pdk find diagnostics in expect_gate_level_stops
 - **PR #1795**: test: assemble gate-level stop diagnostics in the fixture
 - **Issue #1791** (closed): Inline the fleet stager's single-use KLT override helper
@@ -53,7 +55,32 @@ by the Guide triage agent. Entries are grouped by date (UTC), newest first.
 - **PR #1768**: Hash the RTL snapshot for the mutation checker's starting digest
 - **Issue #1734** (closed): Use one distinct development release in the cocotb pin fixture
 - **PR #1746**: test: use a distinct development release in the cocotb pin fixture
-- **PR #1762**: docs: Guide document maintenance update
+- **Issue #1732** (closed): Use one relative path for each mirrored fleet deck directory
+- **PR #1747**: Use one relative path for each mirrored fleet deck directory
+- **Issue #1736** (closed): Pass Prepared alone through the equivalence negative-control helpers
+- **PR #1745**: Pass Prepared alone through the equivalence negative-control helpers
+- **Issue #1739** (closed): Decode artifact manifest bytes without in-memory stream wrappers
+- **PR #1753**: Decode artifact manifest bytes without in-memory stream wrappers
+- **Issue #1730** (closed): Feed captured YoWASP rejection output directly to grep
+- **PR #1742**: test: feed captured YoWASP rejection output directly to grep
+- **Issue #1737** (closed): Read optional stub logs without an existence check
+- **PR #1751**: Read optional stub logs without an existence check
+- **Issue #1726** (closed): Remove the repeated RTL byte check after refusing a reused mutation work directory
+- **PR #1741**: test: drop repeated RTL byte check in reused work-dir case
+- **Issue #1731** (closed): Reuse the installed KLT stub in synthesis-order missing-tool tests
+- **PR #1749**: test: reuse the installed KLT stub in synthesis-order missing-tool tests
+- **Issue #1729** (closed): Use one work_roots() glob for each empty scratch assertion
+- **PR #1748**: test: use one work_roots() glob for each empty scratch assertion
+- **Issue #1728** (closed): Share the full-line removal mutation across pin-lint fixtures
+- **PR #1752**: test: share the full-line removal mutation across pin-lint fixtures
+- **Issue #1735** (closed): Share the byte snapshot used by the OpenRCX refusal tests
+- **PR #1744**: test: share the byte snapshot used by the OpenRCX refusal tests
+- **Issue #1725** (closed): Inline the record-linter fixture’s seed SHA lookup
+- **PR #1750**: test: inline the record-linter fixture's seed SHA lookup
+- **Issue #1724** (closed): Define the CIEL_VERSION insertion anchor once in pin lint tests
+- **PR #1743**: test: define the CIEL_VERSION insertion anchor once in pin lint tests
+- **Issue #1723** (closed): Route pin lint’s Git discovery and REPO_ROOT probes through the matrix launcher
+- **PR #1740**: test: route pin lint's Git discovery and REPO_ROOT probes through the matrix launcher
 - **PR #1717**: test: centralize t.manifest.json writer in artifact checker self-test
 - **PR #1722**: test: reuse the one-row transcript for the gate-level relative-path control
 - **PR #1716**: Convert the artifact-store test stub path once
