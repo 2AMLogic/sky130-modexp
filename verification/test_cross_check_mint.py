@@ -83,12 +83,19 @@ LOGGING_STUB = klt_stub(_LOG_CALL)
 
 TOOL_VERSIONS = {"klt": "0.0-stub", "cocotb": "2.0.1", "iverilog": "stub"}
 
-# Cases per WIDTH the offline mint fixture draws, and the WIDTHs and seed it
-# draws them at; the minted record's **Statistical convention** bullet must
-# state this count.
+# Cases per WIDTH the offline mint fixture draws; the minted record's
+# **Statistical convention** bullet must state this count.
 FIXTURE_CASES = 500
-FIXTURE_WIDTHS = (4, 16)
-FIXTURE_SEED = 1
+
+# The WIDTHs the fixture draws them at, each with the seed the CLI derives
+# for that WIDTH from the pinned base seed (issue #1862). The record names
+# that base seed, so these are the seeds its result rows must report; a seed
+# shared by both WIDTHs would leave a row that reports another WIDTH's seed
+# indistinguishable from a correct one.
+FIXTURE_SEEDS = {
+    width: _repo_utils.width_seed(_repo_utils.PINNED_BASE_SEED, width)
+    for width in (4, 16)
+}
 
 # The offline mint fixture's frozen clock. `mint_record()` derives the record
 # id from the UTC second, so every fixture mint names the second it runs in
@@ -136,11 +143,12 @@ def _summaries(root: Path) -> list[dict]:
     """Two passing `run_width()` summaries with transcripts under `root`.
 
     The real runner produces them (issue #778): `run_width()` is driven
-    through the offline simulator stub at WIDTH 4 and 16, so each summary is
-    what it returns for the complete bit-exact transcript beside it. Nothing
-    here restates the runner's summary, so there is no second copy to repair
-    when the runner changes, and `run_width()`'s return statement is not
-    this test's to keep parseable.
+    through the offline simulator stub at each `FIXTURE_SEEDS` WIDTH with
+    that WIDTH's seed, so each summary is what it returns for the complete
+    bit-exact transcript beside it. Nothing here restates the runner's
+    summary, so there is no second copy to repair when the runner changes,
+    and `run_width()`'s return statement is not this test's to keep
+    parseable.
 
     The simulator is an executable of its own, outside the directory the
     mint's `klt` writes its call log to: the collision tests (issue #677)
@@ -152,9 +160,9 @@ def _summaries(root: Path) -> list[dict]:
     simulator = write_executable(sim_bin / "klt", SIM_KLT_STUB)
     summaries = [
         cross_check.run_width(
-            width, FIXTURE_CASES, FIXTURE_SEED, transcripts, klt=str(simulator),
+            width, FIXTURE_CASES, seed, transcripts, klt=str(simulator),
         )
-        for width in FIXTURE_WIDTHS
+        for width, seed in FIXTURE_SEEDS.items()
     ]
     for s in summaries:
         check(
@@ -296,6 +304,17 @@ def test_mint_with_supersedes() -> None:
               "loom-builder (issue #5)" not in text)
         check("plain mint: manifest written",
               len(_minted(root)[1]) == 1)
+        # One row per WIDTH, each carrying the seed that WIDTH was drawn at
+        # (issue #1862): the fixture's seeds differ per WIDTH, so a row that
+        # reports another WIDTH's seed fails here.
+        result = _bullet(text, "Result")
+        rows = re.findall(r"WIDTH=(\d+):.*\(seed=(\d+)\)", result)
+        check(
+            "plain mint: each result row reports its own WIDTH's seed",
+            [(int(width), int(seed)) for width, seed in rows]
+            == list(FIXTURE_SEEDS.items()),
+            result,
+        )
 
         # The record just minted is a valid --supersedes target for the next.
         prior_id = meta["record_id"]
