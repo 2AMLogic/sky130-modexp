@@ -19,8 +19,8 @@
         "attest": "yaml",
         "hash_algorithm": "sha256-canonical-yaml-v1",
         "passed": true,
-        "content_hash": "sha256:6b88ed8453e2707b4844865c48ea06390c88338dbd27f7d6690b8337da1c7a61",
-        "raw_content_hash": "sha256:13a25924f08802139cd0e956816badfc51b9637f6c24dde333566721282b68ae"
+        "content_hash": "sha256:e6dd066ae184859b77dc6297126121de41b2f5fbfe38c5b376e21466e1bb8421",
+        "raw_content_hash": "sha256:573e4c1e7cb2f9974597edee7b7002cbe7866bcf50be5da617035529059c33e1"
       },
       {
         "check": "present",

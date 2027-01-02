@@ -926,7 +926,6 @@ what each step checks and why.
 | `cross-check` | `npm run test`, a second run at `WIDTH` = 4 and 6 compared byte for byte, the interface regression and its mutants, the exhaustive sweep, and the seeded-mutant check |
 | `signoff` | the T1 tier report and the evidence for items 1, 8, 9 and 10, each checked against the committed file (`verification/signoff/README.md`) |
 | `guard-hooks` | the vendored Loom guard-hook suites |
-| `curator-idempotency-suites` | one vendored Loom Curator suite |
 
 CI does not run these:
 

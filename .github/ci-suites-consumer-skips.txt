@@ -17,16 +17,3 @@
 #     copy is resync-refreshed and a consumer edit there is reverted.
 #
 # Format: <suite-basename>  <reason + retire condition>
-#
-# A second class of entry (#468): repo-local suites with NO upstream
-# counterpart. A resync can never classify those -- upstream's manifests do not
-# know they exist -- so until they are upstreamed this file is the only
-# classification they have. That used to be forced into the manifests by
-# pinning both in .loom/resync-ignore, which froze ci-wired.txt/ci-excluded.txt
-# while the suite directory kept resyncing: by the v0.20.62 resync (#466) they
-# named 26 suites upstream had deleted and missed 132 it had added, and the
-# stale ci-excluded.txt went red on main at least four times (#167, #170, #177,
-# #297). The pins are retired; both manifests resync normally again.
-
-test-dep-recheck-prior-marker.sh  Repo-local, wired elsewhere (#154): hermetic, and run by ci.yml's own "Loom Curator heartbeat-idempotency regression suite" job rather than via scripts/run-loom-suites.sh; skipped here so a future runner glob cannot double-run it. No upstream counterpart, so no resync classifies it. Retire when 2AMLogic/loom carries the suite and its manifest line (drop this line).
-test-dep-recheck-heartbeat-race.sh  Repo-local, daemon-backed (#154): drives the real `dep-recheck-fingerprint.sh decide` stub through a built loom-daemon and deliberately FAILS rather than SKIPs without one; its hermetic read half is test-dep-recheck-prior-marker.sh. No upstream counterpart, so no resync classifies it. Retire when 2AMLogic/loom carries the suite and its manifest line (drop this line).
