@@ -51,6 +51,7 @@ import cross_check  # noqa: E402
 from _check import check, summarize_checks  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
     _build_root,
+    _check_incomplete_transcripts_fail,
     _cli,
     _scratch,
     _stub_bin,
@@ -315,21 +316,8 @@ def test_cli_wrong_transcript_length_fails() -> None:
     """Fewer or more lines than the closed-form count fails the run."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
-        for mode, needle in (
-            ("none", "no transcript written (expected 1904 vectors)"),
-            ("short", "transcript has 1902 vectors, expected 1904"),
-            ("long", "transcript has 1906 vectors, expected 1904"),
-        ):
-            proc = _cli(["--exhaustive", "--widths", "4"], stub_bin,
-                        _scratch(Path(tmp), f"scratch-{mode}"),
-                        extra_env={"STUB_TRANSCRIPT": mode})
-            check(f"{mode} exhaustive transcript exits 1", proc.returncode == 1,
-                  f"rc={proc.returncode}")
-            check(f"{mode} exhaustive transcript names the gap",
-                  needle in proc.stdout, proc.stdout[-300:])
-            check(f"{mode} exhaustive transcript is not reported as a pass",
-                  "WIDTH=4: FAIL" in proc.stdout and "RESULT: FAIL" in proc.stdout,
-                  proc.stdout[-300:])
+        _check_incomplete_transcripts_fail(
+            ["--exhaustive", "--widths", "4"], EXPECTED_COUNTS[4], stub_bin, Path(tmp))
 
 
 def test_cli_usage_errors_run_nothing() -> None:

@@ -213,6 +213,45 @@ def _cli(
     )
 
 
+def _check_incomplete_transcripts_fail(
+    args: list[str], expected: int, stub_bin: Path, tmp: Path
+) -> None:
+    """A WIDTH=4 run whose transcript is missing, short or overlong fails,
+    and reports the rows it observed (issue #418).
+
+    The randomized and the exhaustive suite both call this (issue #2013).
+    `args` is the caller's command line for WIDTH=4 alone. `expected` is the
+    vector count that command line requires: the caller states it, and it is
+    never read back from the driver. The stub writes no file, two rows fewer
+    or two rows more. Each of the three is its own run, in its own scratch
+    directory under `tmp`.
+
+    Every run must exit 1, name its gap and print both failure verdicts. The
+    WIDTH line sets the observed rows against `expected`; TOTAL counts the
+    observed rows alone. No line may report `expected` of `expected`.
+    """
+    for mode, observed, gap in (
+        ("none", 0, f"no transcript written (expected {expected} vectors)"),
+        ("short", expected - 2, f"transcript has {expected - 2} vectors, expected {expected}"),
+        ("long", expected + 2, f"transcript has {expected + 2} vectors, expected {expected}"),
+    ):
+        proc = _cli(args, stub_bin, _scratch(tmp, f"scratch-{mode}"),
+                    extra_env={"STUB_TRANSCRIPT": mode})
+        out = proc.stdout
+        check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check(f"{mode} transcript names the gap", f"INCOMPLETE: {gap})\n" in out, out[-600:])
+        check(f"{mode} transcript fails WIDTH=4 on {observed}/{expected}",
+              f"WIDTH=4: FAIL -- {observed}/{expected} match, 0 mismatches (" in out,
+              out[-600:])
+        check(f"{mode} transcript totals the {observed} vectors observed",
+              f"TOTAL: {observed}/{observed} match, 0 mismatches across WIDTH=[4]\n" in out,
+              out[-600:])
+        check(f"{mode} transcript reports RESULT: FAIL, never PASS",
+              "RESULT: FAIL\n" in out and "RESULT: PASS" not in out, out[-600:])
+        check(f"{mode} transcript is not reported as {expected}/{expected}",
+              f"{expected}/{expected} match" not in out, out[-600:])
+
+
 def _build_root(scratch: Path) -> Path | None:
     return min(scratch.glob("modexp-cross-check-*"), default=None)
 
@@ -313,18 +352,8 @@ def test_incomplete_transcripts_fail() -> None:
     """Missing / short / overlong transcripts fail the RTL driver (issue #418)."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
-        for mode, needle in (
-            ("none", "no transcript written"),
-            ("short", "transcript has 1 vectors, expected 3"),
-            ("long", "transcript has 5 vectors, expected 3"),
-        ):
-            scratch = _scratch(Path(tmp), f"scratch-{mode}")
-            proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
-                        extra_env={"STUB_TRANSCRIPT": mode})
-            check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
-            check(f"{mode} transcript names the gap", needle in proc.stdout, proc.stdout[-300:])
-            check(f"{mode} transcript is not reported as 3/3",
-                  "3/3 match" not in proc.stdout, proc.stdout[-300:])
+        _check_incomplete_transcripts_fail(
+            ["--widths", "4", "--cases", "3"], 3, stub_bin, Path(tmp))
         # Reused dir: a prior run's transcript must not satisfy a run that writes none.
         reuse = Path(tmp) / "reuse"
         reuse.mkdir()
