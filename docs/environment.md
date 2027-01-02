@@ -72,54 +72,18 @@ below name *previous* pins on purpose and are not checked; neither are frozen
 evidence artifacts under `verification/records/` that restate the pin they ran
 against.
 
-**`klayout` engine skew (issue #193, 2026-10-15)**: `klayout` is not pinned
-here. A fresh venv resolved `klayout==0.30.12`, while the pinned `klt`
-(`0.6.0+gdac2b5daceb6`) warns it was tested against `0.30.10`. Decision: keep
-`klayout` unpinned. The committed records were produced with whatever resolved
-at the time and that is not re-derivable; pinning would change the engine
-behind `klt drc` and could invalidate comparison with recorded DRC results
-without a re-run. No verdict was observed to change. If pinning is wanted it is
-a separate reproducibility decision, to be filed as its own issue.
+**`klayout` is not pinned (issue #193).** `pip` resolves it when `klt` is
+installed. Pinning it would change the engine behind `klt drc` and could break
+comparison with the recorded DRC results, so that would be its own decision. A
+`klt drc` report shows a mismatch: `provenance.klayout_version` is the version
+it ran on, and `provenance.klayout_version_mismatch` says whether that differs
+from the one this `klt` was tested against.
 
-**Pin rationale (history)**: until #246 (next paragraph) the `klt` pin was a
-`2AMLogic/klayout-tools` `main` git SHA, moved forward once per issue as the
-upstream fixes this repo's evidence depended on landed: #55 (2026-08-16,
-`a482d393`), #78 (2026-09-09, `f77036bf`), #133 (2026-09-23, `dac2b5da`),
-#206 (2026-10-17, `36956c68`) and #217 (2026-10-23, `d1dc0fc0`). #141
-(2026-09-24) deliberately did not move the pin: its re-spin needed
-`constraints.dont_use`, which `dac2b5da` lacked, so it ran in a throwaway venv
-at `c66f18fd` and is recorded in
-`verification/records/sta-corner-sweep/records/20260924-134500-1a8313b.md`
-(reproduction recipe: the sibling artifact
-`artifacts/20260924-182806-3193e11/rerun-pinned-synthesis.sh`). Which upstream
-PRs each bump picked up, and each bump's verification, are in
-`git log -- docs/environment.md` and the append-only records.
-
-**One klt pin for both legs (issue #246, 2026-10-27).** Before #246 the
-signoff-report leg (`verification/signoff/`, the CI `signoff` job) carried its
-own, newer klt pin from the PDK-heavy evidence legs: first a release
-(`0.7.0`, issue #165), then a git SHA (issue #218) because the item 6
-`not_applicable` grader (klayout-tools#2865) was in no release yet. Release
-`0.8.0` contains it, so both legs now install `klayout-tools==0.8.0` from PyPI
-and the SHA-form pins (`KLT_REV`, `SIGNOFF_KLT_SHA`) are collapsed into the one
-`KLT_VERSION` constant. Since issue #551 `KLT_VERSION` lives in a single
-side-effect-free shell file (`scripts/klt-pin.sh`) read directly by
-`scripts/setup-env.sh`, `scripts/install-klt.sh` (the CI klt install both
-jobs of `.github/workflows/ci.yml` invoke, since issue #596),
-`verification/signoff/run-signoff.sh`, and `flow/stage-par-corners-fleet.py`;
-`verification/check_pins.py` validates `scripts/klt-pin.sh` and keeps it in
-sync with the table above. Committed DRC/LVS/ERC/P&R records keep citing the
-`0.7.1.dev1127+gd1dc0fc090d4` build that produced them; they are append-only
-evidence and were not regenerated.
-
-**Yosys/ABC build identity is pinned as of issue #143, and by content, not
-by version string.** `yosys -V` does not identify the `abc` build compiled
-into the binary, and issue #141 measured that this matters: the same mapping
-script at the same nominal version on two hosts produced netlists of
-**1204** and **1105** instances, moving the binding corner's `klt sta` setup
-slack by **1.06 ns** — across the 100 MHz closure threshold. The pin, its
-rationale, and the verdict on whether the 1204-instance netlist is
-reproducible are in "Yosys and the embedded ABC build" below.
+**Pin rationale (`klt`).** Every leg has shared the one pin above since issue
+#246. Before that, the signoff leg had its own pin. `git log --
+docs/environment.md` has each bump and its reason. A bump does not regenerate
+committed evidence, so a report or record can come from an older build; its own
+`klt_version` says which.
 
 `klt` in turn resolves `iverilog`/`openroad` and the PDK itself from the
 host — it does not vendor them (`yosys` is the exception: `scripts/setup-env.sh`
@@ -129,7 +93,7 @@ now provisions it into `.venv` at the pin above). Those are:
 |---|---|---|
 | Icarus Verilog (`iverilog`) | `klt functional-verification`, `verification/cross_check.py` | 13.0 (stable) (`iverilog -V`) |
 | Yosys (`yosys`) | `klt synthesize` | 0.68+post (`yosys -V`) — **a description of pre-#143 records' hosts, not a pin, and not a build identity**. From issue #143 forward the binding statement is the `yowasp-yosys` row in "Pinned versions" above; see "Yosys and the embedded ABC build" below |
-| OpenROAD (`openroad`) | `klt place-and-route` | `26Q3-1260-g06a5a02279` (`openroad -version`), via the pinned `openroad/orfs` Docker image — see "OpenROAD" below |
+| OpenROAD (`openroad`) | `klt place-and-route`, `klt sta`, `flow/extract-openrcx.sh` | Differs by record (`openroad -version`): `26Q3-1510-g6cb3f2b704`, native on `$PATH`, for the committed layout (record `20261027-013900-98bf55d`) and the STA run cited for T1 item 5 (record `20261214-060400-cf4ab83`); `26Q4-1310-g98c6045c72`, the batch fleet's image, for the 18-corner rebuild sweep (record `20261219-181017-9a0e7d6`); `26Q3-1260-g06a5a02279`, the pinned `openroad/orfs` Docker image, for the OpenRCX extraction (record `20261225-200326-693dcae`). Only the last is a pin — see "OpenROAD" below |
 
 Package-manager install for `iverilog` (`yosys` comes from the pin, not from
 a host package — see below; `openroad` has its own section):
@@ -169,79 +133,32 @@ whose `yowasp_yosys/yosys.wasm` must hash to
 
 ### Pin rationale (issue #143, 2026-09-24)
 
-Until this pin the Yosys/ABC build identity was not pinned at all, and issue
-#141 measured what that costs. Running the same mapping script at the same
-nominal `yosys -V` version on two hosts produced netlists of **1204** and
-**1105** instances, moving the binding corner's `klt sta` setup slack by
-**1.06 ns** — across the 100 MHz closure threshold, flipping an 18-of-18
-verdict to 17-of-18.
-`spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md`
+`yosys -V` does not identify the `abc` mapper compiled into the binary. Issue
+#141 ran one mapping script at one nominal Yosys version on two hosts and got
+**1204** and **1105** instances, which moved the binding corner's `klt sta`
+setup slack by **1.06 ns**, across the 100 MHz closure threshold. Decision
+record [`0005`](../spec/decision-records/0005-the-priced-exit-was-run-and-does-not-reproduce.md)
 Decision 3 put closing that gap on the critical path for any
-cell-exclusion-dependent timing claim, not on the housekeeping list.
+cell-exclusion-dependent timing claim.
 
-**The pin is by content because the version string is exactly what failed.**
-`yosys -V` names the Yosys version and says nothing about the `abc` build
-compiled into the binary — and `klt`'s own synthesis response carries the
-same blind spot: it reports `engine_version: "0.68"` for two builds that map
-the same design differently. So the pinned unit is the **artifact**. YoWASP
-publishes Yosys as a single `py3-none-any` PyPI wheel containing one
-WebAssembly module, `yowasp_yosys/yosys.wasm`, with `abc` compiled into it:
-there is no per-host rebuild step for a per-host `abc` to come from, every
-host that installs that version executes a byte-identical mapper, and the
-module's sha256 is a check anyone can run. `scripts/setup-env.sh` computes
-that digest after install and **aborts the whole provision** if it does not
-match, rather than warning and continuing — an environment whose mapper is
-unidentified must not mint evidence records.
+So the pin is an artifact, checked by sha256. The YoWASP wheel holds one
+WebAssembly module with `abc` compiled into it, so every host that installs it
+runs the same mapper, and `scripts/setup-env.sh` aborts the provision if the
+digest differs. A source build would compile its own `abc` again; a container
+image would add about 1.6 GB and a Docker dependency for what the wheel
+already gives.
 
-The two alternatives were rejected for concrete reasons rather than by
-preference. A **source build** reintroduces exactly the problem: pinning a
-Yosys git revision still yields a locally compiled binary, with a locally
-compiled `abc` inside it. A **container image** — the route
-`scripts/openroad-docker.sh` takes — is the right answer for `openroad`
-only because `openroad` has no package at all; Yosys does, and paying a
-~1.6 GB image plus a Docker dependency for reproducibility already available
-from a ~40 MB wheel is a worse trade. The wheel also drops straight into the
-`.venv` `scripts/setup-env.sh` already builds, so the pin adds no new
-provisioning mechanism.
-
-**Pinning the version series alone would not have been enough**, which is
-worth stating because it is the obvious cheaper alternative. Across the
-publicly installable wheels, `0.65`/`0.66` map this repo's frozen bit-serial
-request to **1139** instances and `0.67`/`0.68`/`0.69` to **1105**, each
-faithfully reporting its own `engine_version`. The instance count tracks the
-build, so the build is what gets pinned.
-
-### Is the frozen 1204-instance netlist reproducible? No.
-
-**The 1204-instance netlist is NOT reproducible at this pin, and is not
-reachable from any publicly installable Yosys build tried.** Record
-`verification/records/sta-corner-sweep/records/20260924-182806-3193e11.md`
-re-ran record `20260924-134500-1a8313b`'s committed `klt synthesize` request
-under five distinct mapper builds (five distinct `yosys.wasm` digests) on one
-host with everything else held fixed — same `klt`, same PDK, same frozen RTL,
-same request bytes:
-
-| Mapper build | instances |
-|---|---|
-| `yowasp-yosys==0.65.0.0.post1154` | 1139 |
-| `yowasp-yosys==0.66.0.0.post1165` | 1139 |
-| `yowasp-yosys==0.67.0.0.post1190` | 1105 |
-| **`yowasp-yosys==0.68.0.0.post1208` (the pin)** | **1105** |
-| `yowasp-yosys==0.69.0.0.post1233` | 1105 |
-
-At the pin the answer is **1105 instances / 10158.4928 µm²**, reproduced
-across four runs with a byte-identical netlist
-(`sha256:d0785125…`, committed with that record so future comparisons are
-diffs rather than digest mismatches).
-
-It follows — and this is the part to carry forward — that record
-`verification/records/sta-corner-sweep/records/20260923-093000-28a7c96.md`'s
-**candidate rows 2, 5 and 6 cell counts are host-specific**. They were
-produced by a mapper build that nothing in that record identifies, that no
-publicly installable build reproduces, and that therefore cannot be
-re-obtained; any timing verdict derived from them — including row 6's
-18-of-18 closure at +0.489 ns / 105.14 MHz — inherits that property. Nobody
-should spend further effort trying to reproduce the 1204 figure.
+**The 1204-instance netlist is not reproducible**, at this pin or on any of the
+four other public builds tried. The pin gives **1105**, byte-identical across
+four runs; releases 0.65 and 0.66 give 1139, so the count follows the build.
+The cell counts of candidate rows 2, 5 and 6 in record
+`20260923-093000-28a7c96` are therefore host-specific, and so is any timing
+verdict drawn from them, including row 6's 18-of-18 closure. The build table
+and digests are in record
+[`20260924-182806-3193e11`](../verification/records/sta-corner-sweep/records/20260924-182806-3193e11.md).
+None of those rows describes the committed layout; rows 5 and 6 are the
+bit-serial candidate the operator declined (decision record
+[`0007`](../spec/decision-records/0007-the-17-of-18-bit-serial-re-spin-is-declined-not-planned.md)).
 
 ### How it's wired up, and one sharp edge
 
@@ -264,7 +181,8 @@ Re-pinning is a deliberate act: update `YOWASP_YOSYS_VERSION` **and**
 `YOWASP_YOSYS_WASM_SHA256` in `scripts/setup-env.sh` together with the
 "Pinned versions" row above, and mint fresh records — the same
 "re-pin ⇒ mint fresh records" rule the `klt` pin carries, and with more force
-here, since the instance-count table above shows a bump can move the mapping.
+here, since a bump can move the mapping: 0.66 to 0.67 did (record
+`20260924-182806-3193e11`).
 
 ## OpenROAD
 
@@ -301,6 +219,15 @@ resolves the exact same binary. Re-pin both together if this is ever
 updated, and record the new `openroad -version` string alongside them — P&R
 numbers from issues #7/#8/#9 are only comparable across runs against the
 same pinned version.
+
+**The pin covers the Docker route only.** A native `openroad` on `$PATH` is
+used as found: `scripts/setup-env.sh` prints its version and does not check
+it. The committed layout was built on a native `26Q3-1510-g6cb3f2b704`
+(`layout/README.md`), so a rebuild on a host that falls back to the Docker
+image runs a different build from the one that made it. Whether that changes
+the current layout has not been tested. For the previous layout the two builds
+gave a byte-identical DEF, with the PDK pin changing in the same run (decision
+record [`0009`](../spec/decision-records/0009-openroad-legs-requalified-under-open-pdks-f6eeac7.md)).
 
 ### How it's wired up
 
@@ -359,7 +286,7 @@ cleanly. It takes these inputs, all optional here:
 | `REPO_ROOT` | Root of the repository the script operates on | `git rev-parse --show-toplevel`, run from the script's own directory -- for the Python entry points, from `_repo_utils.py`'s directory (`find_repo_root()` is `$REPO_ROOT` if set, else the git lookup from the module's own dir); `check_pins.py --repo-root` and `check_artifact_manifests.py --repo-root` beat it |
 | `DESIGN` | Design name used for file names and the top cell/module | The stem of the repo's single `rtl/*.v`; with zero or several RTL files there is no default and the script fails |
 | `KLT` | The `klt` executable the shell runners invoke, and the fleet stager (`flow/stage-par-corners-fleet.py`, through `_repo_utils.resolve_klt()`). Set it to run a leg against a specific `klayout-tools` pin (e.g. `. scripts/klt-pin.sh && uv venv /tmp/v && uv pip install --python /tmp/v/bin/python "klayout-tools==${KLT_VERSION}"`, then `KLT=/tmp/v/bin/klt`). A `KLT` that cannot be executed stops the fleet stager before it probes the deck or writes the tarball (issue #574) | `<repo root>/.venv/bin/klt`, else `klt` on `$PATH`, else the script fails. `verification/signoff/run-signoff.sh` honours `KLT` but deliberately skips the `.venv` leg -- its `KLT_VERSION` assertion (from `scripts/klt-pin.sh`) must refuse a `.venv/bin/klt` of any other version rather than silently prefer it |
-| `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script; if that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
+| `OPENROAD_PIN_FILE` | File holding the `CIEL_SKY130_VERSION="<rev>"` PDK pin that `openroad-docker.sh` checks | `setup-env.sh` next to the script's own file: a symlink the script is started through is followed first, so `.venv/bin/openroad` reads `scripts/setup-env.sh`. If that is absent too, the check is skipped with a notice. An explicit but unreadable file is fatal |
 
 `DESIGN` and `KLT` have exactly one implementation between them:
 `scripts/design-env.sh`, which the shell runners source after the
@@ -385,28 +312,14 @@ host without Docker ever needs to run this flow.
 
 ## Why local, not CI, for the PDK-heavy legs
 
-CI (`.github/workflows/ci.yml`) does not fetch `sky130A` or provision
-`openroad` — provisioning a real PDK (or a Docker-backed `openroad`, now
-pinned per the "OpenROAD" section above) in a hosted CI runner on every PR
-is a real, recurring cost this repo has chosen not to pay per-PR. Instead:
+CI (`.github/workflows/ci.yml`) installs neither the `sky130A` PDK nor
+`openroad`: providing either in a hosted runner on every PR is a recurring cost
+this repo has chosen not to pay. What CI runs, and what is run by hand instead,
+is listed in one place: `verification/README.md`'s "What CI runs vs. what stays
+local" section.
 
-- CI runs the tool-light legs only: the multi-`WIDTH` cross-check and the
-  interface-contract regression (both Icarus/cocotb, no PDK) and the
-  evidence-record linter. CI installs
-  `iverilog` from the runner's distro packages, and `cocotb` plus `klt` at
-  the versions pinned above -- `verification/cross_check.py` and
-  `verification/interface_check.py` drive each
-  `WIDTH` through `klt functional-verification`, so that leg needs `klt` on
-  `$PATH` even though it touches no PDK. The `iverilog` version there is
-  whatever the runner image ships, not the version in the table above. That is
-  deliberate — the cross-check is a bit-exactness claim about the RTL, and
-  a *second* simulator build agreeing is corroboration, not drift. Records
-  are only ever minted locally against the pinned versions above.
-- `klt synthesize` / `klt place-and-route` / `klt drc` are run locally by a
-  contributor with `scripts/setup-env.sh`'s environment provisioned, and the
-  result is committed as an append-only record under `verification/records/`
-  (see `verification/README.md`).
-
-This split is stated explicitly, not left implicit — see
-`verification/README.md`'s "What CI runs vs. what stays local" section,
-which this document is cross-referenced from.
+CI installs `cocotb` and `klt` at the versions pinned above, but its `iverilog`
+is whatever the runner image ships, not the version in the table above. That is
+deliberate: the cross-check is a bit-exactness claim about the RTL, and a
+*second* simulator build agreeing is corroboration, not drift. CI mints no
+records.

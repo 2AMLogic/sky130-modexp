@@ -56,14 +56,15 @@ What this wrapper adds to a bare `klt equiv`
    earn an equivalence verdict, which is not a refutation.
 4. **The record's inputs.** `run-summary.json` carries the sha256 of both
    netlists and of the liberty bytes Yosys read (klt 0.8.0's envelope
-   hashes the netlists only; 0.10.15's also hashes the liberty), the `$equiv` proof tally from the Yosys log,
-   and whether the toolchain is the pinned one (`--require-pins` makes an
-   off-pin toolchain a failure, for a run that will be minted as a record).
-   Each run's Yosys logs are copied beside its envelope, since klt keeps
-   only the latest run's per request directory. Under `--out`, a request
-   writes to `<name>/` and each of its controls to `<name>/controls/<control>/`
-   (`<name>-<hash of its path>/` for requests that share a name), so no run
-   overwrites another's evidence.
+   hashes the netlists only; 0.10.15's also hashes the liberty), the `$equiv`
+   proof tally as klt reports it (`coverage.equiv_cells`; `null` when stage 1
+   did not complete), and whether the toolchain is the pinned one
+   (`--require-pins` makes an off-pin toolchain a failure, for a run that
+   will be minted as a record). Each run's Yosys logs are copied beside its
+   envelope, since klt keeps only the latest run's per request directory.
+   Under `--out`, a request writes to `<name>/` and each of its controls to
+   `<name>/controls/<control>/` (`<name>-<hash of its path>/` for requests
+   that share a name), so no run overwrites another's evidence.
 
 5. **A request's checks.** `checks-<name>.json` beside
    `request-<name>.json` holds two things. It is optional for a request with
@@ -202,9 +203,6 @@ TIMEOUT_CODES = frozenset({"process_timeout", "solver_timeout"})
 # not a verdict, whatever the envelope says.
 VERDICTS = (("equivalent", 0), ("counterexample", 3), ("inconclusive", 4))
 
-TALLY = re.compile(
-    r"Found (\d+) \$equiv cells in [^\n]*\n\s*Of those cells (\d+) are proven and (\d+) are unproven"
-)
 # `equiv_make` logs one such line per pair it forms; the name after `->` is
 # the paired signal's.
 PAIRED = re.compile(r"^Presumably equivalent wires: .* -> (\S+)$", re.M)
@@ -639,33 +637,8 @@ def klt_equiv(klt: str, request_path: Path, env: dict) -> tuple[dict | None, int
     return envelope, done.returncode, ""
 
 
-def proof_tally(envelope: dict) -> tuple[dict | None, dict | None]:
-    """The final `$equiv` tally of the stage-1 log, and its stage record."""
-    log_path = (envelope.get("artifacts") or {}).get("log_path")
-    if not log_path or not Path(log_path).is_file():
-        return None, None
-    tallies = TALLY.findall(Path(log_path).read_text(encoding="utf-8", errors="replace"))
-    cells = None
-    if tallies:
-        total, proven, unproven = (int(n) for n in tallies[-1])
-        cells = {"total": total, "proven": proven, "unproven": unproven}
-    stage = None
-    commit = Path(log_path).with_name("stage1.commit.json")
-    if commit.is_file():
-        try:
-            doc = json.loads(commit.read_text(encoding="utf-8"))
-            stage = {
-                "refinements": doc.get("refinements"),
-                "blacklisted_wires": len(doc.get("blacklist") or []),
-            }
-        except json.JSONDecodeError:
-            stage = None
-    return cells, stage
-
-
 def describe(envelope: dict) -> dict:
     """The verdict-bearing fields of an envelope, for the summary."""
-    cells, stage = proof_tally(envelope)
     return {
         "status": envelope.get("status"),
         "engine": envelope.get("engine"),
@@ -676,8 +649,8 @@ def describe(envelope: dict) -> dict:
         "input_content_hash": ((envelope.get("provenance") or {}).get("input") or {}).get(
             "content_hash"
         ),
-        "equiv_cells": cells,
-        "stage1": stage,
+        # klt's own `$equiv` tally, `null` when stage 1 did not complete.
+        "equiv_cells": (envelope.get("coverage") or {}).get("equiv_cells"),
         # The reset base case of a run with an FSM map; None without a map,
         # and when the check did not run.
         "reset_check": envelope.get("reset_check"),
@@ -746,9 +719,9 @@ def keep_logs(envelope: dict, out_dir: Path, run_dir: Path) -> list[str]:
     its envelope. Returns their paths relative to `out_dir`.
 
     klt writes them to one `.klt/equiv/` per request directory, so the next
-    request run from the same directory overwrites them. The proof tally in
-    the summary is read from the stage-1 log; keeping the log is what lets a
-    reader check it.
+    request run from the same directory overwrites them. The summary's proof
+    tally is klt's own, read off this log; keeping it is what lets a reader
+    check the tally, and the pairs the reset check is held to.
     """
     kept: list[str] = []
     artifacts = envelope.get("artifacts") or {}
@@ -785,6 +758,10 @@ def generate_fsm_encoding(
     request under the name the request gives. Only `sources` is rewritten,
     so any other path in the synthesis request must be absolute.
 
+    The synthesis request is read once. The scratch copy is written from
+    those bytes and the summary's digest is of them, so the two name one
+    request whatever is at that path by the time synthesis returns.
+
     `klt synthesize` takes its liberty from an installed PDK only, which it
     would look up by `$PDK`. It is given a scratch one instead, whose
     descriptor maps the library and corner the synthesis request names to a
@@ -792,14 +769,16 @@ def generate_fsm_encoding(
     reads, whichever PDK or path they came from.
     """
     synthesis = prepared.checks.fsm_encoding_from
+    shown = display(synthesis)
     try:
-        document = json.loads(synthesis.read_text(encoding="utf-8"))
+        raw = synthesis.read_bytes()
+        document = json.loads(raw.decode("utf-8"))
         sources = [(synthesis.parent / entry).resolve() for entry in document["sources"]]
         top = document["hdl_toplevel"]
         library = str(document["pdk"]["cell_library"])
         corner = str(document["pdk"].get("corner") or "request")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        return None, f"cannot read the synthesis request {display(synthesis)}: {exc!r}"
+        return None, f"cannot read the synthesis request {shown}: {exc!r}"
     gold = prepared.request["gold"]
     # `display()` wrote each path relative to the repository root, or absolute.
     root = Path(REPO_ROOT).resolve()
@@ -809,7 +788,7 @@ def generate_fsm_encoding(
     )
     if not same_design:
         return None, (
-            f"{display(synthesis)} does not synthesize the request's gold side (the same "
+            f"{shown} does not synthesize the request's gold side (the same "
             "sources, top, parameters and defines), so its FSM map is not this request's"
         )
     gate = prepared.request["gate"]
@@ -846,7 +825,7 @@ def generate_fsm_encoding(
     fresh = stage_dir / ".klt" / "synthesize" / str(run_id) / f"{top}_fsm.enc"
     if done.returncode != 0 or not fresh.is_file():
         return None, (
-            f"`klt synthesize` of {display(synthesis)} wrote no FSM map (exit "
+            f"`klt synthesize` of {shown} wrote no FSM map (exit "
             f"{done.returncode}): {klt_error_message(done.stderr) or 'no error text'}"
         )
     target = request_dir / prepared.request["fsm_encoding"]
@@ -855,8 +834,9 @@ def generate_fsm_encoding(
     return {
         "path": target.name,
         "sha256": sha256_of(target),
-        "synthesis_request": display(synthesis),
-        "synthesis_request_sha256": sha256_of(synthesis),
+        "synthesis_request": shown,
+        # Of the snapshot, not of a second read: the file may have changed.
+        "synthesis_request_sha256": f"sha256:{hashlib.sha256(raw).hexdigest()}",
         "engine_version": engine_version,
     }, None
 

@@ -27,13 +27,13 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Iterator, Mapping
 
+from _check import FIXTURE_INIT, vendor_nested_copies
 from check_pins import (
     CI_REL,
     COCOTB_PIN_REL,
@@ -478,8 +478,9 @@ def run_case(mutation: Mutation, inputs: Mapping[Path, bytes]) -> tuple[int, str
 
 
 def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
-    """The checker copied one directory deeper (a vendored `common/` copy),
-    run with no `--repo-root`, must check the enclosing git repo; and
+    """The checker copied into the fixture's `verification/common/` (a
+    vendored copy, one directory deeper than the checker sits here), run
+    with no `--repo-root`, must check the enclosing git repo; and
     `$REPO_ROOT` must override that.
 
     `_repo_utils.py` is copied beside it because that is where the checker's
@@ -488,11 +489,8 @@ def run_nested_copy_case(inputs: Mapping[Path, bytes]) -> tuple[bool, str]:
     directly, once, in `test_repo_utils.py`; what this case adds is that
     `check_pins.py` wires its `--repo-root` default to it, end to end."""
     with _fixture_root(inputs) as root:
-        (root / "common").mkdir()
-        nested = root / "common" / "check_pins.py"
-        shutil.copyfile(CHECKER, nested)
-        shutil.copyfile(REPO_UTILS, root / "common" / "_repo_utils.py")
-        subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+        nested = vendor_nested_copies(root, CHECKER, REPO_UTILS) / CHECKER.name
+        subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "REPO_ROOT"}
         rc, out = _run_checker(nested, cwd=root, env=env)
         if rc != 0 or "PASS" not in out:

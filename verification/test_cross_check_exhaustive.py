@@ -51,6 +51,7 @@ import cross_check  # noqa: E402
 from _check import check, summarize_checks  # noqa: E402
 from test_cross_check_fail import (  # noqa: E402
     _build_root,
+    _check_incomplete_transcripts_fail,
     _cli,
     _scratch,
     _stub_bin,
@@ -61,11 +62,14 @@ VECTOR_KEYS = ["base", "case", "exp", "got", "mod", "want", "width"]
 # Counted by hand in the issue and re-derived three ways below.
 EXPECTED_COUNTS = {4: 1904, 5: 15840}
 
-# A `klt` that appends its argv to $KLT_CALL_LOG and nothing else: used to
-# prove a usage error is raised before the CLI invokes any `klt` at all.
+# A `klt` that appends its argv to `klt-calls.log` under $TMPDIR and nothing
+# else: used to prove a usage error is raised before the CLI invokes any
+# `klt` at all. `_cli` points TMPDIR at the case's own scratch directory, so
+# a call is recorded against the case that made it and no later one.
 RECORDING_KLT = """#!/usr/bin/env python3
 import os, sys
-open(os.environ["KLT_CALL_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
+log = os.path.join(os.environ["TMPDIR"], "klt-calls.log")
+open(log, "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(0)
 """
 
@@ -312,28 +316,14 @@ def test_cli_wrong_transcript_length_fails() -> None:
     """Fewer or more lines than the closed-form count fails the run."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
-        for mode, needle in (
-            ("none", "no transcript written (expected 1904 vectors)"),
-            ("short", "transcript has 1902 vectors, expected 1904"),
-            ("long", "transcript has 1906 vectors, expected 1904"),
-        ):
-            proc = _cli(["--exhaustive", "--widths", "4"], stub_bin,
-                        _scratch(Path(tmp), f"scratch-{mode}"),
-                        extra_env={"STUB_TRANSCRIPT": mode})
-            check(f"{mode} exhaustive transcript exits 1", proc.returncode == 1,
-                  f"rc={proc.returncode}")
-            check(f"{mode} exhaustive transcript names the gap",
-                  needle in proc.stdout, proc.stdout[-300:])
-            check(f"{mode} exhaustive transcript is not reported as a pass",
-                  "WIDTH=4: FAIL" in proc.stdout and "RESULT: FAIL" in proc.stdout,
-                  proc.stdout[-300:])
+        _check_incomplete_transcripts_fail(
+            ["--exhaustive", "--widths", "4"], EXPECTED_COUNTS[4], stub_bin, Path(tmp))
 
 
 def test_cli_usage_errors_run_nothing() -> None:
     """Flag conflicts and unsupported WIDTHs stop before any `klt` call."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp), RECORDING_KLT)
-        call_log = Path(tmp) / "klt-calls.log"
         for index, (label, args, needle) in enumerate((
             ("--mint-record", ["--mint-record", "--author", "a (issue #670)"], "--mint-record"),
             ("--cases", ["--cases", "10"], "--cases"),
@@ -345,8 +335,8 @@ def test_cli_usage_errors_run_nothing() -> None:
             ("WIDTH=3", ["--widths", "3"], "3"),
         )):
             scratch = _scratch(Path(tmp), f"scratch-{index}")
-            proc = _cli(["--exhaustive", *args], stub_bin, scratch,
-                        extra_env={"KLT_CALL_LOG": str(call_log)})
+            call_log = scratch / "klt-calls.log"
+            proc = _cli(["--exhaustive", *args], stub_bin, scratch)
             check(f"--exhaustive with {label} exits 2 (usage error)",
                   proc.returncode == 2, f"rc={proc.returncode} {proc.stdout[-200:]}")
             check(f"--exhaustive with {label} prints a usage message naming it",

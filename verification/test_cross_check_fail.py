@@ -39,6 +39,16 @@ a stubbed `klt` (+ stub `iverilog`, so nothing simulates) and asserts:
    transcript), and is otherwise the default summary; without it the
    summary carries no such key, so the gate, a mint and the archived
    candidate runner serialize the keys they always did.
+7. A transcript whose last row is cut off fails its WIDTH even under a
+   passing klt verdict, and keeps it (issue #1921). Reading the row raises
+   before the WIDTH has a summary; the `JSONDecodeError` still propagates
+   and the run exits 1, but the cleanup no longer takes the run for green:
+   that WIDTH's run dir and the transcript, partial row included, are kept
+   and listed, while a WIDTH that passed before it is still removed.
+   `--transcript-dir` keeps everything, as it always did.
+8. A WIDTH that passes beside one with no verdict is a red gate in either
+   order (issue #1921): success is every requested WIDTH passing, and the
+   no-verdict WIDTH has no summary to be counted among the ones that ran.
 
 `--mint-record` is intentionally not exercised here: it runs only on an
 all-pass gate (`overall_ok`), so the keep-failing-artifacts cleanup path can
@@ -51,6 +61,7 @@ Exit codes: 0 all pass, 1 otherwise.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -75,7 +86,11 @@ from _exec_stub import write_executable  # noqa: E402
 # and exits 3 instead (issue #753) -- after the transcript $STUB_TRANSCRIPT
 # asks for is written, as a klt that simulated and then lost its verdict
 # would (issue #1868). $STUB_MISMATCH_AT is a comma-separated list of the
-# case indices whose rows differ; empty for none.
+# case indices whose rows differ; empty for none. A $STUB_TRANSCRIPT of
+# `partial` writes every row and then cuts the last one off before its
+# closing brace and newline (issue #1921). $STUB_VERDICT and
+# $STUB_TRANSCRIPT both take a `:<WIDTH>` suffix that gives the value to
+# that WIDTH alone and a plain passing run's to the rest.
 STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
@@ -88,15 +103,18 @@ out_dir = argv[argv.index("-o") + 1]
 width = json.load(open(os.path.join(out_dir, "request.json")))["parameters"]["WIDTH"]
 cases = int(os.environ["CROSS_CHECK_CASES"])
 transcript = os.environ["CROSS_CHECK_TRANSCRIPT"]
-verdict_spec = os.environ["STUB_VERDICT"]  # "pass" | "fail" | "fail:<WIDTH>" | "list" | "null"
-if verdict_spec.startswith("fail:"):
-    verdict = "fail" if width == int(verdict_spec.split(":", 1)[1]) else "pass"
-else:
-    verdict = verdict_spec
+
+def scoped(spec, plain):
+    """`<value>:<WIDTH>` is <value> at that WIDTH and `plain` at any other."""
+    value, _, only = spec.partition(":")
+    return value if not only or width == int(only) else plain
+
+verdict = scoped(os.environ["STUB_VERDICT"], "pass")  # pass|fail|list|null
 wrong_at = {int(x) for x in os.environ["STUB_MISMATCH_AT"].split(",") if x}
 
-tmode = os.environ["STUB_TRANSCRIPT"]  # full|none|short|long
-rows = {"full": cases, "none": -1, "short": max(cases - 2, 0), "long": cases + 2}[tmode]
+tmode = scoped(os.environ["STUB_TRANSCRIPT"], "full")  # full|none|short|long|partial
+rows = {"full": cases, "none": -1, "short": max(cases - 2, 0), "long": cases + 2,
+        "partial": cases}[tmode]
 if tmode == "none":
     rows = 0
 f = open(transcript, "w") if tmode != "none" else None
@@ -105,9 +123,11 @@ if f is not None:
         got = f"mismatch-{i}" if (verdict == "fail" and i in wrong_at) else "ok"
         f.write(json.dumps({"width": width, "case": i, "got": got, "want": "ok"}) + "\n")
     f.close()
+if tmode == "partial":
+    os.truncate(transcript, os.path.getsize(transcript) - len("}\n"))
 
-if verdict_spec in ("list", "null"):
-    print("[]" if verdict_spec == "list" else "null")
+if verdict in ("list", "null"):
+    print("[]" if verdict == "list" else "null")
     sys.exit(3)
 
 base = {
@@ -193,15 +213,81 @@ def _cli(
     )
 
 
+def _check_incomplete_transcripts_fail(
+    args: list[str], expected: int, stub_bin: Path, tmp: Path
+) -> None:
+    """A WIDTH=4 run whose transcript is missing, short or overlong fails,
+    and reports the rows it observed (issue #418).
+
+    The randomized and the exhaustive suite both call this (issue #2013).
+    `args` is the caller's command line for WIDTH=4 alone. `expected` is the
+    vector count that command line requires: the caller states it, and it is
+    never read back from the driver. The stub writes no file, two rows fewer
+    or two rows more. Each of the three is its own run, in its own scratch
+    directory under `tmp`.
+
+    Every run must exit 1, name its gap and print both failure verdicts. The
+    WIDTH line sets the observed rows against `expected`; TOTAL counts the
+    observed rows alone. No line may report `expected` of `expected`.
+    """
+    for mode, observed, gap in (
+        ("none", 0, f"no transcript written (expected {expected} vectors)"),
+        ("short", expected - 2, f"transcript has {expected - 2} vectors, expected {expected}"),
+        ("long", expected + 2, f"transcript has {expected + 2} vectors, expected {expected}"),
+    ):
+        proc = _cli(args, stub_bin, _scratch(tmp, f"scratch-{mode}"),
+                    extra_env={"STUB_TRANSCRIPT": mode})
+        out = proc.stdout
+        check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check(f"{mode} transcript names the gap", f"INCOMPLETE: {gap})\n" in out, out[-600:])
+        check(f"{mode} transcript fails WIDTH=4 on {observed}/{expected}",
+              f"WIDTH=4: FAIL -- {observed}/{expected} match, 0 mismatches (" in out,
+              out[-600:])
+        check(f"{mode} transcript totals the {observed} vectors observed",
+              f"TOTAL: {observed}/{observed} match, 0 mismatches across WIDTH=[4]\n" in out,
+              out[-600:])
+        check(f"{mode} transcript reports RESULT: FAIL, never PASS",
+              "RESULT: FAIL\n" in out and "RESULT: PASS" not in out, out[-600:])
+        check(f"{mode} transcript is not reported as {expected}/{expected}",
+              f"{expected}/{expected} match" not in out, out[-600:])
+
+
 def _build_root(scratch: Path) -> Path | None:
     return min(scratch.glob("modexp-cross-check-*"), default=None)
+
+
+KEEP_HEADING = "\n(failing-run artifacts kept -- diagnose before deleting):\n"
+
+
+def _check_kept(label: str, out: str, root: Path, names: list[str]) -> None:
+    """`names`, in sorted order, are all that is left in `root` and all that
+    the run's closing keep note lists.
+
+    The directory and the report are each compared with `names`, never with
+    each other. The report is the heading, then one indented path per name
+    and nothing after it, with no path under `root` listed above the
+    heading. It is compared as text, not line by line, so a line break
+    inside `root` cannot hide a path.
+    """
+    kept = sorted(path.name for path in root.iterdir())
+    check(f"{label}: the build root holds exactly {', '.join(names)}",
+          kept == names, repr(kept))
+    before, heading, listing = out.partition(KEEP_HEADING)
+    check(f"{label}: the keep note lists exactly {', '.join(names)}, after its heading",
+          bool(heading)
+          and listing == "".join(f"  {root / name}\n" for name in names)
+          and f"  {root}" not in before, out)
 
 
 def test_failing_width_keeps_evidence_and_prints_detail() -> None:
     """WIDTH=4 passes, WIDTH=8 fails: exit 1, counts unchanged, detail
     printed, failing run's evidence kept, passing run's evidence deleted."""
     with tempfile.TemporaryDirectory() as tmp:
-        scratch = _scratch(Path(tmp), "scratch")
+        # The scratch dir is named after the failing run dir, so a listing
+        # check that matched `klt-width8` anywhere in a path would count the
+        # transcript's line too (issue #1964). Its name also breaks the line,
+        # so every listed path spans two (issue #1990).
+        scratch = _scratch(Path(tmp), "klt-width8\nscratch")
         stub_bin = _stub_bin(Path(tmp))
 
         proc = _cli(
@@ -239,22 +325,9 @@ def test_failing_width_keeps_evidence_and_prints_detail() -> None:
         root = _build_root(scratch)
         check("build root kept for diagnosis", root is not None)
         if root is not None:
-            check("kept note printed",
-                  "(failing-run artifacts kept -- diagnose before deleting):" in out,
-                  out[-400:])
             check("failing run dir kept", (root / "klt-width8").is_dir())
             check("failing transcript kept", (root / "width-8.jsonl").is_file())
-            check("passing run dir deleted", not (root / "klt-width4").exists())
-            check("passing transcript deleted", not (root / "width-4.jsonl").exists())
-            kept_lines = [
-                line.strip()
-                for line in out.splitlines()
-                if line.strip().startswith(str(root)) and "klt-width8" in line
-            ]
-            check("kept run dir path printed", kept_lines == [str(root / "klt-width8")],
-                  str(kept_lines))
-            check("kept transcript path printed",
-                  str(root / "width-8.jsonl") in out, out[-400:])
+            _check_kept("mixed run", out, root, ["klt-width8", "width-8.jsonl"])
 
 
 def test_all_pass_cleans_up_unchanged() -> None:
@@ -279,18 +352,8 @@ def test_incomplete_transcripts_fail() -> None:
     """Missing / short / overlong transcripts fail the RTL driver (issue #418)."""
     with tempfile.TemporaryDirectory() as tmp:
         stub_bin = _stub_bin(Path(tmp))
-        for mode, needle in (
-            ("none", "no transcript written"),
-            ("short", "transcript has 1 vectors, expected 3"),
-            ("long", "transcript has 5 vectors, expected 3"),
-        ):
-            scratch = _scratch(Path(tmp), f"scratch-{mode}")
-            proc = _cli(["--widths", "4", "--cases", "3"], stub_bin, scratch,
-                        extra_env={"STUB_TRANSCRIPT": mode})
-            check(f"{mode} transcript exits 1", proc.returncode == 1, f"rc={proc.returncode}")
-            check(f"{mode} transcript names the gap", needle in proc.stdout, proc.stdout[-300:])
-            check(f"{mode} transcript is not reported as 3/3",
-                  "3/3 match" not in proc.stdout, proc.stdout[-300:])
+        _check_incomplete_transcripts_fail(
+            ["--widths", "4", "--cases", "3"], 3, stub_bin, Path(tmp))
         # Reused dir: a prior run's transcript must not satisfy a run that writes none.
         reuse = Path(tmp) / "reuse"
         reuse.mkdir()
@@ -383,19 +446,109 @@ def test_non_object_stdout_is_a_handled_failure() -> None:
             if root is None:
                 continue
             transcript = root / "width-4.jsonl"
-            listed = [line.strip() for line in out.splitlines()
-                      if line.startswith(f"  {root}")]
             if transcript_mode == "none":
-                check(f"{mode} stdout, no transcript written: none appears",
-                      not transcript.exists())
-                check(f"{mode} stdout, no transcript written: the run dir is listed alone",
-                      listed == [str(root / "klt-width4")], repr(listed))
+                _check_kept(f"{mode} stdout, no transcript written", out, root,
+                            ["klt-width4"])
             else:
                 rows = transcript.read_text().splitlines() if transcript.is_file() else None
                 check(f"{mode} stdout, transcript written first: its one row is kept",
                       rows is not None and len(rows) == 1, repr(rows))
-                check(f"{mode} stdout, transcript written first: listed beside the run dir",
-                      listed == [str(root / "klt-width4"), str(transcript)], repr(listed))
+                _check_kept(f"{mode} stdout, transcript written first", out, root,
+                            ["klt-width4", "width-4.jsonl"])
+
+
+def test_partial_last_row_keeps_its_width() -> None:
+    """WIDTH=4 passes. WIDTH=8 gets a passing klt reply too, but the last
+    row of its transcript is cut off, so reading it raises before the WIDTH
+    has a summary (issue #1921). The error still propagates and the run
+    exits 1; what changes is the cleanup, which used to take a run that
+    never reached a failing branch for a green one and delete all of it."""
+    args = ["--widths", "4", "8", "--cases", "3"]
+    cut = {"STUB_TRANSCRIPT": "partial:8"}
+
+    # WIDTH=8's three rows as the stub writes them, short of the last one's
+    # closing brace and newline.
+    partial = "".join(
+        json.dumps({"width": 8, "case": i, "got": "ok", "want": "ok"}) + "\n"
+        for i in range(3)
+    )[: -len("}\n")]
+
+    def check_partial(label: str, transcript: Path) -> None:
+        text = transcript.read_text() if transcript.is_file() else None
+        check(f"{label}: the transcript is kept byte for byte, its last row still cut off",
+              text == partial, repr(text))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        stub_bin = _stub_bin(Path(tmp))
+
+        scratch = _scratch(Path(tmp), "scratch")
+        proc = _cli(args, stub_bin, scratch, extra_env=cut)
+        out = proc.stdout
+        check("partial row exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+        check("partial row: the JSONDecodeError propagates",
+              "json.decoder.JSONDecodeError" in proc.stderr, proc.stderr[-300:])
+        check("partial row: the WIDTH before it is reported as the pass it was",
+              "WIDTH=4: PASS -- 3/3 match, 0 mismatches" in out, out[-400:])
+        check("partial row: no verdict line for its own WIDTH and no RESULT",
+              "WIDTH=8:" not in out and "RESULT:" not in out, out[-400:])
+        root = _build_root(scratch)
+        check("partial row: build root kept for diagnosis", root is not None)
+        if root is not None:
+            check("partial row: its run dir is kept",
+                  (root / "klt-width8" / "request.json").is_file())
+            check_partial("partial row", root / "width-8.jsonl")
+            _check_kept("partial row", out, root, ["klt-width8", "width-8.jsonl"])
+
+        # An explicit --transcript-dir keeps every WIDTH's files, pass or
+        # not, and builds nothing in a temp dir -- unchanged.
+        kept = Path(tmp) / "kept"
+        scratch = _scratch(Path(tmp), "scratch-kept")
+        proc = _cli([*args, "--transcript-dir", str(kept)], stub_bin, scratch,
+                    extra_env=cut)
+        out = proc.stdout
+        check("partial row, --transcript-dir: exits 1 on the same error",
+              proc.returncode == 1 and "json.decoder.JSONDecodeError" in proc.stderr,
+              f"rc={proc.returncode} {proc.stderr[-300:]}")
+        check("partial row, --transcript-dir: both WIDTHs' run dirs and transcripts are kept",
+              all((kept / name).exists() for name in
+                  ("klt-width4", "width-4.jsonl", "klt-width8", "width-8.jsonl")),
+              repr(sorted(p.name for p in kept.iterdir()) if kept.is_dir() else None))
+        check_partial("partial row, --transcript-dir", kept / "width-8.jsonl")
+        check("partial row, --transcript-dir: the directory is named, not a keep list",
+              f"(build artifacts kept at {kept.resolve()})" in out
+              and "(failing-run artifacts kept" not in out, out[-400:])
+        check("partial row, --transcript-dir: no temp build root is made",
+              _build_root(scratch) is None)
+
+
+def test_pass_beside_no_verdict_is_red_in_either_order() -> None:
+    """One WIDTH passes and the other gets no verdict (klt answers `null`
+    after writing its transcript). The no-verdict WIDTH has no summary, so a
+    gate that compared the passes against the WIDTHs with one would read
+    green (issue #1921): the run must report `RESULT: FAIL` and exit 1
+    whichever WIDTH runs first, and keep the no-verdict WIDTH's evidence."""
+    with tempfile.TemporaryDirectory() as tmp:
+        stub_bin = _stub_bin(Path(tmp))
+        for order in (["4", "8"], ["8", "4"]):
+            label = f"pass beside no verdict, --widths {' '.join(order)}"
+            scratch = _scratch(Path(tmp), f"scratch-{'-'.join(order)}")
+            proc = _cli(["--widths", *order, "--cases", "3"], stub_bin, scratch,
+                        extra_env={"STUB_VERDICT": "null:8"})
+            out = proc.stdout
+            check(f"{label}: exits 1", proc.returncode == 1, f"rc={proc.returncode}")
+            check(f"{label}: the passing WIDTH is reported",
+                  "WIDTH=4: PASS -- 3/3 match, 0 mismatches" in out, out[-500:])
+            check(f"{label}: the no-verdict WIDTH fails by name",
+                  "WIDTH=8: FAIL -- `klt functional-verification` (WIDTH=8) exited 3 "
+                  "without a response envelope on stdout" in out, out[-500:])
+            check(f"{label}: RESULT is FAIL, never PASS",
+                  "RESULT: FAIL" in out and "RESULT: PASS" not in out, out[-200:])
+            check(f"{label}: no traceback", "Traceback" not in proc.stderr,
+                  proc.stderr[-300:])
+            root = _build_root(scratch)
+            check(f"{label}: build root kept for diagnosis", root is not None)
+            if root is not None:
+                _check_kept(label, out, root, ["klt-width8", "width-8.jsonl"])
 
 
 def test_failing_tests_block_is_bounded() -> None:
@@ -461,6 +614,8 @@ def main() -> int:
     test_incomplete_transcripts_fail()
     test_zero_cases_is_not_a_pass()
     test_non_object_stdout_is_a_handled_failure()
+    test_partial_last_row_keeps_its_width()
+    test_pass_beside_no_verdict_is_red_in_either_order()
     test_failing_tests_block_is_bounded()
     test_first_mismatch_is_opt_in()
     return 1 if failures else 0

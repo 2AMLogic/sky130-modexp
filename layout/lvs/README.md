@@ -11,7 +11,7 @@ item 4 is `met`.**
 
 `modexp_layout_abstracted.spice`, `modexp_layout_extract_report.json`,
 `modexp_lvs_report.json` and `modexp_lvs_report_netgen.json` are regenerated from
-the #232 GDS with the repo-pinned klt (`0.7.1.dev1127+gd1dc0fc090d4`). The
+the #232 GDS with klt `0.7.1.dev1127+gd1dc0fc090d4`, the pin then. The
 reference is the as-built netlist `layout/modexp.v` itself (gate-level-verilog
 form; it holds no `assign`, so no concatenation-expansion step is needed).
 

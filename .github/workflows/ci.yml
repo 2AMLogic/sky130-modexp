@@ -1,14 +1,10 @@
 # CI for sky130-modexp.
 #
-# **Tool-light** legs only, by design. The job inventory is
-# `verification/README.md` -> "What CI runs vs. what stays local", not copied
-# here. The PDK-heavy legs (`klt synthesize`, `klt place-and-route`, `klt drc`)
-# are NOT run here -- they need a fetched sky130A PDK and, for P&R, `openroad`
-# -- and are run locally against the pinned environment from
-# `scripts/setup-env.sh` and committed as append-only records under
-# `verification/records/`. The split is also stated in `docs/environment.md`.
-# Do not silently drop a leg: if you move a heavy leg into CI, update both
-# documents in the same change.
+# These runners have no sky130A PDK and no `openroad`, by design. What each
+# job runs, and which legs are run by hand instead, is listed in one place:
+# `verification/README.md` -> "What CI runs vs. what stays local". Do not
+# silently drop a leg: when one is added, removed or moved, update that
+# section in the same change.
 
 name: CI
 
@@ -99,10 +95,10 @@ jobs:
   cross-check:
     name: multi-WIDTH cross-check (cocotb + Icarus)
     runs-on: ubuntu-latest
-    # Normal runs complete in well under 2 minutes (see recent workflow
-    # history); 30 minutes gives generous headroom while still failing fast
-    # if a step hangs (e.g. an apt-get fetch), instead of consuming the
-    # GitHub Actions default of 360 minutes (#73).
+    # Normal runs take 3 to 6 minutes (see recent workflow history); 30
+    # minutes gives generous headroom while still failing fast if a step
+    # hangs (e.g. an apt-get fetch), instead of consuming the GitHub Actions
+    # default of 360 minutes (#73).
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -195,10 +191,10 @@ jobs:
   signoff:
     name: T1 tier report (klt signoff manifest check)
     runs-on: ubuntu-latest
-    # The graded gap-to-T1 verdict of record (issue #130); no PDK. Which
-    # steps here only re-read committed envelopes and which run item 9's live
-    # cold start (hence the `iverilog` + `cocotb` install) is stated in
-    # `verification/README.md` -> "What CI runs vs. what stays local".
+    # The graded gap-to-T1 verdict of record (issue #130); no PDK. Each step
+    # compares a fresh result with its committed file. Only item 9's runs a
+    # simulation: its cold start is a 5-case cross-check at WIDTH=4 (hence
+    # the `iverilog` + `cocotb` install). See `verification/signoff/README.md`.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

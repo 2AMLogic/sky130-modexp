@@ -83,17 +83,9 @@ need a concrete schema to be checkable rather than aspirational:
 - `_exec_stub.py` — the executable-stub writer the offline self-tests share
   (issue #885): one place that writes a stub `klt` / `iverilog` and sets
   its owner execute bit. Its module docstring describes it.
-- `_check.py` — the `check()` helper and `failures` list the offline
-  self-tests share (issue #895): one place that prints each `PASS` / `FAIL`
-  line and records a failing check's label, where each suite once carried
-  its own copy. `summarize_checks()` prints the stock final summary and
-  returns the exit status for the suites whose footer is exactly that one
-  (issue #1429); the others keep their own.
-  `test_stage_par_corners_fleet.py` wraps `check()` to count the checks it
-  runs; `test_interface_check.py` keeps a private copy, and the module
-  docstring says why. It also holds
-  `capture_main()`, the in-process CLI capture that `test_run_equiv.py`
-  and `test_gate_level_klt_resolution.py` share (issues #910, #1190).
+- `_check.py` — what the offline self-tests share: the `check()` line and
+  `failures` list, the stock footer, in-process CLI capture and a few
+  fixture helpers. Each function's docstring states its contract.
 - `mutation_check.py` / `test_mutation_check.py` — the seeded-mutant check
   of `rtl/modexp.v` and its self-test: a hand-written table of single-edit
   faults, each run on a temporary copy through the cross-check driver on the
@@ -112,13 +104,9 @@ need a concrete schema to be checkable rather than aspirational:
   (`flow/stage-par-corners-fleet.py`), driving the real CLI against a stub
   `klt`. Its module docstring lists the cases.
 - `test_extract_openrcx.py` — the OpenRCX extractor's self-test
-  (`flow/extract-openrcx.sh` and `scripts/openroad-docker.sh`'s
-  `--print-image-reference`, issue #837): the real extractor and wrapper in a
-  scratch checkout against a stub `docker` that logs its argv, over the five
-  override environments, checking that the summary's image and digest are the
-  reference every `docker run` named; plus the whole `docker run` argv, the
-  `openroad` symlink route, a query that is forwarded and a malformed
-  reference refused. Its module docstring lists the cases.
+  (`flow/extract-openrcx.sh` and the wrapper it calls,
+  `scripts/openroad-docker.sh`), driving both against a stub `docker`. Its
+  module docstring lists the cases.
 - `synth_order_sensitivity.py` — measures how far a declaration-order
   shuffle of one RTL file moves `klt synthesize`'s cell count: the noise
   floor of a cell-count comparison. Its module docstring gives the method;
@@ -208,53 +196,27 @@ See `docs/baseline.md` for the full reproduction recipe, including the
 synthesis cell-count measurement, and `docs/environment.md` for the pinned
 tool/PDK versions.
 
-## Why a separate cross-check driver (and the klt gap that is now closed)
+## Why a separate cross-check driver
 
-`modexp.v`'s bit-exactness at `WIDTH` = 4, 6, 8, 16 (the claim in
-`docs/baseline.md` and the revisit trigger in `spec/modexp.md`) needs the
-design elaborated at four different parameterizations.
-`request-modexp.json` pins no `parameters` object, so it only ever exercises
-the default `WIDTH=16`; the remaining widths come from
-`verification/cross_check.py`, which synthesizes **one `klt
-functional-verification` request per `WIDTH`** — each carrying
-`"parameters": {"WIDTH": <n>}`, which the pinned klt validates and forwards
-to both `Runner.build(parameters=...)` and `Runner.test(parameters=...)` —
-and runs `cross_check_tb.py` (a purpose-built cocotb test module, distinct
-from `test_modexp.py`) against each one. Every simulator run in this repo
-therefore goes through `klt`, per `CLAUDE.md`'s "drive engines through klt"
-rule.
+`request-modexp.json` sets no `parameters`, so it only runs the default
+`WIDTH=16`. `cross_check.py` instead sends `klt functional-verification` one
+request per `WIDTH`, each with `"parameters": {"WIDTH": <n>}`, and runs
+`cross_check_tb.py` on it. It also does what a request has no field for:
 
-That was not always so, and the history is the point of the friction
-protocol rather than a footnote. Until the pin in `docs/environment.md`
-reached `klayout-tools==0.8.0`, the `klt.functional_verification.request/1`
-schema had **no** field to override a Verilog `parameter`, so this driver
-elaborated each `WIDTH` itself through cocotb's own `Runner` API
-(`cocotb_tools.runner`), driving Icarus directly. That bypass was recorded
-here as a stopgap with an explicit exit condition — retire it once `klt`
-gains a parameter override — and the gap was filed, generic and
-design-detail-free, at
-[`2AMLogic/klayout-tools#610`](https://github.com/2AMLogic/klayout-tools/issues/610),
-which is now closed as completed. The exit condition is met and the bypass
-is gone: `cross_check.py` no longer imports `cocotb_tools.runner` at all.
+- passes the seed, the case count and the transcript path to the testbench, as
+  `CROSS_CHECK_*` environment variables;
+- fails a `WIDTH` whose transcript is incomplete, holds a wrong result, or
+  reports a different elaborated width;
+- keeps the run directory and transcript of a `WIDTH` that failed;
+- mints records (`--mint-record`).
 
-What the script still owns is everything the request contract has no field
-for, which is why "retire the driver entirely" was never the exit condition:
+The docstrings in `cross_check.py` and `_repo_utils.py` have the details,
+including why cocotb's own random seed is pinned too.
 
-| Concern | Where it lives |
-|---|---|
-| `WIDTH` override | `request.parameters` (klt) |
-| cocotb's own seeding | `request.options.random_seed` (klt) |
-| per-`WIDTH` seed derivation from `--seed` | `cross_check.py` |
-| case count, transcript path | `CROSS_CHECK_CASES` / `CROSS_CHECK_TRANSCRIPT` env vars the klt subprocess inherits |
-| `got`-vs-`want` comparison, `--mint-record`, artifact manifests | `cross_check.py` |
-| confirming the `WIDTH` override reached the simulator: every transcript row carries the elaborated width (`len(dut.result)`), and a `WIDTH` whose rows report anything else fails and mints nothing | `cross_check.py` |
-| failing-run diagnosability: bounded failing-testcase detail, klt stderr tail, and keeping the failed WIDTH's run dir + transcript instead of deleting them with the build root | `cross_check.py` |
-
-`options.random_seed` and the testbench's own `CROSS_CHECK_SEED` are
-separate knobs: the recorded vectors are drawn from
-`random.Random(CROSS_CHECK_SEED)` inside the testbench, never from cocotb's
-global `random` state. `cross_check.py` pins both to the same per-`WIDTH`
-value so nothing in a run draws from OS entropy.
+The first two `width-cross-check` records did not go through `klt`. It could
+not override a Verilog parameter when the driver was written
+([klayout-tools#610](https://github.com/2AMLogic/klayout-tools/issues/610),
+since fixed), so the driver called cocotb's `Runner` directly.
 
 ## Interface-contract regression
 
@@ -510,8 +472,7 @@ requests name).
   the engine
   ([klayout-tools#10177](https://github.com/2AMLogic/klayout-tools/issues/10177)).
   Leg 2 below covers that step, through an FSM encoding map and with its own
-  limits. Before leg 2, the RTL-to-netlist step rested on the simulation
-  legs above alone.
+  limits.
 - **That the two netlists start out in agreement.** `equiv_induct` proves,
   in Yosys's own words, "that the two circuits will not diverge after they
   produce equal outputs (observable points via $equiv) for at least <N>
@@ -534,34 +495,12 @@ shows the engine examined it. On the committed netlists both mutants end
 That shows the check does not pass a one-cell mutant. It is not a refutation
 of the mutant, and the records do not call it one.
 
-**Leaving the checkout untouched.** By default the runner writes inside
-`verification/equiv/` (gitignored). `--work-dir DIR` runs every request from a
-copy under `DIR`, which then also receives the staged liberty, the negative
-control's mutant and klt's scratch; `--out` moves the envelopes and
-`run-summary.json`. With both outside the checkout, a run writes nothing in it
-(Python's `__pycache__` aside). The pinned WASI Yosys must be able to read
-`DIR`, so it cannot be under the host temp directory
-([`docs/environment.md`](../docs/environment.md), "one sharp edge"):
-
-```bash
-python3 verification/equiv/run_equiv.py --negative-control --require-pins \
-    --work-dir "$HOME/equiv-run/work" --out "$HOME/equiv-run/out"
-```
-
-**Why a wrapper and not a bare `klt equiv`.** The wrapper was written
-against klt 0.8.0, whose `klt equiv` request names its liberty by path only,
-with no PDK block
-([klayout-tools#10194](https://github.com/2AMLogic/klayout-tools/issues/10194)).
-So that the committed requests carry no host path, each names its liberty as
-a bare `pdk-<name>.lib`, and `run_equiv.py` copies that file from the
-resolved PDK to beside the request (gitignored). It is a copy because the
-pinned WASI Yosys cannot open a link with an absolute target
-([klayout-tools#10195](https://github.com/2AMLogic/klayout-tools/issues/10195)).
-klt 0.8.0's envelope hashes the two netlists and not the liberty. 0.10.15
-also hashes the liberty (`provenance.input.aux_content_hash`), and
-`klt equiv --check` exits 3 after a liberty edit. The runner's `run-summary.json` records the sha256 of the liberty bytes
-Yosys read, next to both netlist hashes, the proof tally and whether klt,
-Yosys and the PDK are the pinned builds.
+**The runner.** `run_equiv.py` adds to a bare `klt equiv` the staged liberty,
+the generated FSM map, the verdict and toolchain checks, the negative controls
+and the hashes a record needs. Its module docstring describes each, and the
+options. `--work-dir DIR` with `--out` keeps a run's files out of the checkout;
+`DIR` cannot be under the host temp directory, which the pinned WASI Yosys
+cannot read ([`docs/environment.md`](../docs/environment.md), "one sharp edge").
 
 ### Leg 2: RTL to netlists across the FSM re-encoding, through `klt equiv`
 
@@ -577,28 +516,13 @@ requests do:
 | `request-rtl-vs-as-built.json` | `rtl/modexp.v` | `layout/modexp.v` |
 
 Both name the map as `synth-modexp_fsm.enc`, which the runner writes beside
-them on every run (gitignored, like the staged liberty). Both read
-`tie_cells.v` beside the gate netlist and name the liberty as
-`gate.liberty_fallback`. They sit beside leg 1's requests, so the same
-command runs all four:
+them on every run (gitignored, like the staged liberty). They sit beside leg
+1's requests, so the command above runs all four.
 
-```bash
-python3 verification/equiv/run_equiv.py --negative-control --require-pins
-```
-
-**What klt does with a map.** `equiv_make -encfile` decodes the netlist's
-one-hot `state` to the RTL's code and pairs the other registers by name.
-`equiv_simple -undef` and `equiv_induct -undef -seq 4` then prove every
-`$equiv` cell. A run with a map also gets a reset base case, reported as
-`reset_check` in the envelope. klt pairs the same designs with
-`equiv_make -make_assert -encfile` and proves the re-encoding faithful.
-Then, after `clk2fflogic`, with `rst_n` held low, every register undefined
-and every input a defined value, it proves every assert over 5 steps
-(`sat -seq 5 ... -prove-asserts`), one more than the induction depth. Two
-more queries show that a start exists with the mapped registers defined,
-and none with a bit of them undefined. klt reports `equivalent` for a
-mapped run only when that check is `proven`. `klt equiv`'s own
-documentation, "FSM encoding map", has the recipe in full.
+**What klt does with a map.** It decodes the netlist's one-hot `state` to the
+RTL's code, pairs the other registers by name, proves every `$equiv` cell, and
+then proves a reset base case, reported as `reset_check`. klt's own `equiv`
+documentation, "FSM encoding map", has the recipe.
 
 **What a passing run proves, per pair, at WIDTH = 16.**
 
@@ -615,92 +539,27 @@ documentation, "FSM encoding map", has the recipe in full.
 Together these are an induction over time from reset: for every input
 sequence the mapped registers, `done` and `result` among them, stay equal.
 
-**What the runner requires beyond klt's verdict.** Each request has a
-`checks-<name>.json` beside it, which the runner reads:
+**What the runner requires beyond klt's verdict.** The reset check must be
+`proven` with one assert per paired signal that is not an input port, and each
+negative control in the request's `checks-<name>.json` must end as that file
+expects. The runner generates the map from `flow/synthesize-modexp.json` on
+every run, so an RTL edit cannot leave a stale one behind. Its docstring has the
+rules.
 
-- **The map is generated on every run.** `fsm_encoding_from` names the
-  synthesis request the map comes from, `flow/synthesize-modexp.json`, which
-  must synthesize the request's gold side. The runner runs `klt synthesize`
-  on a scratch copy of it, reading the same RTL file and the same liberty
-  the proof reads (not a PDK looked up by `$PDK`), and copies the `modexp_fsm.enc` klt writes to beside the request. No map is
-  committed, so an RTL edit that moves an FSM state cannot leave a stale one
-  behind, and a map already beside the request is replaced, not read. The
-  runner refuses a request whose map is not a bare `synth-<name>.enc`, or
-  that has no `fsm_encoding_from`. The summary carries the map's sha256, and
-  a copy is kept beside the envelope.
-- **One Yosys does all of it.** `klt equiv` takes `$KLT_YOSYS_BINARY` over
-  the `yosys` on `$PATH`; `klt synthesize` only looks on `$PATH`. The runner
-  binds both to the one `klt equiv` would take, which is the one
-  `--require-pins` checks, and fails the run if klt reports different Yosys
-  versions for the map and the proof.
-- **The reset check covers every pair.** The run fails unless
-  `reset_check.status` is `proven` and klt's reset log imports one distinct
-  assert per paired signal that is not an input port: 13 for the `synth`
-  pair and 12 for `as-built`. The pairs are the stage-1 log's, and the
-  input ports are read from klt's reset design. The reset log and its
-  script are kept beside the envelope.
-- **Each control ends as expected.** See "The negative controls" below.
-- **A readable temp directory.** klt elaborates `--check` of a mapped run
-  in the temp directory, which the WASI Yosys cannot read on the host;
-  klt 0.10.15 then reports an unchanged envelope as `drifted`. The runner
-  gives every `klt` call a temp directory under its own scratch.
+**The negative controls.** Each is one edit of the RTL, the map or the as-built
+netlist, and all but one must leave cells unproven. The exception,
+`rtl-done-reset-x`, resets the RTL's `done` to `1'bx`: every cell is still
+proven, because an undefined gold value constrains nothing, and only the reset
+check refuses it. That shows the reset check can fail. The live record lists
+each edit with its outcome.
 
-**The tie-cell model.** Both netlists tie four nets low with `conb_1`
-cells, and two of those drive only `mm_m1[17:16]`, a wire nothing else in
-the netlist reads. klt runs `opt_clean` before `flatten`, which removes a
-liberty-modelled cell whose output is unread and leaves those bits undriven
+**The tie-cell model.** Both requests read `tie_cells.v` beside the gate netlist
+and name the liberty as `gate.liberty_fallback`, so that the model is the
+definition used. Its header says why it is needed
 ([klayout-tools#12421](https://github.com/2AMLogic/klayout-tools/issues/12421)).
-With the liberty as `gate.liberty` and no model, the `synth` pair ends
-`inconclusive`: 143 cells, all proven, and the reset check fails with
-`fsm_reset_mismatch`. `tie_cells.v` is a `(* keep *)` model of that one
-cell, which `opt_clean` keeps. The liberty is named as `liberty_fallback`,
-which klt reads after the sources, so it supplies every other cell and the
-model is the definition used. The model is not trusted silently: with its
-`LO` value changed to 1, the `synth` pair proves 2 of 20 cells.
-
-**The negative controls.** `--negative-control` runs each control named in
-the request's checks file on a scratch copy; the committed inputs are only
-read. A control names one input (`gold`, `gate` or `fsm_encoding`), a text
-that must occur exactly once in it, its replacement, and the outcome
-expected. The default, `unproven`, is leg 1's rule: the verdict is not
-`equivalent`, is not a timeout, and an `inconclusive` one has at least one
-cell unproven. `reset_check_failed` requires every `$equiv` cell proven,
-`reset_check.status` `failed` and the diagnostic `fsm_reset_mismatch`; any
-other outcome fails the run, including one where the reset check did not
-run.
-
-| control | against | edit | on the committed inputs |
-|---|---|---|---|
-| `rtl-ge-to-gt` | `synth` | the RTL's `mm_sum >= mm_m2` becomes `>` | `inconclusive`, 16 of 129 cells unproven |
-| `rtl-exp-bit-inverted` | `synth` | the RTL's exponent-bit test is inverted | `inconclusive`, 18 of 112 unproven |
-| `map-swapped` | `synth` | the first two codes of the map exchange encodings | `inconclusive`, 18 of 41 unproven |
-| `gate-two-hot` | `as-built` | `_0596_` becomes an `or2_1`, which can set a second FSM bit | `inconclusive`, 3 of 127 unproven |
-| `gate-reset-zero-hot` | `as-built` | state flop `_1293_` resets to 0, not 1 | `inconclusive`, 3 of 127 unproven |
-| `gate-reset-two-hot` | `as-built` | state flop `_1294_` resets to 1, not 0 | `inconclusive`, 3 of 127 unproven |
-| `rtl-done-reset-x` | both | the RTL resets `done` to `1'bx`, not `1'b0` | every cell proven (145 and 127); the reset check fails with `fsm_reset_mismatch` |
-
-The cell totals of the first three differ from the pair's 145 because klt
-stops pairing wires it cannot prove and re-runs (cut-point refinement).
-
-`rtl-done-reset-x` shows the reset check can fail. An undefined gold value
-constrains nothing, so the induction accepts the mutant, and only the
-reset check refuses it.
-
-**What the move onto klt lost.** Records up to `20261230-161947-78b4d5a`
-came from a runner that called the pinned Yosys directly. Two things it
-showed are not shown here:
-
-- `gate-reset-zero-hot`, `gate-reset-two-hot` and `map-swapped` each used
-  to fail their own reset check. klt runs the reset check only when every
-  `$equiv` cell is proven, and the induction already refuses these three.
-  They are still detected, with cells unproven. This opens no gap in what
-  is refused: both checks compare the same pairs, and the asynchronous
-  reset is part of every induction step, so a wrong but defined reset value
-  leaves cells unproven. An undefined one passes the induction and is
-  caught by the reset check, as `rtl-done-reset-x` shows.
-- `gate-two-hot` was also proven without `-undef`, a false pass that
-  showed why undef modelling matters. klt always uses `-undef` for a mapped
-  proof, so that run cannot be repeated through it.
+Without it the `synth` pair ends `inconclusive` with `fsm_reset_mismatch`. With
+its `LO` value changed to 1, that pair proves 2 of 20 cells, so a wrong model
+does not pass.
 
 **What this leg does not prove.**
 
@@ -714,17 +573,6 @@ showed are not shown here:
 - **A different encoding.** The map is `fsm_recode`'s export for this RTL on
   this Yosys build; an RTL edit that moves an FSM state changes the map the
   next run generates, and needs a fresh record.
-
-**The stopgap this replaced.** `CLAUDE.md` directs engines through `klt`.
-klt 0.8.0, the pin when this leg was first built, had no field for the FSM
-encoding map
-([klayout-tools#10176](https://github.com/2AMLogic/klayout-tools/issues/10176)),
-so the leg called the pinned Yosys directly. Champion approved that for
-issue #697 as a bounded stopgap with a retirement condition: once a pinned
-klt supported FSM maps and sound equivalence, with an illegal-state
-negative control, rerun the leg through `klt` with a committed request,
-record the replacement evidence, and retire the runner. klt 0.10.15 meets
-it, and issue #1844 carried it out. The earlier records stay as history.
 
 ### Trying the method on other netlists or another library
 
@@ -1067,81 +915,31 @@ twin `20260817-002415-4dd3bfa.md` for the worked example of the old form.
 
 ## What CI runs vs. what stays local (explicit split)
 
-CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**, on the
-same `klayout-tools==0.10.15` / `cocotb==2.1.0` pins as the local environment
-(`docs/environment.md` → "Pinned versions"; one klt release for every leg
-since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
+CI (`.github/workflows/ci.yml`) installs neither the sky130A PDK nor
+`openroad`. It uses the pinned klt and cocotb (`docs/environment.md`, "Pinned
+versions") and the runner's own `iverilog`. The comments in the workflow say
+what each step checks and why.
 
-- **`records`** — `npm run lint:checks` (`package.json`): first the Loom
-  suite-runner's hermetic self-test (`scripts/tests/test-run-loom-suites.sh`,
-  #338) — the runner that decides whether `guard-hooks` ran anything; then
-  the pin-sync and artifact-manifest checkers, the design-env suite, and every self-test
-  under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
-  runs every tracked `test_*.py` under `verification/` carrying a module-level
-  `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
-  on one with neither, so a new self-test is gated without an edit to
-  `package.json`; then the record linter once, as `npm run lint:records
-  -- --require-append-only --base-ref <base>`, where `<base>` is the merge
-  queue group's own `base_sha` for `merge_group` runs (an empty or
-  unresolvable one fails) and `origin/main` for every other event — one
-  full record scan carries the strict append-only check against the
-  event's base, not two; plus `compileall` / `bash -n` over the
-  verification, `flow/` and `scripts/` scripts.
-- **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
-  `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
-  PDK, its transcripts kept with `--transcript-dir`; then a second
-  500-case run at `WIDTH` = 4 and 6, asserting that its vector transcripts
-  and the first run's are byte-identical at both — the pinned seed is
-  verified, not just asserted. Then the exhaustive in-domain sweep at
-  `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
-  transcripts compared byte for byte; then the interface-contract regression
-  (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
-  16) and its mutant check (`npm run test:interface:mutants`), both through
-  `klt functional-verification` on the same install; then the seeded-mutant check
-  (`npm run test:mutation`, "Seeded-mutant check" above): 10 of its 11
-  mutants must be killed and the 11th documented equivalent, so an edit the
-  gate cannot see fails the build. It measured 83 to 88 s with every leg run
-  for every mutant (locally, on the pinned klt/cocotb and Icarus 13.0; 122 s
-  on a loaded shared host),
-  about the two-minute budget the proposal set for making it a CI step; a
-  survivor fails the step with its copy and transcripts kept.
-- **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
-  `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
-  committed block manifest and byte-compares it against the committed
-  `tier-report.json`; `klt signoff --attest 1/9/10 --check` re-runs those
-  inventories' mechanical checks against their committed envelopes (item
-  9's includes a live 5-case cold start of the cross-check — hence the
-  `iverilog` + `cocotb` install); and
-  `gen_characterization_envelope.py --check` checks the item 8 envelope and
-  manifest pin (#266). No PDK.
-- **`guard-hooks`** — the vendored Loom guard-hook regression suites
-  (`.loom/hooks/tests/*.sh`) through the repo-owned runner
-  `scripts/run-loom-suites.sh` and its two skip manifests, so a `chore: resync
-  installed Loom surfaces` commit that silently reverts a merged fix fails the
-  build (#107, #185).
+| Job | What it runs |
+|---|---|
+| `records` | a syntax check of the Python and shell scripts, `npm run lint:checks` (the checkers and every self-test), and the record linter with its append-only check |
+| `cross-check` | `npm run test`, a second run at `WIDTH` = 4 and 6 compared byte for byte, the interface regression and its mutants, the exhaustive sweep, and the seeded-mutant check |
+| `signoff` | the T1 tier report and the evidence for items 1, 8, 9 and 10, each checked against the committed file (`verification/signoff/README.md`) |
+| `guard-hooks` | the vendored Loom guard-hook suites |
 
-The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
-after the lint, test and interface-contract legs, as CI's `cross-check` job
-does. Its
-self-test runs in `records` with the others.
+CI does not run these:
 
-CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
-`klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
-`verification/gate-level/` (those need the PDK's own Verilog cell models),
-or the formal-equivalence legs under `verification/equiv/` (they need the
-PDK's liberty and the pinned Yosys) —
-those legs need a fetched `sky130A` PDK (and, for place-and-route,
-`openroad`), which are pinned and installed locally per
-`scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
-CI. Those legs are **run locally and recorded**: a contributor with the
-pinned environment runs the `klt` entry point (`klt sta` directly;
-`flow/run-par.sh`, `verification/gate-level/run-gate-level-sim.sh` and
-`verification/equiv/run_equiv.py` wrap the multi-step ones),
-verifies the result, and mints a record with `--mint-record` (or by hand,
-following the format above), exactly as the records under
-`verification/records/` were produced. This split is a stated, deliberate
-design choice, not an omission — see the issue that introduced this
-document (#5) for the cost rationale.
+- `klt synthesize`, `klt place-and-route`, `klt sta`, `klt lvs`, the gate-level
+  simulation and the formal-equivalence proofs. They need the PDK, and
+  place-and-route and STA also need `openroad`. Installing those on every PR is
+  a cost this repo chose not to pay (#5).
+- `klt drc` on klt's built-in `sky130` deck, and `klt erc`. They need neither,
+  but are also run by hand.
+
+Run them in the environment `scripts/setup-env.sh` sets up, except the 18-corner
+rebuild, which runs on the batch fleet (`flow/README.md`). To record a result,
+follow "Hand-run legs" under
+[Artifact store](#artifact-store-manifest-forward-evidence).
 
 ## Enforcement
 
@@ -1152,6 +950,10 @@ local use) and once in the `records` job in `.github/workflows/ci.yml`,
 under `--require-append-only` against the event base. It needs nothing but
 Python 3 and `git`, reads tracked files only, and fails on:
 
+- a tracked record that cannot be read from the working tree (deleted
+  there, a directory at its path, not valid UTF-8): it is reported under
+  its own path, supersedes nothing, and the remaining records and the
+  append-only check still run;
 - a record missing a required field (metadata key or prose bullet), or with
   a placeholder/empty value;
 - a filename or metadata `record_id` that is not a well-formed
@@ -1182,41 +984,14 @@ since a checker that silently stops catching a violation is worse than none:
   the freshness re-check), driving the real linter as a subprocess against
   a throwaway fixture repo. Adding a new rule to this document means
   adding its negative case there.
-- `verification/check_pins.py` (self-test `test_check_pins.py`) — validates the
-  shared release declarations `KLT_VERSION` in `scripts/klt-pin.sh` (an exact
-  PyPI release) and `COCOTB_VERSION` in `scripts/cocotb-pin.sh` (both
-  side-effect-free, neither duplicated in `scripts/setup-env.sh`) and fails if
-  either, or any pin constant in `scripts/setup-env.sh`'s pinned-versions
-  block (`CIEL_VERSION`, `CIEL_SKY130_VERSION`,
-  `YOWASP_YOSYS_VERSION`, `YOWASP_YOSYS_WASM_SHA256`), is missing from
-  `docs/environment.md`'s "Pinned versions" table, or if that table names a
-  revision, digest or pinned-package version the pin files do not pin. In
-  `.github/workflows/ci.yml` it also rejects a `klayout-tools @ git+` install
-  and a `cocotb==<version>` install that hard-codes a version: CI takes both
-  releases from the pin files (`KLT_VERSION` since #551, `COCOTB_VERSION`
-  since #558, which retires #365's three-way version comparison), each
-  through its one shared installer (`scripts/install-klt.sh` since #596,
-  `scripts/install-cocotb.sh` since #582), and
-  `scripts/test-design-env.sh` proves the consumers honour them: it bumps
-  each pin file in a sandbox and watches `scripts/setup-env.sh` and that
-  pin's installer (run directly against stubbed `pip` and `klt`) move, holds
-  every shell consumer of a pin -- both installers, `scripts/setup-env.sh`
-  and `verification/signoff/run-signoff.sh`, which read it through the one
-  sourced helper `scripts/pin-env.sh` -- to stopping with its `FATAL` line
-  before any tool runs when that pin file is missing, declares no version,
-  or declares an empty one, and holds each CI job (`cross-check`,
-  `signoff`) to invoking each installer exactly once. It also executes the
-  retry command `scripts/setup-env.sh` prints when its package install
-  fails, from a checkout path containing a space and a backslash -- once
-  more with the script's `echo` expanding backslash escapes (`xpg_echo`) --
-  and holds it to the same venv `pip` and the same exact requirements, each
-  an argument of its own, as the failed install, minus `--quiet` (issue
-  #692).
-  `docs/environment.md`'s table is part of the pin's mechanism: a reader
-  who trusts it while the script provisions something else is running an
-  unidentified tool (issue #141). Frozen evidence artifacts that restate a
-  pin (e.g. `rerun-pinned-synthesis.sh` under a record's `artifacts/`) are
-  deliberately **not** checked — they are frozen at the build they measured.
+- `verification/check_pins.py` (self-test `test_check_pins.py`) — holds the
+  pin files, `docs/environment.md`'s "Pinned versions" table and
+  `.github/workflows/ci.yml` to the same versions. Its module docstring lists
+  the checks and says why frozen evidence artifacts are exempt.
+- `scripts/test-design-env.sh` — the suite for the shell scripts that read
+  those pins or resolve `$DESIGN` and `$KLT`: `scripts/setup-env.sh`, the CI
+  installers and the runners, against stub tools. Its `-- … --` output lines
+  name each part.
 - `verification/gate-level/test_spice_to_verilog.py` — the post-route
   netlist converter's own self-test: a converter that silently stops
   noticing that its output disagrees with the layout extraction would

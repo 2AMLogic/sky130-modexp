@@ -1,94 +1,19 @@
-"""The per-check line, failure list, in-process CLI capture, expected file
-digest and output readers the offline self-tests share.
+"""Helpers the offline self-tests under `verification/` share.
 
-`failures` and `check()` are what thirteen suites under `verification/` each
-used to carry a byte-identical copy of: print one `PASS <label>` line per
-check, or `FAIL <label> -- <detail>` when it fails and a detail is given,
-and record a failing check's label in the suite's `failures` list. A change
-to that line's format took thirteen edits and could drift between them
-(issue #895).
+Each function below documents its own contract. Two things are not visible
+from any one of them:
 
-`summarize_checks()` is the stock footer (issue #1429): a blank line, then
-`all checks passed` and status 0, or `N check(s) FAILED` and status 1. Only
-suites whose wording and exit codes are exactly these call it; a suite with a
-bespoke footer keeps its own. It returns the status and leaves exiting to the
-caller.
+- `failures` is one module-level list, and `check()` only ever appends to it.
+  `scripts/run-self-tests.py` runs each suite in its own process, so the list
+  is private to one suite. If a suite imports a fixture from another suite
+  and that fixture calls `check()`, the result counts for the importing one.
+- `test_interface_check.py` keeps a private copy of `check()` and `failures`.
+  Its content hash is attested in the T1 item 9 signoff evidence
+  (`verification/signoff/inventory-item9.json`), so editing it forces a
+  re-attestation.
 
-The shared list is only ever read through `len(failures)`,
-`if failures:` and iteration over its labels, and nothing rebinds it:
-`check()` appends in place, so the name a suite imports and the name this
-module appends to are one list.
-
-`scripts/run-self-tests.py` runs every suite in its own Python process, so a
-module-level list is still private to one suite. Where a suite imports a
-fixture from another, the imported names are constants or helpers that
-never call `check()`: `test_cross_check_exhaustive.py` takes `_build_root`,
-`_cli`, `_scratch` and `_stub_bin` from `test_cross_check_fail.py`,
-`test_mutation_check.py` takes `_stub_bin` from it too, and
-`test_cross_check_mint.py` takes `REJECTED`, `STUB` and `klt_stub` from
-`test_artifact_store.py`. A fixture that did call `check()` would be
-recorded in the importing suite's tally, not the defining suite's.
-
-`test_stage_par_corners_fleet.py` also reports the number of checks run, so
-its own `check()` is a counting wrapper: it increments that suite's
-`checks_run` and hands the line and the failure record to this module's
-`check()`. No counter lives here.
-
-One suite keeps a private copy, and this module does not serve it:
-`test_interface_check.py`, whose content hash is attested in the T1 item 9
-signoff evidence (`signoff/inventory-item9.json`), so editing it would force
-a re-attestation.
-
-`capture_main()` is what two of the thirteen, `test_run_equiv.py` and the
-self-test of the RTL equivalence runner that issue #1844 retired, each used
-to carry a byte-identical copy of (issue #910), and what
-`test_gate_level_klt_resolution.py` uses too (issue #1190). Each drives a
-script's `main(argv)` in process and needs the same answer to "what would
-this invocation have printed, and what would it have exited with?", so one
-helper redirects `sys.stdout` and `sys.stderr` into
-two separate strings, calls `main(argv)` and returns `(status, stdout,
-stderr)`:
-
-- a normal return -> its own value, as the status;
-- `SystemExit` carrying an `int` -> that code;
-- `SystemExit` carrying `None` or anything but an `int` -> 1, and a code
-  that is not `None` is written to stderr as `str(code)` and a newline,
-  which is what the interpreter would have printed for it;
-- any other `Exception` -> 1, with the traceback on stderr.
-
-That traceback names this module's `capture_main` frame, between the
-fixture's function and the script under test.
-
-`expected_sha256()` is what the same two suites each used to define as a
-private `_sha` (issue #943): the `sha256:`-prefixed hex digest of a file's
-bytes, which they compare against what a runner recorded. It deliberately
-does not call the production `sha256_of`: the runner under test uses that to
-produce the values it records, so a regression in it would also move the
-expectation and go unnoticed. `test_cross_check_mint.py` uses it for the
-same reason when comparing the file digests in a minted record.
-
-`read_stub_calls()` and `read_run_summary()` are the two output readers the
-same two suites each used to define as identical `Fixture` methods (issue
-#1427): the stub log, one JSON argument list per line in call order, and the
-runner's `run-summary.json` under its output directory. Both read the file
-afresh on every call and, by default, let a missing or malformed file raise.
-The one exception is opt-in: `read_stub_calls(log, missing_ok=True)` returns
-an empty list for a log that does not exist, for a caller whose stub may never
-have launched (`test_extract_openrcx.py` and `test_stage_par_corners_fleet.py`,
-issue #1549; `test_cross_check_mint.py`, whose stubs put the seed they were
-handed ahead of their arguments, issue #1891). A malformed line raises in
-either mode. The summary's filename is spelled out here rather than taken
-from a runner, so a runner that stopped writing that file is still caught.
-
-Of the CLI fixtures, nothing else moves in here. `argv`, the environment, the
-script's module-level path overrides and their restoration in a `finally` stay
-in each fixture, since those differ per script, and the `finally` runs whether
-or not `main()` raised. The helper reads neither `check()` nor `failures`:
-a suite decides for itself what a captured status or stream means.
-
-This module is a plain sibling import (`from _check import capture_main,
-check, failures`), not a self-test itself: its name is outside the
-`test_*.py` glob `scripts/run-self-tests.py` discovers.
+The name is outside the `test_*.py` glob that runner discovers, so this file
+is not run as a self-test.
 """
 
 from __future__ import annotations
@@ -97,21 +22,50 @@ import contextlib
 import hashlib
 import io
 import json
+import os
+import shutil
 import traceback
 from pathlib import Path
 from typing import Callable
 
 failures: list[str] = []
 
+# `git` arguments that create a fixture repository with a work tree whatever
+# the caller's template directory and default branch are; the directory, if
+# any, goes last.
+FIXTURE_INIT = ("init", "-q", "--template=", "-b", "main")
+
+# `git` arguments that stage a fixture repository whatever the caller's
+# excludes file says; paths, if any, go after the final `--`.
+FIXTURE_ADD = ("-c", f"core.excludesFile={os.devnull}", "add", "-A", "--")
+
+# `git` arguments that commit a fixture repository whatever the caller's
+# signing configuration says; `-m <message>` goes after the final `-q`.
+FIXTURE_COMMIT = (
+    "-c", "user.email=t@example.invalid", "-c", "user.name=test",
+    "commit", "--no-gpg-sign", "-q",
+)
+
 
 def check(label: str, ok: bool, detail: str = "") -> None:
+    """Print one result line for a check; record a failing one's label in `failures`.
+
+    The line is `PASS <label>` or `FAIL <label>`. A failing check that is
+    given a detail prints `FAIL <label> -- <detail>`.
+    """
     print(("PASS " if ok else "FAIL ") + label + (f" -- {detail}" if not ok and detail else ""))
     if not ok:
         failures.append(label)
 
 
 def summarize_checks() -> int:
-    """Print the stock result footer for `failures`; return the exit status."""
+    """Print the stock result footer for `failures`; return the exit status.
+
+    The footer is a blank line, then `all checks passed` with status 0 or
+    `N check(s) FAILED` with status 1. The status is returned, and exiting
+    is left to the caller. A suite with other wording or exit codes keeps
+    its own footer.
+    """
     print()
     if failures:
         print(f"{len(failures)} check(s) FAILED")
@@ -121,7 +75,13 @@ def summarize_checks() -> int:
 
 
 def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int, str, str]:
-    """Call `main(argv)` with both streams captured; return (status, stdout, stderr)."""
+    """Call `main(argv)` with both streams captured; return (status, stdout, stderr).
+
+    The status is what `main` returns, or the code of a `SystemExit` that
+    carries an `int`. Any other `SystemExit` (`None` included) or `Exception`
+    gives 1. Of those, a code other than `None` is also written to stderr as
+    `str(code)` and a newline, and an `Exception` as its traceback.
+    """
     out, err = io.StringIO(), io.StringIO()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -137,7 +97,12 @@ def capture_main(main: Callable[[list[str]], int], argv: list[str]) -> tuple[int
 
 
 def expected_sha256(path: Path) -> str:
-    """The `sha256:<hex>` digest of `path`, computed independently of the code under test."""
+    """The `sha256:<hex>` digest of `path`, computed independently of the code under test.
+
+    It does not call the production `sha256_of`. The code under test records
+    its digests with that, so a fault there would move the recorded value
+    and this expectation together and go unnoticed.
+    """
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -157,5 +122,26 @@ def read_stub_calls(log: Path, *, missing_ok: bool = False) -> list[list[str]]:
 
 
 def read_run_summary(out_dir: Path) -> dict:
-    """The parsed `run-summary.json` a runner wrote under `out_dir`."""
+    """The parsed `run-summary.json` a runner wrote under `out_dir`.
+
+    The file name is spelled out here, not taken from the runner, so a runner
+    that stops writing that file is caught. A missing or malformed file
+    raises.
+    """
     return json.loads((out_dir / "run-summary.json").read_text(encoding="utf-8"))
+
+
+def vendor_nested_copies(root: Path, *sources: Path) -> Path:
+    """Copy `sources` into a new `root/verification/common/`; return that directory.
+
+    Each file keeps its own name. Missing parents are created; the directory
+    itself must not exist yet. It is one level deeper than this repo keeps
+    the same files, so its parent is not `root`. A lookup hard-coded to
+    `Path(__file__).resolve().parent.parent` finds `root` from `root/common/`
+    and so passes there; from this directory it finds `root/verification`.
+    """
+    nested = root / "verification" / "common"
+    nested.mkdir(parents=True)
+    for source in sources:
+        shutil.copyfile(source, nested / source.name)
+    return nested

@@ -4,13 +4,8 @@ Running the **committed, unmodified** bit-exact suite
 (`verification/test_modexp.py`) against a gate-level netlist of the **routed
 layout** (`layout/modexp.gds`), rather than against `rtl/modexp.v`.
 
-Until this directory existed, every correctness claim in `docs/baseline.md`,
-`README.md`, and `spec/modexp.md`'s Correctness row rested on *behavioural*
-simulation of the RTL. Synthesis mapping, tie-cell insertion, CTS, and
-OpenROAD's placement/timing optimizations were all unverified by simulation.
-
-**Both legs pass on the committed layout.** Leg 1 checks functional equivalence
-at zero delay. Leg 2 annotates the SDF from the
+**Both legs pass the committed suite on the committed layout.** Leg 1 checks
+functional equivalence at zero delay. Leg 2 annotates the SDF from the
 [SDF-exporting P&R run](../records/place-and-route/records/20261027-050000-163f791.md),
 which reproduced the committed DEF, GDS and Verilog byte-for-byte. The
 regression passes with cell (`IOPATH`) delays annotated. That SDF carries no
@@ -41,20 +36,9 @@ The two views agree where they overlap. Set aside the 2343 `fill_*` and
 and the remaining 721 instances across 64 cell types match `layout/modexp.v`
 type for type and count for count.
 
-Before this repo had either a PDN or an as-built netlist export, the
-*pre*-route synthesis netlist was the only Verilog artifact P&R produced, and
-simulating it would have been a silent overclaim of exactly the kind
-`CLAUDE.md` forbids — it is the input to P&R, missing the clock-tree,
-timing-fixup and drive-strength changes P&R makes, and it would have *passed*.
-The instance-by-instance argument, measured on the layout of the day, is in
-the `verification/records/gate-level-sim/` records that made it; the upstream
-export gap it rested on is in "Known upstream gaps" below, marked fixed.
-
-`spice_to_verilog.py` is the converse of `layout/lvs/build_reference_netlist.py`
-(gate-level Verilog → SPICE, for `klt lvs`; removed in #310) and follows its
-conventions: it binds each positional `X`-card argument to the pin name from
-that cell type's own `.SUBCKT` declaration, the same per-type pin order the
-reference side reused.
+The *pre*-route synthesis netlist is not simulated. It is the input to P&R, it
+lacks the clock-tree, timing-fixup and drive-strength changes P&R makes, and
+it would have *passed*.
 
 ### Provenance guards (the instance-count check, and five more)
 
@@ -78,20 +62,10 @@ Regenerated from the committed artifacts by `spice_to_verilog.py … --check`:
 hand-maintained here — re-run the command in "Running it" below to reproduce
 them.
 
-`test_spice_to_verilog.py` is the converter's own self-test (17 cases): a
-synthetic-fixture happy path; an executable negative case for **every** guard
-above — the `nets[]`-membership guard has two, an omitted labelled net and an
-unescaped `$<n>` where the report must spell it `\$<n>`; a negative case for
-each structural `--check` path too (a cell pin with no LEF `DIRECTION`, which
-is also a SPICE-vs-LEF signal pin-set mismatch; a power/signal overlap on a
-non-top rail net; an unconnected top-level pin; mixed directions across a bus;
-non-contiguous bit indices on a port bus and on an internal bus); a real-PDN
-top-level-power-port case; an internal-bus declaration case; and a
-consistency check of the **committed** `modexp_post_route.v` against the
-extraction report — which is what catches a stale committed netlist. Every
-negative case asserts both a nonzero `--check` exit and the converter's own
-diagnostic. It needs no PDK and no simulator, so it runs in CI alongside
-`test_check_records.py`.
+`test_spice_to_verilog.py` is the converter's own self-test, covering every
+guard above with synthetic fixtures and checking the committed
+`modexp_post_route.v` against the extraction report. It needs no PDK and no
+simulator, so it runs in CI alongside `test_check_records.py`.
 
 ## Cell models: which file, which defines
 
@@ -123,9 +97,7 @@ diagnostic. It needs no PDK and no simulator, so it runs in CI alongside
   value is a valueless macro (klt emits a plain `-DNAME` build arg, because
   cocotb serialises every *valued* define as an SV literal and cannot
   serialise `None` at all, klayout-tools#2884), and a string value is passed
-  raw to iverilog. This replaced the former `sky130_fd_sc_hd_sim_defines.v`
-  side file, which existed only because the request schema had no defines
-  field (issue #322 minted the superseding record that removed it).
+  raw to iverilog.
 - **`USE_POWER_PINS` is deliberately not defined**, and the derived netlist
   carries no `VPWR`/`VGND`/`VPB`/`VNB` connections. This is not a shortcut:
   the gate-level netlist is signal-only. The layout does have a real PDN
@@ -196,8 +168,8 @@ be a silent narrowing, so `gate_level_cross_check.py` reuses
 Result: 500/500 match, 0 mismatches — **and the per-vector JSONL transcript is
 byte-identical** to the committed RTL transcript
 `verification/records/width-cross-check/artifacts/20260808-031948-5488082/width-16.jsonl`.
-That is a sharper claim than "both runs passed": the routed netlist returned
-exactly the same 500 results, in the same order, as the RTL did.
+The [last recorded run](../records/gate-level-sim/records/20260911-071039-ce2b24c.md)
+used the previous layout (`sha256:9fa0dbe1…`). No record covers the committed one.
 
 ### The `WIDTH` reduction, stated and justified
 
@@ -222,8 +194,8 @@ it.
 - **Net delays are not exercised.** All 1,921 `INTERCONNECT` entries are zero
   in every column. `klt` 0.8.0 removes 49 of them, which Icarus cannot attach.
 - **Timing checks.** Delay annotation drops the `TIMINGCHECK` sections. A
-  separate run with `options.sdf.timing_checks` (`klt` 0.10.14, since the
-  pinned 0.8.0 lacks the option) evaluated 650 of 1,170 declared checks and
+  separate run with `options.sdf.timing_checks` (`klt` 0.10.14, since 0.8.0,
+  the pin then, lacks the option) evaluated 650 of 1,170 declared checks and
   found no violation. It did not evaluate 390 checks with no non-negative
   limit at `min`, `HOLD` and `RECOVERY` limits among them, or 130 whose events
   never occurred.
@@ -237,38 +209,28 @@ The nominal P&R run reported WNS +4.28617 ns. Its `spef_sta` block reported
 +4.05365 ns worst setup slack and zero setup or hold violations, with SPEF
 coverage of 754 of 758 nets. [P&R record](../records/place-and-route/records/20261027-050000-163f791.md)
 
-### Earlier attempts (superseded; evidence in the append-only records)
-
-- **2026-08-15, original run** — no SDF artifact from `klt place-and-route`
-  and no SDF option in `klt functional-verification` (fixed by
-  klayout-tools#1007); Icarus 12.0 on the then-host could not run the
-  annotatable models (this host's Icarus is 13.0). Records:
-  `verification/records/gate-level-sim/records/20260815-*.md`.
-- **2026-08-16, issue #55** — first end-to-end SDF run: FAIL, 200 unresolved
-  top-level-port `INTERCONNECT` entries (klayout-tools#1056, fixed by #1069).
-  Record: `verification/records/gate-level-sim/records/20260816-174310-5e656e5.md`.
-- **2026-09-09, issue #78** — after #1069: FAIL with a narrower residual of 49
-  unresolved entries (klayout-tools#1619, fixed by #1857 + #2304). That run
-  used a fresh P&R re-run, not `layout/modexp.gds`. Record:
-  `verification/records/gate-level-sim/records/20260909-230216-92e00f2.md`.
-- **2026-09-23, issue #133, and 2026-10-27, issue #236** — passing
-  `INTERCONNECT`-only Leg 2 runs, with every `IOPATH` entry filtered out. Records:
-  [#133](../records/gate-level-sim/records/20260923-054800-e26f603.md) and
-  [#236](../records/gate-level-sim/records/20261027-050100-163f791.md).
+Earlier Leg 2 attempts were blocked, failed, or passed without cell delays. To
+find them, follow the `Supersedes` lines back from the live record.
 
 ## Known upstream gaps (friction protocol, `CLAUDE.md`)
 
-| Gap | Upstream |
-|---|---|
-| `klt place-and-route` exports no as-built (post-CTS/post-resize) netlist | [klayout-tools#996](https://github.com/2AMLogic/klayout-tools/issues/996) — filed by #8, **fixed** by [#997](https://github.com/2AMLogic/klayout-tools/pull/997) (merged 2026-08-15) — this repo's `klt` pin bumped past it by issue #55 |
-| `klt place-and-route` has no SDF export; `klt functional-verification` has no SDF option | [klayout-tools#1002](https://github.com/2AMLogic/klayout-tools/issues/1002) — **fixed** by [#1007](https://github.com/2AMLogic/klayout-tools/pull/1007) (merged 2026-08-15) — this repo's `klt` pin bumped past it by issue #55 |
-| Gate-level requests lacked compile-time defines for an `ifdef`-gated cell library | [klayout-tools#1001](https://github.com/2AMLogic/klayout-tools/issues/1001) — **fixed** by [#1006](https://github.com/2AMLogic/klayout-tools/pull/1006). See [Cell models](#cell-models-which-file-which-defines) for the request settings. |
-| The accepted SDF re-sim recipe is conditional on Icarus >= 13; 12.0 has no `-ginterconnect` and cannot simulate `ifdef`-gated timing models at all | [klayout-tools#1004](https://github.com/2AMLogic/klayout-tools/issues/1004) (filed by this issue) — not a blocker on this repo's host (Icarus 13.0) |
-| `klt functional-verification` requires the testbench module to sit next to the request, so one unmodified testbench cannot serve several requests | [klayout-tools#1003](https://github.com/2AMLogic/klayout-tools/issues/1003) (filed by this issue) — **fixed** by [#1005](https://github.com/2AMLogic/klayout-tools/pull/1005) (closed as completed 2026-08-15), and this repo's `klt` pin is past it; the request now uses `testbench.search_path`, and the committed `verification/gate-level/test_modexp.py` stand-in that worked around it is gone |
-| Icarus `$sdf_annotate` cannot resolve a top-level-port-attached `INTERCONNECT` entry even under `-ginterconnect` | [klayout-tools#1056](https://github.com/2AMLogic/klayout-tools/issues/1056) (filed by issue #55) — **fixed** by [#1069](https://github.com/2AMLogic/klayout-tools/pull/1069) (merged 2026-08-17) — this repo's `klt` pin bumped past it by issue #78; the narrower residual it exposed is klayout-tools#1619 below |
-| Sibling `INTERCONNECT` entries on a port-touching net fail even after `#1069`'s wrapper fix (a driver net fanning out to both a top-level port and internal instance-pin loads: the port entry resolves, its internal siblings do not) | [klayout-tools#1619](https://github.com/2AMLogic/klayout-tools/issues/1619) (filed by issue #78) — **fixed** by [#1857](https://github.com/2AMLogic/klayout-tools/pull/1857) + [#2304](https://github.com/2AMLogic/klayout-tools/pull/2304) — this repo's `klt` pin bumped past both by issue #133 |
-| Icarus cannot resolve `INTERCONNECT` to a physical-only antenna-diode load | [klayout-tools#2363](https://github.com/2AMLogic/klayout-tools/issues/2363) — #236 excludes one zero-delay entry (`mod_in[8] ANTENNA_1.DIODE`, `(0.000:0.000:0.000)`). The earlier #133 route excluded four. |
-| Reported as: `IOPATH` back-annotation on the sky130 `specify` models kills a timing-clean design under Icarus 13 | [klayout-tools#2364](https://github.com/2AMLogic/klayout-tools/issues/2364) (filed by issue #133, closed) — issue #921 found the cause in this repo's bench (inputs changed right after the rising edge), not in the simulator or cell models |
+This work hit the klayout-tools gaps below. All are fixed, and the pinned klt
+has the fixes.
+
+| Gap | Issue | Fixed by |
+|---|---|---|
+| `klt place-and-route` exported no as-built netlist | [#996](https://github.com/2AMLogic/klayout-tools/issues/996) | [#997](https://github.com/2AMLogic/klayout-tools/pull/997) |
+| No SDF export, and no SDF option for simulation | [#1002](https://github.com/2AMLogic/klayout-tools/issues/1002) | [#1007](https://github.com/2AMLogic/klayout-tools/pull/1007) |
+| A simulation request could not set compile-time defines | [#1001](https://github.com/2AMLogic/klayout-tools/issues/1001) | [#1006](https://github.com/2AMLogic/klayout-tools/pull/1006) |
+| The testbench had to sit next to the request | [#1003](https://github.com/2AMLogic/klayout-tools/issues/1003) | [#1005](https://github.com/2AMLogic/klayout-tools/pull/1005) |
+| Icarus could not attach `INTERCONNECT` entries at top-level ports | [#1056](https://github.com/2AMLogic/klayout-tools/issues/1056), [#1619](https://github.com/2AMLogic/klayout-tools/issues/1619) | [#1069](https://github.com/2AMLogic/klayout-tools/pull/1069), [#1857](https://github.com/2AMLogic/klayout-tools/pull/1857), [#2304](https://github.com/2AMLogic/klayout-tools/pull/2304) |
+| Icarus could not attach a zero-delay `INTERCONNECT` entry to an antenna diode | [#2363](https://github.com/2AMLogic/klayout-tools/issues/2363) | [#2399](https://github.com/2AMLogic/klayout-tools/pull/2399) |
+
+Two other reports were not klt faults. SDF runs need Icarus 13 or later
+([#1004](https://github.com/2AMLogic/klayout-tools/issues/1004)), which
+`docs/environment.md` covers. The failure with cell delays
+([#2364](https://github.com/2AMLogic/klayout-tools/issues/2364)) came from this
+repo's bench, as [Leg 2](#leg-2) explains.
 
 ## What this does and does not model
 

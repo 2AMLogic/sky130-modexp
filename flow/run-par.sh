@@ -25,7 +25,7 @@
 # contracts are resolved by scripts/design-env.sh, which must travel with
 # this script.
 #
-# Prereqs: flow/README.md's cold start steps 1-2 (synthesize + tie_constants).
+# Prereqs: flow/README.md's cold start steps 1-2 (synthesize, then copy the netlist).
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"

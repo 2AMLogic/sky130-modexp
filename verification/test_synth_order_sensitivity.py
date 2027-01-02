@@ -33,10 +33,16 @@ a `refused` report that carries the CLI's diagnostic and holds the as-written
 row alone. The stubs pick that variant by the exact name of its stage
 directory, and the fixture sits inside a directory of that same name, so a
 stub that searched a whole path for the name would answer for every variant
-(issue #1858). `prepare_work_dir()` is exercised in-process against a real
-git repository for the ignore check. A live Icarus elaboration of the real
-RTL and two of its shuffles runs when `iverilog` is on `$PATH` and is
-reported as SKIP otherwise (the CI `records` job installs none).
+(issue #1858). The script and the three stubs all run under the fixture's own
+`python3`, a symlink in the stub directory: the script looks for `klt` beside
+its interpreter before `$PATH`, so a `klt` installed beside the Python running
+this suite is never reached (issue #1922). `prepare_work_dir()` is exercised
+in-process against a real git repository for the ignore check, created with
+`_check.py`'s `FIXTURE_INIT` so that no Git template's `info/exclude` adds
+ignore rules to the fixture's own `.gitignore` (issue #1969). A live Icarus
+elaboration of the real RTL and two of its shuffles runs when `iverilog` is on
+`$PATH` and is reported as SKIP otherwise (the CI `records` job installs
+none).
 
 Usage: python3 verification/test_synth_order_sensitivity.py
 Exit codes: 0 all pass, 1 otherwise.
@@ -58,7 +64,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import synth_order_sensitivity as sos  # noqa: E402
-from _check import check, summarize_checks  # noqa: E402
+from _check import FIXTURE_INIT, check, summarize_checks  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 SCRIPT = SCRIPT_DIR / "synth_order_sensitivity.py"
@@ -132,7 +138,7 @@ REQUEST = {
     "pdk": {"cell_library": "stub_lib", "corner": "tt"},
 }
 
-STUB_KLT = """#!@@PY@@
+STUB_KLT = """#!/usr/bin/env python3
 import hashlib
 import json
 import os
@@ -178,7 +184,7 @@ print(json.dumps({
 }))
 """
 
-STUB_IVERILOG = """#!@@PY@@
+STUB_IVERILOG = """#!/usr/bin/env python3
 import json
 import os
 import sys
@@ -199,7 +205,7 @@ if fail_on and Path(argv[argv.index("-o") + 1]).parent.name == fail_on:
 sys.exit(0)
 """
 
-STUB_GIT = """#!@@PY@@
+STUB_GIT = """#!/usr/bin/env python3
 import json
 import os
 import sys
@@ -224,7 +230,8 @@ def load(path: Path) -> dict:
 
 class Fixture:
     """A repository-shaped tree (`REPO_ROOT` for the child) with the three
-    stub executables the script runs, first and alone on the child's `$PATH`."""
+    stub executables the script runs, first and alone on the child's `$PATH`,
+    and the `python3` that runs the script and all three stubs."""
 
     def __init__(self, tmp: Path) -> None:
         self.root = tmp / "repo"
@@ -241,9 +248,15 @@ class Fixture:
         (self.root / "flow" / "synthesize-other.json").write_text(json.dumps(
             {**REQUEST, "sources": ["../rtl/bare.v"]}), encoding="utf-8")
         self.bin = tmp / "bin"
-        write_executable(self.bin / "klt", STUB_KLT.replace("@@PY@@", sys.executable))
-        write_executable(self.bin / "iverilog", STUB_IVERILOG.replace("@@PY@@", sys.executable))
-        write_executable(self.bin / "git", STUB_GIT.replace("@@PY@@", sys.executable))
+        write_executable(self.bin / "klt", STUB_KLT)
+        write_executable(self.bin / "iverilog", STUB_IVERILOG)
+        write_executable(self.bin / "git", STUB_GIT)
+        # `resolve_klt()` tries the `klt` beside the running interpreter before
+        # `$PATH`. Run under this symlink, the script finds the stub `klt` in
+        # both places, and nothing once that stub is parked. `$KLT` stays
+        # unset: a non-empty one wins even when its target is missing, and the
+        # no-klt case is there to exercise the lookup itself.
+        (self.bin / "python3").symlink_to(sys.executable)
         self.log = tmp / "stub.log"
 
     def env(self, **flags: str) -> dict[str, str]:
@@ -265,11 +278,12 @@ FIRST_SHUFFLE = "variant-01"
 
 def run_cli(fx: Fixture, cwd: Path, *args: str, **env_extra: str) -> tuple[int, str]:
     """Run the real script against the fixture from `cwd` (never the fixture
-    root): `(exit code, combined output)`. `FIXTURE_ARGS` come
+    root): `(exit code, combined output)`. `python3` is looked up on the
+    child's `$PATH`, so it is the fixture's own. `FIXTURE_ARGS` come
     first, so a case's own `--rtl` / `--request` wins argparse's last word."""
     env = fx.env(**env_extra)
     completed = subprocess.run(
-        [sys.executable, str(SCRIPT), *FIXTURE_ARGS, *args], capture_output=True, text=True,
+        ["python3", str(SCRIPT), *FIXTURE_ARGS, *args], capture_output=True, text=True,
         env=env, cwd=cwd)
     return completed.returncode, completed.stdout + completed.stderr
 
@@ -370,7 +384,7 @@ def work_dir_cases() -> None:
     with tempfile.TemporaryDirectory(prefix="sos-workdir-") as td:
         root = Path(td) / "repo"
         (root / "rtl").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         (root / ".gitignore").write_text(".klt/\n", encoding="utf-8")
         rtl = root / "rtl" / "tiny.v"
         sos.prepare_work_dir(root, root / ".klt" / "run", rtl)

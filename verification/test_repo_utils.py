@@ -11,9 +11,10 @@ testing anything checker-specific. So the contracts live here, once:
 1. `$REPO_ROOT` wins over git, and is returned resolved.
 2. With `$REPO_ROOT` unset, the root is `git rev-parse --show-toplevel` run
    from *this module's own directory* -- not the caller's cwd, and not the
-   importing script's depth. Proved by copying `_repo_utils.py` one
-   directory deeper into a fixture repo and importing it from outside that
-   repo entirely.
+   importing script's depth. Proved by copying `_repo_utils.py` into a
+   fixture repo's `verification/common/` -- one directory deeper than it
+   sits here, so no fixed number of parents is right for both layouts --
+   and importing it from outside that repo entirely.
 3. `strict=True` (the default) exits when neither resolves; `strict=False`
    returns `None` instead. The two CLIs that offer `--repo-root`
    (`check_pins.py`, `check_artifact_manifests.py`) depend on the second,
@@ -78,7 +79,9 @@ testing anything checker-specific. So the contracts live here, once:
     requested width as an integer -- naming the first offending row, what
     it reports and how many rows report the same when one does not. A row
     with no `width`, or the right digits in another JSON type, is not that
-    evidence; a missing transcript stays the completeness check's finding.
+    evidence -- not even behind a valid integer row it compares equal to
+    in Python (`4 == 4.0`, `1 == True`; issue #1963); a missing transcript
+    stays the completeness check's finding.
     14. `run_klt_functional_verification()` (issue #753): the one
     `klt functional-verification` invocation and stdout decode, which
     `run_klt_cross_check()` and `interface_check.run_klt()` both call so
@@ -131,6 +134,7 @@ MODULE = Path(__file__).resolve().parent / "_repo_utils.py"
 GATE_LEVEL_DRIVER = MODULE.parent / "gate-level" / "gate_level_cross_check.py"
 
 sys.path.insert(0, str(MODULE.parent))
+from _check import FIXTURE_INIT, vendor_nested_copies  # noqa: E402
 from _exec_stub import write_executable  # noqa: E402
 
 failures: list[str] = []
@@ -178,20 +182,20 @@ def repo_utils_imports(tree: ast.Module) -> set[str]:
 
 
 def case_env_override_and_git_fallback() -> None:
-    """Both probes import one fixture repo's copy of the module (one
-    directory deeper) from outside that repo: $REPO_ROOT beats the git
-    lookup and comes back resolved; unset, that repo's toplevel wins."""
+    """Both probes import one fixture repo's copy of the module (in its
+    `verification/common/`, one directory deeper than the module sits
+    here) from outside that repo: $REPO_ROOT beats the git lookup and
+    comes back resolved; unset, that repo's toplevel wins."""
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
-        (repo / "common").mkdir(parents=True)
-        subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
-        shutil.copyfile(MODULE, repo / "common" / "_repo_utils.py")
+        nested = vendor_nested_copies(repo, MODULE)
+        subprocess.run(["git", *FIXTURE_INIT, str(repo)], check=True)
         target = Path(tmp) / "elsewhere"
         (target / "sub").mkdir(parents=True)
 
         def probe(repo_root: str | None) -> tuple[int, str]:
             return run_probe(
-                repo / "common",
+                nested,
                 "from _repo_utils import REPO_ROOT; print(REPO_ROOT)",
                 cwd=Path(tmp),  # outside the fixture repo on purpose
                 repo_root=repo_root,
@@ -211,11 +215,15 @@ def case_env_override_and_git_fallback() -> None:
             ok,
             f"exit {rc}, want {want}: {out}",
         )
-        # The copy's own parent directory is NOT the answer: if it were, the
-        # assertion above would be vacuous.
+        # Neither the copy's own directory nor that directory's parent is the
+        # answer: if either were, the assertion above would be vacuous. The
+        # second is what a lookup hard-coded to this repo's own depth
+        # (`Path(__file__).resolve().parent.parent`) returns.
         record(
             "fixture is shaped so the parent-dir answer would differ",
-            want != str((repo / "common").resolve()) and want != str(Path(tmp).resolve()),
+            want != str(nested.resolve())
+            and want != str(nested.parent.resolve())
+            and want != str(Path(tmp).resolve()),
             f"toplevel {want}",
         )
 
@@ -290,7 +298,7 @@ def case_patching_repo_root_redirects_run_git() -> None:
     with tempfile.TemporaryDirectory(prefix="repo-utils-selftest-") as tmp:
         repo = Path(tmp) / "fixture"
         repo.mkdir()
-        subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        subprocess.run(["git", *FIXTURE_INIT, str(repo)], check=True)
         want = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
             capture_output=True, text=True, check=True,
@@ -648,6 +656,21 @@ def case_transcript_width_error() -> None:
                        f"transcript row 1 reports width {shown}, expected width {expected} "),
                    repr(err))
 
+        # Nor may a valid integer row in front hide one (issue #1963): a
+        # reader grouping on the decoded value would fold row 2 into row 1's
+        # group, and the judge would only ever be shown the valid first row.
+        for label, value, expected, shown in (
+            ("float", 4.0, 4, "4.0"),
+            ("boolean", True, 1, "true"),
+        ):
+            pair = [row(0, width=expected), row(1, width=value)]
+            err = transcript_width_error(observed(pair), expected)
+            record(f"a valid integer row does not hide a later {label} width",
+                   err is not None and err.startswith(
+                       f"transcript row 2 reports width {shown}, expected width {expected} "
+                       f"(1 of 2 rows report width {shown}): ")
+                   and err.endswith(json.dumps(pair[1], sort_keys=True)), repr(err))
+
         # Bounded like every other diagnostic the drivers print: a row
         # carrying something huge cannot flood the gate's output, and the
         # row number and expectation survive at the front.
@@ -714,22 +737,24 @@ def case_pinned_constants_and_width_seed(gate_level_tree: ast.Module) -> None:
 
 
 # A `klt` standing in for `functional-verification`: asserts the exact argv
-# the shared runner must pass, reads the request it wrote, and -- per
-# $STUB_MODE -- writes the transcript the real testbench would (one row per
-# case, each echoing the `CROSS_CHECK_*` values it saw) before printing a
-# response envelope on stdout. Like the real testbench it opens the
-# transcript before its loop, so a zero-case run leaves an empty file rather
-# than none. Every mode prints an envelope: a stdout that is not one is
-# refused inside `run_klt_functional_verification()`, whose own case below
-# checks that (issue #753).
+# the shared runner must pass -- $STUB_RUN_DIR is the run dir the test
+# expects, and the request path is derived from it, so both paths and the
+# end of the argument list are pinned (issue #1910) -- reads the request it
+# wrote, and -- per $STUB_MODE -- writes the transcript the real testbench
+# would (one row per case, each echoing the `CROSS_CHECK_*` values it saw)
+# before printing a response envelope on stdout. Like the real testbench it
+# opens the transcript before its loop, so a zero-case run leaves an empty
+# file rather than none. Every mode prints an envelope: a stdout that is not
+# one is refused inside `run_klt_functional_verification()`, whose own case
+# below checks that (issue #753).
 RUN_STUB_KLT = r'''#!/usr/bin/env python3
 import json, os, sys
 
-argv = sys.argv[1:]
-if argv[0] != "functional-verification" or argv[2:5] != ["--format", "json", "-o"]:
-    sys.stderr.write("STUB: unexpected argv " + repr(argv))
+run_dir = os.environ["STUB_RUN_DIR"]
+request_path = os.path.join(run_dir, "request.json")
+if sys.argv[1:] != ["functional-verification", request_path, "--format", "json", "-o", run_dir]:
+    sys.stderr.write("STUB: unexpected argv " + repr(sys.argv[1:]))
     sys.exit(99)
-request_path, run_dir = argv[1], argv[5]
 width = json.load(open(request_path))["parameters"]["WIDTH"]
 mode = os.environ["STUB_MODE"]  # pass|fail|short|no-transcript
 cases = int(os.environ["CROSS_CHECK_CASES"])
@@ -788,6 +813,7 @@ def case_run_klt_cross_check() -> None:
             with mock.patch.dict(
                 os.environ,
                 STUB_MODE=mode,
+                STUB_RUN_DIR=str(run_dir),
                 CROSS_CHECK_SEED="inherited",
                 CROSS_CHECK_CASES="inherited",
                 CROSS_CHECK_TRANSCRIPT="inherited",
@@ -801,9 +827,10 @@ def case_run_klt_cross_check() -> None:
                     outcome = exc
             return outcome, run_dir, transcript
 
-        # Happy path. The stub exits 99 (stdout empty) on an unexpected argv,
-        # so a returned result also proves the argv shape it accepted:
-        # functional-verification <request.json> --format json -o <run_dir>.
+        # Happy path. The stub exits 99 (stdout empty) on any argv other than
+        # functional-verification <request.json> --format json -o <run_dir>
+        # with both paths naming this run dir, so a returned result proves
+        # exactly that command.
         outcome, run_dir, transcript = run("pass")
         record("[pass] returns a result (stub accepted the argv shape)",
                isinstance(outcome, tuple), repr(outcome))

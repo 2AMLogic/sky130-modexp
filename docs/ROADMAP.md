@@ -6,10 +6,12 @@ place where klayout-tools (`klt`) gets in the way.
 
 Status as of 2026-12-25, `main` @ `e02ef08`.
 
-This page is the hand-written direction. `WORK_PLAN.md` is the generated
-label snapshot, `WORK_LOG.md` the merge history, and
-`verification/signoff/tier-report.json` the graded verdict of record; where
-they disagree with this page on a fact, they win.
+This page is the hand-written direction. The live
+[issues](https://github.com/2AMLogic/sky130-modexp/issues) and
+[pull requests](https://github.com/2AMLogic/sky130-modexp/pulls) are the
+queue and the merge history, and `verification/signoff/tier-report.json` is
+the graded verdict of record; where they disagree with this page on a fact,
+they win.
 
 ## Where it stands
 
@@ -51,17 +53,9 @@ corners is the operator's choice
 ([DR-0024](../spec/decision-records/0024-the-eight-slow-corner-periods-miss-setup-under-the-extracted-spef-and-the-choice-is-the-operators.md),
 `proposed`). Read those before quoting item 5.
 
-Recent decision records: DR-0017 (pipelined halves, ratified), DR-0018
-(derive `R^2 mod m` by split modular doubling, `proposed`), DR-0019
-(pipelined halves miss 100 MHz at the binding corner, `proposed`), DR-0022
-(the 18-corner rebuild sweep requalified under open_pdks `f6eeac7`; all 18
-corners moved and the cause is not attributed, `proposed`), DR-0023 (`result`
-is unspecified while the core is busy, `proposed`), DR-0024 (the eight
-slow-silicon periods miss setup under the extracted SPEF; the choice is the
-operator's, `proposed`), DR-0025 (the two recorded side-channel exposures are
-priced and neither closure is adopted, `proposed`) and DR-0026 (the data
-inputs and the `rst_n` release need a hold window after the `clk` edge,
-`proposed`).
+Each decision record's status is in its own header; `spec/README.md` has the
+one-line command that lists them all. This page names only the records its
+open questions depend on.
 
 On the ladder in `spec/modexp.md`: RTL + bit-exact verification, synthesis
 baseline, and DRC/LVS-clean GDS are evidenced, and so is timing closure
@@ -71,23 +65,23 @@ holds only a `README.md`).
 
 ## Now
 
-See the [work plan](../WORK_PLAN.md) for the latest queue snapshot.
+See the [open issues](https://github.com/2AMLogic/sky130-modexp/issues) for
+the current queue.
 
-1. **Ratify or decline DR-0018, DR-0019, DR-0022, DR-0024 and DR-0026.** 17
-   records are `proposed` on `e02ef08` (DR-0007 to DR-0016, DR-0018, DR-0019,
-   DR-0022 to DR-0026; index in `spec/decision-records/`). These five are the
-   subset this page's open questions depend on: DR-0018 and DR-0019 gate the
-   entry-constant and pipelined-halves work under Later, DR-0022 is the live
-   evidence for the 18-corner sweep, DR-0024 decides what the block is held
-   to at the eight corners that miss setup with the extracted SPEF (the
-   silicon-path question under Later), and DR-0026 decides whether the
-   interface contract carries the measured input and `rst_n` hold windows.
-   DR-0007 to DR-0016 are earlier proposed records this page does not
-   triage. DR-0023 (`result` while the core is busy) and DR-0025 (the priced
+1. **Ratify or decline DR-0018, DR-0019, DR-0022, DR-0024 and DR-0026.**
+   These five are the records this page's open questions depend on: DR-0018
+   and DR-0019 gate the entry-constant and pipelined-halves work under Later,
+   DR-0022 is the live evidence for the 18-corner sweep, DR-0024 decides what
+   the block is held to at the eight corners that miss setup with the
+   extracted SPEF (the silicon-path question under Later), and DR-0026
+   decides whether the interface contract carries the measured input and
+   `rst_n` hold windows. Read DR-0027 with DR-0024: a second extractor
+   confirms the eight misses and finds a ninth corner short at `max` RC.
+   DR-0023 (`result` while the core is busy) and DR-0025 (the priced
    side-channel closures, none adopted) are `proposed` too and pick nothing;
    read them before integrating the block and with the silicon-path question
-   under Later. Done when each of the five carries a final status
-   through the two-key step. Operator decision, not agent work.
+   under Later. Done when each of the five carries a final status through the
+   two-key step. Operator decision, not agent work.
 
 ## Next
 
@@ -115,9 +109,8 @@ See the [work plan](../WORK_PLAN.md) for the latest queue snapshot.
 
 ## Blocked and waiting
 
-- **Operator decisions:** ratification of DR-0018, DR-0019, DR-0022, DR-0024
-  and DR-0026 (the priority subset of the 17 `proposed` records, see Now);
-  #224 (when the first mint campaign runs).
+- **Operator decisions:** the five ratifications under Now; #224 (when the
+  first mint campaign runs).
 - **Infrastructure:** #184 (audit host lacks Python and Icarus).
 - **Held:** #374 (`loom:blocked`).
 

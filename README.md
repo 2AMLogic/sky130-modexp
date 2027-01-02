@@ -116,9 +116,9 @@ npm run lint             # evidence-record lint and verification checks
 ```
 
 Pinned tool and PDK versions are in [`docs/environment.md`](docs/environment.md).
-CI runs the tool-light legs above on every PR; the PDK-heavy legs (`klt
-synthesize`, and later place-and-route and DRC/LVS) are run locally against
-that pinned environment and committed as append-only records under
+CI runs the tool-light legs above on every PR; the other legs (synthesis,
+place-and-route, STA, DRC and LVS) are run locally against that pinned
+environment and committed as append-only records under
 `verification/records/`. That split is stated explicitly in
 [`verification/README.md`](verification/README.md), which is the
 authoritative description of the evidence-record format.
