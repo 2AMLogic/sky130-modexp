@@ -956,10 +956,10 @@
         "input_verified": true,
         "exit_status": 4,
         "deck_drift": {
-          "state": "unverifiable",
-          "cited_deck_content_hash": null,
-          "running_deck_content_hash": null,
-          "cited_klt_version": "0.8.0"
+          "state": "current",
+          "cited_deck_content_hash": "sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8",
+          "running_deck_content_hash": "sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8",
+          "cited_klt_version": "0.10.15"
         },
         "parts": [
           {
@@ -971,10 +971,10 @@
             "input_verified": true,
             "exit_status": 4,
             "deck_drift": {
-              "state": "unverifiable",
-              "cited_deck_content_hash": null,
-              "running_deck_content_hash": null,
-              "cited_klt_version": "0.8.0"
+              "state": "current",
+              "cited_deck_content_hash": "sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8",
+              "running_deck_content_hash": "sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8",
+              "cited_klt_version": "0.10.15"
             }
           },
           {
@@ -1023,8 +1023,14 @@
           "tapcell_master": "sky130_fd_sc_hd__tapvpwrvgnd_1",
           "power_connectivity_status": "match",
           "ties_checked_by_assertion": [],
-          "ties_checked_by_well_assertion": [],
-          "supply_unlabelled_islands": {}
+          "ties_checked_by_well_assertion": [
+            "erc.missing_tie:[\"psub_tap\"]"
+          ],
+          "supply_unlabelled_islands": {},
+          "substrate_continuity": {
+            "checked": true,
+            "by_assertion": false
+          }
         }
       }
     },

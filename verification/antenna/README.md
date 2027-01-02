@@ -47,8 +47,10 @@ moved past 0.8.0), or a new summary method.
 With klt 0.8.0, the release that produced the record, not the current pin
 (`scripts/klt-pin.sh`): 0.10.15 writes different report bytes, so the digest
 does not match and a replay of the stored report reads `drifted`. `uvx` runs
-0.8.0 from a throwaway environment. From the repository root. The spec is the T1 item 11 one, unmodified; `--pdk sky130` is klt's
-built-in limit table, so no PDK install is consulted.
+0.8.0 from a throwaway environment. From the repository root. The spec is the
+one T1 item 11 used when the record was made; item 11 now uses
+`layout/erc/item-11-supply-spec.json`. `--pdk sky130` is klt's built-in limit
+table, so no PDK install is consulted.
 
 A fresh run (3 s). The report carries no path or timestamp, and every run at
 0.8.0 has produced the same bytes, so the fresh report is checked against

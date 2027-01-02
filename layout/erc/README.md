@@ -11,24 +11,31 @@ coverage) is cited from the committed place-and-route record below.
 
 ```
 layout/erc/
-  erc-supply-spec.json            the klt erc spec (every field justified
-                                  in its inline _comment block)
+  item-11-supply-spec.json        the klt erc spec for item 11
+  erc-supply-spec.json            the earlier spec, without the substrate tie;
+                                  kept unchanged only because the live antenna
+                                  record (verification/antenna/) pins its hash.
+                                  Its _comment block is out of date
   modexp-erc-supply-report.json   the committed klt erc --format json run
   README.md                       this file
 ```
 
-Regenerate the report:
+Regenerate the report with the pinned klt (`scripts/klt-pin.sh`), from the
+repository root. It exits 4 (why, below):
 
 ```bash
-klt erc layout/modexp.gds layout/erc/erc-supply-spec.json \
-  --findings-only --omit-antenna-tables --format json \
+klt erc layout/modexp.gds layout/erc/item-11-supply-spec.json \
+  --deck sky130 --findings-only --omit-antenna-tables --format json \
   > layout/erc/modexp-erc-supply-report.json
 ```
 
-The committed report is the live one: `klt 0.8.0` (klayout `0.30.13`) on the
+`--deck sky130` is required: without it klt 0.10.15 cannot decide substrate
+isolation, and item 11 grades `unmet` (`substrate_isolation_undecidable`).
+
+The committed report is the live one: `klt 0.10.15` (klayout `0.30.14`) on the
 committed `layout/modexp.gds` (`sha256:cc970173…`), `erc_status: clean`,
 `erc_finding_count: 0` over 1842 gate nets, `status: not_checked` with `gates[]`
-omitted (issue #301; why, below), and the `nwell_tap` tie checked (issue #235).
+omitted (issue #301; why, below), and the `nwell_tap` and `psub_tap` ties checked.
 The superseded `--pdk sky130` / `clean_partial` form (#232) and the earlier
 layers are in `git log -- layout/erc/README.md`.
 
@@ -77,38 +84,28 @@ verdict or a floating-gate finding would be a real defect but is not this
 item's subject (klayout-tools#1994). `klt erc` exits 4 on this report
 (antenna scope not checked) even though `erc_status` is `clean`.
 
-## Well ties: `erc.missing_tie` (issue #235)
+## Well and substrate ties: `erc.missing_tie` (issues #235, #2021)
 
-`erc-supply-spec.json` declares one tie, `nwell_tap`: every merged `nwell`
-shape (64/20) must contain a `tap.drawing` (65/44) shape electrically
-connected, through `li1`, to `VPWR`. 65/44 is a tap-only layer in sky130, so
-the tie carries `tap_is_dedicated: true` and is graded as checked work:
-`erc_coverage.checked` lists `erc.missing_tie:["nwell_tap"]`,
-`erc_coverage.skipped` is empty, and `erc_finding_count` is 0. This replaces
-the earlier omission of `ties[]`, which was a workaround for
-klayout-tools#2169 (a declared tie collapsing the design into one island and
-reporting a false `erc.supply_short`); klt `0.8.0` no longer
-does that on this layout -- `VPWR` and `VGND` still resolve to one island
-each, with no `erc.supply_short`.
+The spec declares both body ties. Each needs a `tap.drawing` (65/44) shape
+connected through `li1` to its supply. 65/44 is a tap-only layer in sky130,
+so both carry `tap_is_dedicated: true`.
 
-Falsifiability control (variant spec, not committed): the same tie declared
-against `VGND` instead of `VPWR` reports 26 `erc.missing_tie` findings (one
-per nwell shape), so the zero is a computed verdict. 265 of the layout's 530
-tap shapes sit inside an nwell, matching the 265 tapcell instances in the
-P&R record.
+- `nwell_tap`: every merged `nwell` shape (64/20, 26 of them) must hold a tap
+  that reaches `VPWR`.
+- `psub_tap`: the p-substrate must hold a tap that reaches `VGND`. sky130
+  draws no substrate layer, so `well_complement_of: "64/20"` takes the
+  substrate to be the die area outside the n-wells.
 
-What is **not** verified: the **p-substrate (`VGND`) tie**. sky130 draws no
-substrate well, so the only expressible declaration is `well_layer: null`
-plus a `well_boxes` assertion of the substrate region, and a region covering
-this die is graded `degenerate_well_assertion` (skipped work, which item 11
-renders `supply_spec_incomplete`). Narrowing the box just to pass that test
-would be a different, unfalsifiable claim, so no substrate tie is declared and
-no `ties_disclosure` is used. The gap is filed generically upstream as klayout-tools#4285 (see the
-PR description too). Admissible evidence standing in for it: the `VGND`
-island read above, and the P&R record's PDN with
-`tapcell_master: sky130_fd_sc_hd__tapvpwrvgnd_1` and 265 tapcell instances.
-Item 11 therefore reads `met` on the grader's terms with the nwell half
-computed and the substrate half unverified here.
+`erc_coverage.checked` lists both ties and `erc_coverage.skipped` is empty.
+
+**Limit.** The area outside the n-wells is one connected shape, so `psub_tap`
+proves that at least one substrate tap reaches `VGND`, not that all 265 do.
+(265 of the layout's 530 tap shapes are in an n-well and 265 are outside,
+matching the 265 tapcell instances in the P&R record.)
+
+Falsifiability control (variant spec, not committed): with the two supplies
+swapped, the run reports 27 `erc.missing_tie` findings, 26 for `nwell_tap`
+(one per n-well) and one for `psub_tap`.
 
 The P&R envelope item 11 cites is the item-2 flow run's
 `verification/records/place-and-route/artifacts/20261027-013900-98bf55d/par-run1-output.json`

@@ -78,13 +78,13 @@ revision.
 the record is
 `verification/records/drc-lvs/records/20261230-194227-db460aa.md`.
 
-**Item 11's deck is not verified by this.** The DRC re-run does not refresh
-item 11's evidence. In `verification/signoff/tier-report.json` item 11
-grades `met`, but its ERC part (`layout/erc/modexp-erc-supply-report.json`,
-klt 0.8.0) and its LVS part (`layout/lvs/modexp_lvs_report.json`, klt
-`0.7.1.dev1127+gd1dc0fc090d4`) both show `deck_drift.state: "unverifiable"`
-with null cited and running deck hashes: the grader cannot say whether
-either run matches the current deck. Neither was re-run.
+**Item 11's LVS deck is not verified by this.** In
+`verification/signoff/tier-report.json` item 11 grades `met`, and its ERC part
+(`layout/erc/modexp-erc-supply-report.json`, klt 0.10.15) ran on the current
+deck. Its LVS part (`layout/lvs/modexp_lvs_report.json`, klt
+`0.7.1.dev1127+gd1dc0fc090d4`) shows `deck_drift.state: "unverifiable"` with
+null cited and running deck hashes: the grader cannot say whether that run
+matches the current deck. It was not re-run.
 
 > **Added (issue #790, 2026-12-24) — the PDK's own decks, same GDS
 > (`sha256:cc970173…`).** The pinned sky130A PDK's `sky130A_mr.drc` with the

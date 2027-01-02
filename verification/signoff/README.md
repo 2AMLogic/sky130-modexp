@@ -90,9 +90,9 @@ What the verdicts do not cover:
   (`layout/README.md`).
 - **Item 3:** see "Item 3's DRC coverage disclosure" below.
 - **Items 4 and 11:** LVS shows pin-to-net connectivity, not rail continuity,
-  and the grader cannot tell whether the cited LVS and ERC runs match the
-  current deck (`docs/signoff-claim.md`). Item 11 checks the n-well tie but not
-  the p-substrate tie (`layout/erc/README.md`).
+  and the grader cannot tell whether the cited LVS run matches the current
+  deck (`docs/signoff-claim.md`). Item 11's substrate check proves at least one
+  tap reaches `VGND`, not every tap (`layout/erc/README.md`).
 - **Item 5:** see "Item 5's timing disclosure" below.
 - **Item 6** is `not_applicable`, not `met`: the ratified spec has no
   statistical row (`evidence/item-6-no-statistical-rows.md`). A new statistical
