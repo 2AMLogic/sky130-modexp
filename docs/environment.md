@@ -312,28 +312,14 @@ host without Docker ever needs to run this flow.
 
 ## Why local, not CI, for the PDK-heavy legs
 
-CI (`.github/workflows/ci.yml`) does not fetch `sky130A` or provision
-`openroad` — provisioning a real PDK (or a Docker-backed `openroad`, now
-pinned per the "OpenROAD" section above) in a hosted CI runner on every PR
-is a real, recurring cost this repo has chosen not to pay per-PR. Instead:
+CI (`.github/workflows/ci.yml`) installs neither the `sky130A` PDK nor
+`openroad`: providing either in a hosted runner on every PR is a recurring cost
+this repo has chosen not to pay. What CI runs, and what is run by hand instead,
+is listed in one place: `verification/README.md`'s "What CI runs vs. what stays
+local" section.
 
-- CI runs the tool-light legs only: the multi-`WIDTH` cross-check and the
-  interface-contract regression (both Icarus/cocotb, no PDK) and the
-  evidence-record linter. CI installs
-  `iverilog` from the runner's distro packages, and `cocotb` plus `klt` at
-  the versions pinned above -- `verification/cross_check.py` and
-  `verification/interface_check.py` drive each
-  `WIDTH` through `klt functional-verification`, so that leg needs `klt` on
-  `$PATH` even though it touches no PDK. The `iverilog` version there is
-  whatever the runner image ships, not the version in the table above. That is
-  deliberate — the cross-check is a bit-exactness claim about the RTL, and
-  a *second* simulator build agreeing is corroboration, not drift. Records
-  are only ever minted locally against the pinned versions above.
-- `klt synthesize` / `klt place-and-route` / `klt drc` are run locally by a
-  contributor with `scripts/setup-env.sh`'s environment provisioned, and the
-  result is committed as an append-only record under `verification/records/`
-  (see `verification/README.md`).
-
-This split is stated explicitly, not left implicit — see
-`verification/README.md`'s "What CI runs vs. what stays local" section,
-which this document is cross-referenced from.
+CI installs `cocotb` and `klt` at the versions pinned above, but its `iverilog`
+is whatever the runner image ships, not the version in the table above. That is
+deliberate: the cross-check is a bit-exactness claim about the RTL, and a
+*second* simulator build agreeing is corroboration, not drift. CI mints no
+records.

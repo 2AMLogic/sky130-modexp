@@ -915,85 +915,32 @@ twin `20260817-002415-4dd3bfa.md` for the worked example of the old form.
 
 ## What CI runs vs. what stays local (explicit split)
 
-CI (`.github/workflows/ci.yml`) runs the **tool-light legs only**, on the
-same `klayout-tools==0.10.15` / `cocotb==2.1.0` pins as the local environment
-(`docs/environment.md` → "Pinned versions"; one klt release for every leg
-since #246, enforced by `check_pins.py`), plus the runner's distro `iverilog`:
+CI (`.github/workflows/ci.yml`) installs neither the sky130A PDK nor
+`openroad`. It uses the pinned klt and cocotb (`docs/environment.md`, "Pinned
+versions") and the runner's own `iverilog`. The comments in the workflow say
+what each step checks and why.
 
-- **`records`** — `npm run lint:checks` (`package.json`): first the Loom
-  suite-runner's hermetic self-test (`scripts/tests/test-run-loom-suites.sh`,
-  #338) — the runner that decides whether `guard-hooks` ran anything; then
-  the pin-sync and artifact-manifest checkers, the design-env suite, and every self-test
-  under "Contents" -- discovered, not listed (#712): `scripts/run-self-tests.sh`
-  runs every tracked `test_*.py` under `verification/` carrying a module-level
-  `if __name__ == "__main__":` guard, skips a cocotb-importing one, and fails
-  on one with neither, so a new self-test is gated without an edit to
-  `package.json`; then the record linter once, as `npm run lint:records
-  -- --require-append-only --base-ref <base>`, where `<base>` is the merge
-  queue group's own `base_sha` for `merge_group` runs (an empty or
-  unresolvable one fails) and `origin/main` for every other event — one
-  full record scan carries the strict append-only check against the
-  event's base, not two; plus `compileall` / `bash -n` over the
-  verification, `flow/` and `scripts/` scripts.
-- **`cross-check`** — the multi-`WIDTH` cross-check (`npm run test`): one
-  `klt functional-verification` request per `WIDTH` over Icarus/cocotb, no
-  PDK, its transcripts kept with `--transcript-dir`; then a second
-  500-case run at `WIDTH` = 4 and 6, asserting that its vector transcripts
-  and the first run's are byte-identical at both — the pinned seed is
-  verified, not just asserted. Then the exhaustive in-domain sweep at
-  `WIDTH` = 4 and 5 (`--exhaustive`, above), run twice with the two runs'
-  transcripts compared byte for byte; then the interface-contract regression
-  (`npm run test:interface`: the committed request, then `WIDTH` = 4, 6, 8,
-  16) and its mutant check (`npm run test:interface:mutants`), both through
-  `klt functional-verification` on the same install; then the seeded-mutant check
-  (`npm run test:mutation`, "Seeded-mutant check" above): 10 of its 11
-  mutants must be killed and the 11th documented equivalent, so an edit the
-  gate cannot see fails the build. It measured 83 to 88 s with every leg run
-  for every mutant (locally, on the pinned klt/cocotb and Icarus 13.0; 122 s
-  on a loaded shared host),
-  about the two-minute budget the proposal set for making it a CI step; a
-  survivor fails the step with its copy and transcripts kept.
-- **`signoff`** — the verdict of record (issue #130; `signoff/README.md`):
-  `run-signoff.sh --check` re-renders the T1 tier-verdict report from the
-  committed block manifest and byte-compares it against the committed
-  `tier-report.json`; `klt signoff --attest 1/9/10 --check` re-runs those
-  inventories' mechanical checks against their committed envelopes (item
-  9's includes a live 5-case cold start of the cross-check — hence the
-  `iverilog` + `cocotb` install); and
-  `gen_characterization_envelope.py --check` checks the item 8 envelope and
-  manifest pin (#266). No PDK.
-- **`guard-hooks`** — the vendored Loom guard-hook regression suites
-  (`.loom/hooks/tests/*.sh`) through the repo-owned runner
-  `scripts/run-loom-suites.sh` and its two skip manifests, so a `chore: resync
-  installed Loom surfaces` commit that silently reverts a merged fix fails the
-  build (#107, #185).
-- **`curator-idempotency-suites`** — the one hermetic Curator
-  heartbeat-idempotency suite
-  (`.loom/scripts/tests/test-dep-recheck-prior-marker.sh`, #154), run
-  directly.
+| Job | What it runs |
+|---|---|
+| `records` | a syntax check of the Python and shell scripts, `npm run lint:checks` (the checkers and every self-test), and the record linter with its append-only check |
+| `cross-check` | `npm run test`, a second run at `WIDTH` = 4 and 6 compared byte for byte, the interface regression and its mutants, the exhaustive sweep, and the seeded-mutant check |
+| `signoff` | the T1 tier report and the evidence for items 1, 8, 9 and 10, each checked against the committed file (`verification/signoff/README.md`) |
+| `guard-hooks` | the vendored Loom guard-hook suites |
+| `curator-idempotency-suites` | one vendored Loom Curator suite |
 
-The seeded-mutant check needs no PDK either; `npm run check:ci` runs it
-after the lint, test and interface-contract legs, as CI's `cross-check` job
-does. Its
-self-test runs in `records` with the others.
+CI does not run these:
 
-CI does **not** run `klt synthesize`, `klt place-and-route`, `klt sta`,
-`klt drc` / `klt lvs` / `klt erc`, the gate-level simulation legs under
-`verification/gate-level/` (those need the PDK's own Verilog cell models),
-or the formal-equivalence legs under `verification/equiv/` (they need the
-PDK's liberty and the pinned Yosys) —
-those legs need a fetched `sky130A` PDK (and, for place-and-route,
-`openroad`), which are pinned and installed locally per
-`scripts/setup-env.sh` / `docs/environment.md` rather than provisioned in
-CI. Those legs are **run locally and recorded**: a contributor with the
-pinned environment runs the `klt` entry point (`klt sta` directly;
-`flow/run-par.sh`, `verification/gate-level/run-gate-level-sim.sh` and
-`verification/equiv/run_equiv.py` wrap the multi-step ones),
-verifies the result, and mints a record with `--mint-record` (or by hand,
-following the format above), exactly as the records under
-`verification/records/` were produced. This split is a stated, deliberate
-design choice, not an omission — see the issue that introduced this
-document (#5) for the cost rationale.
+- `klt synthesize`, `klt place-and-route`, `klt sta`, `klt lvs`, the gate-level
+  simulation and the formal-equivalence proofs. They need the PDK, and
+  place-and-route and STA also need `openroad`. Installing those on every PR is
+  a cost this repo chose not to pay (#5).
+- `klt drc` on klt's built-in `sky130` deck, and `klt erc`. They need neither,
+  but are also run by hand.
+
+Run them in the environment `scripts/setup-env.sh` sets up, except the 18-corner
+rebuild, which runs on the batch fleet (`flow/README.md`). To record a result,
+follow "Hand-run legs" under
+[Artifact store](#artifact-store-manifest-forward-evidence).
 
 ## Enforcement
 
