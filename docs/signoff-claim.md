@@ -237,7 +237,7 @@ design-specific detail beyond PDK standard-cell names) at
    (merged 2026-08-17) and by
    [#1857](https://github.com/2AMLogic/klayout-tools/pull/1857) +
    [#2304](https://github.com/2AMLogic/klayout-tools/pull/2304). Account:
-   the same table and that file's "Earlier attempts" list.
+   the same table.
 4. [klayout-tools#1654](https://github.com/2AMLogic/klayout-tools/issues/1654)
    — `nwell.space.1`, transcribed as `check="space"`, false-positived on a
    concave notch within a single polygon. **Fixed** by
@@ -255,8 +255,9 @@ A separate claim from the DRC/LVS verdict above; it does not change it.
 - **Leg 1 (zero-delay gate-level equivalence): PASS.** The
   3,064-instantiation netlist — whose 721 signal instances match the
   as-built `layout/modexp.v` type for type and count for count — is
-  functionally bit-exact against `pow(base, exp, mod)` and byte-identical
-  to the RTL across the same 500 vectors per `WIDTH`. Scope: `VDD`/`VSS`
+  functionally bit-exact against `pow(base, exp, mod)` on the committed
+  suite. The 500-vector run at `WIDTH` 16, byte-identical to the RTL, is
+  recorded only for the previous layout. Scope: `VDD`/`VSS`
   come through as genuine top-level power pins and are declared
   `supply1`/`supply0` (issue #83); no parasitics, no timing, no corner,
   cell-instance granularity.
@@ -266,9 +267,9 @@ A separate claim from the DRC/LVS verdict above; it does not change it.
   `verification/records/gate-level-sim/records/20261229-064000-2f0c1e7.md`.
 
 `verification/gate-level/README.md` is the single description of the
-experiment — method, provenance guards, scope, and the earlier attempts
-(superseded history, per this page's rule above). Records:
-`verification/records/gate-level-sim/`.
+experiment — method, provenance guards, scope, and the fixed upstream
+gaps. `verification/records/gate-level-sim/` holds the live records and
+the earlier attempts (superseded history, per this page's rule above).
 
 ## Multi-corner timing (T1 item 5) — **met at ratified DR-0021 per-corner targets, with disclosed limitations** (appended, issue #132; updated for decision records 0020 and 0021, issue #520)
 
