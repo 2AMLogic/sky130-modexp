@@ -76,32 +76,34 @@ decision: `spec/decision-records/0012-lvs-item-4-met-on-the-as-built-netlist-and
 
 ## Reproducing the current comparison cold
 
+Run everything from the repository root. To check that the committed reports
+still describe their inputs:
+
 ```bash
-# 1. Layout side (run from this directory, as in the evidence record):
-cd layout/lvs
-klt extract ../modexp.gds --deck sky130 --abstract-cells 'sky130_fd_sc_hd__*' \
-  --abstract-cell-lef <pdk>/libs.ref/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef \
-  --def-net-names --def-pins ../modexp.def \
-  -o modexp_layout_abstracted.spice --format json > modexp_layout_extract_report.json
-cd ../..
-
-# 2. The committed comparison (from the repository root, so the report's
-#    echoed paths stay repo-relative)
-klt lvs '{"schema":"klt.lvs.request/1","engine":"klayout",
-  "layout":{"netlist":"layout/lvs/modexp_layout_abstracted.spice","top":"modexp"},
-  "reference":{"netlist":"layout/modexp.v","top":"modexp",
-               "form":"gate-level-verilog","library":"sky130_fd_sc_hd","pdk":"sky130A"}}' \
-  --format json > layout/lvs/modexp_lvs_report.json
-
-# 3. The netgen leg: same request with "engine":"netgen". On Debian/Ubuntu,
-#    shim the binary name first (klayout-tools#2373):
-mkdir -p /tmp/netgen-shim && ln -sf "$(command -v netgen-lvs)" /tmp/netgen-shim/netgen
-PATH=/tmp/netgen-shim:$PATH klt lvs '{… same request, "engine":"netgen" …}' \
-  --format json > layout/lvs/modexp_lvs_report_netgen.json
-
-# 4. Verify a committed report still describes its own inputs
 klt lvs --check layout/lvs/modexp_lvs_report.json
+klt lvs --check layout/lvs/modexp_lvs_report_netgen.json
 ```
+
+To repeat the comparison from the GDS, write to a scratch directory. Live
+records hash the four files here, and a different klt release writes different
+bytes.
+
+```bash
+export PDK_ROOT="${PDK_ROOT:-$HOME/.ciel}"
+out="$(mktemp -d)"
+req=verification/records/drc-lvs/artifacts/20261027-030000-1c651cc
+klt extract layout/modexp.gds --deck sky130 --abstract-cells 'sky130_fd_sc_hd__*' \
+  --abstract-cell-lef "$PDK_ROOT/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef" \
+  --def-net-names --def-pins layout/modexp.def \
+  -o "$out/layout.spice" --format json > "$out/extract.json"
+for engine in klayout netgen; do
+  klt lvs "$(sed "s|layout/lvs/modexp_layout_abstracted.spice|$out/layout.spice|" \
+    "$req/request-$engine.json")" --format json > "$out/lvs-$engine.json"
+done
+```
+
+Expect `match` from klayout (exit 0) and `mismatch` with 2 errors from netgen
+(exit 3), for the reason given above.
 
 The exact requests, the power-bearing cross-check and the `VPB` evidence are in
 `verification/records/drc-lvs/artifacts/20261027-030000-1c651cc/`.
