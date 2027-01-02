@@ -52,7 +52,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _check import FIXTURE_ADD, FIXTURE_COMMIT, FIXTURE_INIT, check, failures
+from _check import FIXTURE_ADD, FIXTURE_INIT, check, commit_fixture, failures
 
 CHECKER = Path(__file__).resolve().parent / "check_artifact_manifests.py"
 BLOB = b"raw evidence bytes\n"
@@ -142,12 +142,6 @@ def run_undecodable_case(label: str) -> None:
         print(proc.stdout + proc.stderr)
 
 
-def commit_all(git: list[str], message: str) -> None:
-    """Stage everything with `FIXTURE_ADD` and commit it with `FIXTURE_COMMIT`."""
-    subprocess.run(git + [*FIXTURE_ADD], check=True)
-    subprocess.run([*git, *FIXTURE_COMMIT, "-m", message], check=True)
-
-
 def run_base_case(
     label: str,
     want_rc: int,
@@ -160,17 +154,16 @@ def run_base_case(
     checker with `--base-ref HEAD^`."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        git = ["git", "-C", str(root)]
         subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(base)
-        commit_all(git, "base")
+        commit_fixture(root, "base")
 
         if replacement is not None:
             path.write_bytes(replacement)
         write_manifest(root, json.dumps(GOOD))
-        commit_all(git, "branch work")
+        commit_fixture(root, "branch work")
 
         proc = run_checker(root, base_ref="HEAD^")
         rc = proc.returncode
@@ -202,7 +195,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         (root / "legacy.jsonl").write_bytes(BLOB)
         (root / "gone.jsonl").write_bytes(BLOB)
         (root / replaced).symlink_to("untracked.jsonl")
-        commit_all(git, "base")
+        commit_fixture(root, "base")
 
         write_manifest(root, json.dumps(GOOD))
         (root / added).write_bytes(BLOB)
@@ -210,7 +203,7 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         (root / replaced).unlink()
         (root / replaced).write_bytes(BLOB)
         (root / "gone.jsonl").unlink()
-        commit_all(git, "branch work")
+        commit_fixture(root, "branch work")
         (root / "untracked.jsonl").write_bytes(BLOB)
         (root / "gone.jsonl").write_bytes(BLOB)
         if not scoped:

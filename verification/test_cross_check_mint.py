@@ -31,10 +31,10 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import _repo_utils  # noqa: E402
 import cross_check  # noqa: E402
 from _check import (  # noqa: E402
-    FIXTURE_ADD,
     FIXTURE_COMMIT,
     FIXTURE_INIT,
     check,
+    commit_fixture,
     expected_sha256,
     failures,
     read_stub_calls,
@@ -136,9 +136,7 @@ def _init_unborn_repo(root: Path, *, head_file: bool = False) -> None:
 def _build_seed(root: Path) -> None:
     """The committed base checkout every case copies."""
     _init_unborn_repo(root)
-    git = ["git", "-C", str(root)]
-    subprocess.run(git + [*FIXTURE_ADD], check=True)
-    subprocess.run(git + [*FIXTURE_COMMIT, "-m", "base"], check=True)
+    commit_fixture(root, "base")
 
 
 # Set by `main()`, which owns the temporary directory holding it.
@@ -677,13 +675,11 @@ def test_mint_pins_shared_dut_driver() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "repo"
         _init_repo(root)
-        git = ["git", "-C", str(root)]
         (root / "verification").mkdir()
         (root / TESTBENCH_REL).write_text("# stand-in testbench\n")
         helper = root / DUT_DRIVER_REL
         helper.write_text("# stand-in DUT driver\n")
-        subprocess.run(git + [*FIXTURE_ADD, "verification"], check=True)
-        subprocess.run(git + [*FIXTURE_COMMIT, "-m", "testbench and its driver"], check=True)
+        commit_fixture(root, "testbench and its driver", "verification")
         base = _head_revision(root)
 
         bin_dir = root / "stub-bin"
@@ -724,8 +720,7 @@ def test_mint_pins_shared_dut_driver() -> None:
 
         # Commit the evidence the way a mint PR does (record + manifest), then
         # lint against the pre-mint commit: the record is a pure addition.
-        subprocess.run(git + [*FIXTURE_ADD, "verification", "manifests"], check=True)
-        subprocess.run(git + [*FIXTURE_COMMIT, "-m", "mint a record"], check=True)
+        commit_fixture(root, "mint a record", "verification", "manifests")
         fresh = _lint_records(root, base)
         fresh_out = fresh.stdout + fresh.stderr
         check("DUT driver mint: the record linter passes straight after the mint",
