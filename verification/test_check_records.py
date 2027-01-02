@@ -39,13 +39,14 @@ unresolvable base must FAIL under `--require-append-only` (never SKIP,
 never silently pass).
 
 Zero dependencies beyond the Python 3 standard library, `git` and the
-sibling `_check.py`, which builds the nested-copy directory. Every `git add`
-here takes its arguments from that module's `FIXTURE_ADD`, so a rule in the
-caller's Git excludes file cannot leave a fixture file out of a commit
-(issue #1938). The fixture repository is created with its `FIXTURE_INIT`,
-so it starts on `main` whatever the caller's `init.defaultBranch` is: were
-`BASE_REF` the checked-out branch, each commit would move the base along
-with `HEAD` and no edit would be reported (issue #1969).
+sibling `_check.py`, which builds the nested-copy directory and writes the
+unmerged index entry. Every `git add` here takes its arguments from that
+module's `FIXTURE_ADD`, so a rule in the caller's Git excludes file cannot
+leave a fixture file out of a commit (issue #1938). The fixture repository
+is created with its `FIXTURE_INIT`, so it starts on `main` whatever the
+caller's `init.defaultBranch` is: were `BASE_REF` the checked-out branch,
+each commit would move the base along with `HEAD` and no edit would be
+reported (issue #1969).
 
 Usage:
     python3 verification/test_check_records.py
@@ -65,7 +66,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from _check import FIXTURE_ADD, FIXTURE_INIT, vendor_nested_copies
+from _check import FIXTURE_ADD, FIXTURE_INIT, unmerge_index_entry, vendor_nested_copies
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LINTER = SCRIPT_DIR / "check_records.py"
@@ -1811,13 +1812,7 @@ def check_unmerged_record_linted_once(repo: Path) -> list[str]:
     _write_record(repo, rid, None, omit_field="Claim")
     path = record_path(repo, "demo", rid).relative_to(repo).as_posix()
     blob = _git(repo, "hash-object", "-w", path).strip()
-    subprocess.run(
-        ["git", "update-index", "--index-info"],
-        cwd=repo,
-        input="".join(f"100644 {blob} {stage}\t{path}\n" for stage in (1, 2, 3)),
-        text=True,
-        check=True,
-    )
+    unmerge_index_entry(repo, path, blob)
 
     problems = []
     staged = _git(repo, "ls-files", "--", path).splitlines()

@@ -52,7 +52,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _check import FIXTURE_ADD, FIXTURE_INIT, check, commit_fixture, failures
+from _check import (
+    FIXTURE_ADD,
+    FIXTURE_INIT,
+    check,
+    commit_fixture,
+    failures,
+    unmerge_index_entry,
+)
 
 CHECKER = Path(__file__).resolve().parent / "check_artifact_manifests.py"
 BLOB = b"raw evidence bytes\n"
@@ -190,7 +197,6 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
     replaced = "replaced.jsonl"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        git = ["git", "-C", str(root)]
         subprocess.run(["git", *FIXTURE_INIT, str(root)], check=True)
         (root / "legacy.jsonl").write_bytes(BLOB)
         (root / "gone.jsonl").write_bytes(BLOB)
@@ -208,12 +214,10 @@ def run_symlink_case(label: str, *, base_ref: str) -> None:
         (root / "gone.jsonl").write_bytes(BLOB)
         if not scoped:
             oid = subprocess.run(
-                git + ["rev-parse", f"HEAD:{added}"],
+                ["git", "-C", str(root), "rev-parse", f"HEAD:{added}"],
                 check=True, capture_output=True, text=True,
             ).stdout.strip()
-            entries = f"0 {'0' * len(oid)}\t{added}\n"  # drop stage 0
-            entries += "".join(f"100644 {oid} {stage}\t{added}\n" for stage in (1, 2, 3))
-            subprocess.run(git + ["update-index", "--index-info"], input=entries, text=True, check=True)
+            unmerge_index_entry(root, added, oid)
 
         proc = run_checker(root, base_ref=base_ref)
     hits = [line for line in proc.stdout.splitlines() if line.startswith("FAIL ")]

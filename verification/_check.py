@@ -62,6 +62,23 @@ def commit_fixture(root: Path, message: str, *paths: str) -> None:
     subprocess.run([*git, *FIXTURE_COMMIT, "-m", message], check=True)
 
 
+def unmerge_index_entry(root: Path, path: str, blob: str) -> None:
+    """Leave `path` unmerged in the index of the fixture repository at `root`.
+
+    Stages 1, 2 and 3 all name `blob`, an object ID already in the
+    repository, as a regular file. Any stage-0 entry is dropped first; `path`
+    need not have one. `path` is relative to `root` and may hold any character
+    Git allows. The working tree is not touched. A Git failure raises.
+    """
+    entries = [f"0 {'0' * len(blob)}\t{path}"]  # mode 0 removes the path
+    entries += [f"100644 {blob} {stage}\t{path}" for stage in (1, 2, 3)]
+    subprocess.run(
+        ["git", "-C", str(root), "update-index", "-z", "--index-info"],
+        input=b"".join(os.fsencode(entry) + b"\0" for entry in entries),
+        check=True,
+    )
+
+
 def check(label: str, ok: bool, detail: str = "") -> None:
     """Print one result line for a check; record a failing one's label in `failures`.
 
