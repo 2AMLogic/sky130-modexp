@@ -4,11 +4,18 @@
     "path": "layout/modexp.gds",
     "scope": "repo"
   },
-  "spec": "layout/erc/erc-supply-spec.json",
+  "top": "modexp",
+  "spec": "layout/erc/item-11-supply-spec.json",
   "pdk": null,
   "findings_only": true,
   "gate_role": "poly",
   "gate_count": 1842,
+  "gate_population": {
+    "unit": "extracted_net",
+    "membership": "positive_gate_active_overlap_area",
+    "gate_layer": "66/20",
+    "active_layer": "65/20"
+  },
   "antenna_tables_omitted": true,
   "gates": [],
   "nets": [
@@ -33,6 +40,7 @@
       "unlabelled_allowed_islands": null
     }
   ],
+  "same_net_groups": [],
   "erc_findings": [],
   "erc_finding_count": 0,
   "erc_status": "clean",
@@ -45,13 +53,15 @@
     "skipped": [
       {
         "id": "antenna:[]",
-        "reason": "findings_only"
+        "reason": "findings_only",
+        "count": 11052
       }
     ],
     "inapplicable": [
       {
         "id": "antenna:[\"gate_reference_level\"]",
-        "reason": "gate_reference_level"
+        "reason": "gate_reference_level",
+        "count": 1842
       }
     ],
     "unknown": [],
@@ -1909,52 +1919,51 @@
       "erc.floating_gate:[\"gate998\"]",
       "erc.floating_gate:[\"gate999\"]",
       "erc.missing_tie:[\"nwell_tap\"]",
+      "erc.missing_tie:[\"psub_tap\"]",
       "erc.net_connectivity:[\"VGND\"]",
-      "erc.net_connectivity:[\"VPWR\"]"
+      "erc.net_connectivity:[\"VPWR\"]",
+      "erc.supply_short",
+      "erc.supply_short.substrate"
     ],
     "skipped": [],
     "inapplicable": [],
     "unknown": [],
     "nothing_checked": false,
     "nothing_checked_reasons": [],
+    "missing_tie_checked": true,
     "checked_by_assertion": [],
-    "checked_by_well_assertion": [],
+    "checked_by_well_assertion": [
+      "erc.missing_tie:[\"psub_tap\"]"
+    ],
     "layers_in_stream_without_declaration": [
       "64/5",
-      "64/16",
       "64/59",
-      "66/15",
-      "67/16",
-      "68/16",
       "69/5",
-      "69/16",
       "72/5",
-      "72/16",
-      "78/44",
-      "81/4",
-      "81/23",
-      "83/44",
-      "93/44",
-      "94/20",
-      "95/20",
-      "122/16",
-      "235/4",
-      "236/0"
+      "83/44"
     ],
-    "well_assertion_coverage": []
+    "well_assertion_coverage": [],
+    "well_selection_coverage": [],
+    "tap_class_coverage": []
   },
   "ties_disclosure": null,
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": "0.30.13",
+    "klt_version": "0.10.15",
+    "klt_git_commit": "1b91a1d15f443eec46f0f42506c2b3ff4dcd9fcf",
+    "klt_reinstall_spec": "klayout-tools==0.10.15",
+    "klayout_version": "0.30.14",
     "pdk": null,
-    "deck": null,
+    "deck": {
+      "name": "sky130",
+      "content_hash": "sha256:35f4e081620dbf5416ec0cdc3982552344c33d7a28a6c2027a001d6ff79a99e8",
+      "released": true
+    },
     "input": {
       "content_hash": "sha256:cc970173409a1fcb28f6bc8c1c916f90d0f5fedf88fff3690cb91102f2734372",
       "role": "layout"
     },
     "spec": {
-      "content_hash": "sha256:452518ab73da98361a0e267599c3411e17ec9565412b1116c13a117f3c114bbd"
+      "content_hash": "sha256:a5536c79b63442866fb1eb81c143d972ec9cfcbd77392d86caa812f6eb02e6a5"
     },
     "devices": [],
     "net_exclusions": [],
@@ -1968,6 +1977,197 @@
         "name": "met1",
         "label_layer": "68/5",
         "label_text_count": 6128
+      }
+    ],
+    "substrate_bodies": [
+      {
+        "kind": "substrate",
+        "id": "vsubs",
+        "ties": [
+          "psub_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,104665,146930,107495",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,110105,146930,112935",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,115545,146930,118375",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,120985,146930,123815",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,12185,146930,15015",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,126425,146930,129255",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,131865,146930,134695",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,137305,146930,140135",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,142745,146930,144350",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,17625,146930,20455",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,23065,146930,25895",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,28505,146930,31335",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,33945,146930,36775",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,39385,146930,42215",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,44825,146930,47655",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,50265,146930,53095",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,55705,146930,58535",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,61145,146930,63975",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,66585,146930,69415",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,6745,146930,9575",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,72025,146930,74855",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,77465,146930,80295",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,82905,146930,85735",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,88345,146930,91175",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,93785,146930,96615",
+        "ties": [
+          "nwell_tap"
+        ]
+      },
+      {
+        "kind": "well",
+        "id": "3950,99225,146930,102055",
+        "ties": [
+          "nwell_tap"
+        ]
       }
     ]
   }
