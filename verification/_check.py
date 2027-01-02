@@ -24,6 +24,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import traceback
 from pathlib import Path
 from typing import Callable
@@ -45,6 +46,20 @@ FIXTURE_COMMIT = (
     "-c", "user.email=t@example.invalid", "-c", "user.name=test",
     "commit", "--no-gpg-sign", "-q",
 )
+
+
+def commit_fixture(root: Path, message: str, *paths: str) -> None:
+    """Stage `paths` of the fixture repository at `root`, then commit them as `message`.
+
+    The staging is `FIXTURE_ADD`, so a rule in the caller's excludes file
+    cannot leave a fixture file out; the commit is `FIXTURE_COMMIT`, so the
+    caller's signing configuration does not apply. Both run with
+    `check=True`, so a Git failure raises. With no `paths` Git stages the
+    whole fixture.
+    """
+    git = ["git", "-C", str(root)]
+    subprocess.run(git + [*FIXTURE_ADD, *paths], check=True)
+    subprocess.run([*git, *FIXTURE_COMMIT, "-m", message], check=True)
 
 
 def check(label: str, ok: bool, detail: str = "") -> None:
